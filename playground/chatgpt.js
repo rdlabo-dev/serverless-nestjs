@@ -14,10 +14,12 @@ import { createSession } from './run.js';
 const issuer = 'https://auth.openai.com';
 const jwks = createRemoteJWKSet(new URL(issuer + '/.well-known/jwks.json'));
 const resource = 'https://api.openai.com/v1';
-const random = () => randomBytes(32).toString('base64url');
-const check = ok => {
+function random() {
+  return randomBytes(32).toString('base64url');
+}
+function check(ok) {
   if (!ok) throw Error('Request rejected');
-};
+}
 const types = {
   '.html': 'text/html',
   '.js': 'text/javascript',
@@ -73,11 +75,11 @@ export async function localServer(
 ) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const file = join(directory, 'registration.json');
-  const save = async profile => {
+  async function save(profile) {
     const tmp = file + '.' + random();
     await writeFile(tmp, JSON.stringify(profile), { mode: 0o600, flag: 'wx' });
     await rename(tmp, file);
-  };
+  }
   let profile;
   try {
     profile = JSON.parse(await readFile(file, 'utf8'));

@@ -1,7 +1,6 @@
 import type { LanguageModel, ModelMessage, UserModelMessage } from 'ai';
-import type { JevDecision } from '../contract.js';
+import type { JevDecision, Tier } from '../contract.js';
 import type { InputPart, MediaInput } from '../../agent/input.js';
-import type { Tier } from '../../routing/route-model.js';
 import { InvalidAdmission, UnsupportedMedia } from '../../usage/limits.js';
 
 // AI SDK 6 also forwards V2 provider warnings without normalizing them.

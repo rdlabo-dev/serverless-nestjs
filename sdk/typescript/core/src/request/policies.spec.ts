@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { tool as portable } from '../tools/registry.js';
 import { tool as sdkTool } from 'ai';
-import type { ToolContext } from '../tools/terminal.js';
+import type { ToolContext } from '../tools/declaration.js';
 import { Evidence } from '../tools/evidence.js';
 import { bindTools } from '../tools/binding.js';
 import { guardReads } from '../tools/registry.js';
@@ -12,7 +12,9 @@ import { prepareReads } from './policies.js';
 import { draftReply, formatReply } from '../tools/rendering.js';
 
 type Shop = { shop: string; allowed: boolean };
-const reply = (message: string) => ({ message });
+function reply(message: string) {
+  return { message };
+}
 const context = { shop: 'north', allowed: true };
 const call = { name: 'stock', args: { shop: 'north', item: ' apple ' } };
 const fields = { shop: z.string() };
@@ -117,7 +119,7 @@ it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', as
         ? undefined
         : {
             fields,
-            check: async () => {
+            async check() {
               if (phase === 'scope') controller.abort();
               return undefined;
             },
@@ -158,7 +160,7 @@ it('keeps application messages in the authorized context', async () => {
     kind: ToolKind.Read,
     description: 'Stock',
     inputSchema: z.object({}),
-    execute: (_, request: ToolContext<Account>) => {
+    execute(_, request: ToolContext<Account>) {
       expect(request).not.toHaveProperty('messages');
       execute(request.context.messages);
       return 'ok';

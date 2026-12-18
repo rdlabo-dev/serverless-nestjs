@@ -8,7 +8,9 @@ import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 
-const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+function choice(choice) {
+  return { type: 'choice', choice, confidence: 1 };
+}
 function setup(kind, options = {}) {
   const requests = [];
   let failures = options.failures ?? 0;
@@ -190,7 +192,7 @@ for (const kind of ['sdk', 'workers']) {
     assert.throws(
       () =>
         result.toResponse({
-          serialize: async () => {
+          async serialize() {
             throw Error('failed');
           },
         }),
@@ -469,7 +471,7 @@ test('the same projection round trips through JSON and SSE without reserving bus
       const client = createAgentClient({
         endpoint: '/stock',
         replySchema: z.unknown(),
-        fetch: async () => {
+        async fetch() {
           const response = turn.toResponse({ serialize: () => data });
           return stream
             ? new Response('event: reply\ndata: ' + (await response.text()) + '\n\n', {

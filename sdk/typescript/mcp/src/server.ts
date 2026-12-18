@@ -310,10 +310,10 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
                     })
                     .catch(() => {});
                 },
-          onActionStart: () => {
+          onActionStart() {
             dispatched = true;
           },
-          onInvalidArguments: fields => {
+          onInvalidArguments(fields) {
             invalid = fields;
           },
         });

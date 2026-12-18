@@ -15,10 +15,10 @@ export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Pr
     pending.push(event);
     wake?.();
   });
-  const finish = () => {
+  function finish() {
     finished = true;
     wake?.();
-  };
+  }
   result.then(turn => {
     // Preflight errors have a result ID but never enter the run lifecycle.
     if (!end && turn && typeof turn === 'object' && 'runId' in turn && typeof turn.runId === 'string') {

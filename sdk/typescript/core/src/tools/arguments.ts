@@ -1,4 +1,4 @@
-import { record } from '../json.js';
+import { canonicalJson, record } from '../utils/json.js';
 import type { ToolCall } from './call.js';
 
 // Propagate a lossy parse through the same clarification path as undeclared keys.
@@ -7,7 +7,9 @@ export const lostTargets = new WeakSet<ToolCall>();
 // Only a dispatch-local copy can carry parsed arguments between validation,
 // review and execution. Direct execute() callers must still pass validation.
 type Anchor = Required<import('./calendar.js').CalendarOptions>;
-export const callCalendar = (call: ToolCall) => prepared.get(call)?.calendar;
+export function callCalendar(call: ToolCall) {
+  return prepared.get(call)?.calendar;
+}
 const prepared = new WeakMap<ToolCall, { parser?: object; value?: unknown; agentInput?: unknown; calendar?: Anchor }>();
 
 export function dispatchCall(
@@ -60,16 +62,4 @@ export function parsedArguments<T>(call: ToolCall, parser: object) {
 // Provider call IDs and JSON object key order are not corrections.
 export function signature(call: ToolCall) {
   return canonicalJson([call.name, call.args]);
-}
-
-export function canonicalJson(input: unknown) {
-  return JSON.stringify(input, (_, value) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.keys(value)
-            .sort()
-            .map(key => [key, value[key]]),
-        )
-      : value,
-  );
 }

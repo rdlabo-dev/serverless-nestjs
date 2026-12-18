@@ -19,7 +19,7 @@ import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
 import { approvalKey } from './confirmation.js';
 import { previewRead, ToolKind } from './define.js';
 import { inspectAction } from './preview.js';
-import type { ToolContext } from './terminal.js';
+import type { ToolContext } from './declaration.js';
 
 export { needsOwner, requiresOwner } from './contract.js';
 
@@ -159,7 +159,7 @@ export function ownedCatalog<C extends object>(
       ...(scopes !== undefined && { scopes: scopes.length ? requirements(scopes) : Object.freeze([]) }),
     });
     type Input = StandardSchemaV1.InferOutput<ToolInput>;
-    const check = async (input: Input, request: ToolContext<CatalogRequest<C>>) => {
+    async function check(input: Input, request: ToolContext<CatalogRequest<C>>) {
       if (!evaluate(request.context.services, typeof request.context.approve === 'function')(rule).allowed)
         throw new Error('Operation not permitted');
       const decision = await options.authorize(
@@ -169,14 +169,15 @@ export function ownedCatalog<C extends object>(
       );
       if (decision !== undefined) throw new TypeError('authorize must throw on denial and return nothing on success');
       request.abortSignal?.throwIfAborted();
-    };
+    }
     if (kind === 'read') {
       const lookup = definition.execute;
-      const execute = (input: Input, request: ToolContext<CatalogRequest<C>>) =>
-        scope(request.context.services, async () => {
+      function execute(input: Input, request: ToolContext<CatalogRequest<C>>) {
+        return scope(request.context.services, async () => {
           await check(input, request);
           return (await lookup(input, { ...request, context: request.context.services })) ?? null;
         });
+      }
       const read = tool({
         kind: ToolKind.Read,
         title,
@@ -299,7 +300,7 @@ export function ownedCatalog<C extends object>(
             ([name, operation]) => [name, Object.freeze({ ...operation, [requiresOwner]: true as const })] as const,
           ),
         ),
-        { [requiresOwner]: (_context: CatalogRequest<C>) => {} },
+        { [requiresOwner](_context: CatalogRequest<C>) {} },
       ),
     ),
     rules: Object.freeze(rules),

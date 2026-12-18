@@ -76,11 +76,13 @@ it('keeps ineligible tiers out of pricing and retries', async () => {
 });
 
 it('does not coerce untrusted classifier scores to authorize the routine tier', async () => {
-  const classify = async () => ({
-    choice: 'routine' as const,
-    confidence: '1' as unknown as number,
-    tokens: 1,
-  });
+  async function classify() {
+    return {
+      choice: 'routine' as const,
+      confidence: '1' as unknown as number,
+      tokens: 1,
+    };
+  }
   expect((await routeModel({ models, classify }, 'stock', context)).tier).toBe('reasoning');
 });
 

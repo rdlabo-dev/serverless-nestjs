@@ -152,13 +152,14 @@ async function journey(row, live) {
   const tools = business(row, controller);
   const connection = live ?? { [channel === 'workers' ? 'model' : 'provider']: offline(id, channel) };
   // Render only the authorized fields from the current booking view.
-  const directory = () =>
-    Object.entries(row.bookings)
+  function directory() {
+    return Object.entries(row.bookings)
       .map(([booking, record]) => {
         const [, month, day] = record.date.split('-');
         return `予約${booking}は${Number(month)}月${Number(day)}日${record.guests}名`;
       })
       .join('、');
+  }
   // Only project typed facts from this app's own ledger. Never interpolate
   // user notes, tool results or arbitrary receipt fields into instructions.
   function view() {
@@ -166,8 +167,8 @@ async function journey(row, live) {
     const entry = confirmedOperation(row.bookings, row.committed);
     return entry ? current + JSON.stringify({ completedOperations: [entry] }) : current;
   }
-  const build = () =>
-    createAgent({
+  function build() {
+    return createAgent({
       model: connection.model ?? aiSdk(connection.provider),
       tools,
       storage: { conversations },
@@ -182,12 +183,13 @@ async function journey(row, live) {
         if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
       },
     });
+  }
   let thread = build().startThread({ principal });
   const reconnect = () => build().resumeThread(thread.id, { principal });
-  const state = () => {
+  function state() {
     assert.equal(conversations.rows.size, 1);
     return conversations.rows.values().next().value;
-  };
+  }
   function record(message, result) {
     const { text, finishReason, errorCode, interrupt, usage } = result;
     if (interrupt) {
@@ -263,11 +265,12 @@ async function journey(row, live) {
   assert.deepEqual(row.dispatched, ['preview_update', 'preview_update', 'update']);
   assert.equal(row.confirmations, 1);
   if (resumeThread) thread = reconnect();
-  const resume = async (handle, approved = true, signal) =>
-    record(
+  async function resume(handle, approved = true, signal) {
+    return record(
       approved ? 'approve' : 'decline',
       await handle.resume({ interruptId: interrupt.interruptId, approved }, { signal }),
     );
+  }
   const completed = result => assert.equal(result.text, 'Action completed.');
   if (id === 'withdraw') {
     const wait = await ask(messages.withdraw);

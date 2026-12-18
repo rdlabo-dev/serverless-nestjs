@@ -116,13 +116,13 @@ export function createSession(id, provider) {
     hasStock = false;
   const current = () => turn;
   const model = aiSdk(observe(provider ?? scripted(demo, current), current));
-  const onEvent = event => {
+  function onEvent(event) {
     if (
       event.type.endsWith('.completed') ||
       ['run.started', 'route.selected', 'tool.rejected', 'interrupt.created'].includes(event.type)
     )
       turn.trace.events.push(event);
-  };
+  }
   const options = { model, tools: demo.tools, onEvent, limits };
   const thread = demo.auth
     ? createAgent({ ...options, auth: demo.auth }).startThread({ principal: 'alice' })
@@ -159,4 +159,6 @@ export function createSession(id, provider) {
   };
 }
 
-export const run = (id, question) => createSession(id).ask(question);
+export function run(id, question) {
+  return createSession(id).ask(question);
+}

@@ -1,4 +1,4 @@
-import { encode, record } from '../../sdk/typescript/core/dist/json.js';
+import { encode, record } from '../../sdk/typescript/core/dist/utils/json.js';
 import { readParameters } from './worker-schema.mjs';
 import { workerAction } from './worker-action.mjs';
 import { resumable } from '../../sdk/typescript/core/dist/tools/confirmation.js';
@@ -13,7 +13,7 @@ import { needsOwner } from '../../sdk/typescript/core/dist/tools/collection.js';
 import { agentPermissions } from '../../sdk/typescript/core/dist/tools/access.js';
 import { toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { checkReads, isRead } from '../../sdk/typescript/core/dist/tools/reads.js';
-import { observe } from '../../sdk/typescript/core/dist/observe.js';
+import { observe } from '../../sdk/typescript/core/dist/utils/observe.js';
 import { invalidCallIds } from '../../sdk/typescript/core/dist/loop/turn.js';
 
 // Keep the Rust diagnostic available alongside the public turn event.
@@ -161,18 +161,20 @@ export async function direct({
   const id = budget && crypto.randomUUID();
   let grant, pendingCharge;
   const update = data => budget.update(account => JSON.parse(turn.budget(JSON.stringify({ account, id, ...data }))));
-  const step = (value, metadata) => {
+  function step(value, metadata) {
     const steer = request?.steerable && !metadata?.failure ? steering?.peek() : undefined;
     const input = JSON.stringify({ value, ...metadata, steer });
     pendingCharge = undefined;
     const next = JSON.parse(turn.step(input));
     for (const event of next.events ?? []) observe(onEvent, Object.freeze(event));
     return next;
-  };
-  const receipt = ({ tokens, cost, inputTokens, outputTokens, cachedInputTokens, usageStatus } = {}) => ({
-    tokens: usageStatus === 'unknown' ? undefined : tokens,
-    charge: { cost, inputTokens, outputTokens, cachedInputTokens },
-  });
+  }
+  function receipt({ tokens, cost, inputTokens, outputTokens, cachedInputTokens, usageStatus } = {}) {
+    return {
+      tokens: usageStatus === 'unknown' ? undefined : tokens,
+      charge: { cost, inputTokens, outputTokens, cachedInputTokens },
+    };
+  }
   const evidence = [];
   let messages,
     pending,
@@ -229,11 +231,12 @@ export async function direct({
         const input = [...messages, { role: 'user', content: question }];
         const message = data => ({ role: 'user', content: JSON.stringify(data) });
         if (evidence.length) {
-          const visible = plan =>
-            Object.entries(plan).map(([index, replacement]) => {
+          function visible(plan) {
+            return Object.entries(plan).map(([index, replacement]) => {
               const row = evidence[index];
               return replacement === null ? row : { ...row, result: replacement };
             });
+          }
           messages.push(message({ evidence: visible(g.view.review) }));
           input.push(message({ evidence: visible(g.view.generation) }));
         }

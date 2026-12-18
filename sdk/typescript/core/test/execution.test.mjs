@@ -58,15 +58,18 @@ for (const kind of ['direct', 'sdk'])
   });
 const scope = ['tenant', 'user'];
 const inputSchema = z.object({ sku: z.string() });
-const register = (provider, tools, conversations, options = {}) =>
-  createAgent({
+function register(provider, tools, conversations, options = {}) {
+  return createAgent({
     provider,
     tools,
     storage: { conversations },
     execution: { interrupts: !!tools.reserve, version: '1', checkpoints: true },
     ...options,
   });
-const checkpoint = store => Array.from(store.rows.values())[0].execution;
+}
+function checkpoint(store) {
+  return Array.from(store.rows.values())[0].execution;
+}
 function rejectFinal(store) {
   const save = store.save;
   store.save = async (key, state) => {
@@ -122,7 +125,7 @@ for (const kind of ['direct', 'sdk'])
         kind: ToolKind.Read,
         description: 'Read',
         inputSchema,
-        execute: () => {
+        execute() {
           calls++;
           return { sku: 'red', count: 12, unit: 'bottles' };
         },
@@ -256,7 +259,7 @@ for (const uncertain of [true, false])
         description: 'Reserve',
         inputSchema,
         approval: 'not_required',
-        execute: (_, ctx) => {
+        execute(_, ctx) {
           calls++;
           assert.ok(ctx.idempotencyKey);
           if (uncertain) throw Error('lost reply');
@@ -365,7 +368,7 @@ for (const approved of [true, false])
         inputSchema,
         approval: 'required',
         preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
-        execute: () => {
+        execute() {
           writes++;
           return { privateId: 'hidden-id' };
         },
@@ -461,7 +464,7 @@ for (const kind of ['sdk', 'direct'])
           unit: z.string(),
           rows: z.array(z.string()),
         }),
-        execute: () => {
+        execute() {
           calls++;
           return {
             sku: 'red',
@@ -585,7 +588,7 @@ for (const stage of ['generate', 'review'])
     };
     let steered;
     const agent = register(actionSdk(log), tools, store, {
-      onEvent: event => {
+      onEvent(event) {
         if (event.type === 'stage.started' && event.stage === stage && steered === undefined)
           steered = execution.steer('Only analyze, do not reserve');
       },
@@ -613,7 +616,7 @@ test('direct steering during an active read becomes a user instruction on the ne
       kind: ToolKind.Read,
       description: 'Stock',
       inputSchema,
-      execute: () => {
+      execute() {
         accepted = execution.steer('Only French wines');
         return { unit: 'bottles' };
       },
@@ -636,7 +639,7 @@ test('an execution can cancel independently and rejects steering after write dis
     description: 'Reserve',
     inputSchema,
     approval: 'not_required',
-    execute: () => {
+    execute() {
       accepted = execution.steer('late');
     },
   });
@@ -658,7 +661,7 @@ for (const kind of ['direct', 'sdk'])
         kind: ToolKind.Read,
         description: 'Stock',
         inputSchema,
-        execute: () => {
+        execute() {
           assert.equal(execution.steer('Do not reserve'), true);
           return { sku: 'red', count: 12, unit: 'bottles' };
         },
@@ -722,7 +725,7 @@ for (const kind of ['sdk', 'direct']) {
           description: 'Reserve',
           inputSchema,
           approval: 'not_required',
-          execute: () => {
+          execute() {
             started.push('write');
             return { status: 'completed' };
           },
@@ -834,7 +837,7 @@ for (const kind of ['sdk', 'direct'])
       kind: ToolKind.Read,
       inputSchema,
       description: 'Stock',
-      execute: (_, ctx) => {
+      execute(_, ctx) {
         run.cancel();
         aborted = ctx.abortSignal?.aborted;
         return { unit: 'bottles' };
@@ -900,7 +903,7 @@ test('temporary model input never becomes portable tool context or replaces the 
     kind: ToolKind.Read,
     inputSchema,
     description: 'Stock',
-    execute: async ({ sku }, request) => {
+    async execute({ sku }, request) {
       seen = request;
       return { sku, count: 12 };
     },
@@ -929,7 +932,7 @@ for (const kind of ['direct', 'sdk'])
       storage: {
         conversations: {
           load: async () => JSON.stringify({ schemaVersion: 1, state }),
-          save: async (_, saved) => {
+          async save(_, saved) {
             state = saved;
           },
         },
@@ -1068,11 +1071,11 @@ test('failed usage and retry success are each counted once', async () => {
 
 for (const target of ['generation', 'decision', 'workers'])
   test('meters failures from ' + target, async () => {
-    const fail = async () => {
+    async function fail() {
       throw Object.assign(Error('offline'), {
         usage: target === 'generation' ? { input_tokens: 130 } : { input_tokens: 500, output_tokens: 10, cost: 0.02 },
       });
-    };
+    }
     const sdk = actionSdk([]);
     if (target === 'generation') sdk.models.routine.doGenerate = fail;
     else sdk.jev = fail;
@@ -1144,7 +1147,7 @@ test('checkpoints alone never authorize or persist a confirmation', async () => 
     () =>
       createAgent({
         ...options,
-        budget: { maxTurnTokens: 100, reserve: async () => {} },
+        budget: { maxTurnTokens: 100, async reserve() {} },
         execution: {
           version: '1',
           get checkpoints() {
@@ -1186,7 +1189,7 @@ test('closed streams and rejected observers do not lose charges after final stor
     },
     store,
     {
-      onEvent: async () => {
+      async onEvent() {
         throw Error('offline');
       },
     },
@@ -1245,7 +1248,7 @@ test('threads expose only configured execution methods and reject incompatible o
     let loads = 0;
     const conversations = {
       ...lockedStore(),
-      load: async () => {
+      async load() {
         loads++;
       },
     };

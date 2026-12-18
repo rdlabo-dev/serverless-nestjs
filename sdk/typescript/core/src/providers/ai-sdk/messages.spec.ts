@@ -350,7 +350,7 @@ it('runs an AI SDK model through the public assistant and feeds back validated o
   const { tool } = await import('../../tools/registry.js');
   const usage: number[] = [];
   const model = new MockLanguageModelV3({
-    doGenerate: async ({ prompt }) => {
+    async doGenerate({ prompt }) {
       const next = prompt.some(message => message.role === 'tool');
       return {
         content: next

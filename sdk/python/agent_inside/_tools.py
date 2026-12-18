@@ -11,12 +11,9 @@ from typing import Literal, NotRequired, Required, Union, get_args, get_origin, 
 from ._turn import Turn
 from ._turn import accepts_arguments as _accepts
 from ._turn import visible_tools as _visible_tools
+from ._utils import _invoke, _wire
 
 _TYPES = {str: "string", int: "integer", bool: "boolean"}
-
-
-def _wire(value):
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
 def _object(fields, required):
@@ -157,11 +154,6 @@ def _portable(value, *, output=False):
     if output and type(value) is float:
         return math.isfinite(value)
     return value is None or type(value) in _TYPES
-
-
-async def _invoke(fn, /, *args, **kwargs):
-    result = fn(*args, **kwargs)
-    return await result if inspect.isawaitable(result) else result
 
 
 async def _cancel_record(journal, record):

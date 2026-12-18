@@ -26,17 +26,15 @@ import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
 import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
-import type { JevDecision } from '../routing/jev.js';
+import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../providers/contract.js';
 import { routeForTurn } from '../routing/route-model.js';
-import type { Tier, RoutingPolicy } from '../routing/route-model.js';
+import type { RoutingPolicy } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
 import type { TurnTool } from '../loop/turn.js';
 import type { ReservedBudget, TokenGrant } from '../usage/budget.js';
-import type { Rates, TurnUsage } from '../usage/accounting.js';
+import type { Rates, TurnUsage } from '../usage/contract.js';
 
 import { structuredInference } from '../loop/structured-inference.js';
-import type { Declaration, StructuredTransport, StructuredQuery } from '../loop/structured-inference.js';
-export type { StructuredTransport, StructuredQuery } from '../loop/structured-inference.js';
 import { constraintQuestion, turnQuestions } from '../routing/questions.js';
 export interface StructuredStep {
   readonly abortSignal?: AbortSignal;
@@ -278,22 +276,22 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
         invocation?.maxOutputTokens,
         observation.maxParallelReads,
       );
-      const unavailable = () => {
+      function unavailable() {
         observation.failure = 'unavailable';
         return options.unavailable();
-      };
+      }
       async function run() {
-        const exhausted = () => {
+        function exhausted() {
           if (signal?.aborted) observation.failure = 'cancelled';
           else if (ledger.total().budgetStopped) observation.failure = 'budget_exceeded';
           else if (progress.stopped === 'unavailable') return unavailable();
           else observation.failure = 'exhausted';
           return options.exhausted(ledger.total().budgetStopped ? 'budget' : undefined);
-        };
-        const aborted = () => {
+        }
+        function aborted() {
           observation.failure = 'cancelled';
           return options.aborted ? options.aborted() : exhausted();
-        };
+        }
         if (signal?.aborted) return aborted();
         if (!ledger.canStart()) return exhausted();
         await options.progress?.();
@@ -390,7 +388,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           onRejected: observation?.rejected,
           calendar: observation.calendar,
           maxParallelReads: observation.maxParallelReads,
-          query: step => {
+          query(step) {
             const control = observation.control;
             if (control?.begin()) {
               progress.redirect();
@@ -414,9 +412,9 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
                 }),
             );
           },
-          usage: () => {}, // generation and nested drafts share the same ledger
+          usage() {}, // generation and nested drafts share the same ledger
           review: selection.review,
-          context: () => {
+          context() {
             const { compose } = draft;
             return {
               ...options.context,
@@ -427,7 +425,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           },
           unavailable: () =>
             draft.started || progress.stopped || ledger.total().budgetStopped ? exhausted() : unavailable(),
-          exhausted: () => {
+          exhausted() {
             observation.maxStepsReached = generation.remaining === 0;
             return exhausted();
           },

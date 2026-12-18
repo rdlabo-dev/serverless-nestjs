@@ -188,12 +188,13 @@ it('keeps provider methods bound to the connection for both provider forms', asy
 it('supports HTTP and run with a direct transport', async () => {
   const { config, settle, execute } = plan();
   const assistant = createStructuredAgent(config);
-  const request = () =>
-    new Request('https://example.test', {
+  function request() {
+    return new Request('https://example.test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: 'stock?' }),
     });
+  }
   const first = await assistant.run('stock?');
   expect(first.usage.totalTokens).toBe(9);
   expect(first.reply).toEqual({ message: '7' });
@@ -273,7 +274,7 @@ it('keeps explicit tool lists closed and rejects invented reply fields', async (
     tools: [],
     provider: {
       jev,
-      transport: async query => {
+      async transport(query) {
         seen.push(query.tools.map(t => t.name));
         return { status: 'calls', tokens: 1, calls: [{ name: ReplyTool.Answer, args: { message: 'ok' } }] };
       },
@@ -437,11 +438,12 @@ it('offers only visible controls and validates field ids before dispatch', async
   const { tools } = screenTools([field], { maxValueLength: 2 });
   expect(tools.some(t => t.name === ScreenTool.Choose)).toBe(false);
   const fill = tools.find(t => t.name === ScreenTool.Fill)!;
-  const tryFill = (...ids: number[]) =>
-    fill.validate({
+  function tryFill(...ids: number[]) {
+    return fill.validate({
       name: fill.name,
       args: { message: 'edit', fields: ids.map(id => ({ id, value: 'ab' })) },
     });
+  }
   expect(await tryFill(3)).toBe(true);
   expect(await tryFill(4)).toBe(false);
   expect(await tryFill(3, 3)).toBe(false);
@@ -488,7 +490,7 @@ it('keeps the complete oversized turn until every summary fragment passes review
   };
   const memory = {
     load: async () => state,
-    save: async (next: typeof state) => {
+    async save(next: typeof state) {
       state = next;
     },
   };

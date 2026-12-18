@@ -102,9 +102,9 @@ test('exporter failures cannot alter a real run or expose its message', async ()
 });
 
 test('rejected sink promises never escape the observer', async () => {
-  const fail = async () => {
+  async function fail() {
     throw Error('unreachable');
-  };
+  }
   const observe = openTelemetry({
     tracer: { startSpan: () => ({ setAttribute: fail, end: fail }) },
     meter: { createCounter: () => ({ add: fail }), createHistogram: () => ({ record: fail }) },

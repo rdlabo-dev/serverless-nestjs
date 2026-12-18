@@ -268,8 +268,8 @@ writeFileSync(
 // changes need a separately reviewed reference revision and digest.
 // Only the repair wording changed. Reverse these exact edits for the
 // frozen digest. Compare the actual candidate prompts across bindings below.
-const originalRepairText = text =>
-  text
+function originalRepairText(text) {
+  return text
     .replace(
       'A different record or source is needed and an available authorized read can provide the missing evidence.',
       'The wrong record or evidence source was chosen, or a factual claim requires an authorized lookup.',
@@ -286,6 +286,7 @@ const originalRepairText = text =>
       'Explain briefly what cannot be done or verified. Missing evidence does not establish zero or absence. Do not claim success.',
       'The request cannot be fulfilled. Explain the limitation without claiming success.',
     );
+}
 checkReference(
   reference.map(({ scenario, expected }) => ({
     scenario,

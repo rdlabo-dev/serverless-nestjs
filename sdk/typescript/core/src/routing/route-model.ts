@@ -1,8 +1,7 @@
 import { runtime } from '../loop/runtime.js';
 import type { Runtime } from '../loop/abi.js';
-import type { Rates } from '../usage/accounting.js';
+import type { Rates } from '../usage/contract.js';
 import type { Tier } from '../providers/contract.js';
-export type { Tier } from '../providers/contract.js';
 
 /** How each generation picks its model: a tier catalog plus optional classification. */
 export interface RoutingPolicy<Model, Metadata = unknown> {
@@ -46,7 +45,9 @@ function modelId(model: unknown) {
 
 // WebAssembly coerces strings and null to numbers. Preserve invalid inputs
 // as missing data so both Rust entry points see the same facts.
-const number = (value: unknown) => (typeof value === 'number' ? value : NaN);
+function number(value: unknown) {
+  return typeof value === 'number' ? value : NaN;
+}
 
 /** Pick a model from the tier catalog using classification and configured prices. */
 export async function routeModel<Model, Metadata>(

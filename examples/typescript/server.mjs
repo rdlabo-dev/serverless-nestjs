@@ -68,19 +68,19 @@ export async function handleInventory(agent, request, user, session) {
     budget: user.budget,
     limits: user.limits,
   });
-  const work = async () => {
+  async function work() {
     const { threadId } = session;
     const response = await dispatch(agent, request, { ...options, threadId });
     if (response.status === 404 && session.threadId === threadId) delete session.threadId;
     if (response.ok) session.threadId = response.headers.get('X-Thread-Id');
     return response;
-  };
+  }
   const previous = queues.get(session);
   const pending = previous ? previous.then(work, work) : work();
   queues.set(session, pending);
-  const release = () => {
+  function release() {
     if (queues.get(session) === pending) queues.delete(session);
-  };
+  }
   pending.then(release, release);
   return pending;
 }

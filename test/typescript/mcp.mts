@@ -16,7 +16,9 @@ export const tools = createToolCatalog({
     }),
   },
 });
-const authorize = async () => ({ context: {}, permissions: ['inventory.read'] as const, accessVersion: '1' });
+async function authorize() {
+  return { context: {}, permissions: ['inventory.read'] as const, accessVersion: '1' };
+}
 const auth = createAuth({ permissions, authorize, resource: 'https://example.com/mcp', storage });
 const options = { name: 'inventory', version: '1', tools, auth } satisfies AuthenticatedMcpServerOptions<typeof tools>;
 export const mcp = createMcpServer(options);

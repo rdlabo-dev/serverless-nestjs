@@ -44,3 +44,5 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(bindings)'] }
 correctness = "deny"
 suspicious = "deny"
 perf = "deny"
+redundant_closure = "deny"
+redundant_closure_for_method_calls = "deny"

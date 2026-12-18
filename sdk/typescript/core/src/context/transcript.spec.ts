@@ -2,7 +2,9 @@ import { expect, it } from 'vitest';
 import { transcriptFormat, dialogueRows, hasCheckpointBoundary, openTranscript, resumeMemory } from './index.js';
 import { memorySchemas } from './schema.js';
 
-const project = (q: { id: string }, a: { id: string }) => q.id + '/' + a.id;
+function project(q: { id: string }, a: { id: string }) {
+  return q.id + '/' + a.id;
+}
 const rows = Array.from({ length: 10 }, (_, i) => [
   { speaker: 'user' as const, id: 'q' + i },
   { speaker: 'assistant' as const, id: 'a' + i, replyTo: 'q' + i },

@@ -239,10 +239,12 @@ test('a rejected batch can be corrected without reviewing or executing any part 
   const read = (name, day) => ({ type: 'function_call', name, arguments: JSON.stringify({ day }) });
   const active = read('active', 0),
     cancelled = read('cancelled', 0);
-  const pair = id => [
-    { ...active, call_id: 'x' },
-    { ...cancelled, call_id: id },
-  ];
+  function pair(id) {
+    return [
+      { ...active, call_id: 'x' },
+      { ...cancelled, call_id: id },
+    ];
+  }
   let attempt;
   const rows = await compare(
     {
@@ -487,10 +489,11 @@ for (const engine of ['core', 'rust'])
         instructions: 'Compare.',
         limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 2 },
       };
-      const run = () =>
-        engine === 'core'
+      function run() {
+        return engine === 'core'
           ? createAgent({ model: provider, ...options }).run('Total?')
           : direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
+      }
       if (mode === 'async' || mode === 'cross-realm') {
         if (engine === 'core') assert.equal((await run()).finishReason, 'error');
         else await assert.rejects(run, /parallel reads/i);
@@ -1157,8 +1160,8 @@ test('direct Workers binds a reservation to its preview, claim and business rece
       return { claimed, valid: true, authorized: true, revision: claimed.previewResult.revision };
     },
   };
-  const run = (saved, overrides) =>
-    direct({
+  function run(saved, overrides) {
+    return direct({
       provider,
       tools: { reserve },
       question: 'Update booking',
@@ -1166,6 +1169,7 @@ test('direct Workers binds a reservation to its preview, claim and business rece
       signal: new AbortController().signal,
       journal: { ...journal, saved, ...overrides },
     });
+  }
   const first = await run(null);
   assert.equal(first.errorCode, 'confirmation_required');
   approved = first.pending;

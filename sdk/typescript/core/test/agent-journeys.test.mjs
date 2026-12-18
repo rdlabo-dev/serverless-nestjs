@@ -6,12 +6,13 @@ import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { ReplyTool } from '@agent-inside/core/structured';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
-const post = (input, accept = 'application/json') =>
-  new Request('https://example.test/chat', {
+function post(input, accept = 'application/json') {
+  return new Request('https://example.test/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept },
     body: JSON.stringify(input),
   });
+}
 const models = { routine: 'a', reasoning: 'b', advanced: 'c' };
 
 test('one authorized stock read per turn, including streamed and resumed turns', async () => {

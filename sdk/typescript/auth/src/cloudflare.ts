@@ -69,34 +69,39 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   const required = provider.requiredScopes ?? [];
   if (configure && required.includes('tokens.issue'))
     throw new TypeError('Personal tokens cannot require tokens.issue');
-  const policy = (env: Env) => ({
-    permissions,
-    restrictions,
-    authorize: (p: Principal) => authorize(p, env),
-  });
-  const tokens = (env: Env) =>
-    configure &&
-    personalTokens(
-      {
-        storage: configure(env),
-        async activeScopes({ grantId, principal, clientId }) {
-          const api = getOAuthApi(config, env);
-          let cursor: string | undefined;
-          do {
-            const page = await api.listUserGrants(principal.userId, { cursor, limit: 100 });
-            const parent = page.items.find(
-              item =>
-                item.userId === principal.userId && item.clientId === clientId && item.metadata?.grantId === grantId,
-            );
-            if (parent) return parent.expiresAt && parent.expiresAt * 1000 <= Date.now() ? null : parent.scope;
-            cursor = page.cursor;
-          } while (cursor);
-          return null;
+  function policy(env: Env) {
+    return {
+      permissions,
+      restrictions,
+      authorize: (p: Principal) => authorize(p, env),
+    };
+  }
+  function tokens(env: Env) {
+    return (
+      configure &&
+      personalTokens(
+        {
+          storage: configure(env),
+          async activeScopes({ grantId, principal, clientId }) {
+            const api = getOAuthApi(config, env);
+            let cursor: string | undefined;
+            do {
+              const page = await api.listUserGrants(principal.userId, { cursor, limit: 100 });
+              const parent = page.items.find(
+                item =>
+                  item.userId === principal.userId && item.clientId === clientId && item.metadata?.grantId === grantId,
+              );
+              if (parent) return parent.expiresAt && parent.expiresAt * 1000 <= Date.now() ? null : parent.scope;
+              cursor = page.cursor;
+            } while (cursor);
+            return null;
+          },
         },
-      },
-      resource.href,
-      policy(env),
+        resource.href,
+        policy(env),
+      )
     );
+  }
   const config: OAuthProviderOptions<Env> = {
     ...provider,
     resourceMetadata: { ...provider.resourceMetadata, resource: resource.href },

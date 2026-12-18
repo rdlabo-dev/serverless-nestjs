@@ -7,7 +7,9 @@ export const ids = { routine: 'routine', reasoning: 'reasoning', advanced: 'adva
 export const rates = Object.fromEntries(
   Object.keys(ids).map((tier, i) => [tier, { input: 2 ** i, output: 2 ** (i + 1) }]),
 );
-const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+function choice(choice) {
+  return { type: 'choice', choice, confidence: 1 };
+}
 
 export function script(task, calls, maxParallelReads = 1) {
   const names = task.expected.ask ? [] : Object.keys(task.expected);

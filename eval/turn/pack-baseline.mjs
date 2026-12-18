@@ -10,15 +10,20 @@ import { checkPackage } from '../../scripts/packages.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const limits = { packedIncreaseBytes: 300 * 1024, wasmBytes: 600 * 1024 };
-const run = (cwd, command, args) =>
-  execFileSync(command, args, {
+function run(cwd, command, args) {
+  return execFileSync(command, args, {
     cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
     maxBuffer: 16 * 1024 * 1024,
   }).trim();
-const read = path => JSON.parse(readFileSync(path, 'utf8'));
-const write = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
+}
+function read(path) {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+function write(path, data) {
+  return writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
+}
 function digest(path) {
   const data = readFileSync(path);
   return { bytes: data.length, sha256: sha256(data) };

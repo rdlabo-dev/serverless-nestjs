@@ -21,7 +21,9 @@ const permissions = definePermissions({
   Change: 'booking.change',
   Issue: 'tokens.issue',
 });
-const total = guests => 3500 + 4000 * guests;
+function total(guests) {
+  return 3500 + 4000 * guests;
+}
 const update = tool({
   kind: ToolKind.Action,
   description: 'Change the party size of the selected booking',
@@ -53,7 +55,9 @@ const db = new DatabaseSync(database);
 // Each row is both a version of this booking and its receipt.
 db.exec(`CREATE TABLE booking (version INTEGER PRIMARY KEY, guests INTEGER, receipt TEXT UNIQUE);
          INSERT INTO booking VALUES (1, 2, NULL)`);
-const current = () => db.prepare('SELECT version, guests FROM booking ORDER BY version DESC LIMIT 1').get();
+function current() {
+  return db.prepare('SELECT version, guests FROM booking ORDER BY version DESC LIMIT 1').get();
+}
 function change(guests, expectedVersion, key) {
   const result = db
     .prepare(

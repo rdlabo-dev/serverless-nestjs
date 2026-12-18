@@ -145,10 +145,10 @@ export async function run(id, channel, live) {
       return result;
     },
   });
-  const capture = turn => {
+  function capture(turn) {
     replies.push({ text: turn.text, errorCode: turn.errorCode, interrupt: !!turn.interrupt });
     return turn.interrupt;
-  };
+  }
   try {
     const workers = channel === 'workers';
     let step = 0;

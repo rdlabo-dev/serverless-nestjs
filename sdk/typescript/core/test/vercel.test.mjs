@@ -141,7 +141,7 @@ test('a refused review cannot authorize an action even with a valid classificati
     description: 'Reserve',
     inputSchema: z.object({}),
     approval: 'not_required',
-    preview: () => {
+    preview() {
       approved++;
       return { revision: '1', summary: 'Reserve', changes: {} };
     },

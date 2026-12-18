@@ -1,8 +1,8 @@
-import { record } from '../json.js';
-import { rejectBatch } from './contract.js';
+import { record } from '../utils/json.js';
+import { rejectBatch } from './inference.js';
 import { providerFailure, failureUsage } from './failure.js';
 import { reportedCost } from '../usage/cost.js';
-import type { StructuredTransport } from '../agent/structured.js';
+import type { StructuredTransport } from './contract.js';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { z } from 'zod';
 

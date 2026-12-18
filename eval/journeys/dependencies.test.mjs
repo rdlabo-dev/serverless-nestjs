@@ -87,8 +87,8 @@ for (const workers of [true, false])
         },
         workers,
       );
-      const read = (description, input, output, value, enabled = true) =>
-        tool({
+      function read(description, input, output, value, enabled = true) {
+        return tool({
           enabled,
           kind: 'read',
           description,
@@ -96,6 +96,7 @@ for (const workers of [true, false])
           outputSchema: z.array(z.strictObject(output)),
           execute: () => [value],
         });
+      }
       const tools = {
         privateDirectory: read('Restricted', { groupId: z.string() }, { secret: z.string() }, {}, false),
         groups: read('Groups', {}, { groupId: z.string() }, { groupId: 'G' }),
@@ -130,14 +131,15 @@ for (const direct of [true, false])
       },
       direct,
     );
-    const read = (input, output) =>
-      tool({
+    function read(input, output) {
+      return tool({
         kind: 'read',
         description: 'Read a record',
         inputSchema: z.strictObject(input),
         outputSchema: z.array(z.strictObject(output)),
         execute: () => assert.fail('unexpected read'),
       });
+    }
     const reads = {
       detail: read({ bottleId: z.string() }, { price: z.number() }),
       bottles: read({ storeId: z.string() }, { bottleId: z.string() }),
@@ -269,13 +271,14 @@ for (const direct of [true, false])
       direct,
     );
     const field = z.string();
-    const read = input =>
-      tool({
+    function read(input) {
+      return tool({
         kind: 'read',
         description: 'Search',
         inputSchema: z.strictObject(input),
         execute: () => assert.fail('unexpected read'),
       });
+    }
     const tools = {
       stores: tool({
         kind: 'read',

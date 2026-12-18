@@ -4,64 +4,21 @@ import asyncio
 import json
 import uuid
 from copy import deepcopy
-from dataclasses import dataclass, field
 
+from ._contracts import Metered as Metered
+from ._contracts import ProviderFailure as ProviderFailure
+from ._contracts import Result as Result
+from ._contracts import Usage as Usage
 from ._thread import Thread
 from ._thread import approval_id as _approval_id
 from ._thread import budget_scope as _budget_scope
 from ._tools import Operations as _Operations
-from ._tools import _cancel_record, _invoke, _matches, _portable, _schema, _wire
+from ._tools import _cancel_record, _matches, _portable, _schema
 from ._tools import action as action
 from ._tools import authorized_tools as authorized_tools
 from ._tools import read as read
 from ._turn import Turn
-
-
-@dataclass(frozen=True)
-class Usage:
-    input_tokens: int | None
-    output_tokens: int | None
-    total_tokens: int | None
-    cost: float | None
-    calls: tuple = field(default=(), compare=False)
-
-
-@dataclass(frozen=True)
-class Result:
-    text: str | None
-    finish_reason: str
-    usage: Usage
-    run_id: str = field(default_factory=lambda: str(uuid.uuid4()), compare=False)
-    error_code: str | None = None
-    retry_after_ms: int | None = None
-    output: object = None
-    proposal: dict | None = None
-    approval_id: str | None = None
-    trace: tuple = field(default=(), compare=False, repr=False)
-
-    @property
-    def status(self) -> str:
-        if self.finish_reason in ("confirmation_required", "proposal"):
-            return "interrupted"
-        if self.finish_reason in ("completed", "max_steps", "budget_exceeded", "cancelled"):
-            return self.finish_reason
-        return "error"
-
-
-@dataclass(frozen=True)
-class Metered:
-    value: object
-    tokens: int | None
-    charge: dict | None = None
-
-
-@dataclass(frozen=True)
-class ProviderFailure:
-    reason: str | None = None
-    retry_after_ms: int | None = None
-    replay_safe: bool = False
-    status: int | None = None
-    code: str | None = None
+from ._utils import _invoke, _wire
 
 
 def _unpack(result):

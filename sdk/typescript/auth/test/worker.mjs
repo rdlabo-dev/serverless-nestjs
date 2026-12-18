@@ -80,7 +80,7 @@ export default createWorkersOAuthProvider({
     delete: id => env.OAUTH_KV.delete('pat:' + id),
     list: async () => [],
   }),
-  authorize: async ({ userId, tenantId, scopeId }, env) => {
+  async authorize({ userId, tenantId, scopeId }, env) {
     if (scopeId !== 'paris') return null;
     if (await env.OAUTH_KV.get('test-policy-failure')) throw new Error('internal details');
     return {

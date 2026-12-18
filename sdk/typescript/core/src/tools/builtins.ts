@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { tool } from './registry.js';
 import { ToolKind } from './define.js';
-import type { ToolContext } from './terminal.js';
+import type { ToolContext } from './declaration.js';
 import { readTurn } from '../context/schema.js';
 
 const selectionName = z.string().nullable();

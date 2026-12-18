@@ -1,8 +1,7 @@
+import { jsonBytes } from './outputs.js';
+
 import { fitMemory, memoryReserveBytes } from './compaction.js';
 import type { Memory } from './compaction.js';
-
-const encoder = new TextEncoder();
-const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
 
 // Only arrays that can also represent an empty or shortened prefix are safe.
 export type TrimmableKey<T> = {
@@ -32,7 +31,7 @@ export function packWithMemory<T extends object>(
   // Reserve only what must survive even when no raw turns fit. A fully
   // visible queue has no wire cost and must never displace host data.
   const minimum = memory && fitMemory(memory, visible, 0);
-  let remaining = maxBytes - bytes(minimum ? { ...body, memory: minimum } : body);
+  let remaining = maxBytes - jsonBytes(minimum ? { ...body, memory: minimum } : body);
   if (trimTail !== undefined) {
     if (['messages', 'observations', 'memory'].includes(String(trimTail)))
       throw new TypeError('Cannot trim dialogue fields');
@@ -40,15 +39,15 @@ export function packWithMemory<T extends object>(
     if (!Array.isArray(original)) throw new TypeError('Expected an array to trim');
     const tail = original.slice();
     while (remaining < 0 && tail.length) {
-      remaining += bytes([tail.pop()]) - 2 + (tail.length ? 1 : 0);
+      remaining += jsonBytes([tail.pop()]) - 2 + (tail.length ? 1 : 0);
     }
     Object.assign(request, { [trimTail]: tail });
   }
   if (remaining < 0) throw new RangeError('Required request fields exceed the byte budget');
   if (memory) {
-    const fitted = fitMemory(memory, visible, maxBytes - bytes(request) - memoryReserveBytes(memory));
+    const fitted = fitMemory(memory, visible, maxBytes - jsonBytes(request) - memoryReserveBytes(memory));
     if (fitted) request.memory = fitted;
   }
-  if (bytes(request) > maxBytes) throw new RangeError('Required request fields exceed the byte budget');
+  if (jsonBytes(request) > maxBytes) throw new RangeError('Required request fields exceed the byte budget');
   return request;
 }

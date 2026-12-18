@@ -9,7 +9,9 @@ import { reservedResponseTokens, ReplyTool } from '@agent-inside/core/structured
 import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
-const choice = (choice, confidence = 1) => ({ type: 'choice', choice, confidence });
+function choice(choice, confidence = 1) {
+  return { type: 'choice', choice, confidence };
+}
 function provider(constraint) {
   return {
     async jev({ questions }) {
@@ -91,13 +93,14 @@ test('shared storage restores threads and review counts separately from server-o
     },
     usage,
   };
-  const make = () =>
-    createStructuredAgent({
+  function make() {
+    return createStructuredAgent({
       storage,
       provider: provider(),
       models,
       budget: { scope: 'a', limitTokens: 500 },
     });
+  }
   const thread = make().startThread();
   const first = await thread.run('secret');
   assert.deepEqual(
@@ -172,10 +175,12 @@ test('isolated context retains recent dialogue but cannot inherit a wider summar
   assert.equal(conversationContext({ source, history, context: {} }).hasPriorContext, true);
 });
 
-const envelope = (data, meta = {}) => ({
-  data,
-  meta: { threadId: null, usage: { totalTokens: 1 }, ...meta },
-});
+function envelope(data, meta = {}) {
+  return {
+    data,
+    meta: { threadId: null, usage: { totalTokens: 1 }, ...meta },
+  };
+}
 
 test('SSE progress treats a stage starting with a brace as text and preserves the final reply', async () => {
   const stages = [];
@@ -220,7 +225,7 @@ test('the fetch client handles UTF-8 fragments, progress, budget and server JSON
   const client = createAgentClient({
     replySchema: z.object({ message: z.string() }),
     endpoint: 'https://example.test',
-    fetch: async (_, init) => {
+    async fetch(_, init) {
       assert.equal(JSON.parse(init.body).message, 'hello');
       assert.match(init.headers.get('accept'), /event-stream/);
       return new Response(
@@ -479,12 +484,12 @@ test('structured clients validate controls before application schemas over JSON 
   const data = { text: interrupt.summary };
   const replySchema = z.any().transform(() => assert.fail('Control reached business validation'));
   for (const stream of [true, false]) {
-    const decode = payload => {
+    function decode(payload) {
       const decoder = createReplyDecoder({ replySchema });
       if (!stream) return decoder.finish(JSON.stringify(payload));
       decoder.feed('event: reply\ndata: ' + JSON.stringify(payload) + '\n\n');
       return decoder.finish();
-    };
+    }
     const result = await decode({ data, meta });
     assert.equal(result.finishReason, 'interrupted');
     assert.deepEqual(result.interrupt, interrupt);

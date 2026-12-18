@@ -33,12 +33,14 @@ async function journey(redCount, expected) {
   });
 
   // Script only the model. Each step depends on what actually reached its prompt.
-  const call = (toolName, input) => ({
-    type: 'tool-call',
-    toolCallId: crypto.randomUUID(),
-    toolName,
-    input: JSON.stringify(input),
-  });
+  function call(toolName, input) {
+    return {
+      type: 'tool-call',
+      toolCallId: crypto.randomUUID(),
+      toolName,
+      input: JSON.stringify(input),
+    };
+  }
   let proposed;
   const provider = offlineProvider('other', prompt => {
     const instruction = prompt.findLast(row => row.role === 'user').content[0].text;

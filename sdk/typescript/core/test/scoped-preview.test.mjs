@@ -17,7 +17,7 @@ function scoped({ approval = 'not_required', preview, execute, approve, abortSig
     { update: { tool: update, permissions: ['write'] } },
     {
       visible,
-      authorize: async () => {},
+      async authorize() {},
     },
   );
   const [operation] = bindTools(catalog.tools);

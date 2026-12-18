@@ -13,18 +13,6 @@ export function descriptionOf(tool: object) {
   ];
 }
 
-// These policies must be bound by a builder before a handler can be dispatched.
-export type BoundOptions = {
-  needsApproval?: never;
-  permissions?: never;
-  kind?: never;
-  paginate?: never;
-  approve?: never;
-  approval?: never;
-  preview?: never;
-  constraints?: never;
-};
-
 export function checkNoPermissions(options: object) {
   if ('permissions' in options) throw new TypeError('Declare permissions with createToolCatalog()');
 }

@@ -2,10 +2,10 @@ import prompts from '../loop/prompts.js';
 import { checkBoundTool } from '../tools/contract.js';
 import { lookupQuestion } from '../routing/questions.js';
 import { jsonBytes } from '../context/outputs.js';
-import type { ChoiceQuestion } from '../routing/jev.js';
+import type { ChoiceQuestion, StructuredQuery } from '../providers/contract.js';
 import { ReplyTool, replyKind, languageInstructions } from '../tools/replies.js';
 import type { TurnTool } from '../loop/turn.js';
-import type { StructuredQuery, StructuredStep } from './structured.js';
+import type { StructuredStep } from './structured.js';
 
 export type DialogueMessage = { role: 'user' | 'assistant'; content: string };
 export interface AnswerStep extends StructuredStep {
@@ -63,8 +63,12 @@ export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply
   maxAnswerLength?: number;
 }
 
-const system = (content: string) => ({ role: 'system' as const, content });
-const data = (value: object) => ({ role: 'user' as const, content: JSON.stringify(value) });
+function system(content: string) {
+  return { role: 'system' as const, content };
+}
+function data(value: object) {
+  return { role: 'user' as const, content: JSON.stringify(value) };
+}
 
 export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) {
   const dialogue = plan.dialogue?.length ? plan.dialogue : [{ role: 'user' as const, content: question }];

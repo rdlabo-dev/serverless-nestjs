@@ -29,10 +29,10 @@ for (const channel of ['sdk', 'workers']) {
       if (id === 'withdraw') assert.equal(row.turns[3].errorCode, 'thread_conflict');
     });
 
-  const connect = next => {
+  function connect(next) {
     const provider = replay({ next }, channel === 'workers');
     return { model: channel === 'workers' ? provider : aiSdk(provider) };
-  };
+  }
   test(channel + ' never drops a conflicting target before quoting the selected booking', async () => {
     const reads = [];
     let generation = 0;
@@ -138,11 +138,11 @@ for (const channel of ['sdk', 'workers']) {
       const writes = [];
       let generation = 0;
       const shape = z.object({ change: z.object({ guests: z.int() }) });
-      const input = () => {
+      function input() {
         const schema = z.toJSONSchema(shape);
         schema.properties.change.patternProperties = { '^x-': { type: 'string' } };
         return schema;
-      };
+      }
       const update = tool({
         kind: 'action',
         approval: 'not_required',

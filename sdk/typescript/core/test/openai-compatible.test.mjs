@@ -248,7 +248,7 @@ test('a generate-only provider still classifies when the answer model can change
   const model = defineProvider({
     models: { routine: 'small', reasoning: 'large', advanced: 'large' },
     capabilities: { small: caps, large: caps },
-    generate: async ({ model, required, input }) => {
+    async generate({ model, required, input }) {
       sent.push(model);
       if (required !== 'decide')
         return {
@@ -288,7 +288,7 @@ test('an independent reviewer preserves the generation preset output limit capab
       assert.equal(questions.review, undefined);
       return { tokens: 1, answers: { difficulty: { type: 'choice', choice: 'routine', confidence: 1 } } };
     },
-    transport: async query => {
+    async transport(query) {
       limits.push(query.maxOutputTokens);
       return { status: 'calls', tokens: 10, calls: [{ name: 'answer_question', args: { message: 'ok' } }] };
     },

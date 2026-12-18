@@ -1,13 +1,15 @@
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
 import { inputShape } from '../schema.js';
-import { validateInput } from '../validate.js';
+import { validateInput } from '../utils/validate.js';
 import { bindSchema } from './calendar-schema.js';
 import type { CalendarOptions } from './calendar.js';
 
 type Fields = object & { readonly [Symbol.iterator]?: never };
 export type ToolInput = StandardSchemaV1<Fields, Fields> & StandardJSONSchemaV1;
 type Empty = Record<string, never>;
-const emptyShape = () => ({ type: 'object', properties: {}, additionalProperties: false });
+function emptyShape() {
+  return { type: 'object', properties: {}, additionalProperties: false };
+}
 export const emptyInput: StandardSchemaV1<Empty, Empty> & StandardJSONSchemaV1 = {
   '~standard': {
     version: 1,

@@ -1,9 +1,10 @@
 import { reconcilers, resolveWrite } from './confirmation.js';
-import { observe } from '../observe.js';
+import { observe } from '../utils/observe.js';
 import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import { dispatchCall } from './arguments.js';
 import { toolOutcomes } from './outcomes.js';
-import { actionStart, consumeApproval, modelOutput, type ToolContext } from './terminal.js';
+import { actionStart, consumeApproval, modelOutput } from './terminal.js';
+import type { ToolContext } from './declaration.js';
 import { available, descriptionOf } from './contract.js';
 import { ToolKind } from './define.js';
 import { availabilityOf, declaredPermissions, permits, required, type PermissionSource } from './access.js';
@@ -70,7 +71,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
         const context = {
           context: options.context,
           [consumeApproval]: options.consumeApproval,
-          [actionStart]: (key?: string) => {
+          [actionStart](key?: string) {
             dispatchedKey = key;
             observe(() => options.onActionStart?.());
           },

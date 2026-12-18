@@ -38,10 +38,10 @@ async function run(channel, id) {
     decisions = 0,
     output,
     prompts = 0;
-  const change = () => {
+  function change() {
     if (id === 'rise') state.price = 20500;
     if (id === 'revoke') state.allowed = false;
-  };
+  }
   if (channel === 'chat') {
     const provider = offlineProvider(name, prompt => {
       generations++;
@@ -90,7 +90,7 @@ async function run(channel, id) {
     let approval;
     await client.connect(
       new StreamableHTTPClientTransport(new URL('https://shop.example/mcp'), {
-        fetch: (url, init) => {
+        fetch(url, init) {
           const request = new Request(url, init);
           assert.equal(request.headers.get('mcp-protocol-version'), '2026-07-28');
           return server.handle(request, {
@@ -106,13 +106,13 @@ async function run(channel, id) {
         },
       }),
     );
-    const call = async () => {
+    async function call() {
       calls++;
       const result = await client.callTool({ name, arguments: args });
       assert.doesNotMatch(JSON.stringify(result), /internal-|business-key/);
       if (result.structuredContent?.status === 'confirmation_required') prompts++;
       return result.structuredContent;
-    };
+    }
     if (!question && id !== 'stock') {
       const approve = () => ({ tool: name, input: { ...args }, preview: quote(args) });
       approval = approve();

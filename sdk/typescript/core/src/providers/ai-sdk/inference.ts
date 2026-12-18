@@ -1,4 +1,4 @@
-import { modelUsage } from '../contract.js';
+import { modelUsage } from '../inference.js';
 import { unsupported } from './media.js';
 import { generateText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import { aiSdkUsage, fromAiSdkResult } from './messages.js';
@@ -19,12 +19,14 @@ export function sdkInference(options: {
   signal?: AbortSignal;
 }) {
   const { ledger, generation, live, limits, signal } = options;
-  const failed = (stage: 'generate' | 'compact', model: string) => (error: unknown) => {
-    const status = signal?.aborted ? 'cancelled' : 'failed';
-    const result = requestFailed(error, usage => ledger.add({ stage, model, ...usage }, status));
-    ledger.add({ stage, model, failure: result.reason, ...modelUsage(result) }, status);
-    return result;
-  };
+  function failed(stage: 'generate' | 'compact', model: string) {
+    return (error: unknown) => {
+      const status = signal?.aborted ? 'cancelled' : 'failed';
+      const result = requestFailed(error, usage => ledger.add({ stage, model, ...usage }, status));
+      ledger.add({ stage, model, failure: result.reason, ...modelUsage(result) }, status);
+      return result;
+    };
+  }
   function record(
     stage: 'generate' | 'compact',
     model: LanguageModel,

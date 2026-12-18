@@ -13,7 +13,9 @@ const stock = {
   instructions: 'Look up stock?',
   criteria: { yes: 'read', no: 'other' },
 } as const;
-const choice = (choice: string) => ({ type: 'choice', choice, confidence: 1 });
+function choice(choice: string) {
+  return { type: 'choice', choice, confidence: 1 };
+}
 const jev: JevDecision = async ({ questions }) => ({
   tokens: 1,
   answers: questions.difficulty
@@ -30,11 +32,13 @@ const common = {
   exhausted: () => 'exhausted',
   unavailable: () => 'offline',
 };
-const call = (name: string, args: unknown = {}) => ({
-  status: 'calls' as const,
-  tokens: 2,
-  calls: [{ name, args }],
-});
+function call(name: string, args: unknown = {}) {
+  return {
+    status: 'calls' as const,
+    tokens: 2,
+    calls: [{ name, args }],
+  };
+}
 
 it('selects instructions, data and tools together and repairs only the rejected draft', async () => {
   const events: string[] = [];
@@ -51,7 +55,7 @@ it('selects instructions, data and tools together and repairs only the rejected 
   const assistant = structuredRuntime<string>({
     ...common,
     transport,
-    jev: async input => {
+    async jev(input) {
       const state = input.state.proposal as { answer?: string } | undefined;
       return state?.answer === '8' ? { tokens: 1, answers: { review: choice('retry') } } : jev(input);
     },
@@ -64,12 +68,12 @@ it('selects instructions, data and tools together and repairs only the rejected 
         data: { sku: 'a' },
       },
     ],
-    onProgress: async stage => {
+    async onProgress(stage) {
       events.push(stage);
     },
     budget: {
       maxOutputTokens: 64,
-      reserve: async tokens => {
+      async reserve(tokens) {
         expect(tokens).toBeGreaterThan(64);
         events.push('reserve');
         return { settle };
@@ -161,7 +165,7 @@ it.each(['abort', 'throw'])('settles one hold on %s', async mode => {
   const assistant = structuredRuntime<string>({
     ...common,
     budget: { maxOutputTokens: 10, reserve: async () => ({ settle }) },
-    transport: async () => {
+    async transport() {
       if (mode === 'throw') throw new Error('offline');
       controller.abort();
       return call('clarify');
@@ -754,7 +758,7 @@ it.each([true, false])('reports answer progress only for the active renderer (%s
     ...common,
     tools: [{ ...fallback, presentation: !presentation }],
     routes: [{ when: { stock: 'yes' }, tools: [{ ...fallback, presentation }] }],
-    onProgress: async stage => {
+    async onProgress(stage) {
       stages.push(stage);
     },
     transport,

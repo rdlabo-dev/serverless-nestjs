@@ -41,7 +41,7 @@ test('delegate a public question with isolated history, private context and one 
       maxTurnTokens: 200,
       async reserve() {
         return {
-          settle: usage => {
+          settle(usage) {
             settled.push(usage);
           },
         };

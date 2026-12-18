@@ -47,11 +47,12 @@ test('nested dates preserve strictness and refinements. Literal fields stay lite
       execute: args => args,
     }),
   });
-  const query = args =>
-    read.execute(
+  function query(args) {
+    return read.execute(
       { birthday: '1990-01-01', dates: ['tomorrow'], ...args },
       { context: {}, calendar: { today: '2026-12-01' } },
     );
+  }
   assert.deepEqual((await query({})).dates, ['2026-12-02']);
   for (const args of [{ extra: 1 }, { dates: ['today'] }, { birthday: 'today' }])
     assert.equal(await query(args), undefined);
@@ -89,7 +90,7 @@ test('an approved date cannot drift across midnight', async t => {
     inputSchema,
     approval: 'required',
     preview: ({ date }) => ({ summary: date, revision: 'v1', changes: {} }),
-    execute: ({ date }) => {
+    execute({ date }) {
       seen.push(date);
       return { ok: true };
     },

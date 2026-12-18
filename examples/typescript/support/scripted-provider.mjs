@@ -5,12 +5,14 @@ import { MockLanguageModelV3 } from 'ai/test';
 
 export function scriptedProvider() {
   let decisions = 0;
-  const call = (toolName, sku) => ({
-    type: 'tool-call',
-    toolCallId: crypto.randomUUID(),
-    toolName,
-    input: JSON.stringify({ sku }),
-  });
+  function call(toolName, sku) {
+    return {
+      type: 'tool-call',
+      toolCallId: crypto.randomUUID(),
+      toolName,
+      input: JSON.stringify({ sku }),
+    };
+  }
   const text = value => ({ type: 'text', text: value });
   const steps = [
     call('stock', 'blue'), // Intentional error. Review should prevent this lookup.
@@ -25,8 +27,8 @@ export function scriptedProvider() {
   const choice = value => ({ type: 'choice', choice: value, confidence: 1 });
   const prompts = [];
   const proposed = [];
-  const model = modelId =>
-    new MockLanguageModelV3({
+  function model(modelId) {
+    return new MockLanguageModelV3({
       modelId,
       async doGenerate({ prompt }) {
         prompts.push(prompt);
@@ -41,6 +43,7 @@ export function scriptedProvider() {
         };
       },
     });
+  }
   const provider = {
     models: { routine: model('routine'), reasoning: model('reasoning'), advanced: model('advanced') },
     async jev({ questions }) {

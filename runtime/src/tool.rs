@@ -91,10 +91,12 @@ impl TryFrom<Definition> for Tool {
             }
             _ => {}
         }
-        let closed = |schema: Value| match Schema::parse(&schema) {
-            Some(object @ Schema::Object(_)) => Ok(object),
-            _ => Err("expected closed parameters"),
-        };
+        fn closed(schema: Value) -> Result<Schema, &'static str> {
+            match Schema::parse(&schema) {
+                Some(object @ Schema::Object(_)) => Ok(object),
+                _ => Err("expected closed parameters"),
+            }
+        }
         let parameters = match (def.fields, def.parameters) {
             // Retain the compact catalog used by the original scalar replays.
             (Some(fields), None) => {

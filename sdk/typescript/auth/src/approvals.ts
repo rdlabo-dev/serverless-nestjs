@@ -68,11 +68,11 @@ function approvalInput(value: unknown, ancestors = new Set<object>()): unknown {
   )
     throw new TypeError('Expected plain JSON input');
   ancestors.add(value);
-  const read = (key: string) => {
+  function read(key: string) {
     const field = Object.getOwnPropertyDescriptor(value, key);
     if (!field || !('value' in field)) throw new TypeError('Expected plain JSON input');
     return approvalInput(field.value, ancestors);
-  };
+  }
   const snapshot = array ? keys.map(read) : Object.fromEntries(keys.sort().map(key => [key, read(key)]));
   ancestors.delete(value);
   return snapshot;

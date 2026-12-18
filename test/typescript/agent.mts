@@ -275,7 +275,7 @@ export function forwarded(options: import('@agent-inside/core').AgentOptions) {
 }
 
 import { monthlyBudget } from '@agent-inside/core';
-const staleSettings = { model: provider, onUsage: () => {} };
+const staleSettings = { model: provider, onUsage() {} };
 // @ts-expect-error Subscribe to run.completed for ledger totals.
 createAgent(staleSettings);
 const misplacedMonthlyCap = { monthlyTokens: 1000, maxTurnTokens: 100, maxTokens: 0 };
@@ -285,10 +285,12 @@ monthlyBudget(misplacedMonthlyCap);
 const entries = {} as const;
 export const catalog = createToolCatalog<typeof entries, { id: string }>(entries, {
   visible: () => true,
-  authorize: async () => {},
+  async authorize() {},
 });
 export const access = catalog.access({ id: 'test' });
-export const optionsFor = (id: string) => ({ ...catalog.access({ id }), scope: [id] as const });
+export function optionsFor(id: string) {
+  return { ...catalog.access({ id }), scope: [id] as const };
+}
 export const operations = catalog.tools;
 
 import type { AgentOf, AgentInput } from '@agent-inside/core';
@@ -397,7 +399,7 @@ const valibotStock = tool({
   kind: ToolKind.Read,
   description: 'stock',
   inputSchema: converted,
-  execute: input => {
+  execute(input) {
     // @ts-expect-error Only the transformed value reaches the handler.
     void input.count;
     return input.remaining.toFixed();

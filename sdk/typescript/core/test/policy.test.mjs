@@ -82,8 +82,8 @@ test('a daily tool allowance is shared across agents and isolated by scope', asy
       return { count: 12 };
     },
   });
-  const run = scope =>
-    createAgent({
+  function run(scope) {
+    return createAgent({
       model: aiSdk(localProvider),
       tools: { stock },
       budget: createBudget({
@@ -92,6 +92,7 @@ test('a daily tool allowance is shared across agents and isolated by scope', asy
         limits: [{ metric: 'tool.dispatch', tool: 'stock', limit: 1, reserve: 1, period: 'day' }],
       }),
     }).run('red');
+  }
   assert.equal((await run('one')).finishReason, 'completed');
   assert.equal((await run('one')).finishReason, 'budget_exceeded');
   assert.equal((await run('two')).finishReason, 'completed');
@@ -143,21 +144,22 @@ for (const limit of [1, 2]) {
       description: 'Reserve',
       approval: 'required',
       preview: () => ({ summary: 'Reserve', revision: 'one', changes: {} }),
-      execute: () => {
+      execute() {
         writes++;
         return { ok: true };
       },
     });
     const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit, reserve: 1 }] });
     const storage = { conversations: lockedStore() };
-    const agent = budget =>
-      createAgent({
+    function agent(budget) {
+      return createAgent({
         model: aiSdk(actionSdk([])),
         tools: { reserve },
         budget,
         storage,
         execution: { version: 'v1', interrupts: true },
       });
+    }
     const scope = ['one'];
     assert.throws(
       () =>

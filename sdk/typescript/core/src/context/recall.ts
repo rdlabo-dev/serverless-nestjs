@@ -49,10 +49,11 @@ export function recallTurns<Row, Output>(rows: readonly Row[], question: string,
 
   const segmenter = new Intl.Segmenter(policy.locale, { granularity: 'word' });
   const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase(policy.locale ?? 'und');
-  const words = (text: string) =>
-    Array.from(segmenter.segment(text))
+  function words(text: string) {
+    return Array.from(segmenter.segment(text))
       .filter(({ isWordLike }) => isWordLike)
       .map(({ segment }) => segment);
+  }
   const terms = words(normalize(question)).map(word => ({ word, weight: Array.from(word).length }));
   const needsBoundaries = terms.some(({ weight }) => weight === 1);
   let best = 0;

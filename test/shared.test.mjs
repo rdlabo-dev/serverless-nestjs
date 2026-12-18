@@ -316,12 +316,14 @@ test('screen and MCP share the same read and honor permission removal on the nex
     'offline',
   );
   let allowed = true;
-  const access = () => ({
-    context: { inventory },
-    permissions: allowed ? [Permission.Read, Permission.Issue] : [Permission.Issue],
-    accessVersion: allowed ? '1' : '2',
-    credentialVersion: 'member',
-  });
+  function access() {
+    return {
+      context: { inventory },
+      permissions: allowed ? [Permission.Read, Permission.Issue] : [Permission.Issue],
+      accessVersion: allowed ? '1' : '2',
+      credentialVersion: 'member',
+    };
+  }
   const screen = inventoryScreen(provider, access);
   const response = await screen.handle(
     new Request('https://example.test/screen', {

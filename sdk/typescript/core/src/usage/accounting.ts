@@ -3,8 +3,8 @@ import { amount, price } from './decimal.js';
 import { Observation } from '../conversation/observation.js';
 import type { TraceEntry } from '../conversation/events.js';
 import { usageSummary, reportedCost, tokenCount } from './cost.js';
-import type { Tier } from '../routing/route-model.js';
-import type { Sample } from './sample.js';
+import type { Tier } from '../providers/contract.js';
+import type { Sample, Rates, TurnUsage } from './contract.js';
 
 export function tokenTotal(
   calls: readonly { inputTokens?: number | null; outputTokens?: number | null }[],
@@ -18,22 +18,6 @@ export function tokenTotal(
   }
   return total;
 }
-
-export interface TurnUsage {
-  /** Whole-turn reported tokens, including classification, review and rejected attempts. */
-  totalTokens: number;
-  /** Whole-turn cost; `null` when any charge is unpriced rather than a misleading partial total. */
-  cost: number | null;
-  /** Every metered operation in order. */
-  calls: readonly Sample[];
-  entries?: readonly import('./records.js').UsageRecord[];
-  /** The turn stopped on its token budget. */
-  budgetStopped?: true;
-}
-
-// Optional host-supplied success per attempt affects selection only. Settlement
-// always uses the original prices and actual tokens.
-export type Rates = Record<string, { input: number; cachedInput?: number; output: number; successRate?: number }>;
 
 export class InvalidGrant extends RangeError {}
 export class InvalidUsage extends RangeError {}

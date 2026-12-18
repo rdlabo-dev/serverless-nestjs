@@ -1,4 +1,4 @@
-import { encode } from './tools/confirmation.js';
+import { encode } from './utils/json.js';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
 
 // The model describes inputs. Validation may transform them before the application sees them.

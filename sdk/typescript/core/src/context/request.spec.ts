@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import { packWithMemory } from './index.js';
 
-const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+function size(value: unknown) {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
 
 it('trims only the selected tail at the exact serialized UTF-8 boundary without mutating input', () => {
   const body = { messages: ['User'], options: ['🍷', 'a"b'] };

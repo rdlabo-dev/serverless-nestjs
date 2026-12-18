@@ -4,11 +4,12 @@ import { createAgentClient } from '@agent-inside/core/client';
 import { readAgentRequest } from '@agent-inside/core';
 
 const endpoint = 'https://example.com/agent';
-const ok = () =>
-  Response.json({
+function ok() {
+  return Response.json({
     data: { text: 'Done', finishReason: 'completed' },
     meta: { threadId: null, usage: { totalTokens: 3 } },
   });
+}
 
 test('text keeps the JSON body and context, including literal attachment placeholders', async () => {
   const client = createAgentClient({

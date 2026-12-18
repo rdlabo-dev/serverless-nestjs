@@ -29,7 +29,7 @@ test('Node: AI SDK tool feedback, usage and restored state without Workers bindi
   const prompts = [];
   const usage = [];
   const model = new MockLanguageModelV3({
-    doGenerate: async ({ prompt }) => {
+    async doGenerate({ prompt }) {
       prompts.push(prompt);
       const lookup = prompts.length === 1;
       return {
@@ -77,7 +77,7 @@ test('public ask API checks actions and replies, then returns a metered conversa
     },
   });
   const model = new MockLanguageModelV3({
-    doGenerate: async ({ prompt }) => {
+    async doGenerate({ prompt }) {
       const read = prompt.at(-1).role !== 'tool';
       return {
         content: read

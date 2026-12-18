@@ -4,8 +4,8 @@ import { reportedCost, tokenCount } from '../../usage/cost.js';
 import { jsonSchema, tool } from 'ai';
 import type { JSONValue, LanguageModel, ModelMessage, generateText } from 'ai';
 import { invalidCallIds } from '../../loop/turn.js';
-import type { Inference, Item } from '../../loop/turn.js';
-import type { ModelUsage } from '../contract.js';
+import type { Inference, ModelUsage } from '../contract.js';
+import type { Item } from '../../loop/turn.js';
 
 export type GenerationUsage = ModelUsage & { model: string };
 
@@ -105,7 +105,7 @@ export async function fromAiSdkResult(result: {
   // `error` is unknown — a circular or unserializable value must still
   // describe to a string rather than throw the conversion (and the turn's
   // recorded calls and usage) away.
-  const describeError = (error: unknown): string => {
+  function describeError(error: unknown): string {
     if (typeof error === 'string') {
       return error;
     }
@@ -125,7 +125,7 @@ export async function fromAiSdkResult(result: {
         return 'provider_executed';
       }
     }
-  };
+  }
   // Only remote results need ID matching here. The turn checks all IDs before local dispatch.
   const invalid =
     !truncated && toolCalls?.some(call => call.providerExecuted)

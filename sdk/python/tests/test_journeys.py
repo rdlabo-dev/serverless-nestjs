@@ -424,8 +424,11 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             journal.saved = record
             return {"claimed": record, "authorized": True, "valid": True, "revision": "v1"}
 
+        def reconcile(call):
+            return {"status": "completed", "text": "saved:private"}
+
         journal.claim = claim
-        journal.reconcile = lambda call: {"status": "completed", "text": "saved:private"}
+        journal.reconcile = reconcile
 
         @action(preview=quote, to_model_output=lambda receipt: receipt.split(":")[0])
         def change(guests: int, *, expected_version, context):

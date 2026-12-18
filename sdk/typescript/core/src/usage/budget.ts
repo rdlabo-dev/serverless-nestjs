@@ -3,13 +3,12 @@ import { settledUSD, usageSummary } from './cost.js';
 import { policy } from '../wasm.js';
 import { amount, within } from './decimal.js';
 import type { TokenBudget } from '../transport/wire.js';
-export type { TokenBudget, TokenReport } from '../transport/wire.js';
 import { checkLimitPlacement } from './invocation.js';
 import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { agentError } from '../transport/errors.js';
 import { defaultMaxOutputTokens } from './limits.js';
 import { mergeOutcomes, turnOutcomes, type Outcomes } from '../routing/outcomes.js';
-import type { TurnUsage } from './accounting.js';
+import type { TurnUsage } from './contract.js';
 import { checkBudgetStore, memoryBudgetStore, type MonthlyAccount, type BudgetStore } from './budget-store.js';
 
 export function budgetExceeded() {

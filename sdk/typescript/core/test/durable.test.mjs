@@ -48,7 +48,7 @@ for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'sav
   test('observe durable interrupt ' + resolution, async () => {
     const events = [];
     const { thread, store } = setup({
-      onEvent: e => {
+      onEvent(e) {
         if (e.type.startsWith('interrupt.')) {
           events.push(e);
           throw Error('audit offline');
@@ -127,11 +127,11 @@ for (const [approval, checkpoints] of [
         approval,
         recentCount: 0,
         checkpoints,
-        execute: (_, ctx) => {
+        execute(_, ctx) {
           keys.push(ctx.idempotencyKey);
           throw Error('lost');
         },
-        reconcile: ({ idempotencyKey }) => {
+        reconcile({ idempotencyKey }) {
           lookups.push(idempotencyKey);
           return status;
         },
@@ -141,10 +141,10 @@ for (const [approval, checkpoints] of [
       if (approval) await thread.resume(decision);
       const saved = [...store.rows.values()][0];
       if (checkpoints) saved.execution.expiresAt = 0;
-      const retry = () => {
+      function retry() {
         const t = agent.resumeThread(thread.id, { scope });
         return approval ? t.resume(decision) : t.recover(saved.execution.runId);
-      };
+      }
       const count = log.length;
       assert.equal((await retry()).errorCode, 'thread_conflict');
       // Native callback results must not gain authority through JS key coercion.
@@ -205,7 +205,7 @@ test('abandoning progress and a failing observer cannot discard a completed tool
   const { thread, store } = setup({
     checkpoints: true,
     approval: false,
-    onEvent: e => {
+    onEvent(e) {
       if (e.type === 'tool.completed') throw Error('observer offline');
     },
     execute: () => ++writes,
@@ -255,19 +255,21 @@ for (const route of ['sdk', 'workers'])
     const seen = [],
       models = [];
     const choice = choice => ({ type: 'choice', choice, confidence: 1 });
-    const decide = ({ questions }) => ({
-      answers: questions.difficulty
-        ? { difficulty: choice('routine') }
-        : {
-            review: choice('accept'),
-            ...Object.fromEntries(
-              Object.keys(questions)
-                .filter(k => k.startsWith('retain_'))
-                .map(k => [k, choice('keep')]),
-            ),
-          },
-      tokens: 1,
-    });
+    function decide({ questions }) {
+      return {
+        answers: questions.difficulty
+          ? { difficulty: choice('routine') }
+          : {
+              review: choice('accept'),
+              ...Object.fromEntries(
+                Object.keys(questions)
+                  .filter(k => k.startsWith('retain_'))
+                  .map(k => [k, choice('keep')]),
+              ),
+            },
+        tokens: 1,
+      };
+    }
     const sdk = actionSdk([]);
     sdk.jev = async input => decide(input);
     sdk.models.routine.doGenerate = async ({ prompt }) => {
@@ -309,7 +311,7 @@ for (const route of ['sdk', 'workers'])
         provider: route === 'sdk' ? sdk : workers,
         compaction: {
           turns: 1,
-          countTokens: (s, m) => {
+          countTokens(s, m) {
             models.push(m);
             return s.length;
           },
@@ -378,14 +380,15 @@ test('recover looks up the business receipt after a committed action loses its r
   });
   const store = lockedStore();
   const budget = { accountId: 'shop', limitTokens: 50000, store: memoryBudgetStore() };
-  const connect = startup =>
-    createAgent({
+  function connect(startup) {
+    return createAgent({
       provider: actionSdk([]),
       tools: { reserve },
       execution: { version: '1', checkpoints: true },
       storage: { conversations: store },
       budget: startup,
     });
+  }
   const first = await connect(budget).run('reserve', { scope });
   const thread = connect().resumeThread(first.threadId, { scope });
   for (const other of [

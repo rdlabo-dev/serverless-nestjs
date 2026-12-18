@@ -2,11 +2,13 @@ import { expect, it, vi } from 'vitest';
 import { createReplySession } from './index.js';
 
 const pair = { question: 'q', id: 'a' };
-const work = () => ({
-  acquire: vi.fn(async () => true),
-  answer: vi.fn(async () => true),
-  release: vi.fn(async () => {}),
-});
+function work() {
+  return {
+    acquire: vi.fn(async () => true),
+    answer: vi.fn(async () => true),
+    release: vi.fn(async () => {}),
+  };
+}
 
 it('claims before answering and excludes another request even while the claim is pending', async () => {
   const active = vi.fn();

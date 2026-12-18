@@ -32,7 +32,9 @@ const conversations = {
     wire = state;
   },
 };
-const build = () => createAgent({ model: aiSdk(provider), tools, storage: { conversations } });
+function build() {
+  return createAgent({ model: aiSdk(provider), tools, storage: { conversations } });
+}
 let thread = build().startThread({ scope: ['local'] });
 const rows = [];
 for (let turns = 1; turns <= 100; turns++) {

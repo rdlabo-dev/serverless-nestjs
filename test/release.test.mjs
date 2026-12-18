@@ -23,7 +23,9 @@ const local = new Map([
   [mac, 'third'],
   [win, 'fourth'],
 ]);
-const uploaded = (filename, sha256) => ({ filename, digests: { sha256 } });
+function uploaded(filename, sha256) {
+  return { filename, digests: { sha256 } };
+}
 
 test('resume only missing wheels after a partial upload', () => {
   assert.deepEqual(pendingWheels('0.2.0', local, []), [linux, linuxArm, mac, win]);

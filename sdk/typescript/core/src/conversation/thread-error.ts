@@ -1,4 +1,4 @@
-import type { Usage } from '../agent/turn.js';
+import type { Usage } from '../agent/result.js';
 export class StructuredThreadError extends Error {
   constructor(
     readonly response: Response,

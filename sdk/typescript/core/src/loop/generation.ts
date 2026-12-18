@@ -4,8 +4,8 @@ import { Restriction, type Runtime } from './abi.js';
 import policy from './policy.js';
 import type { liveHistory } from '../context/live-history.js';
 import type { usageLedger } from '../usage/accounting.js';
-import { discardedCalls } from '../providers/contract.js';
-import type { Inference } from './turn.js';
+import { discardedCalls } from '../providers/inference.js';
+import type { Inference } from '../providers/contract.js';
 
 // An explicit cap always includes retries and drafts. The structured
 // default leaves one additional generation for composing a terminal reply.
@@ -92,11 +92,11 @@ export function turnGeneration(options: {
 
 export function wait(ms: number, signal?: AbortSignal) {
   return new Promise<void>(resolve => {
-    const finish = () => {
+    function finish() {
       clearTimeout(timer);
       signal?.removeEventListener('abort', finish);
       resolve();
-    };
+    }
     const timer = setTimeout(finish, ms);
     signal?.addEventListener('abort', finish, { once: true });
     if (signal?.aborted) finish();

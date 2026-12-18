@@ -12,24 +12,24 @@ function fixture(budget) {
   const calls = [],
     writes = [],
     events = [];
-  const build = (
+  function build(
     approval = { summary: 'Reserve red?', revision: 'r1', changes: {} },
     version = 'v1',
     auth,
     local = false,
     immediate = false,
-  ) => {
+  ) {
     const reserve = tool({
       kind: ToolKind.Action,
       description: 'Reserve stock',
       inputSchema: z.object({ sku: z.string() }),
-      reconcile: ({ idempotencyKey, context }) => {
+      reconcile({ idempotencyKey, context }) {
         assert.equal(context, undefined);
         return writes.some(write => write.idempotencyKey === idempotencyKey) ? 'completed' : 'unknown';
       },
       approval: immediate || approval === true ? 'not_required' : 'required',
       ...(approval === true ? {} : { preview: () => approval }),
-      execute: ({ sku }, { context, idempotencyKey }) => {
+      execute({ sku }, { context, idempotencyKey }) {
         writes.push({ sku, idempotencyKey, context });
         return { sku, privateId: 'never-publish' };
       },
@@ -53,7 +53,7 @@ function fixture(budget) {
       execution: { interrupts: true, version },
       onEvent: e => events.push(e),
     });
-  };
+  }
   return { build, store, calls, writes, events };
 }
 const options = { scope: ['owner'] };

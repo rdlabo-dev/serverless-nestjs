@@ -22,11 +22,13 @@ const config = {
     },
   },
 };
-const authorize = async ({ tenantId }: import('@agent-inside/auth').Principal) => ({
-  context: { tenant: tenantId },
-  permissions: ['inventory.read'],
-  accessVersion: '1',
-});
+async function authorize({ tenantId }: import('@agent-inside/auth').Principal) {
+  return {
+    context: { tenant: tenantId },
+    permissions: ['inventory.read'],
+    accessVersion: '1',
+  };
+}
 createWorkersOAuthProvider({ ...config, authorize });
 createWorkersOAuthProvider({
   ...config,

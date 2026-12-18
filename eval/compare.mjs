@@ -28,14 +28,18 @@ const connection = live
 const ids =
   offline?.ids ??
   Object.fromEntries(tiers.map(t => [t, process.env['MODEL_' + t.toUpperCase()] || connection.models[t]]));
-const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+function choice(choice) {
+  return { type: 'choice', choice, confidence: 1 };
+}
 const modes = compareSdk
   ? ['sdk', 'agent-reviewed']
   : compareReview
     ? ['fixed', 'fixed-reviewed', 'auto', 'auto-reviewed']
     : ['routine', 'advanced', 'auto'];
 // Only the synthetic read-only fixtures use these zero-cost decisions.
-const local = answers => ({ answers, tokens: 0, inputTokens: 0, outputTokens: 0, cost: 0 });
+function local(answers) {
+  return { answers, tokens: 0, inputTokens: 0, outputTokens: 0, cost: 0 };
+}
 // Same read handlers, prompt, model, step limit and deadline as the fixed agent.
 async function runSdk(model, tools, prompt, abortSignal) {
   const { steps, text } = await generateText({

@@ -555,14 +555,14 @@ const readStock = tool({ ...base, kind: ToolKind.Read, execute: ({ sku }) => sku
 const entries = { stock: { tool: readStock, permissions: ['see'] } } as const;
 const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
   visible: () => true,
-  authorize: async () => {},
+  async authorize() {},
 });
 const delegatedEntries = { stock: { ...entries.stock, scopes: ['inventory.read'] } } as const;
 // @ts-expect-error A permission-only catalog cannot silently ignore delegated scopes.
 createToolCatalog(delegatedEntries);
 const delegatedCatalog = createToolCatalog<typeof delegatedEntries, { userId: number }>(delegatedEntries, {
   visible: () => true,
-  authorize: async () => {},
+  async authorize() {},
   grantedScopes: () => ['inventory.read'],
 });
 const inspected: readonly string[] | null = delegatedCatalog.inspect({ userId: 1 }, false)[0]!.missingScopes;
@@ -578,7 +578,7 @@ const privateEntries = {
   },
 } as const;
 // @ts-expect-error The host must supply the service required by the handler.
-createToolCatalog<typeof privateEntries, object>(privateEntries, { visible: () => true, authorize: async () => {} });
+createToolCatalog<typeof privateEntries, object>(privateEntries, { visible: () => true, async authorize() {} });
 (await catalog.read(readStock, { sku: 'red' }, { userId: 1 })) satisfies number | null;
 // @ts-expect-error A read keeps its original schema.
 await catalog.read(readStock, { sku: 3 }, { userId: 1 });
@@ -744,7 +744,7 @@ const conditionalRead =
     : portable(untransformed);
 const checkedCatalog = createToolCatalog(
   { stock: { tool: conditionalRead, permissions: ['read'] } },
-  { visible: () => true, authorize: async () => {} },
+  { visible: () => true, async authorize() {} },
 );
 (await checkedCatalog.read(conditionalRead, {}, {})) satisfies number | string | null;
 // @ts-expect-error A conditional transform may still yield a string.

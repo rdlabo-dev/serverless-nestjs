@@ -1,7 +1,7 @@
 import { amount, within } from './decimal.js';
 import { budgetExceeded } from './budget.js';
 import { settledUSD, usageSummary } from './cost.js';
-import type { TurnUsage } from './accounting.js';
+import type { TurnUsage } from './contract.js';
 import { defaultMaxOutputTokens } from './limits.js';
 
 export interface ApprovalBudget {
@@ -192,12 +192,12 @@ export function createBudget(options: {
       const counters = rules
         .filter(rule => rule.metric === 'tool.dispatch')
         .map(rule => ({ tool: rule.tool, remaining: rule.reserve }));
-      const admitTool = (name: string) => {
+      function admitTool(name: string) {
         const matches = counters.filter(c => !c.tool || c.tool === name);
         if (matches.some(c => !c.remaining)) return false;
         for (const counter of matches) counter.remaining--;
         return true;
-      };
+      }
       return { ...grant, admitTool };
     },
   };

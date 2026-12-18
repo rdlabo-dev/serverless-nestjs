@@ -37,19 +37,20 @@ import {
   type ThreadOptions,
   type ThreadRunOptions,
 } from './request.js';
-import { finishTurn, type RunResult } from './turn.js';
+import { finishTurn } from './turn.js';
+import type { RunResult } from './result.js';
 import { TurnError } from '../usage/settlement.js';
 import { InvalidGrant } from '../usage/accounting.js';
 import { InvalidAdmission, UnsupportedMedia } from '../usage/limits.js';
 
 export interface ThreadExecution extends ResolvedRequest {
-  media?: MediaInput & { tiers: import('../routing/route-model.js').Tier[] };
+  media?: MediaInput & { tiers: import('../providers/contract.js').Tier[] };
   observation?: RunContext['observation'];
 }
 export interface Runtime {
   readonly recentCount: number;
   supportsMaxOutputTokens?: boolean;
-  mediaTiers?(media: MediaInput): import('../routing/route-model.js').Tier[];
+  mediaTiers?(media: MediaInput): import('../providers/contract.js').Tier[];
   catalog: readonly { name: string; title?: string }[];
   names: readonly string[];
   run(

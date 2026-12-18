@@ -135,7 +135,7 @@ async function run(scenario, workers, direct) {
       { models: provider.models },
     );
     const { text, errorCode, usage } = await direct({
-      routing: async signal => {
+      async routing(signal) {
         const { answers, ...usage } = await provider(provider.models).jev(
           {
             state: { question: scenario.question },

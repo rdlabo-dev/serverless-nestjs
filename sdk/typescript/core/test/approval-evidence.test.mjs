@@ -46,8 +46,8 @@ for (const workers of [false, true])
           controller.abort();
         },
       });
-      const build = () =>
-        createAgent({
+      function build() {
+        return createAgent({
           instructions: 'Use the current shop.',
           recentCount: 0,
           model,
@@ -55,6 +55,7 @@ for (const workers of [false, true])
           storage: { conversations: store },
           execution: { interrupts: true, version: '1' },
         });
+      }
       const options = { scope: ['tenant', 'member'] };
       let thread = build().startThread(options);
       const pending = thread.runStreamed('Update it');

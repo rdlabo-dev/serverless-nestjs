@@ -13,9 +13,9 @@ export function pythonSession(id, provider) {
       if (!provider && !call) return null;
       worker ??= new globalThis.Worker('./python/worker.js', { type: 'module' });
       return new Promise((resolve, reject) => {
-        const finish = () => {
+        function finish() {
           worker.onmessage = worker.onerror = null;
-        };
+        }
         worker.onerror = () => {
           finish();
           worker.terminate();

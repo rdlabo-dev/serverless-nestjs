@@ -6,7 +6,9 @@ const groups = [
   { id: 'a', values: [{ id: 10 }, { id: 20 }] },
   { id: 'b', values: [{ id: 30 }] },
 ];
-const offer = (group: (typeof groups)[number]) => ({ key: group.id, items: group.values });
+function offer(group: (typeof groups)[number]) {
+  return { key: group.id, items: group.values };
+}
 
 it('preserves the original records, selection order and remaining offers', () => {
   const result = resolveChoices(groups, [{ key: 'a', numbers: [2, 1, 2] }], offer);

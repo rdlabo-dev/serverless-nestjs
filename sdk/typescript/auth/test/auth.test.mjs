@@ -23,14 +23,18 @@ function fixture() {
       rows.delete(id);
     },
   };
-  const authorize = async owner => ({
-    context: owner,
-    permissions: ['inventory.read', 'inventory.write', 'tokens.issue'],
-    accessVersion: '1',
-  });
+  async function authorize(owner) {
+    return {
+      context: owner,
+      permissions: ['inventory.read', 'inventory.write', 'tokens.issue'],
+      accessVersion: '1',
+    };
+  }
   return { rows, storage, authorize, auth: createAuth({ resource, storage, authorize }) };
 }
-const request = (secret, url = resource) => new Request(url, { headers: { Authorization: 'Bearer ' + secret } });
+function request(secret, url = resource) {
+  return new Request(url, { headers: { Authorization: 'Bearer ' + secret } });
+}
 const input = { principal, scopes: ['inventory.read'], label: 'desk', expiresAt: Date.now() + 60000 };
 
 test('personal tokens bind the owner, resource, expiration and original grants', async () => {
@@ -139,13 +143,13 @@ test('delegation requires live consent and current access, and cannot escape the
           : null,
     },
     authorize: async owner => ({ context: owner, permissions, accessVersion }),
-    activeScopes: async parent => {
+    async activeScopes(parent) {
       assert.deepEqual(parent, { principal, clientId: 'client', grantId: 'grant' });
       return active;
     },
   });
-  const issue = (change = {}, bearer = 'valid') =>
-    auth.issueToken(
+  function issue(change = {}, bearer = 'valid') {
+    return auth.issueToken(
       new Request(resource + '/tokens', {
         method: 'POST',
         headers: { authorization: 'Bearer ' + bearer, 'content-type': 'application/json' },
@@ -157,6 +161,7 @@ test('delegation requires live consent and current access, and cannot escape the
         }),
       }),
     );
+  }
   assert.equal((await issue({}, 'invalid')).status, 401);
   assert.equal((await issue({ principal: { ...principal, scopeId: 'london' } })).status, 400);
   assert.equal((await issue({ expiresAt: expiresAt + 1 })).status, 403);
@@ -326,14 +331,15 @@ test('new personal tokens require a valid selection even under a legacy OAuth gr
   assert.equal((await plain.authenticate(request(token.secret))).status, 403);
   await assert.rejects(plain.tokens.issue({ ...input, scopes, restriction }));
   await assert.rejects(auth.tokens.issue({ ...input, scopes, restriction: 'unknown' }));
-  const child = value =>
-    auth.issueToken(
+  function child(value) {
+    return auth.issueToken(
       new Request(resource + '/tokens', {
         method: 'POST',
         headers: { Authorization: 'Bearer oauth' },
         body: JSON.stringify({ label: 'child', expiresAt: Date.now() + 30000, scopes, restriction: value }),
       }),
     );
+  }
   assert.equal((await child(ids[1])).status, 403);
   identity.restriction = ids.join(',');
   const issued = await child(ids[1]);

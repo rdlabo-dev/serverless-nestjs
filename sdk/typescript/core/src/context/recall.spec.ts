@@ -17,7 +17,7 @@ it('filters roots and orphan replies before ranking, then expands only direct su
     startsTurn: row => !row.replyTo,
     include: row => row.id !== 'excluded',
     belongs: (row, root) => row.replyTo === root.id,
-    searchable: row => {
+    searchable(row) {
       seen.push(row.id);
       return row.text;
     },

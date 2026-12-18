@@ -48,10 +48,10 @@ export function liveHistory() {
       // Prefer compact projections of old results over a gap in the conversation.
       if (reduceEvidence(messages, fits, false) && fits()) return true;
     }
-    const useSuffix = (start: number) => {
+    function useSuffix(start: number) {
       messages[index] = view({ checkpoint, incomplete: true, pending: pending.slice(start) });
       return fits();
-    };
+    }
     if (!useSuffix(pending.length)) return fitEvidence();
     if (overflow) return true;
     let low = 1,
