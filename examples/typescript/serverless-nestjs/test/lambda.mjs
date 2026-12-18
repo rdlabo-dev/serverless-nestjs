@@ -29,7 +29,12 @@ if (process.env.ENABLE_INVENTORY !== '1') {
   assert.equal((await invoke('/chat', null, { message: 'red' })).status, 404);
   assert.equal((await invoke('/mcp', null, {})).status, 404);
 } else {
-  const rpc = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'stock', arguments: { sku: 'red' } } };
+  const rpc = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'stock', arguments: { sku: 'red' } },
+  };
   const chat = { message: 'red' };
   assert.equal((await invoke('/chat', undefined, chat)).status, 401);
   assert.equal((await invoke('/mcp', undefined, rpc)).status, 401);
@@ -52,7 +57,7 @@ if (process.env.ENABLE_INVENTORY !== '1') {
     const data =
       call.content
         .split('\n')
-        .find((s) => s.startsWith('data:'))
+        .find(s => s.startsWith('data:'))
         ?.slice(5) ?? call.content;
     assert.equal(JSON.parse(data).result.structuredContent.count, count);
   }

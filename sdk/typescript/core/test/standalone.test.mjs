@@ -45,7 +45,7 @@ test('Node: AI SDK tool feedback, usage and restored state without Workers bindi
       };
     },
   });
-  const assistant = stockAssistant(model, (n) => usage.push(n));
+  const assistant = stockAssistant(model, n => usage.push(n));
   const session = assistant.open();
   assert.equal(await session.send('stock?'), '12');
   const output = prompts[1].at(-1).content[0];
@@ -69,7 +69,9 @@ test('public ask API checks actions and replies, then returns a metered conversa
       const key = questions.difficulty ? 'difficulty' : 'review';
       checks.push(key === 'difficulty' ? key : state.proposal.calls ? 'action' : 'answer');
       return {
-        answers: { [key]: { type: 'choice', choice: key === 'difficulty' ? 'routine' : 'accept', confidence: 1 } },
+        answers: {
+          [key]: { type: 'choice', choice: key === 'difficulty' ? 'routine' : 'accept', confidence: 1 },
+        },
         usage: { inputTokens: 4, outputTokens: 2, cost: 0.001 },
       };
     },
@@ -139,8 +141,9 @@ test('the documented restart example restores an offline conversation', async ()
   const { readFile } = await import('node:fs/promises');
   const { execFileSync } = await import('node:child_process');
   const docs = await readFile(new URL('../../../../docs/typescript/conversations.md', import.meta.url), 'utf8');
-  const source = Array.from(docs.matchAll(/^```js\r?\n([\s\S]*?)^```/gm), match => match[1])
-    .find(block => block.includes('./examples/typescript/file-threads.mjs'));
+  const source = Array.from(docs.matchAll(/^```js\r?\n([\s\S]*?)^```/gm), match => match[1]).find(block =>
+    block.includes('./examples/typescript/file-threads.mjs'),
+  );
   assert.ok(source, 'Document the restart example with file-backed conversations');
   const result = execFileSync(process.execPath, ['--input-type=module', '-e', source], {
     cwd: new URL('../../../../', import.meta.url),

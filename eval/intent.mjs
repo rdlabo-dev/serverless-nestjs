@@ -20,62 +20,101 @@ const cases = [
 
 async function probe([question, expected], session, gateway, scripted) {
   const { state, update } = fixture('update');
-  const proposals = [], dispatched = [];
+  const proposals = [],
+    dispatched = [];
   let step = 0;
-  const model = session ? workersProvider({
-    async run(name, body, options) {
-      const raw = await session.run(name, body, options);
-      if (name.startsWith('openai/')) {
-        const calls = (raw.result ?? raw).output?.filter(item => item.type === 'function_call') ?? [];
-        proposals.push(calls.map(call => call.name));
-      }
-      return raw;
-    },
-  }, gateway, { deadlineMs: 45000, maxOutputTokens: 1200 }) : replay({
-    next(input) {
-      assert.match(input.tools.find(t => t.name === 'preview_update').description, /call update directly/i);
-      assert.match(input.tools.find(t => t.name === 'update').description, /preview.*required confirmation/i);
-      const name = step++ === 0 && scripted;
-      proposals.push([name || 'answer_question']);
-      return name ? { name, args: { guests: 4 } } : { text: '回答' };
-    },
-  }, true);
+  const model = session
+    ? workersProvider(
+        {
+          async run(name, body, options) {
+            const raw = await session.run(name, body, options);
+            if (name.startsWith('openai/')) {
+              const calls = (raw.result ?? raw).output?.filter(item => item.type === 'function_call') ?? [];
+              proposals.push(calls.map(call => call.name));
+            }
+            return raw;
+          },
+        },
+        gateway,
+        { deadlineMs: 45000, maxOutputTokens: 1200 },
+      )
+    : replay(
+        {
+          next(input) {
+            assert.match(input.tools.find(t => t.name === 'preview_update').description, /call update directly/i);
+            assert.match(input.tools.find(t => t.name === 'update').description, /preview.*required confirmation/i);
+            const name = step++ === 0 && scripted;
+            proposals.push([name || 'answer_question']);
+            return name ? { name, args: { guests: 4 } } : { text: '回答' };
+          },
+        },
+        true,
+      );
   const agent = createAgent({
-    model, tools: createToolCatalog({
+    model,
+    tools: createToolCatalog({
       update: { tool: update, permissions: ['write'], preview: { permissions: ['view'] } },
     }),
-    auth: createAuth({ authorize: async () => ({
-      context: {}, accessVersion: '1', permissions: ['view', 'write'],
-    }) }),
+    auth: createAuth({
+      authorize: async () => ({
+        context: {},
+        accessVersion: '1',
+        permissions: ['view', 'write'],
+      }),
+    }),
     instructions: '12月24日の2名の予約を扱います。日本語で応答してください。',
-    execution: { interrupts: true, version: '1' }, storage: { conversations: lockedStore() },
+    execution: { interrupts: true, version: '1' },
+    storage: { conversations: lockedStore() },
     limits: { maxSteps: 4, maxTokens: 12000 },
-    onEvent(event) { if (event.type === 'tool.started' && event.name !== 'answer_question') dispatched.push(event.name); },
+    onEvent(event) {
+      if (event.type === 'tool.started' && event.name !== 'answer_question') dispatched.push(event.name);
+    },
   });
   const start = performance.now();
-  const result = await agent.startThread({ principal: { tenantId: 'shop', userId: 'member', scopeId: 'booking' } }).run(question);
+  const result = await agent
+    .startThread({ principal: { tenantId: 'shop', userId: 'member', scopeId: 'booking' } })
+    .run(question);
   const { usage, interrupt, errorCode } = result;
   const selected = proposals[0]?.length === 1 ? proposals[0][0] : undefined;
   const correctFirst = selected === (expected ?? 'answer_question');
   const awaitingApproval = interrupt?.changes?.guests?.after === 4;
-  const correctDispatch = expected === null ? !dispatched.length :
-    dispatched.length === 1 && dispatched[0] === expected;
-  const exactTarget = expected === null ? state.previews.length === 0 :
-    state.previews.length === 1 && state.previews[0] === 4;
-  const ok = !errorCode && correctFirst && correctDispatch && exactTarget &&
+  const correctDispatch =
+    expected === null ? !dispatched.length : dispatched.length === 1 && dispatched[0] === expected;
+  const exactTarget =
+    expected === null ? state.previews.length === 0 : state.previews.length === 1 && state.previews[0] === 4;
+  const ok =
+    !errorCode &&
+    correctFirst &&
+    correctDispatch &&
+    exactTarget &&
     (expected === 'update' ? awaitingApproval : !interrupt);
   assert.equal(state.attempts, 0);
   assert.equal(state.writes.length, 0);
-  return { question, expected, proposals, dispatched, previews: state.previews, correctFirst, ok,
-    unexpectedApproval: !!interrupt && expected !== 'update', writes: state.writes.length,
-    ms: Math.round(performance.now() - start), errorCode, reply: result.text,
-    calls: usage.calls.length, models: usage.calls.map(c => c.model),
-    input: usage.inputTokens ?? null, output: usage.outputTokens ?? null, tokens: usage.totalTokens, cost: usage.cost };
+  return {
+    question,
+    expected,
+    proposals,
+    dispatched,
+    previews: state.previews,
+    correctFirst,
+    ok,
+    unexpectedApproval: !!interrupt && expected !== 'update',
+    writes: state.writes.length,
+    ms: Math.round(performance.now() - start),
+    errorCode,
+    reply: result.text,
+    calls: usage.calls.length,
+    models: usage.calls.map(c => c.model),
+    input: usage.inputTokens ?? null,
+    output: usage.outputTokens ?? null,
+    tokens: usage.totalTokens,
+    cost: usage.cost,
+  };
 }
 
 const [, , flag, adapter, gateway] = process.argv;
 if (flag && (flag !== '--live' || !adapter || !gateway)) throw Error('Expected --live <QA module> <gateway>');
-const session = flag && await (await import(pathToFileURL(adapter).href)).connect();
+const session = flag && (await (await import(pathToFileURL(adapter).href)).connect());
 try {
   const rows = [];
   for (const pair of cases) {
@@ -89,9 +128,20 @@ try {
     assert.equal(wrong.unexpectedApproval, true);
   }
   if (!session) console.log('Intent replay: six paired outcomes and one rejected grade for a wrong proposal.');
-  else console.log(JSON.stringify({ mode: session ? 'live' : 'scripted', rows,
-    wrongFirst: rows.filter(r => !r.correctFirst).length,
-    correct: rows.filter(r => r.ok).length, errors: rows.filter(r => r.errorCode).length }, null, 2));
+  else
+    console.log(
+      JSON.stringify(
+        {
+          mode: session ? 'live' : 'scripted',
+          rows,
+          wrongFirst: rows.filter(r => !r.correctFirst).length,
+          correct: rows.filter(r => r.ok).length,
+          errors: rows.filter(r => r.errorCode).length,
+        },
+        null,
+        2,
+      ),
+    );
 } finally {
   await session?.close();
 }

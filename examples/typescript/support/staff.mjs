@@ -12,6 +12,6 @@ export { principal, tools, Permission };
 
 export function offlineRead(name) {
   if (!Object.hasOwn(tools, name)) throw new Error('Unknown read: ' + name);
-  const format = name === 'stock' ? formatStock : (value) => typeof value === 'string' ? value : JSON.stringify(value);
+  const format = name === 'stock' ? formatStock : value => (typeof value === 'string' ? value : JSON.stringify(value));
   return { provider: skuProvider(name, format), format };
 }

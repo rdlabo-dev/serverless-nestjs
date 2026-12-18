@@ -95,7 +95,10 @@ export function pastEvidence(rows: (Observation & { turn: number })[], budget = 
     pastObservations.push(row);
   }
   if (pastObservations.length)
-    return { role: 'user' as const, content: JSON.stringify({ pastObservations: pastObservations.reverse() }) };
+    return {
+      role: 'user' as const,
+      content: JSON.stringify({ pastObservations: pastObservations.reverse() }),
+    };
 }
 
 export function prepareConversation(
@@ -116,11 +119,14 @@ export function prepareConversation(
 
   if (memory.batch?.ids)
     batchSources.set(memory.batch, {
-      users: memory.batch.ids.map((id) => messages[Number(id) - 1]!),
+      users: memory.batch.ids.map(id => messages[Number(id) - 1]!),
       countTokens: compaction?.countTokens,
     });
   const live = liveHistory();
-  const recentStart = Math.max(boundary(memory.checkpoint, messages.length), messages.length - 2 * Math.ceil(count / 2));
+  const recentStart = Math.max(
+    boundary(memory.checkpoint, messages.length),
+    messages.length - 2 * Math.ceil(count / 2),
+  );
   const dialogueStart = (checkpoint?: Checkpoint, search = false) =>
     Math.max(boundary(checkpoint, messages.length), search && !memory.incomplete ? 0 : recentStart);
   function projectHistory(first: number, packedBytes: number, checkpoint?: Checkpoint, recalled?: Set<number>) {
@@ -128,9 +134,10 @@ export function prepareConversation(
     const omitted = turns.slice(start / 2, first / 2);
     const tail = fitPending(omitted, 3 * budget);
     // An explicit recall policy may have reserved space for a non-contiguous match.
-    const pending = recalled && tail.incomplete
-      ? omitted.filter((turn, i) => i >= omitted.length - tail.pending.length || recalled.has(Number(turn.id)))
-      : tail.pending;
+    const pending =
+      recalled && tail.incomplete
+        ? omitted.filter((turn, i) => i >= omitted.length - tail.pending.length || recalled.has(Number(turn.id)))
+        : tail.pending;
     const prefix = live.render({
       checkpoint,
       pending,

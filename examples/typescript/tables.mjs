@@ -14,7 +14,7 @@ const tools = {
     description: 'Find tables tonight',
     inputSchema: z.object({ guests: z.int().min(1) }),
     outputSchema: z.array(z.string()),
-    execute: ({ guests }) => guests > 6 ? [] : guests <= 4 ? ['7 pm', '8 pm'] : ['8 pm'],
+    execute: ({ guests }) => (guests > 6 ? [] : guests <= 4 ? ['7 pm', '8 pm'] : ['8 pm']),
   }),
 };
 
@@ -30,9 +30,11 @@ console.log('Chat:', result.text);
 const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 const client = new Client({ name: 'offline', version: '1' });
 try {
-  await client.connect(new StreamableHTTPClientTransport(new URL('https://example.com/mcp'), {
-    fetch: (url, init) => mcp.handle(new Request(url, init), { context: {}, allowedTools: ['tables'] }),
-  }));
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('https://example.com/mcp'), {
+      fetch: (url, init) => mcp.handle(new Request(url, init), { context: {}, allowedTools: ['tables'] }),
+    }),
+  );
   const reply = await client.callTool({ name: 'tables', arguments: { guests: 4 } });
   assert.deepEqual(reply.structuredContent.result, ['7 pm', '8 pm']);
   const answer = reply.structuredContent.result.join(' or ');

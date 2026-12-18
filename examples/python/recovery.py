@@ -1,9 +1,10 @@
 """Crash after a committed write, then recover using the same SQLite operation ID."""
+
 import asyncio
-from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
+from contextlib import closing
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from agent_inside import Agent
@@ -22,9 +23,12 @@ class Reservation:
     def claim(self, question, call):
         data = json.dumps({"question": question, "call": call})
         with self.db:
-            return self.db.execute(
-                "INSERT INTO requests VALUES (?, ?) ON CONFLICT(id) DO NOTHING", (self.key, data)
-            ).rowcount == 1
+            return (
+                self.db.execute(
+                    "INSERT INTO requests VALUES (?, ?) ON CONFLICT(id) DO NOTHING", (self.key, data)
+                ).rowcount
+                == 1
+            )
 
     def reserve(self, sku: str):
         with self.db:

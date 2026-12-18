@@ -66,7 +66,7 @@ test('structured assistants, transport and tool types do not pull in the AI SDK'
   await visit(entry);
   await visit(entry.replace(/\.js$/, '.d.ts'));
   assert.ok(
-    [...visited].every((url) => !url.includes('/dist/request/')),
+    [...visited].every(url => !url.includes('/dist/request/')),
     'Structured text must not load screen planning',
   );
   const screen = import.meta.resolve('../dist/request/index.js');
@@ -84,7 +84,7 @@ test('public request and assistant types work with exact optional properties', (
     target: ts.ScriptTarget.ES2022,
   });
   assert.deepEqual(
-    ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
+    ts.getPreEmitDiagnostics(program).map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
     [],
   );
 });
@@ -114,7 +114,6 @@ test('registered actions enforce confirmation', async () => {
     assert.equal(result.status, 'confirmation_required');
     assert.equal(approvals, 1);
     assert.equal(executions, 0);
-
   }
 });
 
@@ -135,7 +134,7 @@ test('a portable adapter validates and projects the same operations without an a
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema,
-      approval: (_, { context }) => context.allowed ? 'not_required' : 'required',
+      approval: (_, { context }) => (context.allowed ? 'not_required' : 'required'),
       preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
       execute: () => ({ privateId: 'secret', count: ++writes }),
       toModelOutput: ({ count }) => ({ count }),
@@ -146,7 +145,7 @@ test('a portable adapter validates and projects the same operations without an a
   assert.equal(reserve.kind, ToolKind.Action);
   assert.equal(stock.parameters.type, 'object');
   const invalid = [];
-  await stock.execute({ sku: 1, private: 3 }, { ...options, onInvalidArguments: (fields) => invalid.push(fields) });
+  await stock.execute({ sku: 1, private: 3 }, { ...options, onInvalidArguments: fields => invalid.push(fields) });
   assert.deepEqual(invalid, [['sku']]);
   assert.equal(await stock.execute({ sku: 'red' }, options), 3);
   assert.equal(await reserve.execute({ sku: 1 }, options), undefined);
@@ -167,7 +166,7 @@ test('portable input defaults do not relax the strict model declaration', async 
     inputSchema: z.strictObject({ quantity: z.number().default(1) }),
     approval: 'not_required',
     execute: ({ quantity }) => quantity,
-    toModelOutput: (quantity) => ({ quantity }),
+    toModelOutput: quantity => ({ quantity }),
   };
   const model = bindOperation({ name: 'reserve', ...definition });
   assert.deepEqual(model.parameters.required, ['quantity']);
@@ -181,7 +180,12 @@ test('all model operation kinds distinguish optional input from explicit default
   const { ToolKind } = await import('@agent-inside/core');
   for (const options of [
     { kind: ToolKind.Read, execute: () => 1 },
-    { kind: ToolKind.Action, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }), execute: () => 1 },
+    {
+      kind: ToolKind.Action,
+      approval: 'required',
+      preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+      execute: () => 1,
+    },
     { kind: ToolKind.Proposal },
   ]) {
     for (const required of [true, false]) {

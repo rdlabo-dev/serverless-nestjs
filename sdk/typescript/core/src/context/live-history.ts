@@ -23,7 +23,7 @@ export function liveHistory() {
     return item;
   }
   const indexOfView = (messages: unknown[]) =>
-    messages.findIndex((row) => row !== null && typeof row === 'object' && views.has(row));
+    messages.findIndex(row => row !== null && typeof row === 'object' && views.has(row));
   let overflow = false;
 
   function render(source: Memory) {

@@ -35,13 +35,26 @@ type Durability<C extends object> =
         conversations: Required<import('../conversation/thread-store.js').ThreadStore>;
       };
     } & (
-      | { execution: ExecutionConfig; budget?: BudgetOptions & { reserve?: never }; tools: Record<string, DirectEntry<C>> }
-      | { execution: Approval; tools: object; budget?: (BudgetOptions & { reserve?: never }) | {
-          approval: import('../usage/policy.js').ApprovalBudget;
-          reserve(tokens: number): Promise<{ reply: Response } | (import('../usage/budget.js').TokenGrant & {
-            admitTool(name: string): boolean;
-          })>;
-        } }
+      | {
+          execution: ExecutionConfig;
+          budget?: BudgetOptions & { reserve?: never };
+          tools: Record<string, DirectEntry<C>>;
+        }
+      | {
+          execution: Approval;
+          tools: object;
+          budget?:
+            | (BudgetOptions & { reserve?: never })
+            | {
+                approval: import('../usage/policy.js').ApprovalBudget;
+                reserve(tokens: number): Promise<
+                  | { reply: Response }
+                  | (import('../usage/budget.js').TokenGrant & {
+                      admitTool(name: string): boolean;
+                    })
+                >;
+              };
+        }
     ));
 type PublicSettings =
   | Exclude<
@@ -52,7 +65,10 @@ type PublicSettings =
   | 'prepare'
   | 'reply'
   | 'presentation';
-export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends { tools?: unknown; budget?: unknown }
+export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends {
+  tools?: unknown;
+  budget?: unknown;
+}
   ? NoTopLevelLimits &
       HostAuthorized &
       Pick<O, Extract<keyof O, PublicSettings>> & {
@@ -72,9 +88,7 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
         threads?: never;
         budget?: BudgetOptions | (Exclude<O['budget'], TokenAllowance> & ReservationLimits);
       } & Durability<C> &
-      (object extends C
-        ? Pick<O, 'tools'>
-        : { tools: Record<N, Entry> })
+      (object extends C ? Pick<O, 'tools'> : { tools: Record<N, Entry> })
   : never;
 type DirectModel = Omit<DirectAssistantOptions, 'provider'> & { model: Provider; reviewer?: Provider };
 // The adapter carries its runtime so the root never loads optional peers.
@@ -96,14 +110,22 @@ export type Preset = Omit<AdapterSettings, 'budget'> & {
   models?: never;
   budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
 };
-export interface ModelOptions<C extends object, N extends string> {}
+export interface ModelOptions<C extends object, N extends string> {
+  direct: Config<DirectModel, C, N>;
+}
 export type AgentOptions<C extends object = object, Name extends string = string> =
   | ModelOptions<C, Name>[keyof ModelOptions<C, Name>]
-  | Config<DirectModel, C, Name>
-  | Config<AdaptedModel | (Preset & { model: Provider | AdapterModel; reviewer?: never }), C, Name, AgentOperation<C, false>>;
+  | Config<
+      AdaptedModel | (Preset & { model: Provider | AdapterModel; reviewer?: never }),
+      C,
+      Name,
+      AgentOperation<C, false>
+    >;
 
 // Only the built-in, agent-local history supports anonymous conversations.
-type LocalHistory = { storage?: { conversations?: never } & import('../conversation/store.js').AssistantStorage };
+type LocalHistory = {
+  storage?: { conversations?: never } & import('../conversation/store.js').AssistantStorage;
+};
 type Catalog = Record<string, object>;
 type PortableEntry<T extends Catalog> = Extract<T[keyof T], AgentOperation<never>>;
 type Services<T extends Catalog> = [PortableEntry<T>] extends [never]
@@ -116,34 +138,50 @@ export type ProtectedOptions<Options, T extends ProtectedTools, P> = OmitAuth<Op
   auth: AgentAuth<P, ToolServices<NoInfer<T>>>;
 };
 type OmitAuth<T> = T extends unknown ? Omit<T, 'auth' | 'tools'> : never;
-type Local<O> = O extends { execution: ExecutionConfig } ? false
-  : 'storage' extends keyof O ? O extends LocalHistory ? true : false : true;
+type Local<O> = O extends { execution: ExecutionConfig }
+  ? false
+  : 'storage' extends keyof O
+    ? O extends LocalHistory
+      ? true
+      : false
+    : true;
 type ModeOf<O> = O extends { execution: infer E extends ExecutionConfig } ? E : undefined;
 type SingleName<N extends string, All = N> = N extends unknown
-  ? [All] extends [N] ? string extends N ? false : true : false : never;
+  ? [All] extends [N]
+    ? string extends N
+      ? false
+      : true
+    : false
+  : never;
 // Only stateless children with public reads or a single named action may be delegated.
-type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> =
-  [keyof T] extends [never] ? Agent<Services<T>, never>
+type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> = [keyof T] extends [never]
+  ? Agent<Services<T>, never>
   : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never
-    ? T extends Record<string, PortableRead<object, unknown, false>> ? ReadAgent<N>
+    ? T extends Record<string, PortableRead<object, unknown, false>>
+      ? ReadAgent<N>
       : T extends Record<string, PortableAction<object>>
-        ? SingleName<N> extends true ? ActionAgent<N> : Agent<Services<T>, N>
+        ? SingleName<N> extends true
+          ? ActionAgent<N>
+          : Agent<Services<T>, N>
         : Agent<Services<T>, N>
     : Agent<Services<T>, N>;
 type CatalogAgent<O, T extends Catalog> =
-  T extends OwnedCatalog<infer C> ? ScopedAgent<C & Services<T>, string, ModeOf<O>>
-  : Local<O> extends true
-    ? Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
-      ? LocalAgent<O, T>
-      : ScopedAgent<Services<T>, keyof T & string, undefined>
-    : ScopedAgent<Services<T>, keyof T & string, ModeOf<O>>;
+  T extends OwnedCatalog<infer C>
+    ? ScopedAgent<C & Services<T>, string, ModeOf<O>>
+    : Local<O> extends true
+      ? Extract<T[keyof T], { readonly [requiresOwner]: true }> extends never
+        ? LocalAgent<O, T>
+        : ScopedAgent<Services<T>, keyof T & string, undefined>
+      : ScopedAgent<Services<T>, keyof T & string, ModeOf<O>>;
 
 /** Infer the run contract from a concrete registration, including its authenticated principal. */
 export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
   ? AuthenticatedAgent<P, ModeOf<O>>
   : O extends { tools: infer T extends Catalog }
     ? CatalogAgent<O, T>
-    : Local<O> extends true ? Agent : ScopedAgent<object, string, ModeOf<O>>;
+    : Local<O> extends true
+      ? Agent
+      : ScopedAgent<object, string, ModeOf<O>>;
 
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
@@ -155,23 +193,45 @@ type RegisteredModels<O> = O extends { model: infer P } | { provider: infer P }
 type DurableCatalog<O> = O extends { tools: infer T }
   ? Extract<T[keyof T], { readonly [delegated]: true }> extends never
     ? Extract<T[keyof T], { readonly [delegated]: { action: string } }> extends never
-      ? unknown : {
+      ? unknown
+      : {
           execution: { interrupts: true; checkpoints?: false };
-          tools: { [K in keyof T]: T[K] extends { readonly [delegated]: { action: infer N } }
-            ? [N] extends [K] ? T[K] : never : T[K] };
+          tools: {
+            [K in keyof T]: T[K] extends { readonly [delegated]: { action: infer N } }
+              ? [N] extends [K]
+                ? T[K]
+                : never
+              : T[K];
+          };
         }
     : { execution?: never }
   : unknown;
-type Registration<O, Options> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, Options> & {
-  [K in keyof O as K extends 'limits' | 'execution' | ('model' extends keyof O ? 'models' : never) ? K : never]:
-    ExactKeys<O[K], K extends 'limits' ? InvocationLimits : K extends 'models' ? Provider['models'] : ExecutionConfig>;
-};
+type Registration<O, Options> = O &
+  DurableCatalog<O> &
+  RegisteredModels<O> &
+  ExactKeys<O, Options> & {
+    [
+      K in keyof O as K extends 'limits' | 'execution' | ('model' extends keyof O ? 'models' : never) ? K : never
+    ]: ExactKeys<
+      O[K],
+      K extends 'limits' ? InvocationLimits : K extends 'models' ? Provider['models'] : ExecutionConfig
+    >;
+  };
 
 // Both entry points infer capabilities and ownership through the same two signatures.
 export interface AgentFactory<Options, Scoped> {
-  <const O extends Options | Scoped>(options: { request?: never; replies?: never } & Registration<O, Options>): AgentOf<O>;
-  <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = {}>(
-    options: { request?: never; replies?: never } & ProtectedOptions<Scoped, T, P> & { execution?: E } & Registration<O, Options>,
+  <const O extends Options | Scoped>(
+    options: { request?: never; replies?: never } & Registration<O, Options>,
+  ): AgentOf<O>;
+  <
+    T extends ProtectedTools,
+    P,
+    const E extends ExecutionConfig | undefined = undefined,
+    const O extends object = Record<never, never>,
+  >(
+    options: { request?: never; replies?: never } & ProtectedOptions<Scoped, T, P> & {
+        execution?: E;
+      } & Registration<O, Options>,
   ): AuthenticatedAgent<P, E>;
 }
 
@@ -183,28 +243,35 @@ export function agentFactory<Options, Scoped, Connection extends { budget?: unkn
 }
 
 function adapted(config: DirectModel | AdaptedModel<Runtime>): config is AdaptedModel<Runtime> {
-  return !!config.model && typeof config.model === 'object' && connectModel in config.model
-    && typeof config.model[connectModel] === 'function';
+  return (
+    !!config.model &&
+    typeof config.model === 'object' &&
+    connectModel in config.model &&
+    typeof config.model[connectModel] === 'function'
+  );
 }
 
-export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory((config: DirectModel | AdaptedModel<Runtime>) => {
-  if ('provider' in config) throw new TypeError('Use createAgent({ model }) instead of provider');
-  if (adapted(config)) {
-    const { model, models, reviewer, ...settings } = config;
-    if (models !== undefined || reviewer !== undefined)
-      throw new TypeError('Configure tiers and review on the AI SDK connection');
-    return model[connectModel](settings);
-  }
-  const { model, reviewer, ...settings } = config;
-  if (!isDirect({ provider: model }) || (reviewer !== undefined && !isDirect({ provider: reviewer })))
-    throw new TypeError('Expected a direct model or aiSdk(model) and an optional direct reviewer');
-  if (settings.models !== undefined) {
-    if (!record(settings.models)) throw new TypeError('Expected a models object');
-    for (const tier of Object.keys(settings.models))
-      if (tier !== 'routine' && tier !== 'reasoning' && tier !== 'advanced') throw new TypeError('Unknown model tier: ' + tier);
-  }
-  return directAssistant({ ...settings, provider: model }, reviewer);
-});
+export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory(
+  (config: DirectModel | AdaptedModel<Runtime>) => {
+    if ('provider' in config) throw new TypeError('Use createAgent({ model }) instead of provider');
+    if (adapted(config)) {
+      const { model, models, reviewer, ...settings } = config;
+      if (models !== undefined || reviewer !== undefined)
+        throw new TypeError('Configure tiers and review on the AI SDK connection');
+      return model[connectModel](settings);
+    }
+    const { model, reviewer, ...settings } = config;
+    if (!isDirect({ provider: model }) || (reviewer !== undefined && !isDirect({ provider: reviewer })))
+      throw new TypeError('Expected a direct model or aiSdk(model) and an optional direct reviewer');
+    if (settings.models !== undefined) {
+      if (!record(settings.models)) throw new TypeError('Expected a models object');
+      for (const tier of Object.keys(settings.models))
+        if (tier !== 'routine' && tier !== 'reasoning' && tier !== 'advanced')
+          throw new TypeError('Unknown model tier: ' + tier);
+    }
+    return directAssistant({ ...settings, provider: model }, reviewer);
+  },
+);
 
 function registerAgent<Connection extends { budget?: unknown }>(
   input: object,
@@ -244,7 +311,12 @@ function registerAgent<Connection extends { budget?: unknown }>(
   if (budget && typeof budget === 'object' && !('reserve' in budget)) connection.budget = allowanceOptions(budget);
   const account = connection.budget;
   const runtime = connect(connection as Connection);
-  const services = executionFor(execution, runtime, storage?.conversations && stateStore(storage.conversations), account);
+  const services = executionFor(
+    execution,
+    runtime,
+    storage?.conversations && stateStore(storage.conversations),
+    account,
+  );
   if (services?.checkpoints && account && 'reserve' in account)
     throw new TypeError('Checkpoints require an identifiable token allowance');
   const tools = Object.values(config.tools ?? {});
@@ -252,19 +324,33 @@ function registerAgent<Connection extends { budget?: unknown }>(
   for (const tool of tools) {
     if (!(delegated in tool)) continue;
     if (tool[delegated] !== true) {
-      if (!services?.interrupts || services.checkpoints) throw new TypeError('Delegated actions require interrupts only');
+      if (!services?.interrupts || services.checkpoints)
+        throw new TypeError('Delegated actions require interrupts only');
     } else if (execution) throw new TypeError('Delegation requires a non-durable parent');
   }
-  const childAction = tools.length === 1 && actionDefinition in tools[0] && runtime.catalog.length === 1 &&
-    resumable.has(runtime.catalog[0]) ? runtime.catalog[0] : undefined;
+  const childAction =
+    tools.length === 1 &&
+    actionDefinition in tools[0] &&
+    runtime.catalog.length === 1 &&
+    resumable.has(runtime.catalog[0])
+      ? runtime.catalog[0]
+      : undefined;
   return bindAgent(runtime, {
-    delegates, childAction,
-    eligible: !auth && !storage && !execution && !account && !config.modelHistory &&
-      !delegates && tools.length > 0 && (!!childAction || (tools.every(tool => readDefinition in tool) &&
-      runtime.catalog.length === tools.length && runtime.catalog.every(isRead))),
-    requiresScope:
-      !!storage?.conversations ||
-      (!!config.tools && needsOwner(config.tools)),
+    delegates,
+    childAction,
+    eligible:
+      !auth &&
+      !storage &&
+      !execution &&
+      !account &&
+      !config.modelHistory &&
+      !delegates &&
+      tools.length > 0 &&
+      (!!childAction ||
+        (tools.every(tool => readDefinition in tool) &&
+          runtime.catalog.length === tools.length &&
+          runtime.catalog.every(isRead))),
+    requiresScope: !!storage?.conversations || (!!config.tools && needsOwner(config.tools)),
     timeZone,
     storage,
     budget: account,

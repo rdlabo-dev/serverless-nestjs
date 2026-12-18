@@ -23,15 +23,14 @@ function fixture() {
       rows.delete(id);
     },
   };
-  const authorize = async (owner) => ({
+  const authorize = async owner => ({
     context: owner,
     permissions: ['inventory.read', 'inventory.write', 'tokens.issue'],
     accessVersion: '1',
   });
   return { rows, storage, authorize, auth: createAuth({ resource, storage, authorize }) };
 }
-const request = (secret, url = resource) =>
-  new Request(url, { headers: { Authorization: 'Bearer ' + secret } });
+const request = (secret, url = resource) => new Request(url, { headers: { Authorization: 'Bearer ' + secret } });
 const input = { principal, scopes: ['inventory.read'], label: 'desk', expiresAt: Date.now() + 60000 };
 
 test('personal tokens bind the owner, resource, expiration and original grants', async () => {
@@ -94,9 +93,7 @@ test('OAuth discovery and verifier delegation fail closed on unknown or revoked 
         assert.equal(audience, resource);
         if (token === 'error') throw Error('private');
         if (token === 'expired') return { principal, credentialVersion: '1', scopes: [], expiresAt: 1 };
-        return token === 'ai_pat_opaque'
-          ? { principal, credentialVersion: '1', scopes: ['inventory.read'] }
-          : null;
+        return token === 'ai_pat_opaque' ? { principal, credentialVersion: '1', scopes: ['inventory.read'] } : null;
       },
     },
     authorize: async () => null,
@@ -136,13 +133,13 @@ test('delegation requires live consent and current access, and cannot escape the
     storage,
     oauth: {
       issuer: 'https://issuer.example',
-      verify: async (bearer) =>
+      verify: async bearer =>
         bearer === 'valid'
           ? { principal, credentialVersion: '1', expiresAt, clientId: 'client', grantId: 'grant', scopes }
           : null,
     },
-    authorize: async (owner) => ({ context: owner, permissions, accessVersion }),
-    activeScopes: async (parent) => {
+    authorize: async owner => ({ context: owner, permissions, accessVersion }),
+    activeScopes: async parent => {
       assert.deepEqual(parent, { principal, clientId: 'client', grantId: 'grant' });
       return active;
     },
@@ -231,10 +228,7 @@ test('catalog membership narrows live grants, OAuth scopes and personal token is
     },
   });
   assert.deepEqual(live.filter(permissions.isPermission), ['inventory.read', 'tokens.issue']);
-  assert.deepEqual((await auth.session(principal).authorize()).permissions, [
-    'inventory.read',
-    'tokens.issue',
-  ]);
+  assert.deepEqual((await auth.session(principal).authorize()).permissions, ['inventory.read', 'tokens.issue']);
   assert.deepEqual((await auth.authenticate(request('oauth'))).permissions, ['inventory.read']);
   await assert.rejects(auth.tokens.issue({ ...input, scopes: ['unknown'] }));
   const { secret } = await auth.tokens.issue(input);
@@ -247,12 +241,7 @@ test('application sessions cannot masquerade as Bearer verifiers', () => {
   const { authorize, storage } = fixture();
   const oauth = { issuer: resource, verify: async () => null };
   assert.equal('authenticate' in createAuth({ authorize }), false);
-  for (const options of [
-    { oauth },
-    { storage },
-    { resource },
-    { resource, oauth, activeScopes: async () => [] },
-  ])
+  for (const options of [{ oauth }, { storage }, { resource }, { resource, oauth, activeScopes: async () => [] }])
     assert.throws(() => createAuth({ authorize, ...options }), TypeError);
 });
 
@@ -278,7 +267,7 @@ test('registration fixes the permission vocabulary while grants stay live', asyn
     calls = 0;
   const auth = createAuth({
     get permissions() {
-      return ++reads === 1 ? { isPermission: (name) => name === 'read' } : undefined;
+      return ++reads === 1 ? { isPermission: name => name === 'read' } : undefined;
     },
     async authorize() {
       return {
@@ -303,9 +292,9 @@ test('new personal tokens require a valid selection even under a legacy OAuth gr
   const restrictions = {
     apply(ctx, value) {
       const subset = value.split(',');
-      return subset.every((id) => ctx.ids.includes(id)) ? { ids: subset } : null;
+      return subset.every(id => ctx.ids.includes(id)) ? { ids: subset } : null;
     },
-    contains: (parent, child) => child.split(',').every((id) => parent.split(',').includes(id)),
+    contains: (parent, child) => child.split(',').every(id => parent.split(',').includes(id)),
   };
   const scopes = [permissions[0]];
   const restriction = ids[0];
@@ -330,14 +319,14 @@ test('new personal tokens require a valid selection even under a legacy OAuth gr
   const legacy = await createAuth(options).tokens.issue({ ...input, scopes });
   assert.deepEqual((await auth.authenticate(request(legacy.secret))).context, { ids });
   const token = await auth.tokens.issue({ ...input, scopes, restriction });
-  const read = async (key) => (await auth.authenticate(request(key))).context;
+  const read = async key => (await auth.authenticate(request(key))).context;
   assert.deepEqual(await read(token.secret), { ids: [restriction] });
   assert.deepEqual(await read('oauth'), { ids: [restriction] });
   const plain = createAuth(options);
   assert.equal((await plain.authenticate(request(token.secret))).status, 403);
   await assert.rejects(plain.tokens.issue({ ...input, scopes, restriction }));
   await assert.rejects(auth.tokens.issue({ ...input, scopes, restriction: 'unknown' }));
-  const child = (value) =>
+  const child = value =>
     auth.issueToken(
       new Request(resource + '/tokens', {
         method: 'POST',
@@ -361,11 +350,11 @@ test('new personal tokens require a valid selection even under a legacy OAuth gr
 test('the typed restriction contract validates stored values and rejects unproven subsets', async () => {
   const { defineRestrictions } = await import('@agent-inside/auth/client');
   const contract = defineRestrictions(
-    (value) => (typeof value?.id === 'number' ? { id: value.id } : null),
-    (choices) => (Array.isArray(choices) ? choices : null),
+    value => (typeof value?.id === 'number' ? { id: value.id } : null),
+    choices => (Array.isArray(choices) ? choices : null),
   );
   const policy = contract.policy({
-    choices: (ctx) => ctx.ids,
+    choices: ctx => ctx.ids,
     apply: (ctx, selection) => (ctx.ids.includes(selection.id) ? { ids: [selection.id] } : null),
   });
   assert.equal(contract.choices({}), null);

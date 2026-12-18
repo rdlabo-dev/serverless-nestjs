@@ -13,7 +13,7 @@ import { localProvider } from '../../../../examples/typescript/support/local-pro
 import { tools } from '../../../../examples/typescript/support/inventory.mjs';
 import { z } from 'zod';
 
-const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+const choice = choice => ({ type: 'choice', choice, confidence: 1 });
 function workers() {
   let first = true;
   return workersProvider(
@@ -28,7 +28,7 @@ function workers() {
               usage: { input_tokens: 1, output_tokens: 1 },
             },
           };
-        const read = body.tools.some((t) => t.name === 'stock') && first;
+        const read = body.tools.some(t => t.name === 'stock') && first;
         first = false;
         return {
           status: 'completed',
@@ -99,7 +99,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         const controller = new AbortController();
         const usage = {
           update: (key, fn) =>
-            db.update(key, (row) => {
+            db.update(key, row => {
               const result = fn(row);
               charged = row.tokens;
               return result;
@@ -123,7 +123,11 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
             return { sku, count: 7 };
           },
         });
-        const agent = createAgent({ provider: connect(), tools: { stock }, storage: { usage, conversations } });
+        const agent = createAgent({
+          provider: connect(),
+          tools: { stock },
+          storage: { usage, conversations },
+        });
         const turn = await run(agent, { budget: { limitTokens: 50000 }, signal: controller.signal });
         assert.equal(reads, 1);
         assert.equal(saves, Number(scenario === 'save'));
@@ -177,7 +181,11 @@ function actionWorkers(log) {
               }),
             };
         first = false;
-        return { status: 'completed', output: [{ type: 'function_call', ...call }], usage: { total_tokens: 3 } };
+        return {
+          status: 'completed',
+          output: [{ type: 'function_call', ...call }],
+          usage: { total_tokens: 3 },
+        };
       },
     },
     'gw',
@@ -185,43 +193,55 @@ function actionWorkers(log) {
 }
 
 function testAgentContract(name, connect) {
-  for (const resume of [false, true]) for (const phase of ['approve', 'execute']) {
-    test(name + ' reports action failure at ' + phase + ', resume=' + resume, async () => {
-      let approvals = 0, writes = 0;
-      const reserve = portable({
-        kind: ToolKind.Action, description: 'Reserve', inputSchema: z.strictObject({ sku: z.string() }),
-        approval: resume ? 'required' : 'not_required',
-        preview() {
-          if ((!resume || ++approvals > 1) && phase === 'approve') throw Error('private approval error');
-          return { summary: 'Reserve red', revision: '1', changes: {} };
-        },
-        execute() {
-          writes++;
-          throw Error('private write error');
-        },
+  for (const resume of [false, true])
+    for (const phase of ['approve', 'execute']) {
+      test(name + ' reports action failure at ' + phase + ', resume=' + resume, async () => {
+        let approvals = 0,
+          writes = 0;
+        const reserve = portable({
+          kind: ToolKind.Action,
+          description: 'Reserve',
+          inputSchema: z.strictObject({ sku: z.string() }),
+          approval: resume ? 'required' : 'not_required',
+          preview() {
+            if ((!resume || ++approvals > 1) && phase === 'approve') throw Error('private approval error');
+            return { summary: 'Reserve red', revision: '1', changes: {} };
+          },
+          execute() {
+            writes++;
+            throw Error('private write error');
+          },
+        });
+        const agent = createAgent({
+          provider: connect([]),
+          tools: { reserve },
+          storage: { conversations: lockedStore() },
+          execution: { interrupts: true, checkpoints: true, version: '1' },
+        });
+        const thread = agent.startThread({ scope: ['owner'] });
+        const first = await thread.run('Reserve red');
+        const turn = resume ? await thread.resume({ interruptId: first.interrupt.interruptId, approved: true }) : first;
+        assert.equal(writes, Number(phase === 'execute'));
+        assert.equal(turn.errorCode, 'internal_error');
+        assert.equal(
+          turn.text,
+          phase === 'approve' ? 'Action was not executed.' : 'Action outcome unknown. Check before retrying.',
+        );
+        assert.equal((await turn.toResponse().json()).message, turn.text);
+        assert.equal(turn.trace.find(row => row.stage === 'tool').status, 'failed');
+        assert.doesNotMatch(JSON.stringify(turn), /private (approval|write) error/);
       });
-      const agent = createAgent({
-        provider: connect([]), tools: { reserve }, storage: { conversations: lockedStore() },
-        execution: { interrupts: true, checkpoints: true, version: '1' },
-      });
-      const thread = agent.startThread({ scope: ['owner'] });
-      const first = await thread.run('Reserve red');
-      const turn = resume ? await thread.resume({ interruptId: first.interrupt.interruptId, approved: true }) : first;
-      assert.equal(writes, Number(phase === 'execute'));
-      assert.equal(turn.errorCode, 'internal_error');
-      assert.equal(turn.text, phase === 'approve' ? 'Action was not executed.' : 'Action outcome unknown. Check before retrying.');
-      assert.equal((await turn.toResponse().json()).message, turn.text);
-      assert.equal(turn.trace.find(row => row.stage === 'tool').status, 'failed');
-      assert.doesNotMatch(JSON.stringify(turn), /private (approval|write) error/);
-    });
-  }
+    }
 
   for (const phase of ['reauthorization', 'execution']) {
     test(name + ' catalog failure during ' + phase, async () => {
-      let consumed = false, writes = 0;
-      const checks = [], approvals = [];
+      let consumed = false,
+        writes = 0;
+      const checks = [],
+        approvals = [];
       const reserve = portable({
-        kind: 'action', description: 'Reserve',
+        kind: 'action',
+        description: 'Reserve',
         inputSchema: z.strictObject({ sku: z.string() }),
         approval(_, request) {
           approvals.push(request);
@@ -233,21 +253,29 @@ function testAgentContract(name, connect) {
           throw Error('response lost');
         },
       });
-      const catalog = createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }, {
-        visible: () => true,
-        authorize() {
-          checks.push(consumed);
-          if (consumed && phase === 'reauthorization') throw Error('permission revoked');
+      const catalog = createToolCatalog(
+        { reserve: { tool: reserve, permissions: ['write'] } },
+        {
+          visible: () => true,
+          authorize() {
+            checks.push(consumed);
+            if (consumed && phase === 'reauthorization') throw Error('permission revoked');
+          },
         },
-      });
+      );
       const conversations = lockedStore();
       const agent = createAgent({
-        provider: connect([]), tools: catalog.tools, storage: { conversations },
+        provider: connect([]),
+        tools: catalog.tools,
+        storage: { conversations },
         execution: { checkpoints: true, version: '1' },
       });
       const turn = await agent.run('Reserve red', {
         scope: ['owner'],
-        ...catalog.access({}, async () => { consumed = true; return 'key'; }),
+        ...catalog.access({}, async () => {
+          consumed = true;
+          return 'key';
+        }),
       });
       assert.deepEqual(checks, phase === 'execution' ? [false, false, true, true] : [false, false, true]);
       assert.equal(approvals.length, phase === 'execution' ? 2 : 1);
@@ -312,7 +340,7 @@ function testAgentContract(name, connect) {
       assert.equal(turn.finishReason, 'completed');
       assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
       assert.deepEqual(
-        observed.filter((e) => e.type === 'tool.completed' && e.name === 'reserve').map((e) => e.status),
+        observed.filter(e => e.type === 'tool.completed' && e.name === 'reserve').map(e => e.status),
         [mode === 'denied' ? 'confirmation_required' : 'completed'],
       );
       assert.doesNotMatch(JSON.stringify(observed), /remainingStock|never-publish|public-operation|Reserve one/);
@@ -323,7 +351,12 @@ function testAgentContract(name, connect) {
       assert.equal(next.budget.usedTokens, turn.usage.totalTokens + next.usage.totalTokens);
       assert.equal(writes, mode === 'denied' ? 0 : 1);
       assert.equal(projects, 0);
-      assert.deepEqual(JSON.parse([...saved.values()][0]).state.recent, ['Reserve one', turn.text, 'Check again', next.text]);
+      assert.deepEqual(JSON.parse([...saved.values()][0]).state.recent, [
+        'Reserve one',
+        turn.text,
+        'Check again',
+        next.text,
+      ]);
       assert.doesNotMatch(JSON.stringify([log, ...saved.values(), turn, next]), /never-publish|spoofed|privateId/);
     });
   }
@@ -373,7 +406,8 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const provider = connect();
     const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
     const agent = createAgent({
-      provider: name === 'sdk' ? { ...provider, model: (modelId) => ({ ...provider.models.routine, modelId }) } : provider,
+      provider:
+        name === 'sdk' ? { ...provider, model: modelId => ({ ...provider.models.routine, modelId }) } : provider,
       models,
       tools,
       modelHistory: history,
@@ -418,7 +452,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       kind: ToolKind.Read,
       description: 'Stock',
       inputSchema: z.strictObject({
-        sku: z.string().transform((value) => {
+        sku: z.string().transform(value => {
           transformed++;
           return value.toUpperCase();
         }),
@@ -450,7 +484,7 @@ test('screen admission runs before prepare for class and plain configurations', 
         provider: workers(),
         schema: z.object({}),
         tools: {},
-        reply: (message) => ({ message }),
+        reply: message => ({ message }),
         prepare() {
           prepared++;
           return immediateReply({ message: 'prepared' });
@@ -489,7 +523,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const denial = agentError('forbidden', 'account paused');
     denial.headers.set('x-reason', 'paused');
     let saves = 0;
-    const create = (reply) =>
+    const create = reply =>
       createAgent({
         provider: connect(),
         storage: {
@@ -518,7 +552,7 @@ test('screen isolation survives a class-based turn and reads the gate only once'
     provider: workers(),
     schema: z.object({}),
     tools: {},
-    reply: (message) => ({ message }),
+    reply: message => ({ message }),
     get allow() {
       reads++;
       return async () => true;
@@ -563,7 +597,9 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         }),
       },
     });
-    const auth = createAuth({ authorize: async (owner) => ({ context: owner, permissions, accessVersion: '1' }) });
+    const auth = createAuth({
+      authorize: async owner => ({ context: owner, permissions, accessVersion: '1' }),
+    });
     const create = () => createAgent({ provider: connect(), tools: { stock }, auth });
     await create().run('red', { principal });
     assert.deepEqual(calls, []);
@@ -591,15 +627,18 @@ test('screen plans filter portable reads on every request', async () => {
     provider: workers(),
     schema: z.object({}),
     tools: { stock },
-    reply: (message) => ({ message }),
+    reply: message => ({ message }),
     prepare: () => ({ context: {}, message: 'stock', permissions }),
   });
   for (const grants of [undefined, ['stock.read'], []]) {
     permissions = grants;
     const plan = await screen.plan({});
-    assert.deepEqual(plan.directReads.tools.map(t => t.name), grants?.length ? ['stock'] : []);
+    assert.deepEqual(
+      plan.directReads.tools.map(t => t.name),
+      grants?.length ? ['stock'] : [],
+    );
     assert.equal(
-      plan.tools.some((entry) => entry.name === 'stock'),
+      plan.tools.some(entry => entry.name === 'stock'),
       !!grants?.length,
     );
   }
@@ -641,7 +680,7 @@ for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => 
         tools: { stock },
         auth,
         storage,
-        onEvent: (e) => observed.push(e),
+        onEvent: e => observed.push(e),
       });
       const budget = { limitTokens: 50000 };
       const invoke = {
@@ -653,7 +692,7 @@ for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => 
       };
       const turn = await invoke[route]();
       assert.deepEqual(
-        observed.map((e) => e.type),
+        observed.map(e => e.type),
         ['run.started', 'run.completed'],
       );
       assert.equal(observed.at(-1).errorCode, 'forbidden');
@@ -695,7 +734,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
           },
         },
         onEvent: observe
-          ? (e) => {
+          ? e => {
               events.push(e);
               if (e.type === 'run.completed') effects.push('end');
               if (e.type === 'tool.started') return Promise.reject(new Error('logger'));
@@ -709,29 +748,38 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       if (observe) {
         assert.equal(turn.finishReason, 'completed');
         assert.deepEqual(effects, ['load', 'red', 'save', 'end']);
-        assert.equal(new Set(events.map((e) => e.runId)).size, 1);
-        assert.ok(events.every((e) => Object.isFrozen(e) && e.runId === received[0].runId));
-        assert.deepEqual(events.map(e => e.sequence), events.map((_, i) => i + 1));
+        assert.equal(new Set(events.map(e => e.runId)).size, 1);
+        assert.ok(events.every(e => Object.isFrozen(e) && e.runId === received[0].runId));
+        assert.deepEqual(
+          events.map(e => e.sequence),
+          events.map((_, i) => i + 1),
+        );
         assert.ok(events.every(e => e.rootRunId === e.runId && Number.isSafeInteger(e.timestamp)));
-        assert.deepEqual(events.filter(e => e.type === 'usage.recorded').map(e => e.entry), turn.usage.entries);
+        assert.deepEqual(
+          events.filter(e => e.type === 'usage.recorded').map(e => e.entry),
+          turn.usage.entries,
+        );
         assert.deepEqual(events.filter(e => e.type !== 'usage.recorded').slice(1, -1), received.slice(1, -1));
-        assert.deepEqual(received.map(e => e.sequence), events.filter(e => e.type !== 'usage.recorded').map(e => e.sequence));
+        assert.deepEqual(
+          received.map(e => e.sequence),
+          events.filter(e => e.type !== 'usage.recorded').map(e => e.sequence),
+        );
         assert.equal(events.at(-1).status, turn.finishReason);
         assert.equal(events.at(-1).totalTokens, turn.usage.totalTokens);
         assert.doesNotMatch(JSON.stringify(events), /sensitive|"red"|threadId|"args"|"turn"|"text"/);
-        assert.ok(turn.trace.every((e) => e.runId === events[0].runId && e.durationMs >= 0));
-        assert.equal(new Set(turn.trace.map((e) => e.stepId)).size, turn.trace.length);
-        const reviews = events.filter((e) => e.type === 'review.completed');
+        assert.ok(turn.trace.every(e => e.runId === events[0].runId && e.durationMs >= 0));
+        assert.equal(new Set(turn.trace.map(e => e.stepId)).size, turn.trace.length);
+        const reviews = events.filter(e => e.type === 'review.completed');
         assert.ok(reviews.length);
         for (const e of reviews) {
-          const target = turn.trace.find((row) => row.stepId === e.targetStepId);
+          const target = turn.trace.find(row => row.stepId === e.targetStepId);
           assert.equal(target.stage, 'generate');
           assert.equal(target.verdict, e.verdict);
-          assert.equal(turn.trace.find((row) => row.stepId === e.stepId).targetStepId, e.targetStepId);
+          assert.equal(turn.trace.find(row => row.stepId === e.stepId).targetStepId, e.targetStepId);
         }
-        for (const e of events.filter((e) => e.type === 'tool.started' || e.type === 'stage.started')) {
+        for (const e of events.filter(e => e.type === 'tool.started' || e.type === 'stage.started')) {
           const ends = events.filter(
-            (other) => other.stepId === e.stepId && other.type === e.type.replace('started', 'completed'),
+            other => other.stepId === e.stepId && other.type === e.type.replace('started', 'completed'),
           );
           assert.equal(ends.length, 1);
           assert.ok(ends[0].durationMs >= 0);
@@ -742,7 +790,12 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         assert.equal(id, runId + '/' + (index + 1));
         return record;
       });
-      return { text: turn.text, usage: { ...turn.usage, entries }, budget: turn.budget, effects: effects.filter((x) => x !== 'end') };
+      return {
+        text: turn.text,
+        usage: { ...turn.usage, entries },
+        budget: turn.budget,
+        effects: effects.filter(x => x !== 'end'),
+      };
     }
     assert.deepEqual(await execute(true), await execute(false));
   });
@@ -751,7 +804,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const agent = createAgent({
       provider: connect(),
       tools,
-      onEvent: (e) => events.push(e),
+      onEvent: e => events.push(e),
       storage: {
         conversations: {
           async load() {},
@@ -766,15 +819,15 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       await agent.run('red', { scope: ['local'], budget: { limitTokens: 0 } }),
       await agent.run('red', { scope: ['local'], signal: AbortSignal.abort() }),
     ];
-    const ends = events.filter((e) => e.type === 'run.completed');
+    const ends = events.filter(e => e.type === 'run.completed');
     assert.deepEqual(
-      ends.map((e) => e.status),
+      ends.map(e => e.status),
       ['error', 'budget_exceeded', 'cancelled'],
     );
-    assert.equal(new Set(ends.map((e) => e.runId)).size, 3);
+    assert.equal(new Set(ends.map(e => e.runId)).size, 3);
     assert.deepEqual(
-      ends.map((e) => e.totalTokens),
-      turns.map((t) => t.usage.totalTokens),
+      ends.map(e => e.totalTokens),
+      turns.map(t => t.usage.totalTokens),
     );
     assert.ok(ends[0].totalTokens > 0);
     assert.doesNotMatch(JSON.stringify(events), /private/);
@@ -786,9 +839,9 @@ test('screen observes execution only after HTTP admission', async () => {
     provider: workers(),
     schema: z.object({}),
     tools: {},
-    reply: (message) => ({ message }),
+    reply: message => ({ message }),
     prepare: () => ({ message: 'private', context: {} }),
-    onEvent: (e) => events.push(e),
+    onEvent: e => events.push(e),
   });
   assert.throws(() => screen.handle(new Request('https://app.test/'), { onEvent() {} }), /onEvent/);
   await screen.handle(new Request('https://app.test/'));
@@ -814,23 +867,23 @@ for (const failure of ['classify', 'review', 'abort', 'invalid usage']) {
         },
       },
       tools,
-      onEvent: (e) => {
+      onEvent: e => {
         events.push(e);
         if (e.type === 'stage.started' && failure === 'abort') controller.abort();
       },
     });
     const turn = await agent.run('red', { signal: controller.signal });
-    const end = events.findLast((e) => e.type === 'stage.completed');
+    const end = events.findLast(e => e.type === 'stage.completed');
     assert.equal(end.status, failure === 'abort' ? 'cancelled' : 'failed');
-    assert.equal(turn.trace.find((e) => e.stepId === end.stepId).status, end.status);
+    assert.equal(turn.trace.find(e => e.stepId === end.stepId).status, end.status);
     assert.equal(events.at(-1).status, turn.finishReason);
     assert.doesNotMatch(JSON.stringify(events), /sensitive/);
     if (failure === 'review' || failure === 'invalid usage') {
-      const review = events.find((e) => e.type === 'review.completed');
+      const review = events.find(e => e.type === 'review.completed');
       assert.equal(review.verdict, 'unavailable');
-      assert.equal(review.targetStepId, turn.trace.find((e) => e.stage === 'generate').stepId);
+      assert.equal(review.targetStepId, turn.trace.find(e => e.stage === 'generate').stepId);
       assert.equal(review.stepId, end.stepId);
-      assert.equal(turn.trace.find((e) => e.stepId === end.stepId).targetStepId, review.targetStepId);
+      assert.equal(turn.trace.find(e => e.stepId === end.stepId).targetStepId, review.targetStepId);
     }
   });
 }
@@ -842,7 +895,8 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema: z.object({ sku: z.string().default(() => String(++defaults)) }),
-      approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+      approval: 'required',
+      preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
       execute: () => {},
     });
     createAgent({
@@ -864,7 +918,8 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       kind: ToolKind.Action,
       description: 'reserve',
       inputSchema: z.object({ sku: z.string() }),
-      approval: 'required', preview: ({ sku }) => ({ summary: 'Reserve ' + sku, revision: current, changes: {} }),
+      approval: 'required',
+      preview: ({ sku }) => ({ summary: 'Reserve ' + sku, revision: current, changes: {} }),
       execute: (args, ctx) => {
         writes.push({ args, key: ctx.idempotencyKey, version: ctx.expectedVersion });
         return { secret: 1 };
@@ -874,7 +929,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       createAgent({
         provider: connect(log),
         tools: { reserve },
-        onEvent: (e) => events.push(e),
+        onEvent: e => events.push(e),
         storage: { conversations },
         execution: { interrupts: true, checkpoints, version: '1' },
       });
@@ -905,8 +960,14 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     assert.equal(result.usage.totalTokens, 0);
     assert.equal(log.length, calls);
     assert.equal(writes.length, 1);
-    assert.deepEqual(result.usage.entries.map(e => e.metric), ['tool.dispatch']);
-    assert.deepEqual(result.trace.map(e => [e.stage, e.name, e.status]), [['tool', 'reserve', 'completed']]);
+    assert.deepEqual(
+      result.usage.entries.map(e => e.metric),
+      ['tool.dispatch'],
+    );
+    assert.deepEqual(
+      result.trace.map(e => [e.stage, e.name, e.status]),
+      [['tool', 'reserve', 'completed']],
+    );
     assert.equal((await thread.recover(first.runId, { budget })).errorCode, 'thread_conflict');
     assert.equal(writes.length, 1);
   });
@@ -975,7 +1036,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
         scope: ['tenant', 'owner'],
         id: thread.id,
       });
-      await assert.rejects(other.run('overwrite'), (asyncError) => asyncError.response.status === 409);
+      await assert.rejects(other.run('overwrite'), asyncError => asyncError.response.status === 409);
       assert.deepEqual(conversations.rows.values().next().value.interrupt, expected);
     });
   }
@@ -1006,7 +1067,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       { signal: controller.signal },
     );
     assert.equal(turn.finishReason, 'cancelled');
-    assert.equal(turn.trace.find((e) => e.stage === 'tool')?.status, 'cancelled');
+    assert.equal(turn.trace.find(e => e.stage === 'tool')?.status, 'cancelled');
     assert.equal(turn.text, 'Action was not executed.');
     assert.equal(conversations.rows.values().next().value.interrupt.state, 'invalidated');
     assert.equal(writes.length, 0);
@@ -1072,7 +1133,7 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
         credentialVersion = 'v1',
         accessVersion = '1';
       const auth = createAuth({
-        authorize: async (owner) =>
+        authorize: async owner =>
           active ? { context: { owner }, permissions: ['stock.write'], credentialVersion, accessVersion } : null,
       });
       const { reserve } = createToolCatalog({
@@ -1081,8 +1142,9 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
           tool: portable({
             kind: ToolKind.Action,
             description: 'Reserve',
-            inputSchema: z.object({ sku: z.string().transform((value) => value + '!') }),
-            approval: 'required', preview: (args) => ({ summary: args.sku, revision: 'stock1', changes: {} }),
+            inputSchema: z.object({ sku: z.string().transform(value => value + '!') }),
+            approval: 'required',
+            preview: args => ({ summary: args.sku, revision: 'stock1', changes: {} }),
             execute: (args, { context }) => {
               assert.equal(args.sku, 'red!');
               assert.equal(context.owner.userId, 'alice');
@@ -1129,7 +1191,8 @@ test('direct approval needs no model output capability', async () => {
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema: z.object({ sku: z.string() }),
-    approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
+    approval: 'required',
+    preview: () => ({ summary: 'red', revision: '1', changes: {} }),
     execute: () => ++writes,
   });
   const agent = createAgent({
@@ -1160,9 +1223,9 @@ test('direct applies steering before dispatch exactly once', async () => {
   const execution = agent.runStreamed('reserve');
   assert.equal(execution.steer('Reply in French'), true);
   assert.equal((await execution.result).finishReason, 'completed');
-  const requests = log.filter((body) => body.input && body.tools);
+  const requests = log.filter(body => body.input && body.tools);
   assert.equal(requests.length, 1);
-  for (const body of requests) assert.equal(body.input.filter((row) => row.content === 'Reply in French').length, 1);
+  for (const body of requests) assert.equal(body.input.filter(row => row.content === 'Reply in French').length, 1);
 });
 
 for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
@@ -1244,17 +1307,17 @@ test('custom requests share validation, admission, execution and safe delivery',
     tools: {},
     schema: z.strictObject({ message: z.string().trim().min(1) }),
     allow: async () => allowed,
-    reply: (message) => ({ message }),
+    reply: message => ({ message }),
     prepare({ message }) {
       calls++;
       return { message, context: { secret: 'hidden' }, budget: { limitTokens: 1000, usedTokens: 2 } };
     },
-    onEvent: (event) => events.push(event),
+    onEvent: event => events.push(event),
   });
   const input = { message: 'hello' };
-  const post = (body) =>
+  const post = body =>
     agent.handle(new Request('https://example.test/', { method: 'POST', body: JSON.stringify(body) }));
-  for (const send of [post, (body) => agent.run(body)]) {
+  for (const send of [post, body => agent.run(body)]) {
     assert.equal((await send({ ...input, permissions: ['all'] })).status, 400);
     assert.equal((await send(input)).status, 429);
   }
@@ -1277,7 +1340,7 @@ test('run rejects misplaced authorization and limits before preparing a request'
     provider: workers(),
     schema: z.object({}),
     tools: {},
-    reply: (message) => ({ message }),
+    reply: message => ({ message }),
     prepare: () => {
       prepared++;
       return { message: '  ', context: {} };
@@ -1302,14 +1365,14 @@ test('built-in replies use the host formatter and preserve verified proposals', 
     provider: workers(),
     schema: z.object({}),
     tools: {},
-    reply: (message) => ({ custom: message }),
+    reply: message => ({ custom: message }),
     prepare: () => ({ message: 'hello', context: {} }),
   });
   const turn = await agent.run({});
   assert.deepEqual(turn.output, { custom: 'done' });
   assert.deepEqual((await turn.toResponse().json()).data, turn.output);
   const plan = await agent.plan({ controls: [{ id: 1, kind: 'open' }] });
-  const choose = plan.tools.find((t) => t.name === 'choose_control');
+  const choose = plan.tools.find(t => t.name === 'choose_control');
   assert.deepEqual(await choose.execute({ name: choose.name, args: { action: 1, message: 'open' } }, {}), {
     custom: 'open',
   });
@@ -1325,9 +1388,13 @@ test('host replies retain validated edits and clarification choices', async () =
     prepare: () => ({ message: 'hello', context: {} }),
   });
   const plan = await agent.plan({ controls: [{ id: 1, kind: 'input' }] });
-  const execute = (name, args) => plan.tools.find((t) => t.name === name).execute({ name, args }, {});
+  const execute = (name, args) => plan.tools.find(t => t.name === name).execute({ name, args }, {});
   const fields = [{ id: 1, value: '12' }];
-  assert.deepEqual(await execute('fill_form', { message: 'fill', fields }), { message: 'fill', fields, action: null });
+  assert.deepEqual(await execute('fill_form', { message: 'fill', fields }), {
+    message: 'fill',
+    fields,
+    action: null,
+  });
   const message = 'Red or blue?';
   const options = ['Red', 'blue'];
   const reply = await execute('ask_user', { message, options, clarification: 'none' });
@@ -1337,7 +1404,13 @@ test('host replies retain validated edits and clarification choices', async () =
 test('standalone reads preserve native return values for synchronous and asynchronous handlers', async () => {
   for (const value of [{ date: new Date(0), missing: undefined }, { toJSON: () => ({ public: true }) }]) {
     for (const execute of [() => value, async () => value]) {
-      const read = bindOperation({ kind: 'read', name: 'stock', description: 'Read inventory', inputSchema: z.strictObject({}), execute });
+      const read = bindOperation({
+        kind: 'read',
+        name: 'stock',
+        description: 'Read inventory',
+        inputSchema: z.strictObject({}),
+        execute,
+      });
       assert.equal(await read.read({ name: 'stock', args: {} }), value);
     }
   }

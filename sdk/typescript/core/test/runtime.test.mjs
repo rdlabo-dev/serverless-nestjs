@@ -3,14 +3,10 @@ import test from 'node:test';
 import { z } from 'zod';
 import { monthlyBudget, memoryBudgetStore } from '@agent-inside/core';
 import { createStructuredAgent } from '../dist/agent/response.js';
-import {
-  modelHistory,
-  encryptedConversation,
-  ReplyTool,
-} from '@agent-inside/core/structured';
+import { modelHistory, encryptedConversation, ReplyTool } from '@agent-inside/core/structured';
 import { defineRead, defineAction, defineProposal } from '../dist/tools/terminal.js';
 
-const choice = (choice) => ({ choice, type: 'choice', confidence: 1 });
+const choice = choice => ({ choice, type: 'choice', confidence: 1 });
 const models = { routine: 'small', reasoning: 'middle', advanced: 'large' };
 const schema = z.strictObject({ day: z.number().int() });
 function fixture(steps, verdicts = [], read = 'other') {
@@ -23,7 +19,7 @@ function fixture(steps, verdicts = [], read = 'other') {
         ? { difficulty: choice('routine'), read: choice(read) }
         : { review: choice(verdicts.shift() ?? 'accept') },
     }),
-    transport: async (query) => {
+    transport: async query => {
       queries.push(query);
       const [name, args] = steps.shift();
       return { status: 'calls', calls: [{ name, args }], tokens: 2, cost: 0.005 };
@@ -31,7 +27,7 @@ function fixture(steps, verdicts = [], read = 'other') {
   };
   return { queries, provider };
 }
-const answer = (message) => [ReplyTool.Answer, { message }];
+const answer = message => [ReplyTool.Answer, { message }];
 test('composes multiple read results, keeps evidence private and recalls it on the next turn', async () => {
   const { queries, provider } = fixture([
     ['stock', { day: 1 }],
@@ -42,7 +38,7 @@ test('composes multiple read results, keeps evidence private and recalls it on t
   let state;
   const memory = {
     load: async () => state,
-    save: async (next) => {
+    save: async next => {
       state = next;
     },
   };
@@ -58,7 +54,7 @@ test('composes multiple read results, keeps evidence private and recalls it on t
   const first = await assistant.ask('stock and sales?');
   assert.deepEqual(first.reply, { message: 'seven' });
   assert.deepEqual(
-    queries.map((q) => q.model),
+    queries.map(q => q.model),
     ['small', 'small', 'small'],
   );
   assert.equal(state.history.observations[0].tools.length, 2);
@@ -87,11 +83,11 @@ test('a bad argument stays on the same read, a missing detail asks without execu
   });
   assert.equal((await assistant.ask('stock?')).reply.message, 'Which day?');
   assert.deepEqual(
-    queries.map((q) => q.model),
+    queries.map(q => q.model),
     ['small', 'small', 'small'],
   );
   assert.deepEqual(
-    queries.map((q) => q.tools.map((t) => t.name)),
+    queries.map(q => q.tools.map(t => t.name)),
     [['stock'], ['stock'], [ReplyTool.Ask]],
   );
 });
@@ -101,14 +97,14 @@ test('a proposal cannot self-confirm and an approved change gets only validated 
   const proposal = defineProposal('change', 'Change', schema);
   assert.equal((await proposal.execute(call)).status, 'proposed');
   let writes = 0;
-  const change = (approval) =>
+  const change = approval =>
     defineAction('change', 'Change', schema, {
       approval: approval ? 'not_required' : 'required',
-      preview: async (args) => {
+      preview: async args => {
         args.day = 99;
         return { revision: '1', summary: 'Change', changes: {} };
       },
-      execute: async (args) => {
+      execute: async args => {
         writes++;
         return args.day;
       },
@@ -123,7 +119,7 @@ test('a proposal cannot self-confirm and an approved change gets only validated 
 test('budget holds are scoped, settled once and charged to their original UTC month', async () => {
   const store = memoryBudgetStore();
   let date = new Date('2026-12-31T23:59:59Z');
-  const create = (scope) =>
+  const create = scope =>
     monthlyBudget({
       scope,
       store,
@@ -149,13 +145,26 @@ test('budget holds are scoped, settled once and charged to their original UTC mo
 
 test('metering records rejected attempts and escalations without overriding prices', async () => {
   const history = modelHistory();
-  const prices = { small: { input: 1, output: 2 }, middle: { input: 2, output: 4 }, large: { input: 4, output: 8 } };
+  const prices = {
+    small: { input: 1, output: 2 },
+    middle: { input: 2, output: 4 },
+    large: { input: 4, output: 8 },
+  };
   const budget = monthlyBudget({ monthlyTokens: 200, maxTurnTokens: 50 });
   for (let i = 0; i < 11; i++) {
     const { provider, queries } = fixture([answer('bad'), answer('ok')], ['retry', 'accept']);
-    const assistant = createStructuredAgent({ provider, models, modelHistory: history, rates: prices, budget });
+    const assistant = createStructuredAgent({
+      provider,
+      models,
+      modelHistory: history,
+      rates: prices,
+      budget,
+    });
     await assistant.ask('hello');
-    assert.deepEqual(queries.map(q => q.model), ['small', 'middle']);
+    assert.deepEqual(
+      queries.map(q => q.model),
+      ['small', 'middle'],
+    );
   }
   const row = await budget.snapshot();
   assert.equal(row.tokens, 77);
@@ -181,12 +190,12 @@ test('an exception releases a reservation after charging completed steps', async
 test('encrypted memory binds ciphertext to its scope and serializes separate assistants sharing the store', async () => {
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   let bytes;
-  const store = (scope) =>
+  const store = scope =>
     encryptedConversation({
       scope,
       key,
       load: async () => bytes,
-      save: async (value) => {
+      save: async value => {
         bytes = value;
       },
     });
@@ -222,11 +231,11 @@ test('a missing fact can trigger a second read without offering actions or repea
   assert.equal(stockReads, 1);
   assert.equal(result.reply.message, 'verified');
   assert.deepEqual(
-    queries[2].tools.map((t) => t.name),
+    queries[2].tools.map(t => t.name),
     ['stock', 'sales'],
   );
   assert.deepEqual(
-    queries.map((q) => q.model),
+    queries.map(q => q.model),
     ['small', 'small', 'small', 'small'],
   );
 });
@@ -247,7 +256,9 @@ test('the price catalog caches pages and excludes non-tool tariffs and unknown p
         },
       };
       yield {
-        result: { data: [{ id: 'middle', pricing: { ...pricing, completion: '-1' }, supportedParameters: ['tools'] }] },
+        result: {
+          data: [{ id: 'middle', pricing: { ...pricing, completion: '-1' }, supportedParameters: ['tools'] }],
+        },
       };
     },
   });
@@ -264,15 +275,15 @@ test('a custom transcript separates UI events, projected evidence and private di
   const chat = transcriptFormat({
     tags,
     maxTextLength: 200,
-    metadata: (day) => ({ day }),
-    facts: (row) => ({ count: row.count }),
+    metadata: day => ({ day }),
+    facts: row => ({ count: row.count }),
   });
   const rows = [
     { id: 'q', speaker: 'user', time: 1, text: 'stock?', channel: 'inbox' },
     { id: 'a', speaker: 'assistant', time: 2, text: 'private', context: 'in stock', replyTo: 'q', count: 2 },
   ];
   assert.deepEqual(
-    chat.restore(rows, 'stock?', String, (row) => row.channel === 'other'),
+    chat.restore(rows, 'stock?', String, row => row.channel === 'other'),
     [],
   );
   const history = chat.restore(rows, 'stock?', String);
@@ -284,7 +295,10 @@ test('a custom transcript separates UI events, projected evidence and private di
   assert.equal(previousTurn, 1);
   assert.equal(previousReply, replies.get(1));
   for (const intervening of ['Q unrelated', 'A no observation']) {
-    const next = chat.inspect({ ...packed, messages: [...packed.messages, intervening, 'Click save', 'Q why?'] });
+    const next = chat.inspect({
+      ...packed,
+      messages: [...packed.messages, intervening, 'Click save', 'Q why?'],
+    });
     assert.equal(next.previousReply, undefined);
     assert.deepEqual(next.replies.get(1), previousReply);
   }
@@ -337,7 +351,7 @@ test('identity fact projection cannot expose transcript internals and mixed tags
     tags: { user: 'U:', assistant: 'A:', events: ['UI:'] },
     maxTextLength: 200,
     metadata: () => ({}),
-    facts: (row) => row,
+    facts: row => row,
   });
   const rows = [
     { id: 'q', time: 1, speaker: 'user', text: 'one' },
@@ -371,7 +385,11 @@ test('a stalled OpenRouter catalog cannot poison subsequent price lookups', asyn
       yield {
         result: {
           data: [
-            { id: 'small', pricing: { prompt: '0.000001', completion: '0.000002' }, supportedParameters: ['tools'] },
+            {
+              id: 'small',
+              pricing: { prompt: '0.000001', completion: '0.000002' },
+              supportedParameters: ['tools'],
+            },
           ],
         },
       };
@@ -396,7 +414,7 @@ test('projected evidence keeps original dialogue indices and excludes events and
     observations: [{ turn: 2, origin, secret: 'private' }],
   };
   const seen = [];
-  const messages = format.dialogue(input, (turn) => {
+  const messages = format.dialogue(input, turn => {
     seen.push(turn);
     return { count: 7 };
   });
@@ -443,7 +461,7 @@ test('expired reservations release tokens and USD, late usage settles once in th
   assert.equal((await a.reserve(1)).reply.status, 429);
 });
 
-test('encrypted exchanges expire together and reject partial or delayed records', async (t) => {
+test('encrypted exchanges expire together and reject partial or delayed records', async t => {
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   let bytes;
   const expiresAt = Date.now() + 30000;
@@ -452,13 +470,16 @@ test('encrypted exchanges expire together and reject partial or delayed records'
     key,
     expiresAt,
     load: async () => bytes,
-    save: async (b) => {
+    save: async b => {
       bytes = b;
     },
   });
   const messages = ['red', '12'];
   const state = {
-    history: { messages, observations: [{ turn: 1, tools: [{ name: 'stock', args: { sku: 'red' }, result: 12 }] }] },
+    history: {
+      messages,
+      observations: [{ turn: 1, tools: [{ name: 'stock', args: { sku: 'red' }, result: 12 }] }],
+    },
     recent: messages,
   };
   await store.save(state);
@@ -500,7 +521,10 @@ test('unpriced records cannot erase reported charges or override the settlement 
     const budget = monthlyBudget({ maxTurnTokens: 1, monthlyUSD: 1, reserveUSD: 1 });
     const grant = await budget.reserve(1);
     const result = grant.settle({
-      totalTokens: 1, cost: 1, calls: [{ tokens: 1, cost: 1 }], entries: [{ unit: 'token', cost }],
+      totalTokens: 1,
+      cost: 1,
+      calls: [{ tokens: 1, cost: 1 }],
+      entries: [{ unit: 'token', cost }],
     });
     if (cost) await assert.rejects(result, /Inconsistent/);
     else {
@@ -512,7 +536,11 @@ test('unpriced records cannot erase reported charges or override the settlement 
 });
 
 test('a malformed persisted dollar balance cannot escape as a typed snapshot', async () => {
-  const store = { async update(_, work) { return work({ tokens: 0, usd: 0.2, unpriced: 0, holds: {} }); } };
+  const store = {
+    async update(_, work) {
+      return work({ tokens: 0, usd: 0.2, unpriced: 0, holds: {} });
+    },
+  };
   const budget = monthlyBudget({ store, maxTurnTokens: 1, monthlyUSD: 1, reserveUSD: 1 });
   await assert.rejects(budget.snapshot(), /decimal USD/);
 });
@@ -520,9 +548,15 @@ test('a malformed persisted dollar balance cannot escape as a typed snapshot', a
 test('an empty call list cannot suppress a billed token record', async () => {
   const budget = monthlyBudget({ maxTurnTokens: 1, monthlyUSD: 1, reserveUSD: 1 });
   const grant = await budget.reserve(1);
-  await assert.rejects(grant.settle({
-    totalTokens: 0, cost: 0, calls: [], entries: [{ unit: 'token', cost: { currency: 'USD', amount: '1' } }],
-  }), /Inconsistent/);
+  await assert.rejects(
+    grant.settle({
+      totalTokens: 0,
+      cost: 0,
+      calls: [],
+      entries: [{ unit: 'token', cost: { currency: 'USD', amount: '1' } }],
+    }),
+    /Inconsistent/,
+  );
   assert.equal((await budget.reserve(1)).reply.status, 429);
 });
 
@@ -538,7 +572,10 @@ test('a successful replacement read ends the read-only repair', async () => {
     models,
     tools: [
       defineRead('stock', 'Stock', schema, () => executed.push('stock')),
-      defineRead('sales', 'Sales', schema, () => { executed.push('sales'); return 7; }),
+      defineRead('sales', 'Sales', schema, () => {
+        executed.push('sales');
+        return 7;
+      }),
     ],
   });
   const result = await agent.ask('How many sold?');

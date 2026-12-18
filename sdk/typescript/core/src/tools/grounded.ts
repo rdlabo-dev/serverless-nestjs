@@ -46,14 +46,13 @@ export function groundedTools<T extends NamedTool>(options: {
 }): GroundedCatalog<T> {
   const { tools, reads, closing = [] } = options;
   const groups = [...(options.lookup ? [options.lookup] : []), ...(options.lookups ?? [])];
-  const names = new Set(tools.map((t) => t.name));
-  if (names.size !== tools.length || tools.some((t) => !t.name.trim()))
-    throw new TypeError('Expected unique tool names');
+  const names = new Set(tools.map(t => t.name));
+  if (names.size !== tools.length || tools.some(t => !t.name.trim())) throw new TypeError('Expected unique tool names');
   const replies = new Set<string>(Object.values(ReplyTool));
   function check(list: readonly T[], allowed: readonly T[]) {
     if (
       new Set(list).size !== list.length ||
-      list.some((t) => !allowed.includes(t) || replies.has(t.name) || t.presentation || t.confirmation != null)
+      list.some(t => !allowed.includes(t) || replies.has(t.name) || t.presentation || t.confirmation != null)
     )
       throw new TypeError('Expected distinct authorized lookup tools');
   }
@@ -62,10 +61,10 @@ export function groundedTools<T extends NamedTool>(options: {
   if (!groups.length) return { tools, directReads };
   const multiple = groups.length > 1;
   const key = multiple ? 'lookup' : (groups[0]!.key ?? 'lookup');
-  const ask = tools.filter((t) => t.name === ReplyTool.Ask && replyKind(t) === 'question');
-  const grouped = groups.flatMap((group) => group.tools);
+  const ask = tools.filter(t => t.name === ReplyTool.Ask && replyKind(t) === 'question');
+  const grouped = groups.flatMap(group => group.tools);
   check([...grouped, ...closing], tools);
-  if ([...grouped, ...closing].some((t) => reads.includes(t)))
+  if ([...grouped, ...closing].some(t => reads.includes(t)))
     throw new TypeError('Grouped tools cannot also be direct reads');
   const topics: string[] = [];
   const choices: NonNullable<GroundedCatalog<T>['branches']>[string]['choices'] = Object.create(null);
@@ -93,8 +92,8 @@ export function groundedTools<T extends NamedTool>(options: {
     description: 'Another task, including a calculation or a plan that uses the result as just one input.',
     tools,
   };
-  const fallback = reads.filter((read) =>
-    groups.every((group) => !group.fallbackReads || group.fallbackReads.includes(read)),
+  const fallback = reads.filter(read =>
+    groups.every(group => !group.fallbackReads || group.fallbackReads.includes(read)),
   );
   return {
     tools: [...fallback, ...grouped, ...closing, ...ask],

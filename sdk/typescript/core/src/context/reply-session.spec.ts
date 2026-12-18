@@ -62,7 +62,7 @@ it('cannot clear the next session or release a claim after the owner changes', a
 });
 
 it('does not generate when activation closes the session synchronously', async () => {
-  const session = createReplySession((active) => {
+  const session = createReplySession(active => {
     if (active) session.close();
   });
   const tasks = work();

@@ -51,7 +51,7 @@ export function createTranscriptArchive<Row extends TranscriptRow>(nextCursor?: 
     history(head: readonly Row[]) {
       const rows = older.concat(head);
       // An explicit orphan is evidence of a gap for openTranscript.
-      const first = rows.findIndex((row) => row.speaker === 'user' || row.replyTo !== undefined);
+      const first = rows.findIndex(row => row.speaker === 'user' || row.replyTo !== undefined);
       return first < 0 ? [] : rows.slice(first);
     },
     canCompact(rows: readonly Row[]) {

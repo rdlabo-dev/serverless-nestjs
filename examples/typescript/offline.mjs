@@ -41,7 +41,7 @@ console.log('Offline demo • scripted model and reviewer • no API calls');
 const thread = createAgent({ model: aiSdk(provider), tools, onEvent: printEvent }).startThread();
 async function ask(question) {
   const turn = await thread.run(question);
-  const steps = turn.trace.flatMap((entry) => {
+  const steps = turn.trace.flatMap(entry => {
     if (entry.stage === 'tool') return ['called ' + entry.name];
     if (entry.stage !== 'generate') return [];
     const verdict = entry.verdict === 'arguments' ? 'rejected arguments' : entry.verdict;
@@ -63,7 +63,7 @@ console.log('Rejected', script.proposed[0], 'before execution. Inventory reads:'
 await ask('If we use six of those, how many remain?');
 assert.ok(JSON.stringify(prompts[3]).includes(first.text));
 const complex = await ask('How many cases of six cover an order for twelve bottles?');
-assert.ok(complex.trace.some((e) => e.stage === 'generate' && e.model === 'reasoning'));
+assert.ok(complex.trace.some(e => e.stage === 'generate' && e.model === 'reasoning'));
 const reservation = await ask('Reserve a red bottle.');
 assert.equal(reservation.text, 'Confirmation required. No action taken.');
 assert.equal(prompts.length, 6);

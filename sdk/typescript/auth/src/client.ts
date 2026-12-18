@@ -86,9 +86,7 @@ export interface WorkspaceClient {
   decline(item: WorkspaceApproval): Promise<void>;
 }
 /** One active login per client. Reopening invalidates all pending work and previous UI handles. */
-export function createWorkspaceClient<User extends object>(
-  options: WorkspaceClientOptions<User>,
-): WorkspaceClient {
+export function createWorkspaceClient<User extends object>(options: WorkspaceClientOptions<User>): WorkspaceClient {
   let active: ReturnType<typeof createSession<User>> | undefined;
   function close() {
     const previous = active;

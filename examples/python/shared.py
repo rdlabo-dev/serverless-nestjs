@@ -1,12 +1,12 @@
 """Share a read between chat and an in-process MCP client. No API key or network."""
+
 import asyncio
 
 import httpx2
-from mcp import Client, types
-from mcp.client.streamable_http import streamable_http_client
-
 from agent_inside import Agent, authorized_tools
 from agent_inside.mcp import create_mcp_server
+from mcp import Client, types
+from mcp.client.streamable_http import streamable_http_client
 
 
 def tables(guests: int) -> list[str]:
@@ -62,15 +62,21 @@ async def main():
     print("Chat:", result.text)
 
     # A single public venue. Private services must use verified request identity.
-    app = create_mcp_server("restaurant", tools=lambda request: tools_for(["tables.read"]),
-                            allowed_hosts=["demo.test"], title="Restaurant",
-                            on_list_resources=resources, on_read_resource=hours,
-                            on_list_prompts=prompts, on_get_prompt=availability)
+    app = create_mcp_server(
+        "restaurant",
+        tools=lambda request: tools_for(["tables.read"]),
+        allowed_hosts=["demo.test"],
+        title="Restaurant",
+        on_list_resources=resources,
+        on_read_resource=hours,
+        on_list_prompts=prompts,
+        on_get_prompt=availability,
+    )
     async with app.router.lifespan_context(app):
         async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app)) as http:
             async with Client(streamable_http_client("https://demo.test/mcp", http_client=http)) as client:
-                resource, = (await client.list_resources()).resources
-                prompt, = (await client.list_prompts()).prompts
+                (resource,) = (await client.list_resources()).resources
+                (prompt,) = (await client.list_prompts()).prompts
                 print((await client.read_resource(resource.uri)).contents[0].text)
                 print((await client.get_prompt(prompt.name)).messages[0].content.text)
                 reply = await client.call_tool("tables", {"guests": 4})

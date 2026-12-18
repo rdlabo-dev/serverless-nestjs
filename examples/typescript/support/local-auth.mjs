@@ -28,7 +28,12 @@ export function localAuth(permissions, authorize) {
 
 // Issue a scoped token and send requests directly to the handler. No network listener.
 export async function connect(mcp, auth, scopes) {
-  const { secret } = await auth.tokens.issue({ principal, scopes, label: 'offline', expiresAt: Date.now() + 60000 });
+  const { secret } = await auth.tokens.issue({
+    principal,
+    scopes,
+    label: 'offline',
+    expiresAt: Date.now() + 60000,
+  });
   const client = new Client({ name: 'offline', version: '1' });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(resource), {

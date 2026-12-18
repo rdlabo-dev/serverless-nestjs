@@ -60,8 +60,16 @@ type Completed<T> = [T] extends [never]
 type Result<Success> = TurnDetails &
   (
     | ({ finishReason: 'completed'; errorCode?: never } & Success)
-    | ({ finishReason: 'interrupted'; threadId: string; interrupt: Interrupt; errorCode?: never } & PublicResponse)
-    | ({ finishReason: Exclude<FinishReason, 'completed' | 'interrupted'>; errorCode: AgentErrorCode } & PublicResponse)
+    | ({
+        finishReason: 'interrupted';
+        threadId: string;
+        interrupt: Interrupt;
+        errorCode?: never;
+      } & PublicResponse)
+    | ({
+        finishReason: Exclude<FinishReason, 'completed' | 'interrupted'>;
+        errorCode: AgentErrorCode;
+      } & PublicResponse)
   );
 export type RunResult<T = never> = Result<Completed<T>>;
 // A request handler already has a configured public reply projection.
@@ -105,7 +113,11 @@ export function finishTurn(
       toResponse: () => (denial ? denial.clone() : agentError(errorCode)),
     };
   }
-  const meta = { threadId, usage: { totalTokens: details.usage.totalTokens }, ...(balance && { budget: balance }) };
+  const meta = {
+    threadId,
+    usage: { totalTokens: details.usage.totalTokens },
+    ...(balance && { budget: balance }),
+  };
   const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
   if (threadId !== null) headers['X-Thread-Id'] = threadId;
   if ('interrupt' in outcome) {
@@ -117,9 +129,14 @@ export function finishTurn(
       finishReason: 'interrupted',
       text: interrupt.summary,
       interrupt,
-      toResponse: () => projectedResponse({
-        data: { text: interrupt.summary }, meta: { ...meta, interrupt },
-      }, headers),
+      toResponse: () =>
+        projectedResponse(
+          {
+            data: { text: interrupt.summary },
+            meta: { ...meta, interrupt },
+          },
+          headers,
+        ),
     };
   }
   const { text, structured } = outcome;

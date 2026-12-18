@@ -49,23 +49,42 @@ test('registration preserves the read and snapshots all required grants', async 
 
 test('only explicitly published action previews add a typed read', () => {
   const action = tool({
-    kind: ToolKind.Action, approval: 'required', description: 'Reserve', inputSchema,
+    kind: ToolKind.Action,
+    approval: 'required',
+    description: 'Reserve',
+    inputSchema,
     preview: (_, { context }: ToolContext<Inventory>) => ({
-      revision: '1', summary: 'Reserve', changes: { stock: { before: context.stock } },
+      revision: '1',
+      summary: 'Reserve',
+      changes: { stock: { before: context.stock } },
     }),
     execute() {},
   });
   const policy = { permissions: ['write'], preview: { permissions: ['view'] } } as const;
-  const reserve = { tool: action, permissions: policy.permissions, preview: policy.preview } satisfies ToolRegistration;
+  const reserve = {
+    tool: action,
+    permissions: policy.permissions,
+    preview: policy.preview,
+  } satisfies ToolRegistration;
   const catalog = createToolCatalog({ reserve, private: { tool: action, permissions: ['admin'] } });
   expectTypeOf<keyof typeof catalog>().toEqualTypeOf<'reserve' | 'private' | 'preview_reserve'>();
-  expectTypeOf(catalog.preview_reserve).toEqualTypeOf<PortableRead<Inventory, Omit<import('./preview.js').ToolPreview, 'revision'>, true>>();
+  expectTypeOf(catalog.preview_reserve).toEqualTypeOf<
+    PortableRead<Inventory, Omit<import('./preview.js').ToolPreview, 'revision'>, true>
+  >();
   const aliases = { reserve: catalog.preview_reserve, preview_reserve: catalog.preview_reserve };
   expect(bindTools(aliases).every(t => !t.describe)).toBe(true);
   // @ts-expect-error Only actions can publish a forecast.
   expect(() => createToolCatalog({ stock: { ...policy, tool: stock } })).toThrow();
-  // @ts-expect-error A scope without a scoped catalog would be ignored.
-  expect(() => createToolCatalog({ reserve: { tool: action, ...policy, preview: { ...policy.preview, scopes: [] } } })).toThrow();
-  const immediate = tool({ kind: ToolKind.Action, approval: 'not_required', description: 'Write', inputSchema, execute() {} });
+  expect(() =>
+    // @ts-expect-error A scope without a scoped catalog would be ignored.
+    createToolCatalog({ reserve: { tool: action, ...policy, preview: { ...policy.preview, scopes: [] } } }),
+  ).toThrow();
+  const immediate = tool({
+    kind: ToolKind.Action,
+    approval: 'not_required',
+    description: 'Write',
+    inputSchema,
+    execute() {},
+  });
   expect(() => createToolCatalog({ write: { ...policy, tool: immediate } })).toThrow(/preview/);
 });

@@ -21,7 +21,12 @@ export function calendarAnchor(options: CalendarOptions = {}, defaultZone = 'UTC
   if (weekStartsOn !== 0 && weekStartsOn !== 1) throw new TypeError('Expected Sunday or Monday');
   if (typeof timeZone !== 'string') throw new TypeError('Expected an IANA time zone');
   if (timeZone === 'UTC' && options.today === undefined) return { today: label(new Date()), timeZone, weekStartsOn };
-  const format = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const format = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
   const parts = Object.fromEntries(format.formatToParts(new Date()).map(({ type, value }) => [type, value]));
   const today = options.today === undefined ? [parts.year, parts.month, parts.day].join('-') : parseDay(options.today);
   return { today, timeZone, weekStartsOn };
@@ -52,7 +57,10 @@ export function calendarShape(pattern?: string) {
       { type: 'string', format: 'date', pattern },
       {
         type: 'object',
-        properties: { period: { type: 'string', enum: periods }, edge: { type: 'string', enum: ['from', 'to'] } },
+        properties: {
+          period: { type: 'string', enum: periods },
+          edge: { type: 'string', enum: ['from', 'to'] },
+        },
         required: ['period', 'edge'],
         additionalProperties: false,
       },
@@ -98,7 +106,7 @@ export function calendarDate(options?: CalendarOptions) {
       if (keys.length !== 2) return '';
       const fields = input as Record<string, unknown>;
       if (keys.includes('period') && keys.includes('edge')) {
-        const period = periods.find((name) => name === fields.period);
+        const period = periods.find(name => name === fields.period);
         const { edge } = fields;
         if (period && (edge === 'from' || edge === 'to')) return bounds(anchor, period, weekStartsOn)[edge];
       }

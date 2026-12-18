@@ -13,13 +13,17 @@ let steps = 0;
 function check(limit, receipts, expected, tools = catalog) {
   const input = [tools, ...receipts, ''].join('\n');
   const result = execFileSync(command, [...args, String(limit)], { input, encoding: 'utf8' });
-  const requests = result.trimEnd().split('\n').map(line => JSON.parse(line));
+  const requests = result
+    .trimEnd()
+    .split('\n')
+    .map(line => JSON.parse(line));
   assert.deepEqual(requests, expected);
   steps += requests.length;
 }
 
 for (const { scenario } of reference) {
-  const receipts = [], expected = [];
+  const receipts = [],
+    expected = [];
   await drive(scenario, (receipt, reply) => {
     receipts.push(receipt);
     expected.push(JSON.parse(reply));
@@ -30,15 +34,24 @@ for (const { scenario } of reference) {
 // A stopped process leaves the acquired claim behind. Replay it in a new
 // process, including the same scope, without another model or write request.
 const { tool, input, initialPreview } = JSON.parse(readFileSync('../test/fixtures/tool-contract/approval.v1.json'));
-const actions = JSON.stringify([{
-  name: tool, kind: 'action', contractVersion: '1',
-  fields: { reservationId: 'string', guests: 'integer' },
-  capabilities: { approval: true, preview: true },
-}]);
+const actions = JSON.stringify([
+  {
+    name: tool,
+    kind: 'action',
+    contractVersion: '1',
+    fields: { reservationId: 'string', guests: 'integer' },
+    capabilities: { approval: true, preview: true },
+  },
+]);
 const call = { name: tool, args: input };
 const pending = {
-  operation: 'op', question: 'book', budgetScope: 'shop', state: 'pending',
-  contractVersion: '1', call, previewResult: initialPreview,
+  operation: 'op',
+  question: 'book',
+  budgetScope: 'shop',
+  state: 'pending',
+  contractVersion: '1',
+  call,
+  previewResult: initialPreview,
 };
 const claimed = { ...pending, state: 'claimed' };
 function resume(saved, budgetScope, ...values) {
@@ -70,7 +83,11 @@ for (const request of recovery) assert.ok(!request.generate && !request.execute 
 const receipts = [null, { text: '赤ワイン 🍷\u0000' }, 'accept'].map(value => JSON.stringify({ value }));
 const turn = new Turn(1, catalog);
 try {
-  check(1, receipts, receipts.map(input => JSON.parse(turn.step(input))));
+  check(
+    1,
+    receipts,
+    receipts.map(input => JSON.parse(turn.step(input))),
+  );
 } finally {
   turn.free();
 }

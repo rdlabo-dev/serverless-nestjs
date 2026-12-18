@@ -27,7 +27,10 @@ export function sqliteThreadStore(db) {
       const previous = queues.get(key) ?? Promise.resolve();
       const run = previous.then(() => work());
       const tail = run
-        .then(() => {}, () => {})
+        .then(
+          () => {},
+          () => {},
+        )
         .finally(() => {
           if (queues.get(key) === tail) queues.delete(key);
         });

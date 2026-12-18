@@ -24,7 +24,7 @@ export function inventoryScreen(provider, authorize) {
 export const history = transcriptFormat({
   tags: { user: 'Q ', assistant: 'A ' },
   maxTextLength: 1500,
-  metadata: (businessDate) => ({ businessDate }),
+  metadata: businessDate => ({ businessDate }),
   facts: ({ sku }) => (sku ? { sku } : {}),
   subjects: ({ sku }) => (sku ? [sku] : []),
 });

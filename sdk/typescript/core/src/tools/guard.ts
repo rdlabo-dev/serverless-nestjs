@@ -24,8 +24,11 @@ export function extendInput(schema: ToolInput, fields: GuardFields, alternative:
       throw new TypeError('Use ' + alternative + ' for object-wide checks or open schemas');
     // Let Zod compose nested schemas and resolve references and required
     // inputs itself when every part belongs to the same schema family.
-    if (def?.type === 'object' && typeof object.safeExtend === 'function' &&
-        Object.values(fields).every(field => field['~standard'].vendor === 'zod')) {
+    if (
+      def?.type === 'object' &&
+      typeof object.safeExtend === 'function' &&
+      Object.values(fields).every(field => field['~standard'].vendor === 'zod')
+    ) {
       const extended = object.safeExtend(fields as unknown as z.ZodRawShape);
       return object.meta()?.relative === false ? extended.meta({ relative: false }) : extended;
     }
@@ -50,7 +53,7 @@ export function bindGuard<C, Fields extends GuardFields, R>(
     ): Promise<{ input: Record<string, unknown> } | { blocked: R }> {
       signal?.throwIfAborted();
       const input = keys.length ? { ...args } : args;
-      const shared = Object.fromEntries(keys.map((key) => [key, input[key]]));
+      const shared = Object.fromEntries(keys.map(key => [key, input[key]]));
       for (const key of keys) delete input[key];
       const blocked = await guard.check(shared as GuardValues<Fields>, context);
       signal?.throwIfAborted();
@@ -68,7 +71,17 @@ function embedField(node: unknown, root: string) {
   if (typeof ref === 'string' && (ref === '#' || ref.startsWith('#/'))) schema.$ref = root + ref.slice(1);
   for (const key of ['items', 'contains', 'additionalProperties', 'propertyNames', 'not', 'if', 'then', 'else'])
     embedField(schema[key], root);
-  for (const key of ['properties', 'patternProperties', 'dependentSchemas', '$defs', 'definitions', 'prefixItems', 'allOf', 'anyOf', 'oneOf']) {
+  for (const key of [
+    'properties',
+    'patternProperties',
+    'dependentSchemas',
+    '$defs',
+    'definitions',
+    'prefixItems',
+    'allOf',
+    'anyOf',
+    'oneOf',
+  ]) {
     const children = schema[key];
     if (children && typeof children === 'object') for (const child of Object.values(children)) embedField(child, root);
   }
@@ -78,18 +91,24 @@ function embedField(node: unknown, root: string) {
 function extendStandard(schema: ToolInput, fields: GuardFields): ToolInput {
   const entries = Object.entries(fields);
   // Do not probe missing values by running the application's validators at registration.
-  const required = entries.filter(([, field]) => field['~standard'].vendor === 'zod'
-    ? !Reflect.get(field, '_zod')?.optin
-    : !('optional' in field && field.optional === true)).map(([key]) => key);
+  const required = entries
+    .filter(([, field]) =>
+      field['~standard'].vendor === 'zod'
+        ? !Reflect.get(field, '_zod')?.optin
+        : !('optional' in field && field.optional === true),
+    )
+    .map(([key]) => key);
 
   // Forward the requested view through every wrapper, including transformed inputs.
   function shape(options?: Record<string, unknown>) {
     const base = objectShape(schema, options);
-    const properties = Object.fromEntries(entries.map(([key, field]) => {
-      const { $schema, ...property } = JSON.parse(inputShape(bindSchema(field), options));
-      embedField(property, '#/properties/' + encodeURIComponent(key.replaceAll('~', '~0').replaceAll('/', '~1')));
-      return [key, property];
-    }));
+    const properties = Object.fromEntries(
+      entries.map(([key, field]) => {
+        const { $schema, ...property } = JSON.parse(inputShape(bindSchema(field), options));
+        embedField(property, '#/properties/' + encodeURIComponent(key.replaceAll('~', '~0').replaceAll('/', '~1')));
+        return [key, property];
+      }),
+    );
     return {
       ...base,
       properties: { ...base.properties, ...properties },
@@ -104,19 +123,29 @@ function extendStandard(schema: ToolInput, fields: GuardFields): ToolInput {
         version: 1,
         jsonSchema: {
           input: options => shape(options.libraryOptions),
-          output: () => { throw new TypeError('Adapter fields describe input only'); },
+          output: () => {
+            throw new TypeError('Adapter fields describe input only');
+          },
         },
         async validate(value) {
-          if (!value || typeof value !== 'object' || Array.isArray(value)) return { issues: [{ message: 'Expected object' }] };
+          if (!value || typeof value !== 'object' || Array.isArray(value))
+            return { issues: [{ message: 'Expected object' }] };
           const args: Record<string, unknown> = { ...value };
           const extension: Record<string, unknown> = Object.create(null);
           for (const [key, field] of entries) {
             if (required.includes(key) && !Object.hasOwn(args, key))
               return { issues: [{ path: [key], message: 'Missing required field' }] };
-            const checked = await validateInput(bindSchema(field, calendar), Object.hasOwn(args, key) ? args[key] : undefined);
-            if (checked.issues) return { issues: checked.issues.map(issue => ({
-              ...issue, path: [key, ...(issue.path ?? [])],
-            })) };
+            const checked = await validateInput(
+              bindSchema(field, calendar),
+              Object.hasOwn(args, key) ? args[key] : undefined,
+            );
+            if (checked.issues)
+              return {
+                issues: checked.issues.map(issue => ({
+                  ...issue,
+                  path: [key, ...(issue.path ?? [])],
+                })),
+              };
             extension[key] = checked.value;
             delete args[key];
           }

@@ -42,9 +42,11 @@ for (const { name, library } of listeners) {
 
   const client = new Client({ name: 'offline', version: '1.0.0' });
   try {
-    await client.connect(new StreamableHTTPClientTransport(new URL('https://example.com/mcp'), {
-      fetch: (url, init) => mcp.handle(new Request(url, init), access),
-    }));
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('https://example.com/mcp'), {
+        fetch: (url, init) => mcp.handle(new Request(url, init), access),
+      }),
+    );
     const result = await client.callTool({ name: 'lastSaved', arguments: {} });
     if (result.isError) throw new Error(result.content[0].text);
     console.log(name, '| Chat:', turn.text, '| MCP:', result.structuredContent.title);

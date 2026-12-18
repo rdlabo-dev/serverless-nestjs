@@ -21,9 +21,12 @@ export type RequestAgentOptions<
   Facts extends object = object,
   Scope = string,
   T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
-  Fields extends GuardFields = {},
+  Fields extends GuardFields = Record<never, never>,
   Q extends ConversationInput = ConversationInput,
-> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & RequestConnection<I, R> & Screen<I, C, R, Facts, Scope, T, Fields, Q> & RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>;
+> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> &
+  RequestConnection<I, R> &
+  Screen<I, C, R, Facts, Scope, T, Fields> &
+  RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>;
 
 type Screen<
   I extends object,
@@ -32,8 +35,7 @@ type Screen<
   Facts extends object = object,
   Scope = string,
   T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
-  Fields extends GuardFields = {},
-  Q extends ConversationInput = ConversationInput,
+  Fields extends GuardFields = Record<never, never>,
 > = Omit<ReadRegistry<C, R, T, Fields>, 'reply' | 'tools'> &
   (Step extends R
     ? { reply?: ReadRegistry<C, R, T, Fields>['reply'] }
@@ -64,7 +66,7 @@ export function createAgentHandler<
   Facts extends object = object,
   Scope = string,
   T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
-  Fields extends GuardFields = {},
+  Fields extends GuardFields = Record<never, never>,
   Q extends ConversationInput = ConversationInput,
 >(
   options: Extract<RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>, { transcript: object }>,
@@ -76,7 +78,7 @@ export function createAgentHandler<
   Facts extends object = object,
   Scope = string,
   T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
-  Fields extends GuardFields = {},
+  Fields extends GuardFields = Record<never, never>,
   Q extends ConversationInput = ConversationInput,
 >(options: RequestAgentOptions<I, C, R, Facts, Scope, T, Fields, Q>): RequestAgent<I, R, Facts, C>;
 export function createAgentHandler(options: object) {
@@ -172,14 +174,23 @@ function bindRequestAgent(
 
 type Preset = import('../agent/structured.js').StructuredPreset;
 type Connection = import('../agent/structured.js').StructuredProvider | undefined;
-type Registration<I extends object, C extends object, R extends object, F extends object, S,
-  T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, Q extends ConversationInput, M extends Connection, Source> =
-  Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
-    model: M;
-    request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
-      schema: { safeParse(value: unknown): { success: false } | { success: true; data: I } };
-    } & Screen<I, C, R, F, S, T, Fields, Q> & Source;
-  } & ([M] extends [Preset | undefined] ? { models?: Partial<Preset['models']> } : { models: Preset['models'] });
+type Registration<
+  I extends object,
+  C extends object,
+  R extends object,
+  F extends object,
+  S,
+  T extends Record<string, ChatRead<C, R>>,
+  Fields extends GuardFields,
+  M extends Connection,
+  Source,
+> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
+  model: M;
+  request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
+    schema: { safeParse(value: unknown): { success: false } | { success: true; data: I } };
+  } & Screen<I, C, R, F, S, T, Fields> &
+    Source;
+} & ([M] extends [Preset | undefined] ? { models?: Partial<Preset['models']> } : { models: Preset['models'] });
 
 export interface RequestFactory {
   // Contextually type prepare(input, question) even when the transcript arrives via an object spread.
@@ -191,11 +202,20 @@ export interface RequestFactory {
     Facts extends object = object,
     Scope = string,
     T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
-    Fields extends GuardFields = {},
+    Fields extends GuardFields = Record<never, never>,
     Q extends ConversationInput = ConversationInput,
   >(
-    options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M,
-      Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript: object }>>,
+    options: Registration<
+      I,
+      C,
+      R,
+      Facts,
+      Scope,
+      T,
+      Fields,
+      M,
+      Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript: object }>
+    >,
   ): RequestAgent<I, R, Facts, C>;
   <
     M extends Connection,
@@ -205,17 +225,29 @@ export interface RequestFactory {
     Facts extends object = object,
     Scope = string,
     T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
-    Fields extends GuardFields = {},
+    Fields extends GuardFields = Record<never, never>,
     Q extends ConversationInput = ConversationInput,
-  >(options: Registration<I, C, R, Facts, Scope, T, Fields, Q, M,
-      Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript?: never }>>): RequestAgent<I, R, Facts, C>;
+  >(
+    options: Registration<
+      I,
+      C,
+      R,
+      Facts,
+      Scope,
+      T,
+      Fields,
+      M,
+      Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript?: never }>
+    >,
+  ): RequestAgent<I, R, Facts, C>;
 }
 
 export function registerRequest(input: object) {
   checkDelivery(input);
   checkNoRequest(input as Parameters<typeof checkNoRequest>[0]);
   const { model, models, tools, request, ...rest } = snapshotOptions(
-    input as { model: object; models?: object; tools: object; request: object }, ['model', 'models', 'tools', 'request'],
+    input as { model: object; models?: object; tools: object; request: object },
+    ['model', 'models', 'tools', 'request'],
   );
   if (Object.keys(rest).length) throw new TypeError('Unsupported request agent setting: ' + Object.keys(rest)[0]);
   for (const key of ['provider', 'tools', 'model', 'models'])

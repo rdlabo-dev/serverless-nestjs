@@ -100,7 +100,7 @@ export function requestPlan<
   }
   const { instructions } = options;
   const lookups = [...(options.lookup ? [options.lookup] : []), ...(options.lookups ?? [])];
-  const lookupTools = lookups.flatMap((group) => group.tools);
+  const lookupTools = lookups.flatMap(group => group.tools);
   const closing = options.closing && lookups.length ? [options.closing] : [];
   return {
     instructions: instructionsForRead(instructions),
@@ -109,13 +109,13 @@ export function requestPlan<
     ...groundedTools({
       tools: [...screen.tools, ...reads, ...lookupTools, ...closing, ...(options.tools ?? [])],
       reads,
-      instructions: (name) => instructionsForRead(guidanceByName.get(name) ?? direct),
-      lookups: lookups.map((group) => ({
+      instructions: name => instructionsForRead(guidanceByName.get(name) ?? direct),
+      lookups: lookups.map(group => ({
         ...group,
         ...(group.data && options.sharedData && { data: { ...options.sharedData, ...group.data } }),
         instructions: instructionsForRead(group.instructions ?? instructions),
         related: reads.filter(
-          (read) => related.get(read) === true || (group.key !== undefined && related.get(read) === group.key),
+          read => related.get(read) === true || (group.key !== undefined && related.get(read) === group.key),
         ),
         fallbackReads,
       })),
@@ -145,4 +145,6 @@ export function conversationContext<C extends object | undefined>(options: {
 }
 
 // A custom transcript may have private events of any shape. Project only opted-in fields.
-export const publicEvents: { parse(input: unknown): { turn: number; event: string }[] } = z.array(z.object({ turn: z.number().int().nonnegative(), event: z.string() }));
+export const publicEvents: { parse(input: unknown): { turn: number; event: string }[] } = z.array(
+  z.object({ turn: z.number().int().nonnegative(), event: z.string() }),
+);

@@ -6,12 +6,18 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 export function pendingWheels(version, local, urls) {
   const prefix = 'agent_inside-' + version + '-cp312-abi3-';
   const names = [...local.keys()];
-  const platforms = names.map(name => name.startsWith(prefix) ? name.slice(prefix.length) : '');
-  if (names.length !== 4 ||
-      !platforms.some(tag => /^(manylinux2014_x86_64\.)?manylinux_2_17_x86_64(\.manylinux2014_x86_64)?\.whl$/.test(tag)) ||
-      !platforms.some(tag => /^(manylinux2014_aarch64\.)?manylinux_2_17_aarch64(\.manylinux2014_aarch64)?\.whl$/.test(tag)) ||
-      !platforms.some(tag => /^macosx_\d+_\d+_arm64\.whl$/.test(tag)) ||
-      !platforms.some(tag => /^win_amd64\.whl$/.test(tag))) {
+  const platforms = names.map(name => (name.startsWith(prefix) ? name.slice(prefix.length) : ''));
+  if (
+    names.length !== 4 ||
+    !platforms.some(tag =>
+      /^(manylinux2014_x86_64\.)?manylinux_2_17_x86_64(\.manylinux2014_x86_64)?\.whl$/.test(tag),
+    ) ||
+    !platforms.some(tag =>
+      /^(manylinux2014_aarch64\.)?manylinux_2_17_aarch64(\.manylinux2014_aarch64)?\.whl$/.test(tag),
+    ) ||
+    !platforms.some(tag => /^macosx_\d+_\d+_arm64\.whl$/.test(tag)) ||
+    !platforms.some(tag => /^win_amd64\.whl$/.test(tag))
+  ) {
     throw new Error('Expected the tested Linux (x86_64, aarch64), macOS and Windows wheels for ' + version);
   }
   const missing = new Set(names);
@@ -25,13 +31,20 @@ export function pendingWheels(version, local, urls) {
 
 if (import.meta.main) {
   const { version } = JSON.parse(readFileSync('package.json'));
-  const local = new Map(readdirSync('wheels').map(name => [
-    name, createHash('sha256').update(readFileSync('wheels/' + name)).digest('hex'),
-  ]));
+  const local = new Map(
+    readdirSync('wheels').map(name => [
+      name,
+      createHash('sha256')
+        .update(readFileSync('wheels/' + name))
+        .digest('hex'),
+    ]),
+  );
   for (const name of local.keys()) {
-    const metadata = execFileSync('unzip', ['-p', 'wheels/' + name, '*.dist-info/METADATA'], { encoding: 'utf8' });
+    const metadata = execFileSync('unzip', ['-p', 'wheels/' + name, '*.dist-info/METADATA'], {
+      encoding: 'utf8',
+    });
     const [headers, ...description] = metadata.split(/\r?\n\r?\n/);
-    checkDocs(headers.match(/^Project-URL: Documentation, .+$/mi)?.[0] ?? '', version);
+    checkDocs(headers.match(/^Project-URL: Documentation, .+$/im)?.[0] ?? '', version);
     checkDocs(description.join('\n'), version);
   }
   if (process.argv.includes('--check-docs')) process.exit(0);

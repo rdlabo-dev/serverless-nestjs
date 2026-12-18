@@ -31,10 +31,13 @@ test('message history binds one request and translates checkpoints only at compl
   assert.equal(state.checkpoint.through, '1');
   await assert.rejects(history.conversations.load('other'));
   await assert.rejects(history.conversations.save('other', state));
-  await history.conversations.save('one', threadSnapshot.encode({
-    ...state,
-    checkpoint: { through: '3', summary: 'updated' },
-  }));
+  await history.conversations.save(
+    'one',
+    threadSnapshot.encode({
+      ...state,
+      checkpoint: { through: '3', summary: 'updated' },
+    }),
+  );
   assert.deepEqual(history.checkpoint(), { through: 'e', summary: 'updated' });
   const missing = messageHistory(rows, { through: 'gone', summary: 'stale' });
   assert.equal(threadSnapshot.decode(await missing.conversations.load('one')).checkpoint, undefined);
@@ -111,14 +114,22 @@ test('steering before the first generation invalidates the original read selecti
 test('AI SDK decisions require high confidence to resolve a constraint before generation', async () => {
   const { createStructuredAssistant } = await import('../dist/agent/structured.js');
   for (const confidence of [0.9, 0.89, null]) {
-    const jev = aiSdkDecisions(new MockLanguageModelV3({
-      doGenerate: async ({ responseFormat }) => completion({
-        type: 'text',
-        text: JSON.stringify(responseFormat.schema.properties.difficulty
-          ? { difficulty: { choice: 'routine', confidence: 1 }, constraint: { choice: 'closed', confidence } }
-          : { review: 'accept' }),
+    const jev = aiSdkDecisions(
+      new MockLanguageModelV3({
+        doGenerate: async ({ responseFormat }) =>
+          completion({
+            type: 'text',
+            text: JSON.stringify(
+              responseFormat.schema.properties.difficulty
+                ? {
+                    difficulty: { choice: 'routine', confidence: 1 },
+                    constraint: { choice: 'closed', confidence },
+                  }
+                : { review: 'accept' },
+            ),
+          }),
       }),
-    }));
+    );
     let generations = 0;
     const assistant = createStructuredAssistant({
       models: { routine: 'local', reasoning: 'local', advanced: 'local' },
@@ -139,28 +150,46 @@ test('AI SDK decisions require high confidence to resolve a constraint before ge
 });
 
 test('routing honors confidence and allows a selected read to finish paging without forcing another call', async () => {
-  for (const [confidence, stable] of [[1, false], [1, true], [0.3, false], [null, false]]) {
-    const jev = aiSdkDecisions(new MockLanguageModelV3({
-      modelId: 'judge',
-      doGenerate: async ({ responseFormat }) => completion({
-        type: 'text',
-        text: JSON.stringify(responseFormat.schema.properties.difficulty
-          ? { difficulty: { choice: 'routine', confidence }, read: { choice: 'stock', confidence } }
-          : { review: 'accept' }),
+  for (const [confidence, stable] of [
+    [1, false],
+    [1, true],
+    [0.3, false],
+    [null, false],
+  ]) {
+    const jev = aiSdkDecisions(
+      new MockLanguageModelV3({
+        modelId: 'judge',
+        doGenerate: async ({ responseFormat }) =>
+          completion({
+            type: 'text',
+            text: JSON.stringify(
+              responseFormat.schema.properties.difficulty
+                ? { difficulty: { choice: 'routine', confidence }, read: { choice: 'stock', confidence } }
+                : { review: 'accept' },
+            ),
+          }),
       }),
-    }));
+    );
     const seen = [];
     let cursor = null;
     let count = 0;
-    const model = modelId => new MockLanguageModelV3({
-      modelId,
-      doGenerate: async ({ tools, toolChoice }) => {
-        seen.push({ modelId, names: tools?.map(t => t.name) ?? [], choice: toolChoice?.type });
-        return completion(count === 2 || !tools?.length ? { type: 'text', text: 'done' } : {
-          type: 'tool-call', toolName: 'stock', toolCallId: crypto.randomUUID(), input: JSON.stringify({ cursor }),
-        });
-      },
-    });
+    const model = modelId =>
+      new MockLanguageModelV3({
+        modelId,
+        doGenerate: async ({ tools, toolChoice }) => {
+          seen.push({ modelId, names: tools?.map(t => t.name) ?? [], choice: toolChoice?.type });
+          return completion(
+            count === 2 || !tools?.length
+              ? { type: 'text', text: 'done' }
+              : {
+                  type: 'tool-call',
+                  toolName: 'stock',
+                  toolCallId: crypto.randomUUID(),
+                  input: JSON.stringify({ cursor }),
+                },
+          );
+        },
+      });
     const stock = tool({
       kind: ToolKind.Read,
       description: 'Look up stock',
@@ -175,7 +204,10 @@ test('routing honors confidence and allows a selected read to finish paging with
       },
     });
     const agent = createAgent({
-      model: aiSdk({ models: { routine: model('cheap'), reasoning: model('mid'), advanced: model('top') }, jev }),
+      model: aiSdk({
+        models: { routine: model('cheap'), reasoning: model('mid'), advanced: model('top') },
+        jev,
+      }),
       tools: { stock },
     });
     const turn = await agent.run('list stock');
@@ -193,16 +225,25 @@ test('aborting a turn cancels the decision request before any generation', async
   const controller = new AbortController();
   let generated = 0;
   let cancelled = false;
-  const jev = aiSdkDecisions(new MockLanguageModelV3({
-    modelId: 'judge',
-    doGenerate: async ({ abortSignal }) => {
-      controller.abort();
-      cancelled = abortSignal?.aborted;
-      throw controller.signal.reason;
+  const jev = aiSdkDecisions(
+    new MockLanguageModelV3({
+      modelId: 'judge',
+      doGenerate: async ({ abortSignal }) => {
+        controller.abort();
+        cancelled = abortSignal?.aborted;
+        throw controller.signal.reason;
+      },
+    }),
+  );
+  const model = new MockLanguageModelV3({
+    doGenerate: async () => {
+      generated++;
+      throw new Error();
     },
-  }));
-  const model = new MockLanguageModelV3({ doGenerate: async () => { generated++; throw new Error(); } });
-  const agent = createAgent({ model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev }) });
+  });
+  const agent = createAgent({
+    model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev }),
+  });
   await agent.run('hello', { signal: controller.signal });
   assert.equal(cancelled, true);
   assert.equal(generated, 0);
@@ -211,7 +252,9 @@ test('aborting a turn cancels the decision request before any generation', async
 test('a comparison uses all three current pages and no superseded records', async () => {
   for (const changed of [false, true]) {
     const records = Array.from({ length: 100 }, (_, id) => ({
-      id, label: 'x'.repeat(150), price: id === 0 ? 1 : id === 99 ? 99 : 50,
+      id,
+      label: 'x'.repeat(150),
+      price: id === 0 ? 1 : id === 99 ? 99 : 50,
     }));
     let count = 0;
     const prompts = [];
@@ -221,15 +264,20 @@ test('a comparison uses all three current pages and no superseded records', asyn
         prompts.push(JSON.stringify(prompt));
         const pages = prompt.filter(m => m.role === 'tool').flatMap(m => m.content.map(p => p.output.value));
         const cursor = pages.at(-1)?.nextCursor ?? null;
-        if (!pages.length || cursor) return completion({
-          type: 'tool-call', toolName: 'stock', toolCallId: crypto.randomUUID(), input: JSON.stringify({ cursor }),
-        });
+        if (!pages.length || cursor)
+          return completion({
+            type: 'tool-call',
+            toolName: 'stock',
+            toolCallId: crypto.randomUUID(),
+            input: JSON.stringify({ cursor }),
+          });
         const rows = JSON.parse(pages.map(p => p.text).join(''));
         return completion({ type: 'text', text: [rows.length, rows[0].price, rows.at(-1).price].join('/') });
       },
     });
     const stock = tool({
-      kind: ToolKind.Read, description: 'Look up stock',
+      kind: ToolKind.Read,
+      description: 'Look up stock',
       inputSchema: z.strictObject({}),
       paginate: true,
       async execute() {
@@ -237,13 +285,22 @@ test('a comparison uses all three current pages and no superseded records', asyn
         return changed && count === 1 ? ['obsolete', ...records] : records;
       },
     });
-    const jev = async ({ questions }) => ({ tokens: 1, answers: Object.fromEntries(
-      Object.keys(questions).map(key => [key, {
-        type: 'choice', choice: key === 'difficulty' ? 'routine' : key === 'read' ? 'stock' : 'accept', confidence: 1,
-      }]),
-    ) });
+    const jev = async ({ questions }) => ({
+      tokens: 1,
+      answers: Object.fromEntries(
+        Object.keys(questions).map(key => [
+          key,
+          {
+            type: 'choice',
+            choice: key === 'difficulty' ? 'routine' : key === 'read' ? 'stock' : 'accept',
+            confidence: 1,
+          },
+        ]),
+      ),
+    });
     const agent = createAgent({
-      model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev }), tools: { stock },
+      model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev }),
+      tools: { stock },
       ...(changed && { limits: { maxSteps: 5 } }),
     });
     const turn = await agent.run('Compare the first and last prices');
@@ -256,11 +313,16 @@ test('a comparison uses all three current pages and no superseded records', asyn
 test('host history preserves long pending and recent messages across the reply cursor', async () => {
   const text = '🍷'.repeat(513);
   const transcript = Array.from({ length: 10 }, (_, i) => ({
-    role: i % 2 ? 'assistant' : 'user', id: String(i), content: text + i,
+    role: i % 2 ? 'assistant' : 'user',
+    id: String(i),
+    content: text + i,
   }));
   const history = messageHistory(transcript, { through: '1', summary: 'old' });
   const state = threadSnapshot.decode(await history.conversations.load('key'));
   assert.equal(state.checkpoint.through, '1');
-  assert.deepEqual([...state.pending, ...state.recent], transcript.slice(2).map(row => row.content));
+  assert.deepEqual(
+    [...state.pending, ...state.recent],
+    transcript.slice(2).map(row => row.content),
+  );
   assert.equal(Array.from(state.history.messages.at(-1)).length, 512);
 });

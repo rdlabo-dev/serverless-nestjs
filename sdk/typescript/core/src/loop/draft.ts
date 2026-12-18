@@ -26,8 +26,12 @@ export function draftComposer(options: {
       const result = await generate({ tools: [tool], required: tool.name, input: draftInput }, progress.generation());
       const calls = result.status === 'calls' ? result.calls : [];
       const call = calls[0];
-      const next = core.drafted(aborted(), result.status === 'unavailable', calls.length,
-        !!call && !call.invalid && (call.id === undefined || !!call.id.trim()));
+      const next = core.drafted(
+        aborted(),
+        result.status === 'unavailable',
+        calls.length,
+        !!call && !call.invalid && (call.id === undefined || !!call.id.trim()),
+      );
       if (next === Draft.Stop) return;
       if (next !== Draft.Parse) continue;
       const answer = parse(call.args);

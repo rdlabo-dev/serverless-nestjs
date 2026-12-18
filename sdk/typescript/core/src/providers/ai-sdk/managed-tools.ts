@@ -17,30 +17,41 @@ export function managedTools(
   maxParallelReads?: number,
 ) {
   const reads = catalog.filter(isRead);
-  const readNames = reads.map((read) => read.name);
+  const readNames = reads.map(read => read.name);
   let advertised: ToolSet = {};
   const check: NonNullable<AiAssistantOptions<object>['review']> = async (proposal, messages) => {
     const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
     const read = call && reads.find(t => t.name === call.name);
-    return review(proposal, messages, undefined, call && advertised[call.name]?.description,
-      read?.parameters, undefined,
-      (!call || read) ? readSummaries(reads.filter(t => Object.hasOwn(advertised, t.name))) : undefined);
+    return review(
+      proposal,
+      messages,
+      undefined,
+      call && advertised[call.name]?.description,
+      read?.parameters,
+      undefined,
+      !call || read ? readSummaries(reads.filter(t => Object.hasOwn(advertised, t.name))) : undefined,
+    );
   };
   return {
     review: check,
     offer(tools: ToolSet) {
       const selection = progress.selection;
       const names = selection.required ? [selection.required] : selection.reads ? readNames : [];
-      advertised = selection.all ? tools : Object.fromEntries(
-        names.filter(name => Object.hasOwn(tools, name) && tools[name]).map(name => [name, tools[name]!]),
-      );
+      advertised = selection.all
+        ? tools
+        : Object.fromEntries(
+            names.filter(name => Object.hasOwn(tools, name) && tools[name]).map(name => [name, tools[name]!]),
+          );
       const allowed = Object.keys(advertised);
       const visible = new Set(allowed);
       for (const tool of catalog) {
         const describe = descriptionOf(tool);
         if (!describe || !visible.has(tool.name)) continue;
         if (advertised === tools) advertised = { ...tools };
-        advertised[tool.name] = { ...advertised[tool.name]!, description: describe(visible, requireApproval) };
+        advertised[tool.name] = {
+          ...advertised[tool.name]!,
+          description: describe(visible, requireApproval),
+        };
       }
       const required = !selection.replies;
       return {

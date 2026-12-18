@@ -33,40 +33,43 @@ const generate: StructuredTransport = async () => ({
   tokens: 7,
 });
 
-it.each([undefined, 2])('restricts repeated rejected reads to a reviewed question within maxSteps=%s', async (maxSteps) => {
-  const execute = vi.fn(() => ({ message: 'private', fields: [], action: null }));
-  const read = defineTerminalTool('stock', 'Current quantity', z.strictObject({}), execute);
-  const jev = vi
-    .fn(decide)
-    .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } });
-  const transport = vi
-    .fn<StructuredTransport>(async () => ({
-      status: 'calls',
-      tokens: 1,
-      calls: [{ name: ReplyTool.Ask, args: { message: 'Which product?' } }],
-    }))
-    .mockImplementationOnce(generate)
-    .mockImplementationOnce(generate);
-  const agent = createStructuredAgent({
-    models,
-    maxSteps,
-    provider: { jev, transport },
-    ...requestPlan({ reads: [read] }),
-  });
-  const result = await agent.ask('Stock?');
-  expect(execute).not.toHaveBeenCalled();
-  if (maxSteps === 2) {
-    expect(transport).toHaveBeenCalledTimes(2);
-    expect(jev).toHaveBeenCalledTimes(2);
-    return;
-  }
-  expect(transport.mock.calls[2]?.[0].tools.map((t) => t.name)).toEqual([ReplyTool.Ask]);
-  expect(jev).toHaveBeenCalledTimes(3);
-  expect(result.reply).toMatchObject({ message: 'Which product?' });
-});
+it.each([undefined, 2])(
+  'restricts repeated rejected reads to a reviewed question within maxSteps=%s',
+  async maxSteps => {
+    const execute = vi.fn(() => ({ message: 'private', fields: [], action: null }));
+    const read = defineTerminalTool('stock', 'Current quantity', z.strictObject({}), execute);
+    const jev = vi
+      .fn(decide)
+      .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
+      .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } });
+    const transport = vi
+      .fn<StructuredTransport>(async () => ({
+        status: 'calls',
+        tokens: 1,
+        calls: [{ name: ReplyTool.Ask, args: { message: 'Which product?' } }],
+      }))
+      .mockImplementationOnce(generate)
+      .mockImplementationOnce(generate);
+    const agent = createStructuredAgent({
+      models,
+      maxSteps,
+      provider: { jev, transport },
+      ...requestPlan({ reads: [read] }),
+    });
+    const result = await agent.ask('Stock?');
+    expect(execute).not.toHaveBeenCalled();
+    if (maxSteps === 2) {
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(jev).toHaveBeenCalledTimes(2);
+      return;
+    }
+    expect(transport.mock.calls[2]?.[0].tools.map(t => t.name)).toEqual([ReplyTool.Ask]);
+    expect(jev).toHaveBeenCalledTimes(3);
+    expect(result.reply).toMatchObject({ message: 'Which product?' });
+  },
+);
 
-it.each(['choose_control', 'fill_form'])('keeps language guidance when repairing only %s', async (name) => {
+it.each(['choose_control', 'fill_form'])('keeps language guidance when repairing only %s', async name => {
   const jev = vi
     .fn<JevDecision>()
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine') } })
@@ -78,14 +81,18 @@ it.each(['choose_control', 'fill_form'])('keeps language guidance when repairing
     const args = name === 'choose_control' ? { action: id } : { fields: [{ id, value: 'A' }] };
     return { status: 'calls', tokens: 1, calls: [{ name, args: { message: 'Proposition', ...args } }] };
   });
-  const controls = [1, 2].map((id) => ({
+  const controls = [1, 2].map(id => ({
     id,
     kind: name === 'choose_control' ? ('press' as const) : ('input' as const),
   }));
-  const assistant = createStructuredAgent({ models, provider: { jev, transport }, ...requestPlan({ controls }) });
+  const assistant = createStructuredAgent({
+    models,
+    provider: { jev, transport },
+    ...requestPlan({ controls }),
+  });
   const result = await assistant.ask('En français');
   expect(result.reply).toMatchObject({ message: 'Proposition' });
-  expect(transport.mock.calls[1]![0].tools.map((tool) => tool.name)).toEqual([name]);
+  expect(transport.mock.calls[1]![0].tools.map(tool => tool.name)).toEqual([name]);
   for (const [query] of transport.mock.calls)
     expect(JSON.stringify(query.input)).toContain('Use the requested language');
 });
@@ -104,7 +111,11 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
   expect(first.reply).toMatchObject({ message: '7' });
   expect(first.usage.totalTokens).toBe(9);
   expect(jev.mock.calls[0]?.[0].questions.read?.criteria).toMatchObject({ stock: 'Current quantity' });
-  expect(transport.mock.calls[0]?.[0]).toMatchObject({ model: 'small', required: 'stock', tools: [{ name: 'stock' }] });
+  expect(transport.mock.calls[0]?.[0]).toMatchObject({
+    model: 'small',
+    required: 'stock',
+    tools: [{ name: 'stock' }],
+  });
   const prompt = JSON.stringify(transport.mock.calls[0]?.[0].input);
   expect(prompt).toContain('Search');
   expect(prompt).toContain('A past result is a snapshot');
@@ -149,7 +160,7 @@ it('builds lookup, fallback and general choices from one registration per tool',
     lookup: { tools: [stock] },
     tools: [extra],
   });
-  const names = (tools: readonly { name: string }[]) => tools.map((t) => t.name);
+  const names = (tools: readonly { name: string }[]) => tools.map(t => t.name);
   expect(names(plan.tools)).toEqual(['price', 'bookings', 'stock', ReplyTool.Ask]);
   expect(names(plan.branches!.lookup!.choices.lookup!.tools)).toEqual(['price', 'stock', ReplyTool.Ask]);
   expect(names(plan.branches!.lookup!.choices.other!.tools)).toContain('extra');
@@ -190,10 +201,12 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
   expect(jev).toHaveBeenCalledTimes(3);
   expect((await post('two')).status).toBe(200);
   expect(transport).toHaveBeenCalledTimes(2);
-  expect(await (await post('fresh', false, 0)).json()).toMatchObject({ meta: {
-    usage: { totalTokens: 9 },
-    budget: { limitTokens: 10, usedTokens: 9, remainingTokens: 1 },
-  } });
+  expect(await (await post('fresh', false, 0)).json()).toMatchObject({
+    meta: {
+      usage: { totalTokens: 9 },
+      budget: { limitTokens: 10, usedTokens: 9, remainingTokens: 1 },
+    },
+  });
   expect((await post('fresh', false, 10)).status).toBe(429);
   expect(transport).toHaveBeenCalledTimes(3);
 });
@@ -269,14 +282,10 @@ it('keeps lookup fallback restricted and isolates history on a selected record',
   expect(plan.memory).toBeUndefined();
   expect(JSON.stringify(plan.dialogue)).not.toContain('private');
   expect(plan.hasPriorContext).toBe(true);
-  expect(plan.tools.map((t) => t.name)).toEqual(['related', 'stock', ReplyTool.Ask]);
-  expect(plan.directReads?.tools.map((t) => t.name)).toEqual(['related', 'guide']);
-  expect(plan.branches?.inventory?.choices.lookup?.tools.map((t) => t.name)).toEqual([
-    'related',
-    'stock',
-    ReplyTool.Ask,
-  ]);
-  expect(plan.branches?.inventory?.choices.other?.tools.map((t) => t.name)).toContain('choose_control');
+  expect(plan.tools.map(t => t.name)).toEqual(['related', 'stock', ReplyTool.Ask]);
+  expect(plan.directReads?.tools.map(t => t.name)).toEqual(['related', 'guide']);
+  expect(plan.branches?.inventory?.choices.lookup?.tools.map(t => t.name)).toEqual(['related', 'stock', ReplyTool.Ask]);
+  expect(plan.branches?.inventory?.choices.other?.tools.map(t => t.name)).toContain('choose_control');
 });
 
 it('stops before collecting domain tools when access is denied', async () => {
@@ -326,19 +335,24 @@ it('rejects a lookup with no supporting record instead of offering unrelated too
 });
 
 it('keeps presentation tools off direct read paths by default', async () => {
-  const card = tool({ kind: ToolKind.Read, description: 'Display card', inputSchema: z.strictObject({}), execute: () => 'card' });
+  const card = tool({
+    kind: ToolKind.Read,
+    description: 'Display card',
+    inputSchema: z.strictObject({}),
+    execute: () => 'card',
+  });
   const assistant = appAssistant({
     schema: z.object({ message: z.string() }),
     provider: { models, jev: decide, transport: generate },
     tools: { card },
-    reply: (message) => ({ message }),
+    reply: message => ({ message }),
     policies: { card: { presentation: true } },
     prepare: ({ message }) => ({ message, context: {} }),
   });
   const plan = await assistant.plan({ message: 'display' });
   if (plan instanceof Response) throw Error('Expected a plan');
   expect(plan.directReads?.tools).toEqual([]);
-  expect(plan.tools.map((t) => t.name)).toContain('card');
+  expect(plan.tools.map(t => t.name)).toContain('card');
 });
 
 it('assembles a restricted lookup only when its primary is available, with the visible dialogue', async () => {
@@ -360,9 +374,9 @@ it('assembles a restricted lookup only when its primary is available, with the v
     schema: z.object({ shop: z.string(), allowed: z.boolean() }),
     provider: { models, jev: decide, transport: generate },
     tools: { stock },
-    reply: (message) => ({ message }),
+    reply: message => ({ message }),
     policies: { stock: { enabled: (ctx: Shop) => ctx.allowed, lookup } },
-    prepare: (ctx) => ({
+    prepare: ctx => ({
       message: 'stock?',
       history,
       facts: { selectedRecord: ctx.allowed ? 0 : [] },
@@ -388,7 +402,7 @@ it('assembles a restricted lookup only when its primary is available, with the v
   expect(plan.directReads?.tools).toEqual([]);
   const branch = plan.branches!.inventory!.choices.lookup!;
   expect(branch.data).toEqual({ shop: 'north' });
-  expect(branch.tools.map((t) => t.name)).toEqual(['stock', ReplyTool.Ask]);
+  expect(branch.tools.map(t => t.name)).toEqual(['stock', ReplyTool.Ask]);
   await branch.tools[0]!.execute!(
     { name: 'stock', args: {} },
     { answer: async () => undefined, compose: async () => undefined },
@@ -421,15 +435,25 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
   const assistant = appAssistant({
     provider: { models, jev: decide, transport },
     schema: z.object({ message: z.string().min(1) }),
-    tools: { stock: tool({ kind: ToolKind.Read, description: 'Read stock', inputSchema: z.strictObject({}), execute }) },
+    tools: {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Read stock',
+        inputSchema: z.strictObject({}),
+        execute,
+      }),
+    },
     budget: { limitTokens: 20, usedTokens: 2 },
     instructions: 'Read inventory',
-    reply: (message) => ({ message }),
-    prepare: ({ message }) => ({ message, context: message === 'no access' ? null : { user: 'private-owner' } }),
+    reply: message => ({ message }),
+    prepare: ({ message }) => ({
+      message,
+      context: message === 'no access' ? null : { user: 'private-owner' },
+    }),
   });
   const denied = await assistant.plan({ message: 'no access' });
   if (denied instanceof Response) throw Error('Expected plan');
-  expect(denied.tools.map((t) => t.name)).not.toContain('stock');
+  expect(denied.tools.map(t => t.name)).not.toContain('stock');
   const res = await assistant.handle(
     new Request('https://app.test', {
       method: 'POST',
@@ -437,19 +461,27 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
     }),
   );
   const body = await res.json();
-  expect(body).toMatchObject({ data: { message: '7' }, meta: { budget: { limitTokens: 20, usedTokens: 11 } } });
+  expect(body).toMatchObject({
+    data: { message: '7' },
+    meta: { budget: { limitTokens: 20, usedTokens: 11 } },
+  });
   expect(execute).toHaveBeenCalledOnce();
   expect(JSON.stringify(transport.mock.calls)).toContain('Read inventory');
   expect(JSON.stringify([body, transport.mock.calls])).not.toContain('private-owner');
 });
 
 it('offers only explicit renderers without scope and rejects collisions even with disabled tools', async () => {
-  const card = tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.strictObject({}), execute: () => 'display' });
+  const card = tool({
+    kind: ToolKind.Read,
+    description: 'Read',
+    inputSchema: z.strictObject({}),
+    execute: () => 'display',
+  });
   const app = appAssistant({
     schema: z.object({ message: z.string() }),
     provider: { models, jev: decide, transport: generate },
     tools: { stock: card },
-    reply: (message) => ({ message }),
+    reply: message => ({ message }),
     prepare: ({ message }) => ({ message, context: null }),
     presentation: ({ message }) => ({
       [message]: tool({
@@ -463,15 +495,18 @@ it('offers only explicit renderers without scope and rejects collisions even wit
   const plan = await app.plan({ message: 'card' });
   if (plan instanceof Response) throw Error('Expected plan');
   expect(plan.directReads?.tools).toEqual([]);
-  expect(plan.tools.map((t) => t.name)).not.toContain('stock');
-  expect(plan.tools.find((t) => t.name === 'card')?.presentation).toBe(true);
+  expect(plan.tools.map(t => t.name)).not.toContain('stock');
+  expect(plan.tools.find(t => t.name === 'card')?.presentation).toBe(true);
   await expect(app.plan({ message: 'stock' })).rejects.toThrow('Duplicate presentation tool');
 });
 
 it('keeps a partial classification and a rejected read within the safe fallback', () => {
   const guide = { ...stock, name: 'guide' };
   const bookings = { ...stock, name: 'bookings' };
-  const plan = requestPlan({ reads: [{ tool: guide, fallback: false }, bookings], lookup: { tools: [stock] } });
+  const plan = requestPlan({
+    reads: [{ tool: guide, fallback: false }, bookings],
+    lookup: { tools: [stock] },
+  });
   const prepared = preparePlan(plan, 'how many?');
   expect(prepared.prepare(0, { read: 'guide', lookup: 'other' }).required).toBe('guide');
   expect(prepared.prepare(0, { read: 'guide' }).tools).toEqual(plan.tools);
@@ -499,7 +534,7 @@ it('asks a single question for independent lookups and keeps evidence and helper
   if (plan instanceof Response) throw Error('Expected plan');
   const prepared = preparePlan(plan, '?');
   expect(Object.keys(prepared.questions)).toEqual(['lookup']);
-  const names = (metadata: Record<string, string>) => prepared.prepare(0, metadata).tools.map((t) => t.name);
+  const names = (metadata: Record<string, string>) => prepared.prepare(0, metadata).tools.map(t => t.name);
   expect(names({ lookup: 'sales' })).toEqual(['basis', 'orders', ReplyTool.Ask]);
   expect(names({ lookup: 'sales', read: 'basis' })).toEqual(['basis']);
   const directInput = prepared.prepare(0, { lookup: 'sales', read: 'basis' }).input;
@@ -518,8 +553,15 @@ it('projects prior dialogue before routing and generation without interpreting a
   const assistant = appAssistant({
     provider: { models, jev, transport },
     schema: z.object({}),
-    tools: { stock: tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.strictObject({}), execute: () => '7' }) },
-    reply: (message) => ({ message }),
+    tools: {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Read',
+        inputSchema: z.strictObject({}),
+        execute: () => '7',
+      }),
+    },
+    reply: message => ({ message }),
     prepare: () => ({
       message: 'stock?',
       context: {},
@@ -540,9 +582,16 @@ it('shares the application reply format between acknowledgements and follow-up t
   const assistant = appAssistant({
     provider: { models, jev: decide, transport: generate },
     schema: z.object({}),
-    tools: { stock: tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.strictObject({}), execute: () => '7' }) },
+    tools: {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Read',
+        inputSchema: z.strictObject({}),
+        execute: () => '7',
+      }),
+    },
     policies: { stock: { lookup: { key: 'inventory' } } },
-    reply: (message) => ({ message, kind: 'notice' }),
+    reply: message => ({ message, kind: 'notice' }),
     prepare: () => ({
       message: 'thanks',
       context: {},
@@ -557,7 +606,7 @@ it('shares the application reply format between acknowledgements and follow-up t
   if (plan instanceof Response) throw Error('Expected plan');
   const expected = { message: 'welcome', kind: 'notice' };
   expect(plan.constraints?.thanks?.reply).toEqual(expected);
-  const closing = plan.tools.find((t) => t.name === 'acknowledge_answer')!;
+  const closing = plan.tools.find(t => t.name === 'acknowledge_answer')!;
   expect(
     await closing.execute!(
       { name: closing.name, args: {} },

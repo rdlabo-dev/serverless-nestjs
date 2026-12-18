@@ -52,8 +52,9 @@ export function validSelection<C extends object>(
   value: unknown,
   permissions: readonly string[],
 ): boolean {
-  return policy === undefined ? value === undefined :
-    typeof value === 'string' && restrict(policy, context, value, permissions) !== null;
+  return policy === undefined
+    ? value === undefined
+    : typeof value === 'string' && restrict(policy, context, value, permissions) !== null;
 }
 
 export interface Policy<C extends object, P extends string = string> {
@@ -96,9 +97,7 @@ export function session<C extends object>(policy: Policy<C>, input: Principal) {
         throw new TypeError('Invalid application access');
       const catalog = policy.permissions;
       const granted =
-        catalog === undefined
-          ? permissions
-          : permissions.filter((name) => catalog.isPermission(name) === true);
+        catalog === undefined ? permissions : permissions.filter(name => catalog.isPermission(name) === true);
       return { context, permissions: [...new Set(granted)], accessVersion, credentialVersion };
     },
   };
@@ -117,7 +116,7 @@ export async function grant<C extends object>(
   )
     return new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': challenge } });
   const scopes = new Set(identity.scopes);
-  if (!required.every((scope) => scopes.has(scope))) return new Response('Forbidden', { status: 403 });
+  if (!required.every(scope => scopes.has(scope))) return new Response('Forbidden', { status: 403 });
   try {
     const access = await session(policy, identity.principal).authorize();
     if (!access || access.credentialVersion !== identity.credentialVersion)

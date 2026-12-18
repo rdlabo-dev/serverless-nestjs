@@ -7,7 +7,10 @@ export type FinalOutput<T> = T extends AsyncIterable<infer V> ? V | undefined : 
 type Yieldable<T> = T | AsyncIterable<T>;
 export type OutputPolicy<Output, Raw, Args extends unknown[]> =
   | { outputSchema?: never }
-  | { outputSchema: StandardSchemaV1<Raw, Output>; execute: (...args: Args) => Yieldable<NoInfer<Raw>> | Promise<Yieldable<NoInfer<Raw>>> };
+  | {
+      outputSchema: StandardSchemaV1<Raw, Output>;
+      execute: (...args: Args) => Yieldable<NoInfer<Raw>> | Promise<Yieldable<NoInfer<Raw>>>;
+    };
 
 export type Projection<Result, Input = Fields> =
   | { outputSchema?: never; toModelOutput?: import('./terminal.js').ActionProjection<Result> }
@@ -18,7 +21,10 @@ export type Projection<Result, Input = Fields> =
 
 // Only public values cross this boundary. Validation errors may contain
 // private fields, so never forward diagnostics from the schema.
-export function checkedOutput<A extends unknown[], T>(schema: StandardSchemaV1<unknown, T>, execute: (...args: A) => unknown) {
+export function checkedOutput<A extends unknown[], T>(
+  schema: StandardSchemaV1<unknown, T>,
+  execute: (...args: A) => unknown,
+) {
   if (schema?.['~standard']?.version !== 1 || typeof schema['~standard'].validate !== 'function')
     throw new TypeError('Expected a Standard Schema for outputSchema');
   return async (...args: A) => {

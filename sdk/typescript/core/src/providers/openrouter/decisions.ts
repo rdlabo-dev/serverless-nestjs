@@ -6,7 +6,10 @@ import type { DecisionInput, JevDecision } from '../../routing/jev.js';
 // credentials, request deadlines and the SDK version.
 export function openRouterJev(
   decisions: {
-    create(input: { decisionsRequest: DecisionInput & { model: string } }, options?: { signal: AbortSignal }): Promise<{
+    create(
+      input: { decisionsRequest: DecisionInput & { model: string } },
+      options?: { signal: AbortSignal },
+    ): Promise<{
       answers: unknown;
       usage: { inputTokens: number; outputTokens: number; cost?: number };
     }>;
@@ -17,11 +20,11 @@ export function openRouterJev(
     signal?.throwIfAborted();
     const request = { decisionsRequest: { ...input, model } };
     const response = signal ? decisions.create(request, { signal }) : decisions.create(request);
-    const result = await response.catch((error) => new FailedDecision(error, model));
+    const result = await response.catch(error => new FailedDecision(error, model));
     if (result instanceof FailedDecision) return result;
     if (!result?.usage) return undefined;
     const { answers, usage } = result;
-    if (![usage.inputTokens, usage.outputTokens].every((n) => Number.isSafeInteger(n) && n >= 0))
+    if (![usage.inputTokens, usage.outputTokens].every(n => Number.isSafeInteger(n) && n >= 0))
       return new FailedDecision(result, model);
     return {
       answers,

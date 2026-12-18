@@ -13,8 +13,7 @@ export interface PendingAction {
   approved: boolean;
 }
 
-export type WorkspaceRecord =
-  PersonalToken | PendingAction | { kind: 'issuance'; id: string; expiresAt: number };
+export type WorkspaceRecord = PersonalToken | PendingAction | { kind: 'issuance'; id: string; expiresAt: number };
 
 /** Live records only. Conditional writes and deletes must be atomic on the primary. */
 export interface WorkspaceStore {
@@ -59,9 +58,14 @@ function approvalInput(value: unknown, ancestors = new Set<object>()): unknown {
   if (!value || typeof value !== 'object' || ancestors.has(value)) throw new TypeError('Expected plain JSON input');
   const array = Array.isArray(value);
   const keys = Object.keys(value);
-  if ((!array && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
-      Reflect.ownKeys(value).length !== keys.length + Number(array) ||
-      (array && (Object.getPrototypeOf(value) !== Array.prototype || keys.length !== value.length || keys.some((k, i) => k !== String(i)))))
+  if (
+    (!array && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
+    Reflect.ownKeys(value).length !== keys.length + Number(array) ||
+    (array &&
+      (Object.getPrototypeOf(value) !== Array.prototype ||
+        keys.length !== value.length ||
+        keys.some((k, i) => k !== String(i))))
+  )
     throw new TypeError('Expected plain JSON input');
   ancestors.add(value);
   const read = (key: string) => {
@@ -74,20 +78,13 @@ function approvalInput(value: unknown, ancestors = new Set<object>()): unknown {
   return snapshot;
 }
 
-export function actionInbox(
-  store: WorkspaceStore,
-  owner: string,
-  audience: string,
-  client: string,
-  binding: string,
-) {
+export function actionInbox(store: WorkspaceStore, owner: string, audience: string, client: string, binding: string) {
   return async (name: string, input: unknown, description = name) => {
     // Hash and persist the same immutable snapshot, before yielding to the store.
     const snapshot = approvalInput(input);
     const bytes = new TextEncoder().encode(JSON.stringify([owner, binding, name, snapshot]));
     const digest = await crypto.subtle.digest('SHA-256', bytes);
-    const key =
-      'action:' + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    const key = 'action:' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
     const current = await store.get(key);
     if (current && !('approved' in current)) throw new Error('Invalid approval record');
     if (!current || current.expiresAt <= Date.now()) {

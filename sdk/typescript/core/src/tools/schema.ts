@@ -10,14 +10,25 @@ const selectors = new WeakMap<object, string | null>();
 
 // Both adapters describe inputs before server-side transforms.
 export function toolSchema(source: ToolInput, view: SchemaView, strict?: boolean) {
-  const parameters = objectShape(source, view === 'model' ? {
-    override({ zodSchema, jsonSchema }: { zodSchema: { type: string; def?: { discriminator?: string } }; jsonSchema: Record<string, unknown> }) {
-      if (zodSchema.type === 'union') jsonSchema[unionTag] = zodSchema.def?.discriminator ?? null;
-      // Ordinary z.object strips unknown keys. Keep explicit loose and catchall schemas.
-      if (zodSchema.type === 'object' && jsonSchema.additionalProperties === undefined)
-        jsonSchema.additionalProperties = false;
-    },
-  } : undefined);
+  const parameters = objectShape(
+    source,
+    view === 'model'
+      ? {
+          override({
+            zodSchema,
+            jsonSchema,
+          }: {
+            zodSchema: { type: string; def?: { discriminator?: string } };
+            jsonSchema: Record<string, unknown>;
+          }) {
+            if (zodSchema.type === 'union') jsonSchema[unionTag] = zodSchema.def?.discriminator ?? null;
+            // Ordinary z.object strips unknown keys. Keep explicit loose and catchall schemas.
+            if (zodSchema.type === 'object' && jsonSchema.additionalProperties === undefined)
+              jsonSchema.additionalProperties = false;
+          },
+        }
+      : undefined,
+  );
   return view === 'input' ? { parameters, strict: false } : modelSchema(parameters, strict);
 }
 
@@ -71,7 +82,10 @@ export function hasUndeclaredFields(root: object, input: unknown): boolean {
     if (Array.isArray(schema.allOf) && schema.allOf.some(branch => check(branch, value, refs))) return true;
     for (const key of ['anyOf', 'oneOf']) {
       const variants = schema[key];
-      if (Array.isArray(variants) && variants.some(branch => matchesContainer(branch, value, selectors.get(schema)) && check(branch, value, refs)))
+      if (
+        Array.isArray(variants) &&
+        variants.some(branch => matchesContainer(branch, value, selectors.get(schema)) && check(branch, value, refs))
+      )
         return true;
     }
     if (Array.isArray(value)) {

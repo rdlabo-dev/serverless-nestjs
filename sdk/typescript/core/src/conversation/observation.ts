@@ -9,7 +9,16 @@ import type { Sample, TraceEntry } from '../usage/accounting.js';
 import type { Tier } from '../routing/route-model.js';
 import { toolOutcomes, type ToolCall } from '../tools/arguments.js';
 
-import type { EventBody, EventMetadata, Observer, ProgressEvent, StageStatus, Step, ToolStatus, TraceTiming } from './event-types.js';
+import type {
+  EventBody,
+  EventMetadata,
+  Observer,
+  ProgressEvent,
+  StageStatus,
+  Step,
+  ToolStatus,
+  TraceTiming,
+} from './event-types.js';
 function clock() {
   const start = performance.now();
   return () => Math.max(0, performance.now() - start);
@@ -93,8 +102,12 @@ export class Observation {
   }
   streamStart(threadId: string | null) {
     return Object.freeze({
-      type: 'run.started' as const, threadId, runId: this.runId, rootRunId: this.runId,
-      sequence: 1, timestamp: this.startedAt,
+      type: 'run.started' as const,
+      threadId,
+      runId: this.runId,
+      rootRunId: this.runId,
+      sequence: 1,
+      timestamp: this.startedAt,
     });
   }
   private publish(event: ProgressEvent) {
@@ -156,7 +169,13 @@ export class Observation {
     this.entries.push(entry);
     if (stage === 'generate' || stage === 'compact') this.target = { sample, entry, remaining: 1 };
     if (stage === 'review') this.review = { step, entry };
-    this.publish({ ...timing, type: 'stage.completed', stage, tokens, ...(typeof model === 'string' && { model }) });
+    this.publish({
+      ...timing,
+      type: 'stage.completed',
+      stage,
+      tokens,
+      ...(typeof model === 'string' && { model }),
+    });
   }
   expectReviews(count: number) {
     if (this.target && count > 1) this.target.remaining = count;
@@ -215,7 +234,13 @@ export class Observation {
       if (receipt) this.receipt = receipt;
       this.publish({ ...step, type: 'tool.completed', durationMs: entry.durationMs, ...label, status });
     };
-    toolOutcomes.set(call, { end, interrupts: this.interrupts, requireApproval: this.requireApproval, reviewPreview: this.reviewPreview, reauthorize: this.reauthorize });
+    toolOutcomes.set(call, {
+      end,
+      interrupts: this.interrupts,
+      requireApproval: this.requireApproval,
+      reviewPreview: this.reviewPreview,
+      reauthorize: this.reauthorize,
+    });
     try {
       this.publish({ ...step, type: 'tool.started', ...label });
       signal?.throwIfAborted();

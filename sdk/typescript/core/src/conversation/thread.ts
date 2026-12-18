@@ -15,7 +15,8 @@ import {
   blocksNewRun,
   enqueue,
   withThreadLock,
-  memoryThreadStore, stateStore,
+  memoryThreadStore,
+  stateStore,
   serialize,
   threadKey,
   type ThreadStore,
@@ -76,7 +77,12 @@ export interface StructuredTurn<Reply> extends TurnAccounting<Usage> {
 
 export type StructuredTurnEvent<Reply> = StreamEvent<StructuredTurn<Reply>>;
 
-type RunOptions = Omit<StructuredOptions, 'context'> & { context?: object; signal?: AbortSignal; scope?: never; id?: never };
+type RunOptions = Omit<StructuredOptions, 'context'> & {
+  context?: object;
+  signal?: AbortSignal;
+  scope?: never;
+  id?: never;
+};
 export interface StructuredThread<Reply> {
   /** Public conversation ID. Reuse the original scope when resuming. */
   readonly id: string;
@@ -108,7 +114,10 @@ type Execute<R> = (
   signal?: AbortSignal,
   observation?: Observation,
   context?: object,
-) => Promise<{ result: { reply: R | Response; errorCode?: AgentErrorCode } & TurnAccounting; next?: Conversation }>;
+) => Promise<{
+  result: { reply: R | Response; errorCode?: AgentErrorCode } & TurnAccounting;
+  next?: Conversation;
+}>;
 export function threadMethods<R extends object | string>(
   repository: ThreadStore | undefined,
   fixed: boolean,
@@ -119,7 +128,7 @@ export function threadMethods<R extends object | string>(
     if (fixed)
       throw new TypeError('Threads own conversation history. Use threads instead of a fixed memory or dialogue.');
     const key = threadKey(id, scope);
-    const store = stateStore(repository ??= memoryThreadStore());
+    const store = stateStore((repository ??= memoryThreadStore()));
     async function turn(
       message: string,
       observation: Observation,
@@ -154,13 +163,20 @@ export function threadMethods<R extends object | string>(
       run(message, options = {}) {
         checkOptions(options, true);
         const { signal, context } = options;
-        return observeRun(onEvent, signal, (obs) => serialize(store, key, () => turn(message, obs, signal, undefined, context)));
+        return observeRun(onEvent, signal, obs =>
+          serialize(store, key, () => turn(message, obs, signal, undefined, context)),
+        );
       },
       runStreamed(message, options = {}) {
         checkOptions(options, true);
         const { signal, context } = options;
-        return streamTurn<StructuredTurn<R>>((emit) =>
-          observeRun(onEvent, signal, (obs) => serialize(store, key, () => turn(message, obs, signal, emit, context)), emit),
+        return streamTurn<StructuredTurn<R>>(emit =>
+          observeRun(
+            onEvent,
+            signal,
+            obs => serialize(store, key, () => turn(message, obs, signal, emit, context)),
+            emit,
+          ),
         );
       },
       handle(request, options = {}) {
@@ -170,7 +186,7 @@ export function threadMethods<R extends object | string>(
           const message = await requestMessage(request);
           if (message instanceof Response) return message;
           try {
-            const result = await observeRun(onEvent, request.signal, (obs) =>
+            const result = await observeRun(onEvent, request.signal, obs =>
               withThreadLock(store, key, () => turn(message, obs, request.signal, undefined, context)),
             );
             const { reply } = result;

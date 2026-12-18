@@ -18,7 +18,8 @@ const raw = {
   description: 'Reserve',
   inputSchema: z.object({}),
   kind: 'action',
-  approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+  approval: 'required',
+  preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: unexpected,
 };
 
@@ -29,7 +30,11 @@ test('model sessions reject unbound action policies in every catalog shape', () 
     { sdkTools: { reserve: raw } },
     { tools: [{ ...raw, name: 'reserve', parameters: {} }] },
     { tools: { reserve: { tool: tool(raw) } } },
-    { tools: { reserve: { tool: { inputSchema: raw.inputSchema, execute: unexpected }, needsApproval: true } } },
+    {
+      tools: {
+        reserve: { tool: { inputSchema: raw.inputSchema, execute: unexpected }, needsApproval: true },
+      },
+    },
   ])
     assert.throws(() => createModelAssistant({ infer: unexpected, ...options }), TypeError);
 });
@@ -70,7 +75,7 @@ test('invalid grants fail before routing, valid denials preserve the response', 
     );
   }
   const reply = new Response(null, { status: 429 });
-  const reserve = async (tokens) => {
+  const reserve = async tokens => {
     assert.equal(tokens, 10);
     return { reply };
   };
@@ -82,8 +87,15 @@ test('invalid grants fail before routing, valid denials preserve the response', 
 
 for (const mode of ['named', 'portable']) {
   test(mode + ' session tools run reads and enforce action approval', async () => {
-    let reads = 0, approvals = 0, writes = 0;
-    const stock = { kind: 'read', description: 'Stock', inputSchema: raw.inputSchema, execute: () => ++reads };
+    let reads = 0,
+      approvals = 0,
+      writes = 0;
+    const stock = {
+      kind: 'read',
+      description: 'Stock',
+      inputSchema: raw.inputSchema,
+      execute: () => ++reads,
+    };
     const reserve = {
       ...raw,
       approval: 'required',
@@ -93,9 +105,10 @@ for (const mode of ['named', 'portable']) {
       },
       execute: () => ++writes,
     };
-    const tools = mode === 'named'
-      ? [bindOperation({ ...stock, name: 'stock' }), bindOperation({ ...reserve, name: 'reserve' })]
-      : { stock: tool(stock), reserve: tool(reserve) };
+    const tools =
+      mode === 'named'
+        ? [bindOperation({ ...stock, name: 'stock' }), bindOperation({ ...reserve, name: 'reserve' })]
+        : { stock: tool(stock), reserve: tool(reserve) };
     const infer = async ({ step }) =>
       step < 2
         ? { status: 'calls', tokens: 1, calls: [{ name: ['stock', 'reserve'][step], args: {} }] }
@@ -127,7 +140,7 @@ test('managed and structured grants settle once even if the cap is invalid', asy
     let settlements = 0;
     const reserve = async () => ({
       grantedTokens: -1,
-      settle: async (usage) => {
+      settle: async usage => {
         assert.equal(usage.totalTokens, 0);
         settlements++;
       },
@@ -137,7 +150,7 @@ test('managed and structured grants settle once even if the cap is invalid', asy
       : createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } });
     await assert.rejects(
       managed ? agent.run('hi') : agent.ask('hi'),
-      (error) => (managed ? error.cause : error)?.message === 'Invalid turn grant',
+      error => (managed ? error.cause : error)?.message === 'Invalid turn grant',
     );
     assert.equal(settlements, 1);
   }

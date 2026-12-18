@@ -12,7 +12,11 @@ const history = messageHistory([
   { id: 'q', role: 'user', content: 'red' },
   { id: 'a', role: 'assistant', content: 'red: 11 bottles' },
 ]);
-const agent = createAgent({ model: aiSdk(localProvider), tools, storage: { conversations: history.conversations } });
+const agent = createAgent({
+  model: aiSdk(localProvider),
+  tools,
+  storage: { conversations: history.conversations },
+});
 const current = await agent.run('red', { threadId: history.threadId, scope: ['demo-shop', 'staff'] });
 assert.equal(current.text, 'red: 12 bottles');
 console.log('Fresh lookup', current.text);
@@ -31,7 +35,7 @@ try {
 assert.equal(archive.status(), 'incomplete');
 assert.equal(archive.canCompact([]), false);
 if (archive.retryable()) {
-  await archive.extend(async (cursor) => {
+  await archive.extend(async cursor => {
     assert.equal(cursor, 'before-current');
     return {
       items: [

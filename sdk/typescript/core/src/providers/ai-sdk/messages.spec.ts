@@ -93,11 +93,19 @@ it('toModelMessages renders call and output items, skipping id-less ones', () =>
     { kind: 'answer', value: 'all set' },
   ];
   expect(toModelMessages(items)).toEqual([
-    { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'lookup', input: { q: 'a' } }] },
+    {
+      role: 'assistant',
+      content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'lookup', input: { q: 'a' } }],
+    },
     {
       role: 'tool',
       content: [
-        { type: 'tool-result', toolCallId: 'c1', toolName: 'lookup', output: { type: 'json', value: { rows: 2 } } },
+        {
+          type: 'tool-result',
+          toolCallId: 'c1',
+          toolName: 'lookup',
+          output: { type: 'json', value: { rows: 2 } },
+        },
       ],
     },
     { role: 'assistant', content: [{ type: 'text', text: 'all set' }] },
@@ -126,7 +134,12 @@ it('toModelMessages groups consecutive calls into one assistant message', () => 
     {
       role: 'tool',
       content: [
-        { type: 'tool-result', toolCallId: 'c2', toolName: 'b', output: { type: 'error-text', value: 'rejected' } },
+        {
+          type: 'tool-result',
+          toolCallId: 'c2',
+          toolName: 'b',
+          output: { type: 'error-text', value: 'rejected' },
+        },
       ],
     },
   ]);
@@ -338,7 +351,7 @@ it('runs an AI SDK model through the public assistant and feeds back validated o
   const usage: number[] = [];
   const model = new MockLanguageModelV3({
     doGenerate: async ({ prompt }) => {
-      const next = prompt.some((message) => message.role === 'tool');
+      const next = prompt.some(message => message.role === 'tool');
       return {
         content: next
           ? [{ type: 'text' as const, text: 'done' }]
@@ -354,8 +367,15 @@ it('runs an AI SDK model through the public assistant and feeds back validated o
   });
   const session = createModelAssistant({
     model,
-    tools: { lookup: tool({ kind: ToolKind.Read, description: 'lookup', inputSchema: z.strictObject({}), execute: async () => 7 }) },
-    onUsage: (tokens) => usage.push(tokens),
+    tools: {
+      lookup: tool({
+        kind: ToolKind.Read,
+        description: 'lookup',
+        inputSchema: z.strictObject({}),
+        execute: async () => 7,
+      }),
+    },
+    onUsage: tokens => usage.push(tokens),
   }).open();
   expect(await session.send('read')).toBe('done');
   expect(session.items).toContainEqual({ kind: 'output', callId: 'c', name: 'lookup', result: 7 });
@@ -403,7 +423,7 @@ it('pairs feedback by step, tool name and ID, including reused provider IDs', ()
     { kind: 'output', name: 'a', callId: '1', result: 'ok' },
   ];
   const messages = toModelMessages(items);
-  expect(messages.map((m) => m.role)).toEqual(['assistant', 'assistant', 'tool']);
+  expect(messages.map(m => m.role)).toEqual(['assistant', 'assistant', 'tool']);
   expect(messages[0]).toMatchObject({
     content: [{ providerExecuted: true }, { output: { type: 'error-json', value: 'missing_tool_result' } }],
   });
@@ -454,7 +474,7 @@ it('rejects ambiguous provider evidence across calls, successes and errors', asy
 });
 
 it('shares the result budget across steps and prefers the newest complete result', () => {
-  const items: Item[] = [0, 1].flatMap((step) => [
+  const items: Item[] = [0, 1].flatMap(step => [
     { kind: 'call' as const, name: 'stock', id: String(step), step, args: {} },
     { kind: 'output' as const, name: 'stock', callId: String(step), result: String(step).repeat(80) },
   ]);

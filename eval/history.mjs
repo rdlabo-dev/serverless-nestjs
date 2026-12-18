@@ -20,7 +20,9 @@ const model = new MockLanguageModelV3({
   },
 });
 const provider = { ...localProvider, models: { routine: model, reasoning: model, advanced: model } };
-const tools = { stock: tool({ ...lookup, execute: ({ sku }) => ({ sku, count: 12, large: 'x'.repeat(1000) }) }) };
+const tools = {
+  stock: tool({ ...lookup, execute: ({ sku }) => ({ sku, count: 12, large: 'x'.repeat(1000) }) }),
+};
 let wire;
 const conversations = {
   async load() {

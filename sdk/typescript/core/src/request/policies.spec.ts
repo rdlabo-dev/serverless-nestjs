@@ -36,7 +36,7 @@ function fixture() {
     reply,
     tools: { stock },
     guard: { fields, check },
-    policies: { stock: { enabled: (ctx) => ctx.allowed, instructions, progress: 'inventory' } },
+    policies: { stock: { enabled: ctx => ctx.allowed, instructions, progress: 'inventory' } },
   });
   return { bind, check, query, instructions };
 }
@@ -66,7 +66,7 @@ it('binds per request and excludes disabled tools before resolving instructions'
 
 it.each([{ item: 'a' }, { shop: 'north', item: ' ' }, { shop: 'north', item: 'a', allowed: true }])(
   'rejects invalid input before scope checks %j',
-  async (args) => {
+  async args => {
     const { bind, check, query } = fixture();
     const [op] = await bind(context);
     expect(await op!.validate?.({ ...call, args })).toBe(false);
@@ -77,17 +77,22 @@ it.each([{ item: 'a' }, { shop: 'north', item: ' ' }, { shop: 'north', item: 'a'
 );
 
 it('rejects shadowed scope fields and misspelled policy keys on registration', () => {
-  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({ shop: z.number() }), execute: () => '' });
+  const stock = portable({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: z.object({ shop: z.number() }),
+    execute: () => '',
+  });
   expect(() => prepareReads({ tools: { stock }, reply, guard: { fields, check: () => undefined } })).toThrow(
     'Duplicate scoped input',
   );
-  // @ts-expect-error A typo must not silently discard an availability rule.
-  expect(() => prepareReads({ tools: { stock }, reply, policies: { stcok: { enabled: () => false } } })).toThrow(
-    'Unknown tool policy',
-  );
+  expect(() =>
+    // @ts-expect-error A typo must not silently discard an availability rule.
+    prepareReads({ tools: { stock }, reply, policies: { stcok: { enabled: () => false } } }),
+  ).toThrow('Unknown tool policy');
 });
 
-it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', async (phase) => {
+it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', async phase => {
   const controller = new AbortController();
   const execute = vi.fn(() => 'unsafe');
   const stock = portable({
@@ -273,7 +278,7 @@ it('preserves private fields and authorization getters even when service names o
 
 it.each([{ kind: ToolKind.Action, approve: () => false }, { approve: () => false }, { constraints: [] }])(
   'rejects uncompiled policies before exposing a tool %j',
-  (policy) => {
+  policy => {
     const stock = { inputSchema, execute: () => 'unsafe', ...policy };
     // @ts-expect-error Raw definitions must also be rejected through variables.
     expect(() => prepareReads({ tools: { stock }, reply })).toThrow('portable read');
@@ -324,7 +329,7 @@ it('rejects portable actions even when passed from JavaScript', () => {
   expect(() => prepareReads({ tools: { stock }, reply })).toThrow('Screen tools must be reads');
 });
 
-it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s', (mode) => {
+it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s', mode => {
   const stock = { inputSchema, execute: () => 'private' };
   if (mode === 'guard') Object.defineProperty(stock, 'permissions', { value: ['secret'] });
   else Object.setPrototypeOf(stock, { permissions: ['secret'] });
@@ -336,10 +341,15 @@ it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s',
 
 it('drafts only on screen and preserves the public read, guard and permissions', async () => {
   const execute = vi.fn(async () => ({ stock: 12 }));
-  const { stock } = createToolCatalog({ stock: { tool: portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
+  const { stock } = createToolCatalog({
+    stock: {
+      tool: portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute }),
+      permissions: ['stock'],
+    },
+  });
   const bind = prepareReads({
     tools: { stock: draftReply(stock, { instructions: 'Explain stock', includeQuestion: false }) },
-    reply: (text) => ({ text }),
+    reply: text => ({ text }),
     guard: { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
   });
   expect(await bind(context)).toEqual([]);
@@ -354,18 +364,31 @@ it('drafts only on screen and preserves the public read, guard and permissions',
   expect(answer).toHaveBeenCalledWith('Explain stock', { stock: 12 }, { includeQuestion: false });
   expect(execute).toHaveBeenCalledOnce();
   const [operation] = bindTools({ stock });
-  expect(await operation!.execute({ item: 'apple' }, { context, permissions: ['stock'] })).toEqual({ stock: 12 });
+  expect(await operation!.execute({ item: 'apple' }, { context, permissions: ['stock'] })).toEqual({
+    stock: 12,
+  });
 });
 
 it('validates the original definition before adding shared fields', () => {
-  const invalid = { kind: ToolKind.Read as const, description: 'Bad', inputSchema, execute: () => 'bad', needsApproval: true };
+  const invalid = {
+    kind: ToolKind.Read as const,
+    description: 'Bad',
+    inputSchema,
+    execute: () => 'bad',
+    needsApproval: true,
+  };
   // @ts-expect-error JS callers may pass unsupported approval settings.
   const stock = portable(invalid);
   expect(() => guardReads({ fields, check: () => undefined }, { stock })).toThrow();
 });
 it('checks grants and shared inputs before progress, formatting, drafting or a standalone read', async () => {
   const execute = vi.fn(async (args: { item: string }) => ({ stock: args.item.length }));
-  const { source } = createToolCatalog({ source: { tool: portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute }), permissions: ['stock'] } });
+  const { source } = createToolCatalog({
+    source: {
+      tool: portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute }),
+      permissions: ['stock'],
+    },
+  });
   const { stock } = guardReads(
     { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
     { stock: source },

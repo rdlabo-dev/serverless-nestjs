@@ -1,9 +1,10 @@
 """Host-owned conversation snapshots. Store only completed question/answer pairs."""
+
 import asyncio
-from contextlib import aclosing, asynccontextmanager
 import hashlib
 import json
 import uuid
+from contextlib import aclosing, asynccontextmanager
 
 
 def approval_id(record):
@@ -23,6 +24,7 @@ def budget_scope(budget):
 
 class _RecoveryJournal:
     """Check the record actually consumed by the turn. Keep host writes atomic."""
+
     def __init__(self, journal, pending):
         self._journal = journal
         self._pending = pending
@@ -32,6 +34,7 @@ class _RecoveryJournal:
 
     async def load(self):
         from . import _invoke
+
         saved = await _invoke(self._journal.load)
         if not saved or approval_id({**saved, "state": "pending"}) != self._pending:
             raise ValueError("Pending operation changed")
@@ -47,6 +50,7 @@ class _ThreadSteering:
 
     async def ack(self, text):
         from . import _invoke
+
         self._turns.append(text)
         await self._persist()
         await _invoke(self._source.ack, text)
@@ -129,20 +133,26 @@ class Thread:
                     raise ValueError("Expected a question")
                 if options.get("output") is not None:
                     raise ValueError("Structured output cannot be checkpointed")
-                if self._agent._has_actions and (not self._agent._versioned or
-                        not options.get("operation") or options.get("journal") is None):
+                if self._agent._has_actions and (
+                    not self._agent._versioned or not options.get("operation") or options.get("journal") is None
+                ):
                     raise ValueError("Durable actions require versioning, operation and journal")
                 run_id = options.setdefault("run_id", str(uuid.uuid4()))
                 if not isinstance(run_id, str) or not run_id.strip():
                     raise ValueError("Invalid run ID")
                 if recover is None:
-                    self._checkpoint = dict(run_id=run_id, question=question, operation=options.get("operation"),
-                                            budget_scope=budget_scope(options.get("budget")))
+                    self._checkpoint = dict(
+                        run_id=run_id,
+                        question=question,
+                        operation=options.get("operation"),
+                        budget_scope=budget_scope(options.get("budget")),
+                    )
                     await self._save(row)
                 elif self._checkpoint.get("pending"):
                     options["journal"] = _RecoveryJournal(options["journal"], self._checkpoint["pending"])
             messages = [question]
             if options.get("steering") is not None:
+
                 async def persist():
                     if row is not None:
                         self._checkpoint["question"] = "\n".join(messages)
@@ -155,8 +165,10 @@ class Thread:
         question = "\n".join(messages)
         if result.finish_reason == "completed":
             self._prior.append((question, result.text))
-        if self._checkpoint and (result.finish_reason in ("confirmation_required", "thread_conflict", "outcome_unknown")
-                                 or (self._checkpoint.get("pending") and result.status == "budget_exceeded")):
+        if self._checkpoint and (
+            result.finish_reason in ("confirmation_required", "thread_conflict", "outcome_unknown")
+            or (self._checkpoint.get("pending") and result.status == "budget_exceeded")
+        ):
             self._checkpoint["question"] = question
             if result.approval_id:
                 self._checkpoint["pending"] = result.approval_id
@@ -189,6 +201,7 @@ class Thread:
                 if journal is None:
                     return False
                 from . import _invoke
+
                 record = await _invoke(journal.load)
                 if record is None and not checkpoint.get("pending"):
                     # Only the host can prove absence and reserve the ID in one transaction.
@@ -199,7 +212,9 @@ class Thread:
                         return False
                 elif not record or approval_id(record) != checkpoint.get("pending"):
                     return False
-                elif not await self._agent.cancel_pending(record, journal=journal, operation=operation, context=context):
+                elif not await self._agent.cancel_pending(
+                    record, journal=journal, operation=operation, context=context
+                ):
                     return False
             self._checkpoint = None
             await self._save(row)

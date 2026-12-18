@@ -15,22 +15,33 @@ test('usage records distinguish unknown from zero and survive repeated settlemen
   ledger.add({ stage: 'review', tokens: 0, cost: 0 });
   const { entries, cost } = ledger.total();
   assert.equal(cost, null);
-  assert.deepEqual(entries.map(entry => entry.quantity), [null, 1, 0]);
+  assert.deepEqual(
+    entries.map(entry => entry.quantity),
+    [null, 1, 0],
+  );
   assert.equal(entries[0].cost, undefined);
   assert.deepEqual(entries[1].cost, { amount: '0.00000001', currency: 'USD', status: 'estimated' });
   assert.equal(entries[2].cost.amount, '0');
   assert.equal(entries[2].cost.status, 'reported');
-  assert.throws(() => entries[1].cost.amount = '0');
+  assert.throws(() => (entries[1].cost.amount = '0'));
   assert.deepEqual(entries, ledger.total().entries);
 });
 
 test('resume retains logical run ID and never reuses a charge ID', async () => {
   const reserve = tool({
-    kind: ToolKind.Action, description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
-    approval: 'required', preview: () => ({ summary: 'Reserve', revision: 'v1', changes: {} }), execute: () => ({ secret: true }),
+    kind: ToolKind.Action,
+    description: 'Reserve',
+    inputSchema: z.object({ sku: z.string() }),
+    approval: 'required',
+    preview: () => ({ summary: 'Reserve', revision: 'v1', changes: {} }),
+    execute: () => ({ secret: true }),
   });
   const thread = createAgent({
-    model: aiSdk(actionSdk([])), tools: { reserve }, onEvent() { throw Error('offline'); },
+    model: aiSdk(actionSdk([])),
+    tools: { reserve },
+    onEvent() {
+      throw Error('offline');
+    },
     storage: { conversations: lockedStore() },
     execution: { checkpoints: true, interrupts: true, version: 'v1' },
   }).startThread({ scope: ['owner'] });
@@ -42,8 +53,10 @@ test('resume retains logical run ID and never reuses a charge ID', async () => {
   assert.ok(entries.some(e => e.metric === 'tool.dispatch' && e.source === 'reserve'));
   assert.equal(new Set(entries.map(e => e.id)).size, entries.length);
   assert.ok(entries.every(e => e.runId === first.runId));
-  assert.equal(entries.filter(e => e.unit === 'token').reduce((sum, e) => sum + e.quantity, 0),
-    first.usage.totalTokens + next.usage.totalTokens);
+  assert.equal(
+    entries.filter(e => e.unit === 'token').reduce((sum, e) => sum + e.quantity, 0),
+    first.usage.totalTokens + next.usage.totalTokens,
+  );
   assert.doesNotMatch(JSON.stringify(entries), /secret|sku/);
   assert.deepEqual((await thread.resume(decision)).usage.entries, []);
 });
@@ -76,8 +89,15 @@ test('non-scalar provider metadata cannot reach observers or the ledger', () => 
   const events = [];
   const ledger = usageLedger(undefined, undefined, new Observation(event => events.push(event)));
   const privateData = { secret: 'private-value' };
-  ledger.add({ stage: 'generate', tokens: 3, model: privateData, usageStatus: privateData,
-    inputTokens: privateData, outputTokens: privateData, cachedInputTokens: privateData });
+  ledger.add({
+    stage: 'generate',
+    tokens: 3,
+    model: privateData,
+    usageStatus: privateData,
+    inputTokens: privateData,
+    outputTokens: privateData,
+    cachedInputTokens: privateData,
+  });
   const { entry } = events.find(event => event.type === 'usage.recorded');
   assert.equal(entry.source, 'model');
   assert.equal(entry.status, 'unknown');

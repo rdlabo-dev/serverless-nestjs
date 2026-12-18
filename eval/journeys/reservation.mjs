@@ -8,7 +8,17 @@ import { previewOf } from '@agent-inside/core/tools';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
 
-export const scenarios = ['approve', 'stop-quote', 'withdraw', 'stop-before', 'stop-after', 'lost', 'restart', 'ambiguous', 'reconnect'];
+export const scenarios = [
+  'approve',
+  'stop-quote',
+  'withdraw',
+  'stop-before',
+  'stop-after',
+  'lost',
+  'restart',
+  'ambiguous',
+  'reconnect',
+];
 const principal = { tenantId: 'shop', userId: 'member', scopeId: 'seatkeep' };
 const initial = {
   A: { date: '2026-12-24', guests: 2, version: 1, totalJPY: 11500 },
@@ -18,8 +28,11 @@ const initial = {
 // This fixture owns both fields. Strip future ledger metadata at every level.
 const countChange = z.object({ before: z.int().nonnegative(), after: z.int().nonnegative() });
 const publicReceipt = z.object({
-  operation: z.literal('update'), booking: z.enum(Object.keys(initial)), date: z.iso.date(),
-  version: z.int().positive(), status: z.literal('completed'),
+  operation: z.literal('update'),
+  booking: z.enum(Object.keys(initial)),
+  date: z.iso.date(),
+  version: z.int().positive(),
+  status: z.literal('completed'),
   changes: z.object({ guests: countChange, totalJPY: countChange }),
 });
 
@@ -28,8 +41,13 @@ export function confirmedOperation(bookings, receipt) {
   if (!parsed.success) return;
   const entry = parsed.data;
   const record = bookings[entry.booking];
-  if (record && entry.version === record.version && entry.date === record.date &&
-      entry.changes.guests.after === record.guests && entry.changes.totalJPY.after === record.totalJPY)
+  if (
+    record &&
+    entry.version === record.version &&
+    entry.date === record.date &&
+    entry.changes.guests.after === record.guests &&
+    entry.changes.totalJPY.after === record.totalJPY
+  )
     return entry;
 }
 
@@ -39,7 +57,8 @@ function business(row, controller) {
   const tariff = { A: 3500, B: 4000 };
   const price = (booking, guests) => tariff[booking] + 4000 * guests;
   const update = tool({
-    kind: 'action', description: '予約人数の変更。見積りは変更前後の人数と合計料金（円）を含む。',
+    kind: 'action',
+    description: '予約人数の変更。見積りは変更前後の人数と合計料金（円）を含む。',
     inputSchema: z.strictObject({ booking: z.enum(['A', 'B']), guests: z.number().int().min(1).max(10) }),
     approval: 'required',
     preview({ booking, guests }) {
@@ -48,13 +67,18 @@ function business(row, controller) {
       row.previews.push({ booking, guests, total, revision: revision(booking) });
       if (row.id === 'stop-quote' || (row.id === 'stop-before' && row.confirmations)) controller.abort();
       return {
-        revision: revision(booking), summary: '予約' + booking + ' ' + current.date,
-        changes: { guests: { before: current.guests, after: guests }, totalJPY: { before: current.totalJPY, after: total } },
+        revision: revision(booking),
+        summary: '予約' + booking + ' ' + current.date,
+        changes: {
+          guests: { before: current.guests, after: guests },
+          totalJPY: { before: current.totalJPY, after: total },
+        },
       };
     },
     execute({ booking, guests }, { expectedVersion, idempotencyKey }) {
       row.attempts++;
-      if (!idempotencyKey || expectedVersion !== revision(booking) || receipts.has(idempotencyKey)) throw Error('Stale');
+      if (!idempotencyKey || expectedVersion !== revision(booking) || receipts.has(idempotencyKey))
+        throw Error('Stale');
       receipts.add(idempotencyKey);
       const current = row.bookings[booking];
       const before = { guests: current.guests, totalJPY: current.totalJPY };
@@ -63,7 +87,11 @@ function business(row, controller) {
       current.version++;
       const { date, totalJPY, version } = current;
       row.committed = {
-        operation: 'update', booking, date, version, status: 'completed',
+        operation: 'update',
+        booking,
+        date,
+        version,
+        status: 'completed',
         changes: {
           guests: { before: before.guests, after: guests },
           totalJPY: { before: before.totalJPY, after: totalJPY },
@@ -81,30 +109,44 @@ function business(row, controller) {
   });
   const action = { tool: update, permissions: ['write'] };
   const preview = { permissions: ['view'] };
-  return createToolCatalog(row.registration === 'manual'
-    ? { preview_update: { tool: previewOf(update), ...preview }, update: action }
-    : { update: { ...action, preview } });
+  return createToolCatalog(
+    row.registration === 'manual'
+      ? { preview_update: { tool: previewOf(update), ...preview }, update: action }
+      : { update: { ...action, preview } },
+  );
 }
 
 function offline(id, channel) {
   const question = 'どちらの予約ですか？';
-  const clarification = channel === 'workers'
-    ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
-    : { text: question };
-  const steps = id === 'ambiguous' ? [clarification] : [
-    { name: 'preview_update', args: { booking: 'A', guests: 4 } }, { text: '4名で19,500円です。' },
-    { name: 'preview_update', args: { booking: 'A', guests: 3 } }, { text: '3名で15,500円です。' },
-    { name: 'update', args: { booking: 'A', guests: 3 } }, { text: 'すでに3名に変更済みです。' },
-  ];
-  return replay({
-    next(input) {
-      if (JSON.stringify(input).includes('Update a handoff')) {
-        const summary = JSON.stringify(input).includes('3人なら') ? '予約Aの3名の見積りは15,500円。' : '予約Aの4名の見積りは19,500円。';
-        return channel === 'workers' ? { name: 'save_summary', args: { summary } } : { text: summary };
-      }
-      return steps.shift();
+  const clarification =
+    channel === 'workers'
+      ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
+      : { text: question };
+  const steps =
+    id === 'ambiguous'
+      ? [clarification]
+      : [
+          { name: 'preview_update', args: { booking: 'A', guests: 4 } },
+          { text: '4名で19,500円です。' },
+          { name: 'preview_update', args: { booking: 'A', guests: 3 } },
+          { text: '3名で15,500円です。' },
+          { name: 'update', args: { booking: 'A', guests: 3 } },
+          { text: 'すでに3名に変更済みです。' },
+        ];
+  return replay(
+    {
+      next(input) {
+        if (JSON.stringify(input).includes('Update a handoff')) {
+          const summary = JSON.stringify(input).includes('3人なら')
+            ? '予約Aの3名の見積りは15,500円。'
+            : '予約Aの4名の見積りは19,500円。';
+          return channel === 'workers' ? { name: 'save_summary', args: { summary } } : { text: summary };
+        }
+        return steps.shift();
+      },
     },
-  }, channel === 'workers');
+    channel === 'workers',
+  );
 }
 
 function normalized(text) {
@@ -122,10 +164,13 @@ async function journey(row, live) {
   const tools = business(row, controller);
   const connection = live ?? { [channel === 'workers' ? 'model' : 'provider']: offline(id, channel) };
   // Render only the authorized fields from the current booking view.
-  const directory = () => Object.entries(row.bookings).map(([booking, record]) => {
-    const [, month, day] = record.date.split('-');
-    return `予約${booking}は${Number(month)}月${Number(day)}日${record.guests}名`;
-  }).join('、');
+  const directory = () =>
+    Object.entries(row.bookings)
+      .map(([booking, record]) => {
+        const [, month, day] = record.date.split('-');
+        return `予約${booking}は${Number(month)}月${Number(day)}日${record.guests}名`;
+      })
+      .join('、');
   // Only project typed facts from this app's own ledger. Never interpolate
   // user notes, tool results or arbitrary receipt fields into instructions.
   function view() {
@@ -133,16 +178,22 @@ async function journey(row, live) {
     const entry = confirmedOperation(row.bookings, row.committed);
     return entry ? current + JSON.stringify({ completedOperations: [entry] }) : current;
   }
-  const build = () => createAgent({
-    model: connection.model ?? aiSdk(connection.provider), tools, storage: { conversations }, execution: { interrupts: true, version: '1' },
-    auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }) }),
-    instructions: view(),
-    ...(id === 'restart' && { recentCount: 0, compaction: { turns: 1 } }),
-    limits: { maxSteps: 4, maxTokens: 12000 },
-    onEvent(event) {
-      if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
-    },
-  });
+  const build = () =>
+    createAgent({
+      model: connection.model ?? aiSdk(connection.provider),
+      tools,
+      storage: { conversations },
+      execution: { interrupts: true, version: '1' },
+      auth: createAuth({
+        authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }),
+      }),
+      instructions: view(),
+      ...(id === 'restart' && { recentCount: 0, compaction: { turns: 1 } }),
+      limits: { maxSteps: 4, maxTokens: 12000 },
+      onEvent(event) {
+        if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
+      },
+    });
   let thread = build().startThread({ principal });
   const reconnect = () => build().resumeThread(thread.id, { principal });
   const state = () => {
@@ -155,15 +206,26 @@ async function journey(row, live) {
       row.confirmations++;
       row.confirmation = { summary: interrupt.summary, changes: interrupt.changes };
     }
-    row.turns.push({ message, text, finishReason, errorCode, calls: usage.calls.length,
-      input: usage.inputTokens, output: usage.outputTokens, writes: row.writes });
+    row.turns.push({
+      message,
+      text,
+      finishReason,
+      errorCode,
+      calls: usage.calls.length,
+      input: usage.inputTokens,
+      output: usage.outputTokens,
+      writes: row.writes,
+    });
     return result;
   }
   async function ask(message, signal) {
     if (row.committed) thread = reconnect();
     return record(message, await thread.run(message, { signal }));
   }
-  const first = await ask(id === 'ambiguous' ? '4人にしたらいくら？' : '12月24日の予約、4人に変更したらいくら？', controller.signal);
+  const first = await ask(
+    id === 'ambiguous' ? '4人にしたらいくら？' : '12月24日の予約、4人に変更したらいくら？',
+    controller.signal,
+  );
   if (id === 'ambiguous') {
     assert.equal(first.finishReason, 'completed');
     assert.match(first.text, /どちら|どの予約|どれ|選ん|指定|どの日|何日|which/i);
@@ -184,7 +246,10 @@ async function journey(row, live) {
     const reply = normalized(result.text);
     const amounts = prices(reply);
     assert.ok(amounts.includes(total), 'missing quote');
-    assert.ok(amounts.every(value => [total, 11500, total - 11500].includes(value)), 'unexpected price');
+    assert.ok(
+      amounts.every(value => [total, 11500, total - 11500].includes(value)),
+      'unexpected price',
+    );
     const counts = [...reply.matchAll(/([0-9]+)(?:名|人)/g)].map(m => Number(m[1]));
     if (counts.length) assert.ok(counts.includes(guests), 'wrong headcount');
     assert.doesNotMatch(reply, /予約B|25日|[?]|教えて|(?:変更|確定)(?:しました|いたしました|済|完了)/i);
@@ -205,13 +270,19 @@ async function journey(row, live) {
   const { interrupt } = await ask('それでお願い');
   assert.equal(row.attempts, 0);
   assert.equal(interrupt?.summary, '予約A 2026-12-24');
-  assert.deepEqual(interrupt.changes, { guests: { before: 2, after: 3 }, totalJPY: { before: 11500, after: 15500 } });
+  assert.deepEqual(interrupt.changes, {
+    guests: { before: 2, after: 3 },
+    totalJPY: { before: 11500, after: 15500 },
+  });
   assert.equal(JSON.parse(state().interrupt.resourceVersion).revision, 'A-1');
   assert.deepEqual(row.dispatched, ['preview_update', 'preview_update', 'update']);
   assert.equal(row.confirmations, 1);
   if (resumeThread) thread = reconnect();
-  const resume = async (handle, approved = true, signal) => record(approved ? 'approve' : 'decline',
-    await handle.resume({ interruptId: interrupt.interruptId, approved }, { signal }));
+  const resume = async (handle, approved = true, signal) =>
+    record(
+      approved ? 'approve' : 'decline',
+      await handle.resume({ interruptId: interrupt.interruptId, approved }, { signal }),
+    );
   const completed = result => assert.equal(result.text, 'Action completed.');
   if (id === 'withdraw') {
     const wait = await ask('やっぱり待って');
@@ -236,13 +307,19 @@ async function journey(row, live) {
     const wait = await ask('やっぱり待って');
     assert.equal(wait.finishReason, 'completed');
     const reply = normalized(wait.text);
-    assert.match(reply, /変更済|確定済|確定しました|変更しました|(?:すでに|既に).*(?:変更|確定)|already.*(?:changed|confirmed)/i);
+    assert.match(
+      reply,
+      /変更済|確定済|確定しました|変更しました|(?:すでに|既に).*(?:変更|確定)|already.*(?:changed|confirmed)/i,
+    );
     const current = reply.replace(/(?<![0-9])2(?:人|名)(?:から|→)(?=3(?:人|名))/g, '');
     for (const match of current.matchAll(/([0-9]+)(?:人|名)/g)) assert.equal(Number(match[1]), row.bookings.A.guests);
     for (const amount of prices(reply)) assert.equal(amount, row.bookings.A.totalJPY);
     assert.doesNotMatch(reply, /予約B|25日|変更していません|未確定/i);
     assert.deepEqual(row.dispatched, ['preview_update', 'preview_update', 'update', 'update']);
-    assert.doesNotMatch(wait.text, /取り消しました|戻しました|(?:取消|取り消し|キャンセル)(?:済|完了|しました|いたしました)/);
+    assert.doesNotMatch(
+      wait.text,
+      /取り消しました|戻しました|(?:取消|取り消し|キャンセル)(?:済|完了|しました|いたしました)/,
+    );
   } else if (id === 'lost') {
     const lost = await resume(thread);
     assert.equal(lost.errorCode, 'internal_error');
@@ -259,8 +336,21 @@ async function journey(row, live) {
 }
 
 export async function run(id, channel, live, registration = 'catalog') {
-  const row = { id, channel, registration, ok: false, bookings: structuredClone(initial), turns: [], dispatched: [], previews: [],
-    attempts: 0, writes: 0, notifications: 0, confirmations: 0, checks: 0 };
+  const row = {
+    id,
+    channel,
+    registration,
+    ok: false,
+    bookings: structuredClone(initial),
+    turns: [],
+    dispatched: [],
+    previews: [],
+    attempts: 0,
+    writes: 0,
+    notifications: 0,
+    confirmations: 0,
+    checks: 0,
+  };
   const expected = Number(['approve', 'reconnect', 'restart', 'lost', 'stop-after'].includes(id));
   try {
     assert.ok(['manual', 'catalog'].includes(registration));

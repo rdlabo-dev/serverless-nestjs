@@ -17,7 +17,7 @@ export async function readBatch(
   let remaining = calls.length;
   const { promise: ready, resolve: release } = Promise.withResolvers<void>();
   let tail = Promise.resolve();
-  const pending = calls.map((call) => {
+  const pending = calls.map(call => {
     const before = tail;
     let arrived = false;
     const arrive = () => {
@@ -31,7 +31,9 @@ export async function readBatch(
       if (batch?.error) throw batch.error;
       await before;
     });
-    const work = Promise.resolve().then(() => execute(call)).finally(arrive);
+    const work = Promise.resolve()
+      .then(() => execute(call))
+      .finally(arrive);
     tail = Promise.allSettled([before, work]).then(() => {
       previous.delete(call);
     });

@@ -23,15 +23,15 @@ const assistant = createAgent({
 });
 const { reply } = await assistant.run('Hello');
 if (!(reply instanceof Response)) reply.message.toUpperCase();
-const ask: 'ask_user' = replyTools().ask.name;
-const valid: ReplyTool = ReplyTool.Answer;
+replyTools().ask.name satisfies 'ask_user';
+ReplyTool.Answer satisfies ReplyTool;
 // @ts-expect-error An unregistered name is not a built-in reply.
-const invalid: ReplyTool = 'ask_usr';
+'ask_usr' satisfies ReplyTool;
 const formatted = replyTools({
   descriptions: { [ReplyTool.Answer]: 'Answer' },
-  format: (reply) => {
+  format: reply => {
     // @ts-expect-error A built-in text reply never includes actions.
-    reply.action;
+    void reply.action;
     return { text: reply.message };
   },
 });
@@ -46,7 +46,8 @@ const lookup = tool({
   execute: ({ sku }) => ({ sku, count: 12 }),
 });
 const shop = createAgent({
-  model: provider, replies: {},
+  model: provider,
+  replies: {},
   models: { routine: 's', reasoning: 'm', advanced: 'l' },
   tools: { stock: lookup },
 });
@@ -54,7 +55,7 @@ const stock = (await shop.run('stock?')).reply;
 if (!(stock instanceof Response)) {
   stock.message.toUpperCase();
   // @ts-expect-error The HTTP reply is composed from the evidence.
-  stock.count;
+  void stock.count;
 }
 
 import { bindRequestHandler, requestPlan } from '../dist/request/index.js';
@@ -68,7 +69,10 @@ const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), (
 }));
 const { tools, instructions, ...replies } = requestPlan({ reads: [count] });
 const metered = createAgent<ScreenReply>({
-  model: provider, models, tools, ...(instructions && { instructions }),
+  model: provider,
+  models,
+  tools,
+  ...(instructions && { instructions }),
   replies: { ...replies, budget: { limitTokens: 500_000, usedTokens: 120_000 } },
 });
 const meteredTurn = await metered.startThread().run('Stock?');
@@ -77,7 +81,12 @@ meteredTurn.budget?.usedTokens.toFixed();
 meteredTurn.budget?.limitTokens.toFixed();
 // @ts-expect-error Choose a single reset policy.
 createAgent({ model: provider, models, replies: { budget: { limitTokens: 500_000, monthlyTokens: 100 } } });
-const custom = createAgent<{ text: string }>({ model: provider, models, tools: formatted.tools, replies: {} });
+const custom = createAgent<{ text: string }>({
+  model: provider,
+  models,
+  tools: formatted.tools,
+  replies: {},
+});
 const customReply = (await custom.run('Hello')).reply;
 if (!(customReply instanceof Response)) customReply.text.toUpperCase();
 declare const request: Request;
@@ -93,12 +102,12 @@ import type { StructuredThread, StructuredTurnEvent, StructuredTurn, TextReply }
 const thread: StructuredThread<TextReply> = shop.startThread();
 const resumed = shop.resumeThread(thread.id);
 const streamed = resumed.runStreamed('Stock?');
-const events: AsyncIterable<StructuredTurnEvent<TextReply>> = streamed.events;
+streamed.events satisfies AsyncIterable<StructuredTurnEvent<TextReply>>;
 const turn: StructuredTurn<TextReply> = await streamed.result;
 turn.text.toUpperCase();
 turn.reply.message.toUpperCase();
 // @ts-expect-error StructuredThread replies do not expose the server-side conversation.
-turn.state;
+void turn.state;
 
 import type { RequestPlan, StructuredResult } from '@agent-inside/core/structured';
 import type { AssistantHandlerOptions } from '../dist/agent/response.js';
@@ -112,11 +121,11 @@ const handler: AssistantHandlerOptions<{ question: string }, ScreenReply> = {
     return { message: question, models, ...requestPlan({ reads: [count] }) };
   },
 };
-const delivered: Response = await handleAssistant(request, handler);
+(await handleAssistant(request, handler)) satisfies Response;
 const screenResult: StructuredResult<ScreenReply> = await metered.run('stock?');
-if (!(screenResult.reply instanceof Response)) screenResult.reply.fields.map((field) => field.id);
+if (!(screenResult.reply instanceof Response)) screenResult.reply.fields.map(field => field.id);
 // @ts-expect-error The provider is supplied by the handler, not the per-request plan.
-const invalidPlan: RequestPlan<ScreenReply> = { message: 'stock?', models, provider, ...requestPlan({}) };
+void ({ message: 'stock?', models, provider, ...requestPlan({}) } satisfies RequestPlan<ScreenReply>);
 
 import { workersProvider, type JevBinding, type ResponsesBinding } from '@agent-inside/core/cloudflare';
 declare const binding: JevBinding & ResponsesBinding;
@@ -134,7 +143,7 @@ const endpoint = bindRequestHandler({
 });
 const preview = await endpoint.plan({ message: 'test' });
 if (!(preview instanceof Response)) preview.classification.context?.shop.toUpperCase();
-const deliveredScreen: Response = await endpoint.handle(request);
+(await endpoint.handle(request)) satisfies Response;
 // @ts-expect-error Preview input follows the validated schema.
 endpoint.plan({ message: 3 });
 
@@ -151,14 +160,20 @@ const actionOptions = {
   kind: ToolKind.Action as const,
   description: 'Reserve',
   inputSchema: z.object({}),
-  approval: 'required' as const, preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+  approval: 'required' as const,
+  preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: () => 1,
 };
 tool(actionOptions);
 // @ts-expect-error A terminal tool cannot silently discard an approval policy supplied via a variable.
 defineTerminalTool({ ...actionOptions, name: 'reserve' });
 
-const withAuth = { provider: preset, auth: {}, schema: z.object({ message: z.string() }), tools: () => new Response() };
+const withAuth = {
+  provider: preset,
+  auth: {},
+  schema: z.object({ message: z.string() }),
+  tools: () => new Response(),
+};
 // @ts-expect-error Auth belongs to createAgent, even when supplied via a variable.
 bindRequestHandler(withAuth);
 const structuredAccess = { model: preset, replies: {}, auth: {} };
@@ -175,7 +190,11 @@ assistant.handle(request, misplacedDelivery);
 endpoint.handle(request, misplacedDelivery);
 
 const invalidTurn = { message: 'red', tools: [], auth: {} };
-const invalidHandler = { provider: preset, schema: z.object({ message: z.string() }), tools: () => invalidTurn };
+const invalidHandler = {
+  provider: preset,
+  schema: z.object({ message: z.string() }),
+  tools: () => invalidTurn,
+};
 // @ts-expect-error A raw handler receives an already authorized catalog.
 bindRequestHandler(invalidHandler);
 

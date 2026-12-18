@@ -19,7 +19,7 @@ function scanTranscript<Row extends TranscriptRow>(rows: readonly Row[]) {
   let checkpoint: Checkpoint | undefined;
   const questions = new Map<string, Row>();
   const pairs: { question: Row; reply: Row }[] = [];
-  const loaded = new Set(rows.map((row) => row.id));
+  const loaded = new Set(rows.map(row => row.id));
   const completed = new Map<string, number>();
   let unresolved = -1;
   let latest: Row | undefined;
@@ -83,7 +83,10 @@ export function openTranscript<Row extends TranscriptRow>(
   },
 ): Transcript {
   const { pairs, checkpoint, covered, unresolved } = scanTranscript(rows);
-  const turns = pairs.map(({ question, reply }) => ({ id: reply.id, text: options.project(question, reply) }));
+  const turns = pairs.map(({ question, reply }) => ({
+    id: reply.id,
+    text: options.project(question, reply),
+  }));
   let memory = planGroupedCompaction(
     turns,
     pairs.map(({ question }) => question.id),

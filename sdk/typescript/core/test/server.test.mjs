@@ -57,11 +57,11 @@ test('parallel requests isolate tools, storage and spending even when callbacks 
   };
   const assistant = server({ storage: { conversations, usage: memoryBudgetStore() } });
   let release;
-  const pending = new Promise((resolve) => {
+  const pending = new Promise(resolve => {
     release = resolve;
   });
   let started;
-  const entered = new Promise((resolve) => {
+  const entered = new Promise(resolve => {
     started = resolve;
   });
   const alice = session('alice', 12, 200);
@@ -120,11 +120,11 @@ test('request data is host-only and cannot override fixed settings or use an uns
 test('one shared account holds a pending turn across separate conversations', async () => {
   const assistant = server();
   let release;
-  const pending = new Promise((resolve) => {
+  const pending = new Promise(resolve => {
     release = resolve;
   });
   let started;
-  const entered = new Promise((resolve) => {
+  const entered = new Promise(resolve => {
     started = resolve;
   });
   const original = session('a', 12);
@@ -170,8 +170,12 @@ test('a permission snapshot partitions history without splitting the billing acc
     await assert.rejects(handleAgent(assistant, post(), { ...user, allowedTools: invalid }), /allowedTools/);
   }
   assert.equal(
-    (await handleAgent(assistant, post({ message: 'red', allowedTools: ['stock'] }), { ...user, allowedTools: [] }))
-      .status,
+    (
+      await handleAgent(assistant, post({ message: 'red', allowedTools: ['stock'] }), {
+        ...user,
+        allowedTools: [],
+      })
+    ).status,
     400,
   );
 });
@@ -182,7 +186,7 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
   let calls = 0;
   const model = new MockLanguageModelV3({
     async doGenerate({ tools }) {
-      emitted.push(tools?.map((t) => t.name) ?? []);
+      emitted.push(tools?.map(t => t.name) ?? []);
       const name = emitted.length === 1 ? 'secretRead' : 'secretAction';
       return {
         content: [{ type: 'tool-call', toolCallId: crypto.randomUUID(), toolName: name, input: '{}' }],
@@ -205,7 +209,12 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
     model: aiSdk(provider),
     tools: {
       secretRead: tool({ ...options, kind: ToolKind.Read }),
-      secretAction: tool({ ...options, kind: ToolKind.Action, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }) }),
+      secretAction: tool({
+        ...options,
+        kind: ToolKind.Action,
+        approval: 'required',
+        preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+      }),
       stock: tool({ ...options, kind: ToolKind.Read, description: 'Available stock' }),
     },
   });
@@ -284,7 +293,7 @@ test('the first concurrent turns of a session share one thread and a failed requ
 });
 test('preflight failures complete the iterator without starting a metered run', async () => {
   const observed = [];
-  const agent = server({ onEvent: (event) => observed.push(event) });
+  const agent = server({ onEvent: event => observed.push(event) });
   for (const [message, options] of [
     [' ', {}],
     ['red', { threadId: 'invalid' }],
@@ -328,8 +337,16 @@ test('HTTP translates unsupported attachments and preserves unrelated host error
     endpoint: 'https://example.test/chat',
     fetch: async (url, init) => (await agent.run(new Request(url, init))).toResponse(),
   });
-  await assert.rejects(client.send({ content: [
-    { type: 'image', mediaType: 'image/png', data: Uint8Array.of(1) },
-  ] }), { status: 415, code: 'unsupported_media_type' });
-  await assert.rejects(agent.run(post(), { get context() { throw new Error('host'); } }), /host/);
+  await assert.rejects(client.send({ content: [{ type: 'image', mediaType: 'image/png', data: Uint8Array.of(1) }] }), {
+    status: 415,
+    code: 'unsupported_media_type',
+  });
+  await assert.rejects(
+    agent.run(post(), {
+      get context() {
+        throw new Error('host');
+      },
+    }),
+    /host/,
+  );
 });

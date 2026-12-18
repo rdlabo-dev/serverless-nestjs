@@ -34,12 +34,16 @@ it('uses the Rust turn for byte, UTF-16, field and summary limits', () => {
   const core = runtime().core;
   expect(compactResult('a'.repeat(189), false, core)).toBeUndefined();
   expect(compactResult('a'.repeat(190), false, core)).toEqual({
-    completed: true, outputOmitted: true, originalBytes: 192,
+    completed: true,
+    outputOmitted: true,
+    originalBytes: 192,
   });
   const small = '🍷'.repeat(32);
   const raw = { small, long: small + 'A', count: 0, open: false, none: null, rows: ['x'.repeat(2000)] };
   expect(compactResult(raw, false, core)).toEqual({
-    completed: true, outputOmitted: true, originalBytes: new TextEncoder().encode(JSON.stringify(raw)).length,
+    completed: true,
+    outputOmitted: true,
+    originalBytes: new TextEncoder().encode(JSON.stringify(raw)).length,
     retainedFields: { small, count: 0, open: false },
   });
   expect(compactResult(raw, true, core)).not.toHaveProperty('retainedFields');

@@ -46,7 +46,7 @@ function modelId(model: unknown) {
 
 // WebAssembly coerces strings and null to numbers. Preserve invalid inputs
 // as missing data so both Rust entry points see the same facts.
-const number = (value: unknown) => typeof value === 'number' ? value : NaN;
+const number = (value: unknown) => (typeof value === 'number' ? value : NaN);
 
 /** Pick a model from the tier catalog using classification and configured prices. */
 export async function routeModel<Model, Metadata>(
@@ -68,15 +68,24 @@ export async function routeForTurn<Model, Metadata>(
   const result = classify ? await classify(question, context.hasPriorContext) : undefined;
   const confidence = result?.confidence;
   const minimum = core.route_begin(
-    !!classify, result?.choice === 'routine', result?.choice === 'advanced',
-    number(confidence), number(policy.minConfidence ?? 0.8), !!local,
+    !!classify,
+    result?.choice === 'routine',
+    result?.choice === 'advanced',
+    number(confidence),
+    number(policy.minConfidence ?? 0.8),
+    !!local,
   );
   for (const [index, name] of allTiers.entries()) {
     if (index < minimum || (policy.eligible && !policy.eligible.includes(name))) continue;
     const id = policy.rates && modelId(policy.models[name]);
     const rate = id && policy.rates && Object.hasOwn(policy.rates, id) ? policy.rates[id] : undefined;
-    core.route_offer(index, number(rate?.input), number(rate?.output),
-      rate?.cachedInput === undefined ? 0 : number(rate.cachedInput), number(rate?.successRate ?? 1));
+    core.route_offer(
+      index,
+      number(rate?.input),
+      number(rate?.output),
+      rate?.cachedInput === undefined ? 0 : number(rate.cachedInput),
+      number(rate?.successRate ?? 1),
+    );
   }
   const attempts: Tier[] = [];
   for (let tier = allTiers[core.route_next()]; tier; tier = allTiers[core.route_next()]) attempts.push(tier);

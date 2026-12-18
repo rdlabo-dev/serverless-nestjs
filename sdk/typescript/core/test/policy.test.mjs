@@ -14,7 +14,9 @@ const usage = { totalTokens: 3, cost: 0.1, calls: [] };
 test('admission uses the same limits that passed registration', async () => {
   let reads = 0;
   const budget = createBudget({
-    get limits() { return ++reads <= 2 ? [tokens] : []; },
+    get limits() {
+      return ++reads <= 2 ? [tokens] : [];
+    },
   });
   const grant = await budget.reserve(5);
   await grant.settle({ ...usage, totalTokens: 10 });
@@ -24,7 +26,9 @@ test('admission uses the same limits that passed registration', async () => {
 
 test('budget settlement honors a metric supplied by a class getter', async () => {
   class DailyLimit {
-    get metric() { return 'tokens'; }
+    get metric() {
+      return 'tokens';
+    }
     period = 'day';
     limit = 1;
     reserve = 1;
@@ -62,19 +66,32 @@ test('expired grants settle against their original day and month, unknown costs 
 test('a daily tool allowance is shared across agents and isolated by scope', async () => {
   let calls = 0;
   const rows = new Map();
-  const store = { async update(key, work) {
-    const { result, snapshot } = work(rows.get(key));
-    rows.set(key, snapshot);
-    return result;
-  } };
-  const stock = tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({ sku: z.string() }),
-    execute() { calls++; return { count: 12 }; } });
-  const run = scope => createAgent({
-    model: aiSdk(localProvider), tools: { stock },
-    budget: createBudget({ store, scope, limits: [
-      { metric: 'tool.dispatch', tool: 'stock', limit: 1, reserve: 1, period: 'day' },
-    ] }),
-  }).run('red');
+  const store = {
+    async update(key, work) {
+      const { result, snapshot } = work(rows.get(key));
+      rows.set(key, snapshot);
+      return result;
+    },
+  };
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'stock',
+    inputSchema: z.object({ sku: z.string() }),
+    execute() {
+      calls++;
+      return { count: 12 };
+    },
+  });
+  const run = scope =>
+    createAgent({
+      model: aiSdk(localProvider),
+      tools: { stock },
+      budget: createBudget({
+        store,
+        scope,
+        limits: [{ metric: 'tool.dispatch', tool: 'stock', limit: 1, reserve: 1, period: 'day' }],
+      }),
+    }).run('red');
   assert.equal((await run('one')).finishReason, 'completed');
   assert.equal((await run('one')).finishReason, 'budget_exceeded');
   assert.equal((await run('two')).finishReason, 'completed');
@@ -83,22 +100,36 @@ test('a daily tool allowance is shared across agents and isolated by scope', asy
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 test('a second read cannot enable interrupts without an approval budget', () => {
-  let interrupts = 0, checkpoints = 0;
+  let interrupts = 0,
+    checkpoints = 0;
   const reserve = tool({
-    kind: ToolKind.Action, inputSchema: z.object({ sku: z.string() }), description: 'Reserve',
-    approval: 'required', preview: () => ({ summary: 'Reserve', revision: 'one', changes: {} }),
+    kind: ToolKind.Action,
+    inputSchema: z.object({ sku: z.string() }),
+    description: 'Reserve',
+    approval: 'required',
+    preview: () => ({ summary: 'Reserve', revision: 'one', changes: {} }),
     execute: assert.fail,
   });
-  assert.throws(() => createAgent({
-    model: aiSdk(actionSdk([])), tools: { reserve },
-    storage: { conversations: lockedStore() },
-    execution: {
-      version: 'v1',
-      get interrupts() { return ++interrupts > 1; },
-      get checkpoints() { checkpoints++; return false; },
-    },
-    budget: { maxTurnTokens: 100, reserve: assert.fail },
-  }), /Enable execution/);
+  assert.throws(
+    () =>
+      createAgent({
+        model: aiSdk(actionSdk([])),
+        tools: { reserve },
+        storage: { conversations: lockedStore() },
+        execution: {
+          version: 'v1',
+          get interrupts() {
+            return ++interrupts > 1;
+          },
+          get checkpoints() {
+            checkpoints++;
+            return false;
+          },
+        },
+        budget: { maxTurnTokens: 100, reserve: assert.fail },
+      }),
+    /Enable execution/,
+  );
   assert.equal(interrupts, 1);
   assert.equal(checkpoints, 1);
 });
@@ -107,24 +138,39 @@ for (const limit of [1, 2]) {
   test('confirmation consumes an independent tool dispatch, daily cap ' + limit, async () => {
     let writes = 0;
     const reserve = tool({
-      kind: ToolKind.Action, inputSchema: z.object({ sku: z.string() }), description: 'Reserve',
-      approval: 'required', preview: () => ({ summary: 'Reserve', revision: 'one', changes: {} }),
-      execute: () => { writes++; return { ok: true }; },
+      kind: ToolKind.Action,
+      inputSchema: z.object({ sku: z.string() }),
+      description: 'Reserve',
+      approval: 'required',
+      preview: () => ({ summary: 'Reserve', revision: 'one', changes: {} }),
+      execute: () => {
+        writes++;
+        return { ok: true };
+      },
     });
     const budget = createBudget({ limits: [{ metric: 'tool.dispatch', period: 'day', limit, reserve: 1 }] });
     const storage = { conversations: lockedStore() };
-    const agent = budget => createAgent({
-      model: aiSdk(actionSdk([])), tools: { reserve }, budget, storage,
-      execution: { version: 'v1', interrupts: true },
-    });
+    const agent = budget =>
+      createAgent({
+        model: aiSdk(actionSdk([])),
+        tools: { reserve },
+        budget,
+        storage,
+        execution: { version: 'v1', interrupts: true },
+      });
     const scope = ['one'];
-    assert.throws(() => agent({
-      maxTurnTokens: budget.maxTurnTokens, maxOutputTokens: budget.maxOutputTokens,
-      async reserve(n) {
-        const g = await budget.reserve(n);
-        return { grantedTokens: g.grantedTokens, settle: g.settle };
-      },
-    }), /budget.approval/);
+    assert.throws(
+      () =>
+        agent({
+          maxTurnTokens: budget.maxTurnTokens,
+          maxOutputTokens: budget.maxOutputTokens,
+          async reserve(n) {
+            const g = await budget.reserve(n);
+            return { grantedTokens: g.grantedTokens, settle: g.settle };
+          },
+        }),
+      /budget.approval/,
+    );
     const thread = agent(budget).startThread({ scope });
     const first = await thread.run('Reserve');
     assert.equal(first.finishReason, 'interrupted');
@@ -149,7 +195,9 @@ for (const limit of [1, 2]) {
       assert.equal(wrong.errorCode, 'thread_conflict');
       assert.equal(writes, 0);
     }
-    const restored = agent({ ...budget, reserve: n => budget.reserve(n) }).resumeThread(thread.id, { scope });
+    const restored = agent({ ...budget, reserve: n => budget.reserve(n) }).resumeThread(thread.id, {
+      scope,
+    });
     const result = await restored.resume(decision);
     assert.equal(result.finishReason, limit === 1 ? 'budget_exceeded' : 'completed');
     assert.equal((await budget.reserve(1)).reply.status, 429);

@@ -1,6 +1,7 @@
 """Optional Starlette response adapter. The host supplies all trusted options."""
-from contextlib import aclosing
+
 import json
+from contextlib import aclosing
 
 
 async def handle(self, request, *, output=None, serialize=None, serialize_proposal=None, **options):
@@ -22,8 +23,12 @@ async def handle(self, request, *, output=None, serialize=None, serialize_propos
         body = json.loads(raw)
     except (ValueError, RecursionError):
         return JSONResponse({}, status_code=400, headers=headers)
-    if (not isinstance(body, dict) or set(body) != {"message"} or
-            not isinstance(body["message"], str) or not body["message"].strip()):
+    if (
+        not isinstance(body, dict)
+        or set(body) != {"message"}
+        or not isinstance(body["message"], str)
+        or not body["message"].strip()
+    ):
         return JSONResponse({}, status_code=400, headers=headers)
 
     def public(result):

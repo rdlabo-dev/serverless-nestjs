@@ -13,7 +13,12 @@ beforeEach(() => vi.clearAllMocks());
 
 const search = vi.fn(async ({ q }: { q: string }) => `found:${q}`);
 const tools = {
-  searchWines: tool({ kind: ToolKind.Read, description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: search }),
+  searchWines: tool({
+    kind: ToolKind.Read,
+    description: 'Wine lookup',
+    inputSchema: z.strictObject({ q: z.string() }),
+    execute: search,
+  }),
 };
 
 // The embedded-app flow: configure model + tools once, open a session, send
@@ -107,7 +112,11 @@ it('keeps previous tool results model-legible across sessions', async () => {
 });
 
 it('restores history across opens and keeps replying', async () => {
-  const infer = vi.fn<AssistantInfer>(async (): Promise<Inference> => ({ status: 'answer', tokens: 1, answer: 'ok' }));
+  const infer = vi.fn<AssistantInfer>(async (): Promise<Inference> => ({
+    status: 'answer',
+    tokens: 1,
+    answer: 'ok',
+  }));
   const assistant = createModelAssistant<{ role?: string }>({ tools, infer });
   const first = assistant.open();
   await first.send('Hello');
@@ -139,7 +148,7 @@ it('serializes sends, accumulates usage, and applies the defaults', async () => 
 
   await Promise.all([session.send('a'), session.send('b')]);
 
-  expect(session.entries.map((entry) => (typeof entry === 'string' ? entry : entry.text))).toEqual([
+  expect(session.entries.map(entry => (typeof entry === 'string' ? entry : entry.text))).toEqual([
     'a',
     'done',
     'b',
@@ -176,7 +185,7 @@ it('does not loop a tool the model cannot satisfy', async () => {
   const session = assistant.open();
 
   expect(await session.send('x')).toBe('stuck');
-  expect(session.items.map((item) => (item.kind === 'output' ? item.error : item.kind))).toEqual([
+  expect(session.items.map(item => (item.kind === 'output' ? item.error : item.kind))).toEqual([
     'call',
     'not_offered',
     'call',
@@ -207,10 +216,7 @@ it('marks every call invalid on a multi-call response by default', async () => {
   const session = assistant.open();
 
   expect(await session.send('x')).toBe('once');
-  expect(session.items.filter((item) => item.kind === 'output').map((item) => item.error)).toEqual([
-    'invalid',
-    'invalid',
-  ]);
+  expect(session.items.filter(item => item.kind === 'output').map(item => item.error)).toEqual(['invalid', 'invalid']);
   expect(search).not.toHaveBeenCalled();
 });
 
@@ -242,9 +248,19 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
     { id: 'w2', name: 'Chambolle-Musigny', internalSku: 'SKU-002' },
     { id: 'w3', name: 'Gevrey-Chambertin', internalSku: 'SKU-003' },
   ];
-  const searchWines = tool({ kind: ToolKind.Read, description: 'Wine lookup', inputSchema: z.strictObject({ q: z.string() }), execute: async () => wines });
+  const searchWines = tool({
+    kind: ToolKind.Read,
+    description: 'Wine lookup',
+    inputSchema: z.strictObject({ q: z.string() }),
+    execute: async () => wines,
+  });
   const details = vi.fn(async ({ id }: { id: string }) => `details:${id}`);
-  const getWineDetails = tool({ kind: ToolKind.Read, description: 'Wine lookup', inputSchema: z.strictObject({ id: z.string() }), execute: details });
+  const getWineDetails = tool({
+    kind: ToolKind.Read,
+    description: 'Wine lookup',
+    inputSchema: z.strictObject({ id: z.string() }),
+    execute: details,
+  });
   const seen: ModelMessage[][] = [];
   // The mock model resolves "the second wine" only from what it can read — it cannot
   // reach the unshown third wine because it is never rendered.
@@ -256,7 +272,7 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
     const latest = messages.at(-1);
     if (latest?.role === 'user' && latest.content === 'Tell me about the second wine') {
       const prior = messages.find(
-        (message) =>
+        message =>
           message.role === 'assistant' && typeof message.content === 'string' && message.content.includes('tools'),
       );
       const presented = JSON.parse((prior as { content: string }).content).tools[0].result;
@@ -266,7 +282,11 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
         calls: [{ name: 'getWineDetails', id: 'd1', args: { id: presented[1].id } }],
       };
     }
-    return { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 's1', args: { q: 'Burgundy' } }] };
+    return {
+      status: 'calls',
+      tokens: 1,
+      calls: [{ name: 'searchWines', id: 's1', args: { q: 'Burgundy' } }],
+    };
   });
   const assistant = createModelAssistant<{ role?: string }>({
     tools: {
@@ -274,8 +294,8 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
       // are app-only references.
       searchWines: {
         tool: searchWines,
-        retain: (result) => (result as typeof wines).slice(0, 2).map(({ id, name }) => ({ id, name })),
-        references: (result) => (result as typeof wines).map(({ internalSku }) => internalSku),
+        retain: result => (result as typeof wines).slice(0, 2).map(({ id, name }) => ({ id, name })),
+        references: result => (result as typeof wines).map(({ internalSku }) => internalSku),
       },
       getWineDetails,
     },
@@ -359,11 +379,11 @@ it('recalls related snapshots together without modifying stored history', async 
       contextBytes: budget,
       recall: {
         activeBudget: 1,
-        searchable: (entry) => (typeof entry === 'string' ? entry : entry.text),
-        subjects: (entry) => (typeof entry === 'string' ? [] : [entry.context.key]),
+        searchable: entry => (typeof entry === 'string' ? entry : entry.text),
+        subjects: entry => (typeof entry === 'string' ? [] : [entry.context.key]),
       },
       infer: async ({ messages }) => {
-        seen.push(messages.map((m) => String(m.content)));
+        seen.push(messages.map(m => String(m.content)));
         return { status: 'answer', answer: 'ok', tokens: 1 };
       },
     }).open([
@@ -397,7 +417,7 @@ it('never restores duplicate provider calls as successful evidence', async () =>
         return {
           status: 'calls',
           tokens: 1,
-          calls: ['a', 'b'].map((q) => ({
+          calls: ['a', 'b'].map(q => ({
             id: 'x',
             name: 'searchWines',
             args: { q },
@@ -421,7 +441,10 @@ it('never restores duplicate provider calls as successful evidence', async () =>
 it('keeps reused IDs distinct when retention omits the first result', async () => {
   const assistant = createModelAssistant<{ role?: string }>({
     tools: {
-      searchWines: { tool: tools.searchWines, retain: (value) => (value === 'found:first' ? undefined : value) },
+      searchWines: {
+        tool: tools.searchWines,
+        retain: value => (value === 'found:first' ? undefined : value),
+      },
     },
     infer: async ({ step }) =>
       step < 2
@@ -436,9 +459,7 @@ it('keeps reused IDs distinct when retention omits the first result', async () =
   await session.send('search');
   expect(session.entries.at(-1)).toMatchObject({
     context: {
-      tools: [
-        { args: { q: 'second' }, result: 'found:second' },
-      ],
+      tools: [{ args: { q: 'second' }, result: 'found:second' }],
     },
   });
 });
@@ -452,7 +473,12 @@ it('standalone model sessions only cap tool output when explicitly requested', a
       tools,
       maxToolOutputBytes: cap,
       async infer({ step, messages }) {
-        if (!step) return { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 'a', args: { q: 'red' } }] };
+        if (!step)
+          return {
+            status: 'calls',
+            tokens: 1,
+            calls: [{ name: 'searchWines', id: 'a', args: { q: 'red' } }],
+          };
         prompt = JSON.stringify(messages);
         return { status: 'answer', tokens: 1, answer: 'done' };
       },
@@ -465,15 +491,24 @@ it('standalone model sessions only cap tool output when explicitly requested', a
 
 it('allows a raw read to validate into native arguments without requiring a JSON signature', async () => {
   const read = vi.fn(async () => 'ok');
-  const catalog = [{
-    name: 'read', description: 'read', parameters: { type: 'object', properties: {} },
-    validate(call: { args: unknown }) { call.args = { n: 1n }; return true; },
-    read,
-  }];
+  const catalog = [
+    {
+      name: 'read',
+      description: 'read',
+      parameters: { type: 'object', properties: {} },
+      validate(call: { args: unknown }) {
+        call.args = { n: 1n };
+        return true;
+      },
+      read,
+    },
+  ];
   const assistant = createModelAssistant({
     tools: catalog,
-    infer: async ({ step }) => step ? { status: 'answer', tokens: 1, answer: 'end' } :
-      { status: 'calls', calls: [{ name: 'read', id: 'x', args: {} }], tokens: 1 },
+    infer: async ({ step }) =>
+      step
+        ? { status: 'answer', tokens: 1, answer: 'end' }
+        : { status: 'calls', calls: [{ name: 'read', id: 'x', args: {} }], tokens: 1 },
   });
   expect(await assistant.open().send('read')).toBe('end');
   expect(read).toHaveBeenCalledOnce();

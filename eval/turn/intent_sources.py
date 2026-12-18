@@ -1,4 +1,5 @@
 """Offline journey through the installed Python wheel and shared Rust turn."""
+
 import json
 import unittest
 from unittest.mock import patch
@@ -46,16 +47,28 @@ class IntentSources(unittest.IsolatedAsyncioTestCase):
         accept = proposal("decide", choice="accept")
         for verdict in ("retry", "arguments"):
             with self.subTest(verdict=verdict):
-                reads, text = await self.journey("予約ID H8を3人にしたい。料金を確認して。", verdict, [
-                    proposal("quote", booking="H8", guests=3), accept, answer("15,500円です。"), accept,
-                ])
+                reads, text = await self.journey(
+                    "予約ID H8を3人にしたい。料金を確認して。",
+                    verdict,
+                    [
+                        proposal("quote", booking="H8", guests=3),
+                        accept,
+                        answer("15,500円です。"),
+                        accept,
+                    ],
+                )
                 self.assertEqual(reads, [("H8", 3)])
                 self.assertEqual(text, "15,500円です。")
 
     async def test_missing_target(self):
-        reads, text = await self.journey("3人にした場合の見積もりをお願い。", "clarify", [
-            answer("予約IDを教えてください。"), proposal("decide", choice="accept"),
-        ])
+        reads, text = await self.journey(
+            "3人にした場合の見積もりをお願い。",
+            "clarify",
+            [
+                answer("予約IDを教えてください。"),
+                proposal("decide", choice="accept"),
+            ],
+        )
         self.assertEqual(reads, [])
         self.assertEqual(text, "予約IDを教えてください。")
 

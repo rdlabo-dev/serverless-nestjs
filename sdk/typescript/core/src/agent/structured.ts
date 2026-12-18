@@ -160,13 +160,16 @@ export function createStructuredAssistant<Reply, Context extends object = Record
 }
 
 // Bind immutable provider settings once. Each request still owns its tools, history and allowance.
-export function prepareStructured(settings: {
-  review?: ReviewMode;
-  provider: StructuredProvider;
-  models: Record<Tier, string>;
-  modelInputBytes?: ModelInputBytes;
-  maxToolOutputBytes?: number;
-}, reviewer?: StructuredPreset) {
+export function prepareStructured(
+  settings: {
+    review?: ReviewMode;
+    provider: StructuredProvider;
+    models: Record<Tier, string>;
+    modelInputBytes?: ModelInputBytes;
+    maxToolOutputBytes?: number;
+  },
+  reviewer?: StructuredPreset,
+) {
   checkReviewMode(settings.review);
   const limits = inputLimits(settings.modelInputBytes);
   const outputBytes = outputLimit(settings.maxToolOutputBytes);
@@ -239,7 +242,13 @@ export function structuredRuntime<Reply, Context extends object>(
         review: inspect,
         generation: createGeneration,
         checkpoint: advance,
-      } = decisions(question, { ...config, maxTurnTokens, reviewDecision: prepared?.reviewDecision }, observation, signal, output);
+      } = decisions(
+        question,
+        { ...config, maxTurnTokens, reviewDecision: prepared?.reviewDecision },
+        observation,
+        signal,
+        output,
+      );
       const plan = config.prepare ? undefined : preparePlan(config, question);
       const review: typeof inspect = (proposal, messages, ...args) =>
         inspect(proposal, reviewHistory(messages, plan?.currentQuestion, observation.control), ...args);
@@ -251,7 +260,7 @@ export function structuredRuntime<Reply, Context extends object>(
         const { budget } = config;
         // Estimate before classification, using the largest offered route.
         const estimate = Math.max(
-          ...plan.estimates().map((query) =>
+          ...plan.estimates().map(query =>
             estimateStructuredTokens(query, {
               memory: config.memory,
               maxOutputTokens: Math.min(budget.maxOutputTokens, invocation?.maxOutputTokens ?? Infinity),
@@ -268,7 +277,7 @@ export function structuredRuntime<Reply, Context extends object>(
             usage: ledger.total(),
             trace: ledger.trace(),
           };
-        settle = (usage) => admission.settle(usage);
+        settle = usage => admission.settle(usage);
         grant = admission;
       }
       let checkpoint = options.memory?.checkpoint;
@@ -305,7 +314,10 @@ export function structuredRuntime<Reply, Context extends object>(
         if (!ledger.canStart()) return exhausted();
         // Skip only a built-in difficulty prediction with no observable routing choice.
         const singleModel = new Set(Object.values(options.models)).size === 1;
-        const skipClassification = prepared?.automatic && singleModel && !config.classification &&
+        const skipClassification =
+          prepared?.automatic &&
+          singleModel &&
+          !config.classification &&
           !Object.keys(classification.options.questions).length;
         const route = await routeForTurn(
           progress.core,
@@ -336,7 +348,12 @@ export function structuredRuntime<Reply, Context extends object>(
         }
         const live = liveHistory();
         // Default: two proposals plus one draft. Explicit limits include retries.
-        const generation = createGeneration({ steps: generations, maxRetries: invocation?.maxRetries, live, limits });
+        const generation = createGeneration({
+          steps: generations,
+          maxRetries: invocation?.maxRetries,
+          live,
+          limits,
+        });
         const generate = inference.generator(route.modelForAttempt, generation);
         const restored = resumeMemory(options.memory, checkpoint, options.visibleTurnIds);
         // A rejected oversized batch remains in storage. Bound its prompt fallback too.
@@ -385,7 +402,7 @@ export function structuredRuntime<Reply, Context extends object>(
           onRejected: observation?.rejected,
           calendar: observation.calendar,
           maxParallelReads: observation.maxParallelReads,
-          query: (step) => {
+          query: step => {
             const control = observation.control;
             if (control?.begin()) {
               progress.redirect();
@@ -401,8 +418,8 @@ export function structuredRuntime<Reply, Context extends object>(
               query,
               progress.generation(),
               (plan?.answerProgress || (config.prepare && config.selected)) &&
-                (async (name) => {
-                  const tool = query.tools.find((t) => t.name === name);
+                (async name => {
+                  const tool = query.tools.find(t => t.name === name);
                   if (!tool) return;
                   if (config.prepare) await config.selected?.(name);
                   else if (tool.presentation || tool.reviewKind) await plan?.answerProgress?.();

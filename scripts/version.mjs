@@ -2,7 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { globSync, readFileSync, writeFileSync } from 'node:fs';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-if (!/^\d+\.\d+\.\d+$/.test(version) || !readFileSync('CHANGELOG.md', 'utf8').split('\n').includes('## ' + version)) {
+if (
+  !/^\d+\.\d+\.\d+$/.test(version) ||
+  !readFileSync('CHANGELOG.md', 'utf8')
+    .split('\n')
+    .includes('## ' + version)
+) {
   throw new Error('Add release notes for the stable version before tagging.');
 }
 
@@ -18,11 +23,18 @@ const minimum = metadata.match(/^requires-python = ">=([0-9.]+)"$/m)[1];
 for (const file of pythonGuides) {
   const source = readFileSync(file, 'utf8')
     .replaceAll('# From the repository root with Rust installed\n', '')
-    .replaceAll("python -m pip install './sdk/python[", "python -m pip install --only-binary=agent-inside 'agent-inside[");
+    .replaceAll(
+      "python -m pip install './sdk/python[",
+      "python -m pip install --only-binary=agent-inside 'agent-inside[",
+    );
   const pin = /(agent-inside\[(?:chat|mcp|chat,mcp)\])(?:==\d+\.\d+\.\d+)?(?=')/g;
   if (!source.match(pin)) throw new Error('Check the Python installation command in ' + file);
-  writeFileSync(file, source.replace(pin, (_, prefix) => prefix + '==' + version)
-    .replace(/CPython \d+\.\d+\+ on Linux/g, 'CPython ' + minimum + '+ on Linux'));
+  writeFileSync(
+    file,
+    source
+      .replace(pin, (_, prefix) => prefix + '==' + version)
+      .replace(/CPython \d+\.\d+\+ on Linux/g, 'CPython ' + minimum + '+ on Linux'),
+  );
 }
 
 const files = globSync('sdk/typescript/*/package.json');
@@ -32,5 +44,7 @@ for (const file of files) {
   if (pkg.peerDependencies?.['@agent-inside/core']) pkg.peerDependencies['@agent-inside/core'] = version;
   writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
 }
-execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], { stdio: 'inherit' });
+execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], {
+  stdio: 'inherit',
+});
 execFileSync('git', ['add', project, ...pythonGuides, ...files, 'package-lock.json']);

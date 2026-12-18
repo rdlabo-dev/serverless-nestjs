@@ -169,13 +169,12 @@ export function modelAssistant<T extends object>(
   const { sdkTools, turnTools: rawTools, projections } = normalizeTools(options.tools, options.hosted);
   return {
     open(state?: PackedTurns<T> | readonly Entry<T>[]): AssistantSession<T> {
-      let session: Session<T, string>;
       const assistant: AssistantOptions<T, string> = {
         encode: {
           user: options.encode?.user,
           reply:
             options.encode?.reply ??
-            ((reply) => ({
+            (reply => ({
               text: reply,
               context: {
                 role: 'assistant',
@@ -183,13 +182,16 @@ export function modelAssistant<T extends object>(
                 // the retained projection (and app-only references) as
                 // structured context rather than only the prose the model
                 // happened to write.
-                ...recordedTools(currentPages(observation?.journal?.items(session.items) ?? session.items), projections),
+                ...recordedTools(
+                  currentPages(observation?.journal?.items(session.items) ?? session.items),
+                  projections,
+                ),
               } as T,
             })),
         },
         pack: options.pack ?? (options.contextBytes !== undefined ? defaultPack : undefined),
       };
-      session = openSession(assistant, state);
+      const session: Session<T, string> = openSession(assistant, state);
       const historyMessages = (question: string) => {
         if (options.contextBytes === undefined) return session.entries.map(renderEntry);
         const pack = assistant.pack!;
@@ -208,12 +210,12 @@ export function modelAssistant<T extends object>(
         const { archived, recent } = recallTurns(entries.map((_, index) => index).slice(start), question, {
           activeBudget: policy.activeBudget,
           locale: policy.locale,
-          startsTurn: (index) => {
+          startsTurn: index => {
             const row = entries[index]!;
             return pack.startsTurn(typeof row === 'string' ? row : row.text, row, entries[index - 1]);
           },
-          searchable: (index) => policy.searchable(entries[index]!),
-          subjects: (index) => policy.subjects?.(entries[index]!) ?? [],
+          searchable: index => policy.searchable(entries[index]!),
+          subjects: index => policy.subjects?.(entries[index]!) ?? [],
           project: (index, archived) => {
             if (archived) recalled.add(index);
             return entries[index]!;
@@ -231,13 +233,13 @@ export function modelAssistant<T extends object>(
           return session.items;
         },
         state: () => session.state(),
-        pack: (budget) => session.pack(budget),
+        pack: budget => session.pack(budget),
         async send(text, sendOptions) {
           const signal = sendOptions?.signal ?? options.signal;
-          const readNames = new Set(rawTools.filter((tool) => lookup in tool || isRead(tool)).map((tool) => tool.name));
+          const readNames = new Set(rawTools.filter(tool => lookup in tool || isRead(tool)).map(tool => tool.name));
           for (const fact of observation?.journal?.restored ?? []) readNames.add(fact.name);
           const turnTools = observation
-            ? rawTools.map((tool) =>
+            ? rawTools.map(tool =>
                 observation.instrument(tool, signal, readNames.has(tool.name) ? progress?.observed : undefined),
               )
             : rawTools;
@@ -268,7 +270,9 @@ export function modelAssistant<T extends object>(
                 }
                 history ??= historyMessages(text ?? '');
                 if (!progress) {
-                  attempt = boundary.core.raw_attempt(items.slice(cursor).some(item => item.kind === 'output' && item.error === undefined));
+                  attempt = boundary.core.raw_attempt(
+                    items.slice(cursor).some(item => item.kind === 'output' && item.error === undefined),
+                  );
                 }
                 cursor = items.length;
                 const evidence = currentPages(observation?.journal?.items(items) ?? items);
@@ -312,13 +316,16 @@ export function modelAssistant<T extends object>(
                   const messages = reviewHistory(query.messages, question, observation?.control);
                   const accepted = await review(proposal, messages);
                   if ('answer' in proposal) {
-                    boundary.core.answer_scope(accepted, session.items.some(item => item.kind === 'output' && item.error === undefined));
+                    boundary.core.answer_scope(
+                      accepted,
+                      session.items.some(item => item.kind === 'output' && item.error === undefined),
+                    );
                   }
                   return accepted;
                 }),
-              context: (query) => ({
+              context: query => ({
                 messages: observation?.ephemeral
-                  ? query.messages.filter((m) => m !== observation.ephemeral)
+                  ? query.messages.filter(m => m !== observation.ephemeral)
                   : query.messages,
                 ...(options.context !== undefined && { context: options.context }),
                 ...(signal !== undefined && { abortSignal: signal }),
@@ -349,9 +356,9 @@ export function modelAssistant<T extends object>(
                 }
                 return inferOnce({ ...input, model });
               },
-              usage: (tokens) => options.onUsage?.(tokens),
+              usage: tokens => options.onUsage?.(tokens),
               unavailable: options.unavailable ?? (() => 'The assistant is unavailable.'),
-              answer: options.answer ?? ((value) => (typeof value === 'string' ? value : JSON.stringify(value))),
+              answer: options.answer ?? (value => (typeof value === 'string' ? value : JSON.stringify(value))),
               aborted: options.aborted ?? (() => 'The request was aborted.'),
               exhausted: options.exhausted ?? (() => 'The assistant could not complete the request.'),
             },

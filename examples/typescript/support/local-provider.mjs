@@ -3,7 +3,7 @@
 import { MockLanguageModelV3 } from 'ai/test';
 
 export function skuProvider(toolName, format) {
-  return offlineProvider(toolName, (prompt) => {
+  return offlineProvider(toolName, prompt => {
     const last = prompt.at(-1);
     if (last.role === 'tool') {
       const value = last.content[0].output.value;
@@ -27,7 +27,7 @@ export function offlineProvider(toolName, next) {
       };
     },
   });
-  const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+  const choice = choice => ({ type: 'choice', choice, confidence: 1 });
   return {
     models: { routine: model, reasoning: model, advanced: model },
     async jev({ questions }) {

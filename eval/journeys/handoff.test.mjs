@@ -21,20 +21,30 @@ async function setup(t) {
   let approval;
   const actor = { ...principal };
   const session = { context: {}, permissions: ['view', 'write'], accessVersion: '1' };
-  const server = createMcpServer({ name: 'shop', version: '1', tools, auth: {
-    async authenticate() {
-      return { ...session, consumeApproval(name, input, preview) {
-        if (!isDeepStrictEqual(approval, { ...actor, name, input, preview })) return;
-        approval = undefined;
-        return 'business-key';
-      } };
+  const server = createMcpServer({
+    name: 'shop',
+    version: '1',
+    tools,
+    auth: {
+      async authenticate() {
+        return {
+          ...session,
+          consumeApproval(name, input, preview) {
+            if (!isDeepStrictEqual(approval, { ...actor, name, input, preview })) return;
+            approval = undefined;
+            return 'business-key';
+          },
+        };
+      },
     },
-  } });
+  });
   const client = new Client({ name: 'app', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
   t.after(() => client.close());
-  await client.connect(new StreamableHTTPClientTransport(new URL('https://shop.example/mcp'), {
-    fetch: (url, init) => server.handle(new Request(url, init)),
-  }));
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('https://shop.example/mcp'), {
+      fetch: (url, init) => server.handle(new Request(url, init)),
+    }),
+  );
   const call = async (name, input = args) => {
     const response = await client.callTool({ name, arguments: input });
     assert.doesNotMatch(JSON.stringify(response), /internal-|business-key/);
@@ -55,9 +65,11 @@ async function setup(t) {
 test('a chat approval cannot be consumed by MCP or reused after UI confirmation', async t => {
   const { state, tools, session, call } = await setup(t);
   const options = {
-    model: replay({ next: () => ({ name: 'update', args }) }, true), tools,
+    model: replay({ next: () => ({ name: 'update', args }) }, true),
+    tools,
     auth: createAuth({ authorize: async () => session }),
-    storage: { conversations: lockedStore() }, execution: { interrupts: true, version: '1' },
+    storage: { conversations: lockedStore() },
+    execution: { interrupts: true, version: '1' },
   };
   const thread = createAgent(options).startThread({ principal });
   const { interrupt } = await thread.run('予約を4人に変更して。');

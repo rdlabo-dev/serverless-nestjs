@@ -8,7 +8,7 @@ import { tool } from '@agent-inside/core';
 import { lookup } from '../examples/typescript/support/inventory.mjs';
 import { skuProvider, formatStock } from '../examples/typescript/support/local-provider.mjs';
 
-const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
+const bytes = value => Buffer.byteLength(JSON.stringify(value));
 for (const [size, selected] of [
   [1, true],
   [119, true],
@@ -20,18 +20,18 @@ for (const [size, selected] of [
   const decide = provider.jev;
   const stages = [];
   const systems = [];
-  model.doGenerate = async (request) => {
+  model.doGenerate = async request => {
     const { prompt, tools = [] } = request;
-    systems.push(prompt.filter((m) => m.role === 'system'));
+    systems.push(prompt.filter(m => m.role === 'system'));
     stages.push({
       stage: 'generate',
       promptBytes: bytes(prompt),
-      names: tools.map((t) => t.name),
+      names: tools.map(t => t.name),
       schemaBytes: bytes(tools),
     });
     return generate(request);
   };
-  provider.jev = async (request) => {
+  provider.jev = async request => {
     stages.push({ stage: request.questions.review ? 'review' : 'classify', promptBytes: bytes(request) });
     const result = await decide(request);
     if (!selected && result.answers.read) result.answers.read.choice = 'other';
@@ -46,11 +46,11 @@ for (const [size, selected] of [
   const agent = createAgent({ model: aiSdk(provider), tools });
   const result = await agent.run('red');
   assert.equal(result.text, 'red: 12 bottles');
-  const generations = stages.filter((s) => s.stage === 'generate');
-  assert.deepEqual(generations.map(s => s.names), [
-    selected ? ['stock'] : Object.keys(tools),
-    Object.keys(tools),
-  ]);
+  const generations = stages.filter(s => s.stage === 'generate');
+  assert.deepEqual(
+    generations.map(s => s.names),
+    [selected ? ['stock'] : Object.keys(tools), Object.keys(tools)],
+  );
   assert.equal(systems[0].length, 1);
   const [base] = systems[0];
   assert.ok(!base.content.includes(prompts.completedRead));
@@ -69,21 +69,34 @@ for (const [size, selected] of [
 // keyword recall can add an older exchange across the gap.
 const samples = [
   [
-    'shared phrasing', 'What happened to my reservation?',
-    ['Your reservation was cancelled.', 'What happened to my delivery?'], 'Your reservation was cancelled.',
+    'shared phrasing',
+    'What happened to my reservation?',
+    ['Your reservation was cancelled.', 'What happened to my delivery?'],
+    'Your reservation was cancelled.',
   ],
   ['specific term', 'parcel?', ['parcel 123', 'shipping costs'], 'parcel 123'],
-  ['later correction', 'France?', ['France only', 'Budget 300', 'Four guests', 'Italy only'], 'Italy only', ['Italy only']],
+  [
+    'later correction',
+    'France?',
+    ['France only', 'Budget 300', 'Four guests', 'Italy only'],
+    'Italy only',
+    ['Italy only'],
+  ],
 ];
 for (const [name, question, archive, expected, summary = []] of samples) {
   const { archived, recent } = recallTurns([...archive, 'latest'], question, {
-    activeBudget: 1, startsTurn: () => true, searchable: row => row, project: row => row,
+    activeBudget: 1,
+    startsTurn: () => true,
+    searchable: row => row,
+    project: row => row,
   });
   const visible = [...summary, ...recent, question];
-  console.log(JSON.stringify({
-    name,
-    summaryAndRecent: visible.includes(expected),
-    withRecall: [...archived, ...visible].includes(expected),
-    additionalContext: archived,
-  }));
+  console.log(
+    JSON.stringify({
+      name,
+      summaryAndRecent: visible.includes(expected),
+      withRecall: [...archived, ...visible].includes(expected),
+      additionalContext: archived,
+    }),
+  );
 }

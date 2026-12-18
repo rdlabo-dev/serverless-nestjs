@@ -26,7 +26,11 @@ conversations.withLock = async (_, work) => {
       await delay(10);
     }
   }
-  try { return await work(); } finally { await rmdir(lock); }
+  try {
+    return await work();
+  } finally {
+    await rmdir(lock);
+  }
 };
 const auth = createAuth({
   authorize: async principal => ({
@@ -36,24 +40,33 @@ const auth = createAuth({
   }),
 });
 const reserve = tool({
-  kind: 'action', description: 'Reserve stock', inputSchema: z.strictObject({ sku: z.string() }),
+  kind: 'action',
+  description: 'Reserve stock',
+  inputSchema: z.strictObject({ sku: z.string() }),
   approval: 'required',
   preview: ({ sku }) => ({ revision: 'v1', summary: 'Reserve ' + sku, changes: { reserved: { after: 1 } } }),
   async execute({ sku }, { context, expectedVersion, idempotencyKey }) {
     // Record every dispatch, including duplicates that a real service might deduplicate.
-    await appendFile(join(directory, 'writes'), JSON.stringify({ ...context, sku, expectedVersion, idempotencyKey }) + '\n');
+    await appendFile(
+      join(directory, 'writes'),
+      JSON.stringify({ ...context, sku, expectedVersion, idempotencyKey }) + '\n',
+    );
   },
 });
 const agent = createAgent({
-  auth, model: aiSdk(actionSdk([])),
+  auth,
+  model: aiSdk(actionSdk([])),
   tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['reserve'] } }),
-  storage: { conversations }, execution: { interrupts: true, version: '1' },
+  storage: { conversations },
+  execution: { interrupts: true, version: '1' },
 });
 
 async function handler(event) {
   const principal = event.requestContext.authorizer;
   const request = new Request('https://inventory.example' + event.path, {
-    method: event.httpMethod, headers: event.headers, body: event.body,
+    method: event.httpMethod,
+    headers: event.headers,
+    body: event.body,
   });
   let response;
   if (event.path === '/resume') {

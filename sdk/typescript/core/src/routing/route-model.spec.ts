@@ -76,17 +76,30 @@ it('keeps ineligible tiers out of pricing and retries', async () => {
 });
 
 it('does not coerce untrusted classifier scores to authorize the routine tier', async () => {
-  const classify = async () => ({ choice: 'routine' as const, confidence: '1' as unknown as number, tokens: 1 });
+  const classify = async () => ({
+    choice: 'routine' as const,
+    confidence: '1' as unknown as number,
+    tokens: 1,
+  });
   expect((await routeModel({ models, classify }, 'stock', context)).tier).toBe('reasoning');
 });
 
 it('keeps the requested floor distinct from price selection and freezes retry order', async () => {
   const observed: string[] = [];
-  const rates = { small: { input: 5, output: 5 }, medium: { input: 2, output: 3 }, large: { input: 1, output: 4 } };
-  const route = await routeModel({ models, rates, onRoute: (floor, tier) => observed.push(floor, tier) }, 'stock', context);
+  const rates = {
+    small: { input: 5, output: 5 },
+    medium: { input: 2, output: 3 },
+    large: { input: 1, output: 4 },
+  };
+  const route = await routeModel(
+    { models, rates, onRoute: (floor, tier) => observed.push(floor, tier) },
+    'stock',
+    context,
+  );
   rates.large.output = 0;
   expect(observed).toEqual(['routine', 'reasoning']);
   expect([0, 1, Number.MAX_SAFE_INTEGER].map(route.modelForAttempt)).toEqual(['medium', 'large', 'large']);
-  await expect(routeModel({ models, eligible: ['routine'] }, 'stock', { ...context, needsReasoning: true }))
-    .rejects.toThrow('No eligible model');
+  await expect(
+    routeModel({ models, eligible: ['routine'] }, 'stock', { ...context, needsReasoning: true }),
+  ).rejects.toThrow('No eligible model');
 });

@@ -39,7 +39,13 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
   if (!Number.isSafeInteger(holdTtlMs) || holdTtlMs < 1) throw new RangeError('Invalid reservation lifetime');
 
   return {
-    reserve(scope: Scope, period: string, tokens: number, limit: number, priority: 'foreground' | 'background' = 'foreground') {
+    reserve(
+      scope: Scope,
+      period: string,
+      tokens: number,
+      limit: number,
+      priority: 'foreground' | 'background' = 'foreground',
+    ) {
       quantity(tokens);
       quantity(limit);
       return update(scope, period, async (row, late) => {
@@ -50,10 +56,10 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
           if (!Number.isSafeInteger(hold.expiresAt)) throw new RangeError('Invalid reservation expiry');
         }
         if (late) {
-          const expired = row.reservations.filter((r) => r.createdAt !== undefined && r.expiresAt <= now);
+          const expired = row.reservations.filter(r => r.createdAt !== undefined && r.expiresAt <= now);
           if (expired.length) {
             await late.save(expired);
-            row.reservations = row.reservations.filter((r) => r.createdAt === undefined || r.expiresAt > now);
+            row.reservations = row.reservations.filter(r => r.createdAt === undefined || r.expiresAt > now);
           }
         }
         const held = row.reservations.reduce((sum, r) => sum + (r.expiresAt > now ? r.tokens : 0), 0);
@@ -66,14 +72,14 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
         if (!Number.isSafeInteger(expiresAt)) throw new RangeError('Invalid reservation expiry');
         row.reservations.push({ id, tokens, createdAt: now, expiresAt });
         return row.outcomes === undefined
-          ? { status: 'reserved', id } as const
-          : { status: 'reserved', id, outcomes: row.outcomes ?? {} } as const;
+          ? ({ status: 'reserved', id } as const)
+          : ({ status: 'reserved', id, outcomes: row.outcomes ?? {} } as const);
       });
     },
     settle(scope: Scope, period: string, id: string, actual: number, delta?: Outcomes) {
       quantity(actual);
       return update(scope, period, async (row, late) => {
-        const index = row.reservations.findIndex((r) => r.id === id);
+        const index = row.reservations.findIndex(r => r.id === id);
         if (index >= 0) row.reservations.splice(index, 1);
         else if (!late || !(await late.take(id))) return undefined;
         row.tokens = quantity(policy().token_sum(quantity(row.tokens), actual));

@@ -1,9 +1,14 @@
 import { encode } from '../json.js';
 
-export type JsonBody<B> = B extends PromiseLike<unknown> | Function ? never
-  : B extends readonly unknown[] ? { [K in keyof B]: JsonBody<B[K]> }
-  : B extends object ? { [K in keyof B]: JsonBody<B[K]> | Extract<B[K], undefined> }
-  : B extends string | number | boolean | null ? B : never;
+export type JsonBody<B> = B extends PromiseLike<unknown> | CallableFunction | NewableFunction
+  ? never
+  : B extends readonly unknown[]
+    ? { [K in keyof B]: JsonBody<B[K]> }
+    : B extends object
+      ? { [K in keyof B]: JsonBody<B[K]> | Extract<B[K], undefined> }
+      : B extends string | number | boolean | null
+        ? B
+        : never;
 
 export function publicJson(body: unknown) {
   try {

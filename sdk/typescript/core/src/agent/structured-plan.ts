@@ -72,18 +72,18 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
   const progress = plan.onProgress;
   const reads = plan.directReads;
   const candidates = reads?.tools ?? [];
-  const names = new Set(candidates.map((t) => t.name));
+  const names = new Set(candidates.map(t => t.name));
   const authorized = new Set<object>([...candidates, ...(reads?.grouped ?? [])]);
   if (candidates.length && plan.required) throw new TypeError('Choose directReads or a required tool');
   const readOnly = !plan.branches && !plan.routes && plan.tools.every(t => authorized.has(t) || replyKind(t));
   const readQuestion = lookupQuestion(candidates, readOnly, reads?.guidance);
-  const direct = candidates.map((tool) => ({
+  const direct = candidates.map(tool => ({
     when: { read: tool.name },
     tools: [tool],
     required: tool.name,
     instructions: reads?.instructions?.(tool.name),
   }));
-  if (candidates.length && plan.routes?.some((route) => Object.hasOwn(route.when, 'read')))
+  if (candidates.length && plan.routes?.some(route => Object.hasOwn(route.when, 'read')))
     throw new TypeError('directReads reserves the read classification');
   const questions: Record<string, ChoiceQuestion> = Object.create(null);
   const branches = Object.entries(plan.branches ?? {}).flatMap(([key, { instructions, choices }]) => {
@@ -158,7 +158,7 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
     const lookup = known && label !== 'other' ? choices[label] : undefined;
     // Jev can return a valid direct read without a valid topic. Never let
     // that partial answer (or a retry) widen the default evidence set.
-    const fallback = key && !known && (rejectedRead || !plan.tools.some((tool) => tool.name === metadata.read));
+    const fallback = key && !known && (rejectedRead || !plan.tools.some(tool => tool.name === metadata.read));
     if (rejectedRead && alternative && !lookup && !fallback)
       return {
         ...alternative,
@@ -168,7 +168,7 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
       ? undefined
       : routes.find(({ when }) => Object.entries(when).every(([key, value]) => metadata[key] === value));
     const required = route?.required;
-    const containsRead = (selection: Selection<C, R>) => selection.tools.some((tool) => tool.name === required);
+    const containsRead = (selection: Selection<C, R>) => selection.tools.some(tool => tool.name === required);
     // A read owned by a different topic is not a general topic switch.
     const unrelated =
       choices &&
@@ -198,14 +198,14 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
     readQuestion,
     questions,
     estimates() {
-      const queries = [prepare(0, {}), ...routes.map((route) => prepare(0, route.when))];
+      const queries = [prepare(0, {}), ...routes.map(route => prepare(0, route.when))];
       if (alternative) queries.push(alternative);
       return queries;
     },
     isRead: (tool: object) => authorized.has(tool),
     replyForRead(target: string, required?: string) {
       const read = required ?? rejectedRead;
-      return read && names.has(read) ? plan.tools.find((tool) => tool.name === target && replyKind(tool)) : undefined;
+      return read && names.has(read) ? plan.tools.find(tool => tool.name === target && replyKind(tool)) : undefined;
     },
     readCompleted() {
       rejectedRead = undefined;

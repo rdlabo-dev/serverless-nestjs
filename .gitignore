@@ -11,3 +11,4 @@ npm-debug.log*
 .wrangler/
 .venv/
 __pycache__/
+.ruff_cache/

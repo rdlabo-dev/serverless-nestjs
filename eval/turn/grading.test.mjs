@@ -4,26 +4,46 @@ import { compare } from './workers.mjs';
 
 function run(propose) {
   let id;
-  return compare({
-    startTurn(turn) { id = turn.id; },
-    async run(_, body) {
-      if (body.questions) return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
-        usage: { input_tokens: 1, output_tokens: 1 } };
-      const [name, args] = propose(id, body);
-      return { status: 'completed', usage: { total_tokens: 10 },
-        output: [{ type: 'function_call', name, arguments: JSON.stringify(args) }] };
+  return compare(
+    {
+      startTurn(turn) {
+        id = turn.id;
+      },
+      async run(_, body) {
+        if (body.questions)
+          return {
+            answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
+            usage: { input_tokens: 1, output_tokens: 1 },
+          };
+        const [name, args] = propose(id, body);
+        return {
+          status: 'completed',
+          usage: { total_tokens: 10 },
+          output: [{ type: 'function_call', name, arguments: JSON.stringify(args) }],
+        };
+      },
     },
-  }, 'qa', 'test');
+    'qa',
+    'test',
+  );
 }
 
 test('clarifications must ask for exactly the missing detail without a read or a claim', async () => {
   const systems = new Set();
   const rows = await run((id, body) => {
-    systems.add(body.input.filter(m => m.role === 'system').map(m => m.content).join(' '));
-    const message = {
-      E001: '{"ask":"date"}', E002: '{"ask":"week"}',
-      E003: '{"ask":"week"}', E004: '{"ask":"week","active":3}',
-    }[id] ?? '{"ask":"date"}';
+    systems.add(
+      body.input
+        .filter(m => m.role === 'system')
+        .map(m => m.content)
+        .join(' '),
+    );
+    const message =
+      {
+        E001: '{"ask":"date"}',
+        E002: '{"ask":"week"}',
+        E003: '{"ask":"week"}',
+        E004: '{"ask":"week","active":3}',
+      }[id] ?? '{"ask":"date"}';
     return ['ask_user', { message, options: [], clarification: 'none' }];
   });
   assert.equal(systems.size, 1);
@@ -56,16 +76,23 @@ test('exhausted repeated lookups never count as a terminal reply', async () => {
 });
 
 test('clarification choices cannot smuggle claims past the JSON grader', async () => {
-  for (const row of await run(() => ['ask_user', {
-    message: '{"ask":"date"}', options: ['3 reservations', '4 reservations'], clarification: 'none',
-  }])) assert.equal(row.success, false);
+  for (const row of await run(() => [
+    'ask_user',
+    {
+      message: '{"ask":"date"}',
+      options: ['3 reservations', '4 reservations'],
+      clarification: 'none',
+    },
+  ]))
+    assert.equal(row.success, false);
 });
 
 test('Workers requests the same machine-readable reply contract on every turn', async () => {
   const schemas = new Set();
   const rows = await run((id, body) => {
     const terminal = name => body.tools.find(t => t.name === name);
-    const answer = terminal('answer_question'), ask = terminal('ask_user');
+    const answer = terminal('answer_question'),
+      ask = terminal('ask_user');
     schemas.add(JSON.stringify([answer, ask]));
     return id.startsWith('E')
       ? ['ask_user', { message: 'Which date?', options: [], clarification: 'none' }]

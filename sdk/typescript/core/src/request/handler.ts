@@ -107,7 +107,13 @@ export type RequestHandlerOptions<
    * Build the authorized turn from validated input — never spread the request into it.
    * Return immediateReply(data) for success or an HTTP error Response.
    */
-  tools(input: Input, host: object | null): AuthorizedTurn<Reply, Context, Scope> | ImmediateReply<Reply> | Response
+  tools(
+    input: Input,
+    host: object | null,
+  ):
+    | AuthorizedTurn<Reply, Context, Scope>
+    | ImmediateReply<Reply>
+    | Response
     | Promise<AuthorizedTurn<Reply, Context, Scope> | ImmediateReply<Reply> | Response>;
 };
 
@@ -128,7 +134,10 @@ export interface RequestAgent<Input, Reply extends object, Facts extends object 
    * Resolve the plan without inference — runs `tools(input)` including any database reads.
    * For server-side tests; keep the result private.
    */
-  plan(input: Input & RequestInput, options?: HostAuthorized & HostContext<C>): Promise<PreparedRequest<Reply, Facts> | Response>;
+  plan(
+    input: Input & RequestInput,
+    options?: HostAuthorized & HostContext<C>,
+  ): Promise<PreparedRequest<Reply, Facts> | Response>;
 }
 
 export function bindRequestHandler<
@@ -200,7 +209,10 @@ export function bindRequestHandler<
     };
     return { settings, sources };
   }
-  async function plan(input: Input & RequestInput, host: HostContext<object> = {}): Promise<PreparedRequest<Reply, Context> | Response> {
+  async function plan(
+    input: Input & RequestInput,
+    host: HostContext<object> = {},
+  ): Promise<PreparedRequest<Reply, Context> | Response> {
     checkDelivery(host);
     const resolved = await resolve(input, host);
     if (resolved instanceof Response) return resolved;
@@ -208,7 +220,7 @@ export function bindRequestHandler<
     return {
       ...settings,
       async read(name, args) {
-        const tool = sources.find((source) => source.name === name && !source.presentation);
+        const tool = sources.find(source => source.name === name && !source.presentation);
         if (!tool) throw new TypeError('Unavailable read: ' + name);
         const call = { name, args };
         if (tool.validate && !(await tool.validate(call))) return;
@@ -236,16 +248,7 @@ export function bindRequestHandler<
     plan,
     async run(input, options = {}) {
       checkDelivery(options);
-      for (const key of [
-        'calendar',
-        'threadId',
-        'onEvent',
-        'ephemeral',
-        'output',
-        'storage',
-        'execution',
-        'timeZone',
-      ])
+      for (const key of ['calendar', 'threadId', 'onEvent', 'ephemeral', 'output', 'storage', 'execution', 'timeZone'])
         if (key in options) throw new TypeError('Unsupported request setting: ' + key);
       const { signal } = options;
       if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')

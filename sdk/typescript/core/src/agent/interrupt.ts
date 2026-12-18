@@ -3,7 +3,13 @@ import { previewMatches } from './preview.js';
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint, matchesTokenScope } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
-import { pendingApproval, recovery, type StateStore, type ThreadState, type Receipt } from '../conversation/thread-store.js';
+import {
+  pendingApproval,
+  recovery,
+  type StateStore,
+  type ThreadState,
+  type Receipt,
+} from '../conversation/thread-store.js';
 import { approvalPolicy } from '../usage/policy.js';
 import type { Observation } from '../conversation/observation.js';
 import {
@@ -46,7 +52,12 @@ function append(count: number, state: Conversation | undefined, message: string,
 
 export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
 const executionKeys = {
-  version: true, ttlMs: true, interrupts: true, checkpoints: true, requireApproval: true, reviewPreview: true,
+  version: true,
+  ttlMs: true,
+  interrupts: true,
+  checkpoints: true,
+  requireApproval: true,
+  reviewPreview: true,
 } satisfies Record<keyof ExecutionConfig, true>;
 
 export function executionFor(
@@ -83,7 +94,11 @@ export function executionFor(
     command.version === version && !!command.delegated === delegated(command.name);
   function displayPreview(name: string, { changes, warnings }: import('../tools/preview.js').ToolPreview) {
     const title = catalog.find(tool => tool.name === name)?.title;
-    return { ...(title && { title }), ...(Object.keys(changes).length && { changes }), ...(warnings && { warnings }) };
+    return {
+      ...(title && { title }),
+      ...(Object.keys(changes).length && { changes }),
+      ...(warnings && { warnings }),
+    };
   }
   const handlers = new Map<string, NonNullable<ReturnType<typeof resumable.get>>>();
   for (const operation of catalog) {
@@ -133,11 +148,7 @@ export function executionFor(
           : !pending || pending.interruptId !== input.interruptId || !input.approved
       )
         return conflict();
-      if (
-        row &&
-        (!matchesCheckpoint(checkpoints, row, budgetScope) || write?.state !== 'claimed')
-      )
-        return conflict();
+      if (row && (!matchesCheckpoint(checkpoints, row, budgetScope) || write?.state !== 'claimed')) return conflict();
       if (
         receipt &&
         (!pending ||
@@ -149,7 +160,7 @@ export function executionFor(
       const name = write?.name ?? pending?.name;
       const idempotencyKey = write?.key ?? pending?.interruptId;
       if (!name || !idempotencyKey || (allowed && !allowed.includes(name))) return conflict();
-      const action = catalog.find((t) => t.name === name);
+      const action = catalog.find(t => t.name === name);
       const reconcile = action && reconcilers.get(action);
       observation.receipt = unknownAction;
       if (!reconcile) return conflict();
@@ -211,7 +222,9 @@ export function executionFor(
       };
       if (interrupt.expiresAt <= Date.now()) return finishTurn(id, accounting, { errorCode: 'thread_conflict' });
       await store.save(key, next);
-      return finishTurn(id, accounting, { interrupt: { ...interrupt, ...displayPreview(name, confirmation) } });
+      return finishTurn(id, accounting, {
+        interrupt: { ...interrupt, ...displayPreview(name, confirmation) },
+      });
     },
     async resume(
       id: string,
@@ -227,8 +240,10 @@ export function executionFor(
     ) {
       const command = state.interrupt;
       const { interruptId, approved } = answer;
-      const fail = (errorCode: 'budget_exceeded' | 'invalid_request' | 'forbidden' | 'thread_conflict' | 'internal_error' | 'cancelled') =>
-        finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { errorCode });
+      const fail = (
+        errorCode:
+          'budget_exceeded' | 'invalid_request' | 'forbidden' | 'thread_conflict' | 'internal_error' | 'cancelled',
+      ) => finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { errorCode });
       if (!command || command.interruptId !== interruptId) return fail('invalid_request');
       const done = (text: string) =>
         finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { text });
@@ -236,7 +251,8 @@ export function executionFor(
       if (recovery(command.state) === 'acknowledge' && approved) return done(completedAction);
       if (command.state === 'declined' && !approved) return done(declined);
       if (!pendingApproval(command)) return fail('thread_conflict');
-      if (approved && !matchesBudget(command, state.execution ? undefined : budgetScope)) return fail('thread_conflict');
+      if (approved && !matchesBudget(command, state.execution ? undefined : budgetScope))
+        return fail('thread_conflict');
       observation.admitTool = policy && (name => policy.admit(name));
       let resolved = false;
       const save = async (status: Receipt['state'], text?: string) => {
@@ -249,13 +265,20 @@ export function executionFor(
           execution: continuing
             ? {
                 ...row,
-                write: { name: command.name, key: interruptId, state: status === 'claimed' ? 'claimed' : 'completed' },
+                write: {
+                  name: command.name,
+                  key: interruptId,
+                  state: status === 'claimed' ? 'claimed' : 'completed',
+                },
               }
             : undefined,
           interrupt:
             status === 'claimed'
               ? {
-                  interruptId, state: status, name: command.name, version,
+                  interruptId,
+                  state: status,
+                  name: command.name,
+                  version,
                   ...(command.delegated && { delegated: true }),
                   ...(command.budgetScope !== undefined && { budgetScope: command.budgetScope }),
                   ...(command.tokenScope !== undefined && { tokenScope: command.tokenScope }),
@@ -281,10 +304,7 @@ export function executionFor(
         await save('declined', declined);
         return done(declined);
       }
-      if (
-        state.execution &&
-        (!matchesCheckpoint(checkpoints, state.execution, budgetScope) || state.execution.write)
-      )
+      if (state.execution && (!matchesCheckpoint(checkpoints, state.execution, budgetScope) || state.execution.write))
         return fail('thread_conflict');
       // Earlier approvals stored an opaque revision here. Detect those
       // before admission so the original worker can still resume the turn.
@@ -308,12 +328,20 @@ export function executionFor(
       try {
         const text = await observation.dispatch({ name: command.name, args: undefined }, signal, async () => {
           observation.receipt = unexecutedAction;
-          const accepted = await handler({ ...command, preview }, { context, toolCallId: crypto.randomUUID(), abortSignal: signal }, async () => {
-            if (Date.now() >= command.expiresAt) throw new Expired();
-            await save('claimed');
-            if (observation.reauthorize) await observation.reauthorize();
-            if (Date.now() >= command.expiresAt) throw new Expired();
-          }, () => { observation.receipt = unknownAction; }, previewMatches);
+          const accepted = await handler(
+            { ...command, preview },
+            { context, toolCallId: crypto.randomUUID(), abortSignal: signal },
+            async () => {
+              if (Date.now() >= command.expiresAt) throw new Expired();
+              await save('claimed');
+              if (observation.reauthorize) await observation.reauthorize();
+              if (Date.now() >= command.expiresAt) throw new Expired();
+            },
+            () => {
+              observation.receipt = unknownAction;
+            },
+            previewMatches,
+          );
           return accepted || undefined;
         });
         if (observation.budgetStopped) return fail('budget_exceeded');
@@ -346,9 +374,18 @@ export function executionFor(
           };
           await store.save(key, {
             ...state,
-            interrupt: { ...command, ...interrupt, previewVersion: 1, resourceVersion: encode(error.preview) },
+            interrupt: {
+              ...command,
+              ...interrupt,
+              previewVersion: 1,
+              resourceVersion: encode(error.preview),
+            },
           });
-          return finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { interrupt: { ...interrupt, ...displayPreview(command.name, error.preview) } });
+          return finishTurn(
+            id,
+            { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() },
+            { interrupt: { ...interrupt, ...displayPreview(command.name, error.preview) } },
+          );
         }
         if (error instanceof AccessRevoked) {
           await save('invalidated');

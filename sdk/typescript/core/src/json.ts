@@ -25,7 +25,8 @@ export function encode(value: unknown, purpose: 'storage' | 'projection' | 'resp
   const path = new Set<object>();
   function copy(part: unknown): unknown {
     if (part === null || typeof part === 'string' || typeof part === 'boolean') return part;
-    if (typeof part === 'number' && Number.isFinite(part) && (purpose !== 'storage' || !Object.is(part, -0))) return part;
+    if (typeof part === 'number' && Number.isFinite(part) && (purpose !== 'storage' || !Object.is(part, -0)))
+      return part;
     if (typeof part !== 'object' || path.has(part)) throw new TypeError('Expected plain JSON arguments');
     const array = Array.isArray(part);
     if (array ? Object.getPrototypeOf(part) !== Array.prototype : !record(part))
@@ -37,8 +38,14 @@ export function encode(value: unknown, purpose: 'storage' | 'projection' | 'resp
     for (const key of keys) {
       if (array && key === 'length') continue;
       const descriptor = typeof key === 'string' && properties[key];
-      if (typeof key !== 'string' || !descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value') ||
-          (array && key !== String(entries.length))) throw new TypeError('Expected plain JSON arguments');
+      if (
+        typeof key !== 'string' ||
+        !descriptor ||
+        !descriptor.enumerable ||
+        !Object.hasOwn(descriptor, 'value') ||
+        (array && key !== String(entries.length))
+      )
+        throw new TypeError('Expected plain JSON arguments');
       // Optional object fields have no wire value. Array positions must survive.
       if (purpose === 'response' && !array && descriptor.value === undefined) continue;
       entries.push([key, copy(descriptor.value)]);

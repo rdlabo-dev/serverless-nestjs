@@ -7,7 +7,10 @@ it('trims only the selected tail at the exact serialized UTF-8 boundary without 
   const body = { messages: ['User'], options: ['🍷', 'a"b'] };
   const one = { ...body, options: ['🍷'] };
   expect(packWithMemory(body, { maxBytes: size(one), trimTail: 'options' })).toEqual(one);
-  expect(packWithMemory(body, { maxBytes: size(one) - 1, trimTail: 'options' })).toEqual({ ...body, options: [] });
+  expect(packWithMemory(body, { maxBytes: size(one) - 1, trimTail: 'options' })).toEqual({
+    ...body,
+    options: [],
+  });
   expect(body.options).toHaveLength(2);
   expect(() => packWithMemory(body, { maxBytes: 1, trimTail: 'options' })).toThrow(RangeError);
 });

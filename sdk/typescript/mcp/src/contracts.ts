@@ -20,11 +20,14 @@ interface SdkServer {
 }
 export interface ServerOptions<T extends PortableTools> extends ServerInfo {
   /** Build a fresh official McpServer for each authorized HTTP request. */
-  sdk?(info: ServerInfo, access: {
-    context: ToolServices<NoInfer<T>>;
-    permissions?: readonly string[];
-    allowedTools: readonly string[];
-  }): SdkServer;
+  sdk?(
+    info: ServerInfo,
+    access: {
+      context: ToolServices<NoInfer<T>>;
+      permissions?: readonly string[];
+      allowedTools: readonly string[];
+    },
+  ): SdkServer;
   /** Maximum entries per page of tools, resources, templates or prompts. */
   pageSize?: number;
   timeZone?: string;
@@ -34,14 +37,19 @@ export interface ServerOptions<T extends PortableTools> extends ServerInfo {
   maxCallsPerSecond?: number;
   tools: T;
   /** Public tools/list metadata by tool name. Only hints go inside MCP annotations. */
-  annotations?: Partial<Record<keyof NoInfer<T> & string, {
-    title?: string;
-    destructiveHint?: boolean;
-    idempotentHint?: boolean;
-    openWorldHint?: boolean;
-    icons?: Icon[];
-    _meta?: Record<string, unknown>;
-  }>>;
+  annotations?: Partial<
+    Record<
+      keyof NoInfer<T> & string,
+      {
+        title?: string;
+        destructiveHint?: boolean;
+        idempotentHint?: boolean;
+        openWorldHint?: boolean;
+        icons?: Icon[];
+        _meta?: Record<string, unknown>;
+      }
+    >
+  >;
   /** Exact browser origins. Requests without an Origin header are also accepted. */
   allowedOrigins?: readonly string[];
 }
@@ -55,9 +63,7 @@ interface RequestAccess<C> {
 }
 export interface McpAuth<C extends object> {
   isPermission?(value: string): boolean;
-  authenticate(
-    request: Request,
-  ): Promise<(RequestAccess<C> & { permissions: readonly string[] }) | Response>;
+  authenticate(request: Request): Promise<(RequestAccess<C> & { permissions: readonly string[] }) | Response>;
 }
 export type AuthenticatedMcpServerOptions<T extends ProtectedTools> = ServerOptions<T> & {
   auth: McpAuth<ToolServices<NoInfer<T>>>;
@@ -68,16 +74,17 @@ type ManualNames<T> = {
   [K in keyof T]: T[K] extends ToolOperation<never, false> ? K : never;
 }[keyof T] &
   string;
-export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & (
-  | (keyof T extends never
-      ? { allowedTools: readonly never[]; permissions?: never }
-      : T extends ProtectedTools
+export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> &
+  (
+    | (keyof T extends never
+        ? { allowedTools: readonly never[]; permissions?: never }
+        : T extends ProtectedTools
+          ? never
+          : { allowedTools: readonly ManualNames<T>[]; permissions?: never })
+    | (T extends Record<string, ToolOperation<never, false>>
         ? never
-        : { allowedTools: readonly ManualNames<T>[]; permissions?: never })
-  | (T extends Record<string, ToolOperation<never, false>>
-      ? never
-      : { permissions: readonly string[]; allowedTools?: never })
-);
+        : { permissions: readonly string[]; allowedTools?: never })
+  );
 
 export interface McpServer<T extends PortableTools> {
   readonly authorization: 'manual';

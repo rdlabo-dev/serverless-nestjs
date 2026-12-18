@@ -2,7 +2,7 @@ import { rejectBatch, type StructuredTransport } from './contract.js';
 import { failureUsage, providerFailure } from './failure.js';
 
 function object(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function argumentsOf(value: unknown) {
@@ -13,27 +13,40 @@ function argumentsOf(value: unknown) {
 }
 
 // The direct runtime uses terminal functions even for text replies.
-export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
-  baseURL: string; apiKey: string; model: string; reviewer?: string;
+export function chatCompletions({
+  baseURL,
+  apiKey,
+  model,
+  reviewer = model,
+}: {
+  baseURL: string;
+  apiKey: string;
+  model: string;
+  reviewer?: string;
 }) {
   const url = new URL(baseURL);
   if (!['http:', 'https:'].includes(url.protocol) || url.search || url.hash || !apiKey.trim() || !reviewer.trim())
     throw new TypeError('Expected a Chat Completions base URL, API key and model');
   url.pathname = url.pathname.replace(/\/+$/, '') + '/chat/completions';
 
-  const generate: StructuredTransport = async ({
-    model, input, tools, required, signal, maxOutputTokens, maxParallelReads = 1,
-  }, selected) => {
+  const generate: StructuredTransport = async (
+    { model, input, tools, required, signal, maxOutputTokens, maxParallelReads = 1 },
+    selected,
+  ) => {
     signal?.throwIfAborted();
     let body: Record<string, unknown>;
     try {
       const response = await fetch(url, {
-        method: 'POST', redirect: 'error', signal,
+        method: 'POST',
+        redirect: 'error',
+        signal,
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
         body: JSON.stringify({
-          model, messages: input,
+          model,
+          messages: input,
           tools: tools.map(({ name, description, parameters, strict }) => ({
-            type: 'function', function: { name, description, parameters, strict },
+            type: 'function',
+            function: { name, description, parameters, strict },
           })),
           tool_choice: required ? { type: 'function', function: { name: required } } : 'required',
           parallel_tool_calls: maxParallelReads > 1,
@@ -44,8 +57,13 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
       body = object(await response.json().catch(() => null));
       signal?.throwIfAborted();
       if (!response.ok || body.error) {
-        return providerFailure({ ...body, status: response.status, headers: response.headers })
-          ?? { status: 'unavailable', reason: 'unavailable', ...failureUsage(body) };
+        return (
+          providerFailure({ ...body, status: response.status, headers: response.headers }) ?? {
+            status: 'unavailable',
+            reason: 'unavailable',
+            ...failureUsage(body),
+          }
+        );
       }
     } catch (error) {
       signal?.throwIfAborted();
@@ -57,14 +75,23 @@ export function chatCompletions({ baseURL, apiKey, model, reviewer = model }: {
     if (choice.finish_reason !== 'tool_calls' || !Array.isArray(raw) || !raw.length)
       return { status: 'unavailable', reason: 'invalid_response', ...usage };
     const reject = (rejection: 'multiple_calls' | 'invalid_arguments') =>
-      rejectBatch({ status: 'calls', ...usage, calls: [], rejection }, raw.map(item => object(object(item).function)));
+      rejectBatch(
+        { status: 'calls', ...usage, calls: [], rejection },
+        raw.map(item => object(object(item).function)),
+      );
     if (raw.length > maxParallelReads) return reject('multiple_calls');
     try {
       const calls = raw.map(item => {
         const { type, id, function: fn } = object(item);
         const { name, arguments: args } = object(fn);
-        if (type !== 'function' || typeof id !== 'string' || !id || typeof name !== 'string' ||
-            (required && required !== name) || !tools.some(tool => tool.name === name))
+        if (
+          type !== 'function' ||
+          typeof id !== 'string' ||
+          !id ||
+          typeof name !== 'string' ||
+          (required && required !== name) ||
+          !tools.some(tool => tool.name === name)
+        )
           throw new Error('Unexpected call');
         return { id, name, args: argumentsOf(args) };
       });

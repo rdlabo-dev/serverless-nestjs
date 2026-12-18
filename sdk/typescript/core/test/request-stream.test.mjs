@@ -6,10 +6,14 @@ import { inventoryAgent } from '../../../../examples/typescript/server.mjs';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
 const endpoint = 'https://example.test/chat';
-const post = (signal) => new Request(endpoint, {
-  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'red' }), signal,
-});
-const options = (count) => ({ context: { inventory: { count }, secret: 'private-ctx' }, threadId: null });
+const post = signal =>
+  new Request(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: 'red' }),
+    signal,
+  });
+const options = count => ({ context: { inventory: { count }, secret: 'private-ctx' }, threadId: null });
 
 test('the client receives progress before the read finishes and the same public reply as JSON', async () => {
   const agent = inventoryAgent(localProvider);
@@ -20,16 +24,24 @@ test('the client receives progress before the read finishes and the same public 
   const client = createAgentClient({
     endpoint,
     async fetch(url, init) {
-      run = agent.runStreamed(new Request(url, init), options(() => { reads++; return ready.promise; }));
+      run = agent.runStreamed(
+        new Request(url, init),
+        options(() => {
+          reads++;
+          return ready.promise;
+        }),
+      );
       const response = await run.toResponse();
       assert.match(response.headers.get('content-type'), /event-stream/);
       return response;
     },
   });
-  const reply = await client.send('red', { onProgress(stage) {
-    stages.push(stage);
-    if (stage === 'tool') ready.resolve(12);
-  } });
+  const reply = await client.send('red', {
+    onProgress(stage) {
+      stages.push(stage);
+      if (stage === 'tool') ready.resolve(12);
+    },
+  });
   assert.ok(stages.includes('tool'));
   assert.equal(reads, 1);
   assert.equal(reply.data.text, 'red: 12 bottles');
@@ -59,7 +71,10 @@ test('streaming keeps early errors as HTTP and does not publish server diagnosti
 test('disconnect cancels the same invocation', async () => {
   const agent = inventoryAgent(localProvider);
   const wait = Promise.withResolvers();
-  const run = agent.runStreamed(post(), options(() => wait.promise));
+  const run = agent.runStreamed(
+    post(),
+    options(() => wait.promise),
+  );
   const response = await run.toResponse();
   await response.body.cancel();
   wait.resolve(12);
@@ -71,13 +86,17 @@ for (const source of ['request', 'options', 'control']) {
     const controller = new AbortController();
     const body = new TransformStream();
     const request = new Request(endpoint, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, duplex: 'half', body: body.readable,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      duplex: 'half',
+      body: body.readable,
       signal: source === 'request' ? controller.signal : undefined,
     });
     const agent = inventoryAgent(localProvider);
     let reads = 0;
     const run = agent.runStreamed(request, {
-      ...options(() => ++reads), signal: source === 'options' ? controller.signal : undefined,
+      ...options(() => ++reads),
+      signal: source === 'options' ? controller.signal : undefined,
     });
     if (source === 'control') run.cancel();
     else controller.abort();
@@ -94,15 +113,25 @@ for (const source of ['request', 'options', 'control']) {
   test(source + ' cancels a queued POST without releasing the preceding turn', async () => {
     const thread = inventoryAgent(localProvider).startThread();
     const reads = [];
-    const { context } = options(sku => { reads.push(sku); return 12; });
+    const { context } = options(sku => {
+      reads.push(sku);
+      return 12;
+    });
     const body = new TransformStream();
-    const first = thread.run(new Request(endpoint, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, duplex: 'half', body: body.readable,
-    }), { context });
+    const first = thread.run(
+      new Request(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        duplex: 'half',
+        body: body.readable,
+      }),
+      { context },
+    );
     const controller = new AbortController();
     const request = post(source === 'request' ? controller.signal : undefined);
     const waiting = source === 'control' ? thread.runStreamed(request, { context }) : undefined;
-    const second = waiting?.result ?? thread.run(request, { context, signal: source === 'options' ? controller.signal : undefined });
+    const second =
+      waiting?.result ?? thread.run(request, { context, signal: source === 'options' ? controller.signal : undefined });
     await new Promise(resolve => setImmediate(resolve));
     if (waiting) waiting.cancel();
     else controller.abort();
@@ -128,7 +157,9 @@ test('an error after progress produces a single sanitized terminal event', async
   const agent = inventoryAgent(localProvider, {
     conversations: {
       async load() {},
-      async save() { throw Error('private-storage-error'); },
+      async save() {
+        throw Error('private-storage-error');
+      },
     },
   });
   const run = agent.runStreamed(post(), { scope: ['venue'], context: options(() => 12).context });
@@ -169,7 +200,8 @@ test('opening SSE keeps the thread locked until storage commits', async () => {
 test('budget refusal before progress retains its HTTP status', async () => {
   const agent = inventoryAgent(localProvider);
   const run = agent.runStreamed(post(), {
-    ...options(() => assert.fail('over budget')), budget: { limitTokens: 1, usedTokens: 1 },
+    ...options(() => assert.fail('over budget')),
+    budget: { limitTokens: 1, usedTokens: 1 },
   });
   const response = await run.toResponse();
   assert.equal(response.status, 429);
@@ -180,10 +212,16 @@ for (const mode of ['valid', 'invalid', 'cancelled']) {
   test('a slow ' + mode + ' POST keeps its place before the next text turn', async () => {
     const reads = [];
     const thread = inventoryAgent(localProvider).startThread();
-    const { context } = options(sku => { reads.push(sku); return 12; });
+    const { context } = options(sku => {
+      reads.push(sku);
+      return 12;
+    });
     const body = new TransformStream();
     const request = new Request(endpoint, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, duplex: 'half', body: body.readable,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      duplex: 'half',
+      body: body.readable,
     });
     const first = thread.runStreamed(request, { context });
     const second = thread.run('blue', { context });
@@ -196,7 +234,10 @@ for (const mode of ['valid', 'invalid', 'cancelled']) {
       await writer.write(new TextEncoder().encode(mode === 'valid' ? '{"message":"red"}' : '{'));
       await writer.close();
     }
-    assert.equal((await first.result).finishReason, mode === 'valid' ? 'completed' : mode === 'invalid' ? 'error' : 'cancelled');
+    assert.equal(
+      (await first.result).finishReason,
+      mode === 'valid' ? 'completed' : mode === 'invalid' ? 'error' : 'cancelled',
+    );
     assert.equal((await second).finishReason, 'completed');
     assert.deepEqual(reads, mode === 'valid' ? ['red', 'blue'] : ['blue']);
   });

@@ -30,7 +30,7 @@ export function optionalPrice<T>(
   signal?: AbortSignal,
 ): Promise<T | undefined> {
   if (timeoutMs <= 0 || signal?.aborted) return Promise.resolve(undefined);
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     function finish(value?: T) {
       clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
@@ -45,7 +45,12 @@ export function optionalPrice<T>(
 
 // The settlement ledger keeps a lower bound. Only complete totals may leave the turn.
 // An exception can leave just the meter records, without a returned call list.
-export function usageSummary<T extends number | null>({ totalTokens: knownTokens, calls, entries, cost }: {
+export function usageSummary<T extends number | null>({
+  totalTokens: knownTokens,
+  calls,
+  entries,
+  cost,
+}: {
   totalTokens: T;
   calls?: readonly { usageStatus?: string }[];
   entries?: readonly { unit: string; status: string }[];
@@ -65,14 +70,16 @@ export function settledUSD(usage: TurnUsage) {
   const details = usage.entries?.filter(entry => entry.unit === 'token');
   if (details && details.length !== calls.length) throw new RangeError('Inconsistent cost records');
   if (!calls.length) return amount([[usage.cost ?? 0, 1]]);
-  const total = amount(calls.map((call, i) => {
-    const cost = call.cost;
-    const exact = details?.[i]?.cost;
-    if (cost !== undefined && (!Number.isFinite(cost) || cost < 0)) throw new RangeError('Invalid cost');
-    if (exact && (exact.currency !== 'USD' || Number(exact.amount) !== cost))
-      throw new RangeError('Inconsistent cost record');
-    return [exact?.amount ?? cost ?? 0, 1];
-  }));
+  const total = amount(
+    calls.map((call, i) => {
+      const cost = call.cost;
+      const exact = details?.[i]?.cost;
+      if (cost !== undefined && (!Number.isFinite(cost) || cost < 0)) throw new RangeError('Invalid cost');
+      if (exact && (exact.currency !== 'USD' || Number(exact.amount) !== cost))
+        throw new RangeError('Inconsistent cost record');
+      return [exact?.amount ?? cost ?? 0, 1];
+    }),
+  );
   if (usage.cost !== null && Number(total) !== usage.cost) throw new RangeError('Inconsistent usage total');
   return total;
 }
