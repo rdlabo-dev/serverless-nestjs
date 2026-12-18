@@ -101,17 +101,11 @@ function managedAssistant(
   checkNoRequest(options);
   const { catalog, hosted, names } = registerTools(options.tools);
   const limits = inputLimits(options.modelInputBytes);
-  async function run(
-    question: string,
-    state?: Conversation,
-    signal?: AbortSignal,
-    thread?: ThreadExecution,
-  ): Promise<ConversationResult> {
-    signal?.throwIfAborted();
-
-    const allowance = thread?.allowance;
-    const invocation = thread?.limits;
-    const allowed = thread?.activeNames;
+  async function run(question: string, thread: ThreadExecution, state?: Conversation): Promise<ConversationResult> {
+    const { signal, observation, allowance } = thread;
+    signal.throwIfAborted();
+    const invocation = thread.limits;
+    const allowed = thread.activeNames;
     const active = allowed ? catalog.filter(t => allowed.includes(t.name)) : catalog;
     const activeHosted = allowed
       ? Object.fromEntries(Object.entries(hosted).filter(([name]) => allowed.includes(name)))
@@ -119,7 +113,7 @@ function managedAssistant(
     const hasHosted = Object.keys(activeHosted).length > 0;
     const reads = active.filter(isRead);
     const readQuestion = lookupQuestion(reads, !hasHosted && reads.length === active.length);
-    const guidance = [languageInstructions, (active.length || hasHosted) && evidenceInstructions, thread?.instructions]
+    const guidance = [languageInstructions, (active.length || hasHosted) && evidenceInstructions, thread.instructions]
       .filter(Boolean)
       .join(' ');
     const maxSteps = stepLimit(invocation?.maxSteps);
@@ -136,14 +130,14 @@ function managedAssistant(
       question,
       {
         jev: options.jev.bind(options),
-        hasAttachments: !!thread?.media,
-        mediaReview: decide && thread?.media ? { decide, parts: thread.media.parts } : undefined,
+        hasAttachments: !!thread.media,
+        mediaReview: decide && thread.media ? { decide, parts: thread.media.parts } : undefined,
         rates,
         maxTurnTokens,
       },
-      thread?.observation,
+      observation,
       signal,
-      thread?.output,
+      thread.output,
     );
     if (!maxSteps)
       return {
@@ -152,7 +146,7 @@ function managedAssistant(
         maxStepsReached: true,
         state: state ?? snapshot({ messages: [] }),
         usage: ledger.total(),
-        trace: ledger.trace(),
+        trace: observation.trace(),
       };
     const { restored, memory, projectHistory, live, dialogueStart } = prepareConversation(state);
     const admission =
@@ -177,20 +171,20 @@ function managedAssistant(
       ledger,
       admission ? usage => admission.settle(usage) : undefined,
       async () => {
-        signal?.throwIfAborted();
+        signal.throwIfAborted();
         if (admission) applyGrant(ledger, admission, allowance);
         if (prices && rates && maxTurnTokens !== 0) {
           // Catalog outages must not prevent a turn. Fall back to configured tiers.
           const catalog = (await optionalPrice(prices, 1000, signal)) ?? {};
           for (const [id, price] of Object.entries(catalog)) rates[id] = { ...rates[id], ...price };
-          signal?.throwIfAborted();
+          signal.throwIfAborted();
         }
         let checkpoint = memory.checkpoint;
         const selection = managedTools(
           active,
           progress,
           review,
-          ledger.observation.requireApproval,
+          observation.requireApproval,
           invocation?.maxParallelReads,
         );
         const decide = createJevClassifier(classify, {
@@ -219,7 +213,7 @@ function managedAssistant(
           limits,
         });
         const inference = sdkInference({
-          hasAttachments: !!thread?.media,
+          hasAttachments: !!thread.media,
           generation,
           ledger,
           live,
@@ -229,31 +223,29 @@ function managedAssistant(
           signal,
         });
 
-        const system = [guidance, ledger.observation.approvalEvidence, thread?.output?.instructions]
-          .filter(Boolean)
-          .join('\n');
+        const system = [guidance, observation.approvalEvidence, thread.output?.instructions].filter(Boolean).join('\n');
         checkpoint = await advance(memory, signal, inference.summarize);
         const { reply, history } = await runModelTurn(question, restored, {
           progress,
-          observation: ledger.observation,
+          observation,
           signal,
-          media: thread?.media,
+          media: thread.media,
           start: dialogueStart(checkpoint),
           project: (first, bytes) => projectHistory(first, bytes, checkpoint),
           tools: active,
           hosted: activeHosted,
-          context: thread?.context,
+          context: thread.context,
           maxToolOutputBytes: invocation?.maxToolOutputBytes,
           routing: {
             models,
-            eligible: thread?.media?.tiers,
+            eligible: thread.media?.tiers,
             rates,
             onRoute: ledger.route,
 
             async classify(question, prior) {
               const result = await decide(question, prior);
-              const { control, journal } = ledger.observation;
-              if (!thread?.media && !journal?.restored.length && !control?.instructions.length)
+              const { control, journal } = observation;
+              if (!thread.media && !journal?.restored.length && !control?.instructions.length)
                 progress.selectRead(result?.metadata.read);
               return result;
             },
@@ -265,7 +257,7 @@ function managedAssistant(
           exhausted: () => failure('exhausted'),
           unavailable: () => failure('unavailable'),
           async infer(model, messages, tools) {
-            if (signal?.aborted) return { status: 'unavailable' as const, tokens: 0 };
+            if (signal.aborted) return { status: 'unavailable' as const, tokens: 0 };
             const correction = progress.repair?.reason;
             const offered = selection.offer(tools);
             if (!progress.canGenerate(generation.remaining, offered.hasTool, 'text'))
@@ -278,13 +270,13 @@ function managedAssistant(
         });
         const usage = ledger.total();
         if (usage.budgetStopped) errorCode = 'budget_exceeded';
-        if (signal?.aborted) errorCode = 'cancelled';
+        if (signal.aborted) errorCode = 'cancelled';
         const next = errorCode ? (state ?? snapshot({ messages: [] })) : snapshot(history, checkpoint);
         return {
           reply,
           state: next,
           usage,
-          trace: ledger.trace(),
+          trace: observation.trace(),
           ...(errorCode === 'exhausted' && generation.remaining === 0 && { maxStepsReached: true }),
           ...(errorCode && { errorCode }),
         };
@@ -294,7 +286,7 @@ function managedAssistant(
         errorCode: 'unavailable',
         state: state ?? snapshot({ messages: [] }),
         usage: ledger.total(),
-        trace: ledger.trace(),
+        trace: observation.trace(),
       }),
       options.modelHistory,
     );

@@ -1,3 +1,4 @@
+import { Observation } from '../dist/conversation/observation.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
@@ -122,14 +123,18 @@ test('reviews reads, answers and writes', async () => {
 for (const choice of ['accept', 'retry']) {
   test('history compaction requires an accepted summary: ' + choice, async () => {
     let reviews = 0;
-    const driver = decisions('next', {
-      async jev({ state, questions }) {
-        assert.ok(questions.review);
-        assert.equal(state.summary, 'Stock was 12 bottles.');
-        reviews++;
-        return { tokens: 1, answers: { review: { type: 'choice', choice, confidence: 1 } } };
+    const driver = decisions(
+      'next',
+      {
+        async jev({ state, questions }) {
+          assert.ok(questions.review);
+          assert.equal(state.summary, 'Stock was 12 bottles.');
+          reviews++;
+          return { tokens: 1, answers: { review: { type: 'choice', choice, confidence: 1 } } };
+        },
       },
-    });
+      new Observation(),
+    );
     const previous = { through: 't0', summary: 'Stock pending.' };
     const memory = {
       checkpoint: previous,

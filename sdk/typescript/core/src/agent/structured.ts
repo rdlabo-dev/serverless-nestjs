@@ -2,8 +2,8 @@ import { automaticClassification } from '../routing/model-decisions.js';
 import { reviewHistory } from '../conversation/control.js';
 import { stepLimit } from '../usage/invocation.js';
 import type { InvocationLimits } from '../usage/invocation.js';
-import type { OutputContract } from './output.js';
-import { Observation } from '../conversation/observation.js';
+import type { OutputContract } from '../loop/output.js';
+import type { Observation } from '../conversation/observation.js';
 import { applyGrant, withSettlement } from '../usage/settlement.js';
 import { liveHistory, inputLimits, type ModelInputBytes } from '../context/live-history.js';
 import { checkBudget, turnTokenLimit } from '../usage/limits.js';
@@ -87,7 +87,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
   const maxSteps = stepLimit(invocation?.maxSteps);
   const outputBytes = outputLimit(invocation?.maxToolOutputBytes);
   return {
-    async ask(question: string, signal?: AbortSignal, observation = new Observation()) {
+    async ask(question: string, observation: Observation, signal?: AbortSignal) {
       const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, config.budget?.maxTurnTokens);
       const {
         ledger,
@@ -110,7 +110,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
             reply: admission.reply,
             checkpoint: config.memory?.checkpoint,
             usage: ledger.total(),
-            trace: ledger.trace(),
+            trace: observation.trace(),
           };
         grant = admission;
       }
@@ -124,29 +124,19 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
         invocation?.maxOutputTokens,
         observation.maxParallelReads,
       );
-      function unavailable() {
-        observation.failure = 'unavailable';
-        return config.unavailable();
-      }
+      let maxStepsReached = false;
       async function run() {
         function exhausted() {
-          if (signal?.aborted) observation.failure = 'cancelled';
-          else if (ledger.total().budgetStopped) observation.failure = 'budget_exceeded';
-          else if (progress.stopped === 'unavailable') return unavailable();
-          else {
-            observation.failure = 'exhausted';
-            observation.maxStepsReached = progress.core.remaining() === 0;
-          }
-          return config.exhausted(ledger.total().budgetStopped ? 'budget' : undefined);
+          if (ledger.total().budgetStopped) return config.exhausted('budget');
+          if (signal?.aborted) return config.exhausted();
+          if (progress.stopped === 'unavailable') return config.unavailable();
+          maxStepsReached = progress.core.remaining() === 0;
+          return config.exhausted();
         }
-        function aborted() {
-          observation.failure = 'cancelled';
-          return config.aborted();
-        }
-        if (signal?.aborted) return aborted();
+        if (signal?.aborted) return config.aborted();
         if (!maxSteps || !ledger.canStart()) return exhausted();
         checkpoint = await advance(config.memory, signal, inference.summarize);
-        if (signal?.aborted) return aborted();
+        if (signal?.aborted) return config.aborted();
         if (!ledger.canStart()) return exhausted();
         // Skip only a built-in difficulty prediction with no observable routing choice.
         const singleModel = new Set(Object.values(models)).size === 1;
@@ -211,7 +201,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           maxSteps,
           signal,
           control: observation.control,
-          onRejected: observation?.rejected,
+          onRejected: observation.rejected,
           calendar: observation.calendar,
           maxParallelReads: observation.maxParallelReads,
           query(step) {
@@ -230,9 +220,9 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           context() {
             return { ...config.context, abortSignal: signal } as Context & StructuredStep;
           },
-          unavailable: () => (progress.stopped || ledger.total().budgetStopped ? exhausted() : unavailable()),
+          unavailable: () => (progress.stopped || ledger.total().budgetStopped ? exhausted() : config.unavailable()),
           exhausted,
-          aborted,
+          aborted: () => config.aborted(),
           answer: exhausted,
         });
       }
@@ -243,15 +233,15 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           if (grant) applyGrant(ledger, grant, config.budget);
           return run();
         },
-        unavailable,
+        () => config.unavailable(),
         config.modelHistory,
       );
       return {
         reply,
         checkpoint,
         usage: ledger.total(),
-        trace: ledger.trace(),
-        ...(observation.maxStepsReached ? { maxStepsReached: true } : {}),
+        trace: observation.trace(),
+        ...(maxStepsReached ? { maxStepsReached: true } : {}),
         ...(budget && { budget }),
       };
     },

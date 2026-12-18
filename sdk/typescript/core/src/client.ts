@@ -1,5 +1,5 @@
 import { withSignal } from './transport/abort.js';
-import { start } from './agent/input.js';
+import { start } from './utils/input.js';
 import type { AgentInput } from './types/input.js';
 import { requestBody } from './transport/input.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';

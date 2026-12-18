@@ -1,3 +1,4 @@
+import { Observation } from '../conversation/observation.js';
 import { expect, it, vi } from 'vitest';
 import { createAgent, tool, ToolKind } from '../index.js';
 import prompts from '../loop/prompts.js';
@@ -66,7 +67,7 @@ it('uses the default tools for an unknown classification and adds retry instruct
       models,
       provider: { transport, jev: async () => ({ tokens: 1, answers: { review: choice('accept') } }) },
     }),
-  }).ask('stock?');
+  }).ask('stock?', new Observation());
   expect(result.reply).toBe('clarify');
   expect(transport.mock.calls[1][0]).toMatchObject({
     model: 'large',
@@ -81,7 +82,7 @@ it('declines before classification or inference', async () => {
     ...common,
     connection: prepareStructured({ models, provider: { jev: decision, transport } }),
     budget: { maxOutputTokens: 20, reserve: async () => ({ reply: 'denied' }) },
-  }).ask('stock?');
+  }).ask('stock?', new Observation());
   expect(result).toMatchObject({ reply: 'denied', usage: { totalTokens: 0 } });
   for (const fn of [decision, transport]) expect(fn).not.toHaveBeenCalled();
 });
@@ -103,7 +104,7 @@ it.each(['abort', 'throw'])('settles one hold on %s', async mode => {
       },
     }),
   });
-  const reply = assistant.ask('stock?', controller.signal);
+  const reply = assistant.ask('stock?', new Observation(), controller.signal);
   if (mode === 'throw') await expect(reply).rejects.toMatchObject({ cause: new Error('offline') });
   else expect((await reply).reply).toBe('stopped');
   expect(settle).toHaveBeenCalledOnce();
@@ -136,7 +137,7 @@ it('classifies with the six preceding projected messages and the current questio
     dialogue,
     connection: prepareStructured({ models, provider: { jev: decide, transport: async () => call('clarify') } }),
   });
-  await assistant.ask('8');
+  await assistant.ask('8', new Observation());
   expect(decide.mock.calls[0]?.[0].state).toEqual({
     question: '8',
     hasPriorContext: true,
@@ -166,7 +167,7 @@ it('derives read choices and replans a rejected lookup on a stronger model witho
     directReads: { tools: reads },
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
-  const result = await assistant.ask('sales?');
+  const result = await assistant.ask('sales?', new Observation());
   expect(result.reply).toBe('right');
   expect(result.usage.totalTokens).toBe(7);
   expect(decide.mock.calls[0]?.[0].questions.read?.criteria).toEqual({
@@ -203,14 +204,14 @@ it('keeps the default plan on an uncertain direct read and rejects reserved name
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
     directReads: { tools: [lookup] },
   });
-  expect((await assistant.ask('stock?')).reply).toBe('clarify');
+  expect((await assistant.ask('stock?', new Observation())).reply).toBe('clarify');
   expect(transport.mock.calls[0]?.[0].tools.map(t => t.name)).toEqual(['clarify']);
   await expect(
     structuredRuntime<string>({
       ...common,
       connection: prepareStructured({ models, provider: { jev, transport } }),
       directReads: { tools: [lookup, lookup] },
-    }).ask('stock?'),
+    }).ask('stock?', new Observation()),
   ).rejects.toThrow('unique');
 });
 
@@ -234,7 +235,7 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
     directReads: { tools: [stock] },
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
-  expect((await assistant.ask('stock?')).reply).toBe('exhausted');
+  expect((await assistant.ask('stock?', new Observation())).reply).toBe('exhausted');
   expect(read).not.toHaveBeenCalled();
   expect(transport.mock.calls.map(([q]) => q.tools.map(t => t.name))).toEqual([['stock'], ['ask_user']]);
   expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('arguments');
@@ -261,7 +262,7 @@ it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', asyn
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
     directReads: { tools: [read] },
   });
-  expect((await agent.ask('Stock on day 2?')).reply).toBe('offline');
+  expect((await agent.ask('Stock on day 2?', new Observation())).reply).toBe('offline');
   expect(transport).toHaveBeenCalledTimes(2);
   expect(execute).not.toHaveBeenCalled();
 });
@@ -282,7 +283,7 @@ it('never executes rejected parameters repeated with reordered keys', async () =
     tools: [stock],
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
-  expect((await assistant.ask('stock on day 2?')).reply).toBe('exhausted');
+  expect((await assistant.ask('stock on day 2?', new Observation())).reply).toBe('exhausted');
   expect(read).not.toHaveBeenCalled();
   expect(decide).toHaveBeenCalledTimes(2);
   expect(transport.mock.calls[1]![0].input.at(-1)).toEqual({
@@ -311,7 +312,7 @@ it.each(['clarify', 'blocked'] as const)('narrows a %s repair to a trusted reply
     directReads: { tools: [stock] },
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
-  expect((await assistant.ask('stock?')).reply).toMatchObject({ message: 'Check the date' });
+  expect((await assistant.ask('stock?', new Observation())).reply).toMatchObject({ message: 'Check the date' });
   expect(read).not.toHaveBeenCalled();
   expect(transport.mock.calls[1]![0]).toMatchObject({
     model: 'small',
@@ -334,7 +335,7 @@ it('does not authorize a custom operation named ask_user during a restricted loo
     tools: [custom],
     directReads: { tools: [stock] },
     connection: prepareStructured({ models, provider: { jev: decide, transport } }),
-  }).ask('stock?');
+  }).ask('stock?', new Observation());
   expect(result.reply).toBe('exhausted');
   expect(transport).toHaveBeenCalledOnce();
   expect(execute).not.toHaveBeenCalled();
@@ -358,7 +359,7 @@ it('restricts a lookup repair to reads in the current selection', async () => {
     tools: [stock, action],
     directReads: { tools: [stock, hidden] },
     connection: prepareStructured({ models, provider: { jev: decide, transport } }),
-  }).ask('stock?');
+  }).ask('stock?', new Observation());
   expect(result.reply).toBe('verified');
   expect(transport.mock.calls[1]![0]).toMatchObject({ model: 'small', tools: [{ name: 'stock' }] });
 });
@@ -384,7 +385,7 @@ it('keeps a revision of a clarification inside the reply path', async () => {
     directReads: { tools: [stock] },
     invocationLimits: { maxSteps: 3 },
     connection: prepareStructured({ models, provider: { jev: decide, transport } }),
-  }).ask('stock?');
+  }).ask('stock?', new Observation());
   expect(result.reply).toMatchObject({ message: 'Which day?' });
   expect(transport.mock.calls.map(([q]) => q.required)).toEqual(['stock', 'ask_user', 'ask_user']);
   expect(read).not.toHaveBeenCalled();
@@ -411,7 +412,7 @@ it('keeps clarification available after a rejected direct read is replanned', as
     directReads: { tools: reads },
     invocationLimits: { maxSteps: 4 },
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
-  }).ask('sales?');
+  }).ask('sales?', new Observation());
   expect(result.reply).toMatchObject({ message: 'Which day?' });
   expect(transport.mock.calls[2]![0].tools.map(t => t.name)).toEqual(['ask_user']);
   expect(execute).not.toHaveBeenCalled();
@@ -427,7 +428,7 @@ it.each(['answer', 'ask', 'blocker'] as const)('returns an approved %s at the ex
       models,
       provider: { jev, transport: async () => call(tool.name, { message: 'approved' }) },
     }),
-  }).ask('stock?');
+  }).ask('stock?', new Observation());
   expect(result.reply).toMatchObject({ message: 'approved' });
   expect(result.usage.totalTokens).toBe(4);
   expect(result.usage.budgetStopped).toBeUndefined();
@@ -441,7 +442,7 @@ it('never treats an operation with a reply name as budget-free', async () => {
     tools: [tool],
     invocationLimits: { maxTokens: 4 },
     connection: prepareStructured({ models, provider: { jev, transport: async () => call(tool.name) } }),
-  }).ask('stock?');
+  }).ask('stock?', new Observation());
   expect(result.usage.budgetStopped).toBe(true);
   expect(execute).not.toHaveBeenCalled();
 });
@@ -462,7 +463,7 @@ it.each([
     ...common,
     tools: [stock, collision],
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
-  }).ask('stock?');
+  }).ask('stock?', new Observation());
   expect(result.reply).toBe('exhausted');
   expect(transport).toHaveBeenCalledOnce();
   expect(execute).not.toHaveBeenCalled();
@@ -489,7 +490,7 @@ it('compares rejected calls after trimming, defaults and stripping unknown field
     invocationLimits: { maxSteps: 2 },
     tools: [stock],
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
-  }).ask('red stock?');
+  }).ask('red stock?', new Observation());
   expect(result.reply).toBe('exhausted');
   expect(decide.mock.calls[1]![0].state.proposal).toEqual({
     calls: [{ name: 'stock', args: { sku: 'white', day: 1 } }],
@@ -512,7 +513,7 @@ it('rebuilds only pending context after overflow and reviews the exact retry inp
     ...common,
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
     memory,
-  }).ask('current');
+  }).ask('current', new Observation());
   expect(result.reply).toBe('clarify');
   expect(prompts[0]).toContain(older);
   expect(prompts[1]).not.toContain(older);
@@ -538,7 +539,7 @@ it('settles a charged transient failure without retrying beyond the grant', asyn
     ...common,
     connection: prepareStructured({ models, provider: { jev, transport } }),
     budget: { maxOutputTokens: 10, reserve: async () => ({ grantedTokens: 4, settle }) },
-  }).ask('current');
+  }).ask('current', new Observation());
   expect(result.usage).toMatchObject({ budgetStopped: true, totalTokens: 4 });
   expect(transport).toHaveBeenCalledOnce();
   expect(settle).toHaveBeenCalledOnce();
@@ -560,7 +561,7 @@ it('refits pending turns when a repair selects a smaller model window', async ()
       provider: { jev, transport },
     }),
     memory,
-  }).ask('current');
+  }).ask('current', new Observation());
   expect(result.reply).toBe('clarify');
   expect(requests.map(x => x.model)).toEqual(['small', 'medium']);
   expect(JSON.stringify(requests[0])).toContain('old'.repeat(3000));
@@ -574,7 +575,7 @@ it('never removes mandatory input to force a fit', async () => {
   const result = await structuredRuntime({
     ...common,
     connection: prepareStructured({ models, modelInputBytes: { small: 128 }, provider: { jev, transport } }),
-  }).ask('€'.repeat(90));
+  }).ask('€'.repeat(90), new Observation());
   expect(transport).not.toHaveBeenCalled();
   expect(result.reply).toBe('offline');
 });
@@ -600,7 +601,7 @@ it.each([undefined, 2])(
       directReads: { tools: [read] },
       invocationLimits: { maxSteps },
       connection: prepareStructured({ models, provider: { transport, jev: decide } }),
-    }).ask('stock?');
+    }).ask('stock?', new Observation());
     expect(execute).not.toHaveBeenCalled();
     expect(transport).toHaveBeenCalledTimes(maxSteps ?? 3);
     if (maxSteps) expect(result.reply).toBe('exhausted');

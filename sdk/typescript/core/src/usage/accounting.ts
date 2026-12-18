@@ -1,7 +1,6 @@
 import { policy } from '../wasm.js';
 import { amount, price } from './decimal.js';
-import { Observation } from '../conversation/observation.js';
-import type { TraceEntry } from '../types/events.js';
+import type { Observation } from '../conversation/observation.js';
 import { usageSummary, reportedCost, tokenCount } from './cost.js';
 import type { Tier } from '../types/provider.js';
 import type { Sample, Rates, TurnUsage } from '../types/usage.js';
@@ -24,7 +23,7 @@ export class InvalidUsage extends RangeError {}
 
 // Rates are per million tokens. Provider-reported cost takes precedence.
 // Unknown costs must not turn into a misleading zero or partial total.
-export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation = new Observation()) {
+export function usageLedger(observation: Observation, rates?: Rates, maxTurnTokens?: number) {
   if (maxTurnTokens !== undefined && (!Number.isSafeInteger(maxTurnTokens) || maxTurnTokens < 0))
     throw new RangeError('maxTurnTokens must be a nonnegative integer');
   let tokens = 0;
@@ -104,13 +103,9 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     },
     total,
     canStart,
-    trace: (): TraceEntry[] => observation.trace(),
     route(tier: Tier, selected: Tier = tier, confidence?: number) {
       observation.route(tier, selected, confidence);
       difficulty = tier;
-    },
-    reviewed(verdict?: Sample['verdict']) {
-      observation.reviewed(verdict);
     },
   };
 }

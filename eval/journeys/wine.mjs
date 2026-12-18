@@ -1,6 +1,7 @@
 import { createAgent, tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay } from '../replay.mjs';
+import { Observation } from '../../sdk/typescript/core/dist/conversation/observation.js';
 import { responseRunner, textPlan } from '../../sdk/typescript/core/dist/agent/response.js';
 import { toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { observe } from './observe.mjs';
@@ -74,7 +75,10 @@ function start(model, tools, variant) {
   let state;
   return {
     async run(question) {
-      const { result, next } = await runWithState(question, state);
+      const { result, next } = await runWithState(question, state, {
+        observation: new Observation(),
+        signal: new AbortController().signal,
+      });
       state = next ?? state;
       if (result.reply instanceof Response) throw Error('Control failed: ' + result.reply.status);
       return { text: result.reply.message, usage: result.usage };

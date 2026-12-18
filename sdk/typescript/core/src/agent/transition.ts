@@ -17,7 +17,7 @@ import { finishTurn } from './turn.js';
 import type { RunResult } from '../types/result.js';
 
 export type RunCommand =
-  | ReturnType<typeof import('./input.js').start>
+  | ReturnType<typeof import('../utils/input.js').start>
   | { kind: 'resume'; decision: InterruptDecision }
   | { kind: 'recover'; runId: string };
 interface ReadyTurn {

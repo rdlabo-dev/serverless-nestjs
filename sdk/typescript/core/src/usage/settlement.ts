@@ -45,13 +45,13 @@ export async function withSettlement<T>(
   try {
     budget = await settle?.(usage);
   } catch (cause) {
-    throw new TurnError(cause, usage, ledger.trace());
+    throw new TurnError(cause, usage, ledger.observation.trace());
   }
   // An approval pause also settles the work completed before it.
   if (history) await recordModelUsage(history, ledger.total());
   if ('cause' in outcome) {
     if (!(outcome.cause instanceof InvalidUsage))
-      throw new TurnError(outcome.cause, usage, ledger.trace(), budget || undefined);
+      throw new TurnError(outcome.cause, usage, ledger.observation.trace(), budget || undefined);
     return { value: unavailable(), budget };
   }
   return { value: outcome.value, budget };

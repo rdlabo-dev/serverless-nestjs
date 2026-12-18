@@ -9,10 +9,9 @@ import { checkLimitPlacement } from '../usage/invocation.js';
 import { Pause } from '../tools/confirmation.js';
 import type { InterruptDecision } from '../types/approval.js';
 import { decision, type ExecutionServices } from './interrupt.js';
-import { observeRun } from '../conversation/run.js';
-import { RunContext } from './run-context.js';
+import { observeRun, RunContext } from './run-context.js';
 import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from './transition.js';
-import { start } from './input.js';
+import { start } from '../utils/input.js';
 import type { AgentInput } from '../types/input.js';
 
 import { AccessRevoked, loadAuthorized } from './authorization.js';
@@ -206,13 +205,17 @@ export function bindAgent(
           if (row.expiresAt <= Date.now()) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         }
         try {
-          result = await runtime.run(message, structuredClone(state), signal, {
-            ...request,
-            media,
-            context,
-            observation,
-            activeNames,
-          });
+          result = await runtime.run(
+            message,
+            {
+              ...request,
+              media,
+              context,
+              observation,
+              activeNames,
+            },
+            structuredClone(state),
+          );
         } catch (error) {
           if (error instanceof TurnError && error.cause instanceof AccessRevoked)
             return finishTurn(id, error, { errorCode: 'forbidden' });

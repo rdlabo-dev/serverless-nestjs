@@ -11,16 +11,16 @@ Start at [createAgent](agent/create.ts). The [conversation interface](agent/conv
 
 1. [Routing](routing/) asks [Jev](routing/jev.ts) about difficulty and [selects a model](routing/route-model.ts).
 2. [Context](context/) restores [older summaries](context/compaction.ts) separately from [recent turns](context/history.ts) and [fits each request](context/live-history.ts).
-3. [The host](loop/turn.ts) executes commands from the Rust turn driver. [Generation](loop/generation.ts) and [review](loop/decisions.ts) share one [Wasm instance](wasm.ts) per turn.
+3. [The host](loop/turn.ts) executes commands from the Rust turn driver. [Generation](loop/generation.ts) and [review](loop/decisions.ts) share one [Wasm instance](wasm.ts) per turn. The [output contract](loop/output.ts) validates structured replies.
 4. [Usage](usage/) records [observed work](usage/accounting.ts) and [settles reservations](usage/budget.ts). [Conversation storage](conversation/) keeps state across turns. [Transport](transport/) handles HTTP and public errors.
 
 ## Shared contracts and helpers
 
 - [Agent runtime](types/runtime.ts) connects a thread to its execution backend. [Turn contracts](types/turn.ts) describe each step and its trajectory. [AI SDK session tools](types/ai-sdk.ts) describe the operations shared by the catalog, registry and model session.
 - [Approval contracts](types/approval.ts) describe configuration, pending requests and user decisions. [Confirmation](tools/confirmation.ts) tracks live handlers and pauses execution.
-- [Run results](types/result.ts) own the shared turn accounting and public results. [Conversation events](types/events.ts) define finish reasons and trace entries. [Turn completion](agent/turn.ts) constructs the result and projects the public response.
+- [Run results](types/result.ts) own the shared turn accounting and public results. [Conversation events](types/events.ts) define finish reasons and trace entries. [Turn completion](agent/turn.ts) constructs the result. The [run context](agent/run-context.ts) reports that same result after persistence and lock release.
 - [Tool declarations](types/tool.ts) define the handler signatures and invocation context. [Provider contracts](types/provider.ts) define model requests and responses. [Inference helpers](providers/inference.ts) extract usage and retain rejected calls.
-- [JSON helpers](utils/json.ts), [observers](utils/observe.ts) and [schema validation](utils/validate.ts) have no dependency on the agent. Keep the browser history entry self-contained, including its [byte accounting](context/outputs.ts).
+- [Input snapshots](utils/input.ts), [JSON helpers](utils/json.ts), [observers](utils/observe.ts) and [schema validation](utils/validate.ts) have no dependency on the agent. Keep the browser history entry self-contained, including its [byte accounting](context/outputs.ts).
 
 ## Where to make a change
 

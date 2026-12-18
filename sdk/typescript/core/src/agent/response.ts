@@ -83,11 +83,10 @@ export function responseRunner(plan: BoundPlan) {
   async function runWithState(
     question: string,
     state: Conversation | undefined,
-    signal?: AbortSignal,
-    request: ThreadExecution = {},
+    request: ThreadExecution,
     tools = plan.tools,
   ): Promise<{ result: Outcome; next?: Conversation }> {
-    const { observation, context, allowance } = request;
+    const { signal, observation, context, allowance } = request;
     const base = allowance ? { ...plan, budget: allowance } : plan;
     const allowed = request.activeNames;
     const directReads =
@@ -106,7 +105,7 @@ export function responseRunner(plan: BoundPlan) {
           .join('\n') || undefined,
     };
     const { next, ...history } = prepareDialogue(state, question);
-    const facts: Fact[] = [...(observation?.journal?.restored ?? [])];
+    const facts: Fact[] = [...(observation.journal?.restored ?? [])];
     const result = await structuredRuntime<TextReply | Response, Context>({
       ...active,
       ...history,
@@ -114,9 +113,9 @@ export function responseRunner(plan: BoundPlan) {
       aborted: () => agentError('cancelled'),
       exhausted: reason => (reason === 'budget' ? budgetExceeded() : agentError('exhausted')),
       unavailable: () => agentError('unavailable'),
-    }).ask(question, signal, observation);
+    }).ask(question, observation, signal);
     const { reply, usage, checkpoint } = result;
-    if (!(reply instanceof Response) && !signal?.aborted && usage.calls.length > 0 && !usage.budgetStopped) {
+    if (!(reply instanceof Response) && !signal.aborted && usage.calls.length > 0 && !usage.budgetStopped) {
       return { result, next: next(reply.message, checkpoint, facts) };
     }
     return { result };

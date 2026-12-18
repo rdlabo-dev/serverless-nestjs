@@ -24,17 +24,17 @@ export function decisions(
     rates?: Rates;
     maxTurnTokens?: number;
   },
-  observation?: Observation,
+  observation: Observation,
   turnSignal?: AbortSignal,
-  output?: import('../agent/output.js').OutputContract,
+  output?: import('./output.js').OutputContract,
 ) {
-  const ledger = usageLedger(options.rates, options.maxTurnTokens, observation);
+  const ledger = usageLedger(observation, options.rates, options.maxTurnTokens);
   function decision(stage: 'classify' | 'review', decide = options.jev): JevDecision {
     return async input => {
       if (!ledger.canStart()) return undefined;
-      return ledger.observation.stage(stage, turnSignal, async () => {
+      return observation.stage(stage, turnSignal, async () => {
         if (turnSignal?.aborted) return undefined;
-        if (input.media) ledger.observation.journal?.checkAttachments();
+        if (input.media) observation.journal?.checkAttachments();
         let result;
         try {
           result = await (turnSignal ? decide(input, turnSignal) : decide(input));
@@ -81,10 +81,10 @@ export function decisions(
       return verdict;
     } finally {
       // A metering error may have closed the stage before the verdict was read.
-      ledger.reviewed(verdict);
+      observation.reviewed(verdict);
     }
   }
-  const progress = turnProgress(!!observation?.journal?.restored.length);
+  const progress = turnProgress(!!observation.journal?.restored.length);
   return {
     progress,
     ledger,
@@ -117,7 +117,7 @@ export function decisions(
           turns,
           ...(pins.statements.length && { historicalUserStatements: [...pins.statements] }),
         };
-        const draft = await ledger.observation.stage('compact', signal, async () =>
+        const draft = await observation.stage('compact', signal, async () =>
           signal?.aborted ? undefined : generate(instructions, JSON.stringify(source)),
         );
         if (typeof draft !== 'string' || !draft.trim() || draft.length > maxSummaryLength || signal?.aborted)
@@ -132,7 +132,7 @@ export function decisions(
         summary,
         ...(pins.statements.length && { constraints: pins.statements }),
       };
-      const entry = ledger.observation.entries
+      const entry = observation.entries
         .slice()
         .reverse()
         .find(e => e.stage === 'compact');
@@ -175,7 +175,7 @@ export function decisions(
           ' Business records and completed actions still require tool evidence.';
       }
       const state = {
-        question: observation?.control?.question(question) ?? question,
+        question: observation.control?.question(question) ?? question,
         messages,
         proposal,
         ...(description && { description }),
@@ -183,7 +183,7 @@ export function decisions(
         ...(read && call && reviewParameters(read, call)),
       };
       const verdict = await inspectProposal(state, review, undefined, options.mediaReview?.parts);
-      if (observation?.control?.stale) return false;
+      if (observation.control?.stale) return false;
       if (kind === 'operation' && !ledger.canStart()) return progress.record('exhausted');
       return progress.record(verdict ?? 'unavailable', call, !!read, kind === 'operation');
     },

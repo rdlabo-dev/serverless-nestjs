@@ -68,8 +68,6 @@ export class Observation {
       reason: reason === 'review_rejected' && this.budgetStopped ? 'budget_exceeded' : reason,
     });
   // A host may render a domain reply even when execution failed.
-  failure?: 'unavailable' | 'cancelled' | 'budget_exceeded' | 'exhausted';
-  maxStepsReached = false;
   constructor(
     private readonly observer?: Observer,
     private readonly stream?: (event: ProgressEvent & EventMetadata) => void,

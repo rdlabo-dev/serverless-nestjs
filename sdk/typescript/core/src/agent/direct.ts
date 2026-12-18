@@ -38,13 +38,13 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
     catalog,
     names,
     supportsMaxOutputTokens,
-    async run(question, state, signal, thread) {
-      signal?.throwIfAborted();
+    async run(question, thread, state) {
+      thread.signal.throwIfAborted();
 
       const {
         result: { reply, usage, trace, budget, maxStepsReached, denied },
         next,
-      } = await runWithState(question, state, signal, thread, thread?.output ? typedTools : undefined);
+      } = await runWithState(question, state, thread, thread.output ? typedTools : undefined);
       if (denied) throw new BudgetDenied(reply);
       const accounting = {
         usage,

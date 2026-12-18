@@ -649,6 +649,8 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       const received = await Array.fromAsync(stream.events);
       if (observe) {
         assert.equal(turn.finishReason, 'completed');
+        assert.equal(events.at(-1).status, turn.finishReason);
+        assert.equal(events.at(-1).errorCode, turn.errorCode);
         assert.deepEqual(effects, ['load', 'red', 'save', 'end']);
         assert.equal(new Set(events.map(e => e.runId)).size, 1);
         assert.ok(events.every(e => Object.isFrozen(e) && e.runId === received[0].runId));
@@ -725,6 +727,10 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     assert.deepEqual(
       ends.map(e => e.status),
       ['error', 'budget_exceeded', 'cancelled'],
+    );
+    assert.deepEqual(
+      ends.map(e => [e.status, e.errorCode]),
+      turns.map(t => [t.finishReason, t.errorCode]),
     );
     assert.equal(new Set(ends.map(e => e.runId)).size, 3);
     assert.deepEqual(

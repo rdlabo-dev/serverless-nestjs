@@ -9,7 +9,7 @@ import {
   validateLimits,
   type InvocationLimits,
 } from '../usage/invocation.js';
-import { outputContract, type OutputContract } from './output.js';
+import { outputContract, type OutputContract } from '../loop/output.js';
 import { checkKeys } from './admission.js';
 import type { BudgetStore } from '../usage/budget-store.js';
 import { tokenAllowance, type TokenAllowance, type ReservedBudget } from '../usage/budget.js';

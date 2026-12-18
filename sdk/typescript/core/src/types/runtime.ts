@@ -15,17 +15,13 @@ export interface ModelFacts {
 
 export interface ThreadExecution extends ResolvedRequest {
   media?: MediaInput & { tiers: import('./provider.js').Tier[] };
-  observation?: Observation;
+  observation: Observation;
+  signal: AbortSignal;
 }
 export interface Runtime {
   supportsMaxOutputTokens?: boolean;
   mediaTiers?(media: MediaInput): import('./provider.js').Tier[];
   catalog: readonly { name: string; title?: string }[];
   names: readonly string[];
-  run(
-    message: string,
-    state?: Conversation,
-    signal?: AbortSignal,
-    execution?: ThreadExecution,
-  ): Promise<ConversationResult>;
+  run(message: string, execution: ThreadExecution, state?: Conversation): Promise<ConversationResult>;
 }

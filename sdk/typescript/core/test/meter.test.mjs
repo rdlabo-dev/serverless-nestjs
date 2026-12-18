@@ -6,10 +6,11 @@ import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
+import { Observation } from '../dist/conversation/observation.js';
 import { usageLedger } from '../dist/usage/accounting.js';
 
 test('usage records distinguish unknown from zero and survive repeated settlement reads', () => {
-  const ledger = usageLedger({ m: { input: 0.01, output: 0.2 } });
+  const ledger = usageLedger(new Observation(), { m: { input: 0.01, output: 0.2 } });
   ledger.add({ stage: 'generate', model: 'm', tokens: 0, usageStatus: 'unknown' }, 'failed');
   ledger.add({ stage: 'generate', model: 'm', tokens: 1, inputTokens: 1, outputTokens: 0 });
   ledger.add({ stage: 'review', tokens: 0, cost: 0 });
@@ -60,7 +61,7 @@ test('resume retains logical run ID and never reuses a charge ID', async () => {
 });
 
 test('decimal estimates and snapshots do not drift as work continues', () => {
-  const ledger = usageLedger({ m: { input: 0.1, output: 0.2 } });
+  const ledger = usageLedger(new Observation(), { m: { input: 0.1, output: 0.2 } });
   ledger.add({ stage: 'generate', model: 'm', tokens: 2, inputTokens: 1, outputTokens: 1 });
   const before = ledger.total();
   ledger.add({ stage: 'review', tokens: 2, cost: 0.1 });
@@ -71,7 +72,7 @@ test('decimal estimates and snapshots do not drift as work continues', () => {
 });
 
 test('failed calls keep partial token counts as a lower bound', () => {
-  const ledger = usageLedger();
+  const ledger = usageLedger(new Observation());
   ledger.add({ stage: 'generate', tokens: 3, inputTokens: 3, usageStatus: 'unknown' }, 'failed');
   const { entries, totalTokens } = ledger.total();
   assert.equal(entries[0].status, 'unknown');
@@ -81,11 +82,9 @@ test('failed calls keep partial token counts as a lower bound', () => {
   assert.equal(ledger.total().entries[1].quantity, 0);
 });
 
-import { Observation } from '../dist/conversation/observation.js';
-
 test('non-scalar provider metadata cannot reach observers or the ledger', () => {
   const events = [];
-  const ledger = usageLedger(undefined, undefined, new Observation(event => events.push(event)));
+  const ledger = usageLedger(new Observation(event => events.push(event)));
   const privateData = { secret: 'private-value' };
   ledger.add({
     stage: 'generate',
@@ -99,5 +98,5 @@ test('non-scalar provider metadata cannot reach observers or the ledger', () => 
   const { entry } = events.find(event => event.type === 'usage.recorded');
   assert.equal(entry.source, 'model');
   assert.equal(entry.status, 'unknown');
-  assert.doesNotMatch(JSON.stringify([events, ledger.total(), ledger.trace()]), /private-value/);
+  assert.doesNotMatch(JSON.stringify([events, ledger.total(), ledger.observation.trace()]), /private-value/);
 });
