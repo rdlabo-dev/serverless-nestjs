@@ -1,17 +1,19 @@
 # Agent Inside Playground
 
-Start with **Mock model**. Chat uses a TypeScript SDK thread with local tools,
-scripted replies and simulated token counts. New conversation resets the thread.
+Start with **Mock model**. Select TypeScript or Python to run the displayed tools with the corresponding SDK,
+scripted replies and simulated token counts. Changing the language or demo starts a new thread.
 Inspector shows the model tools, review decisions and SDK events for each turn.
 MCP is a static schema preview generated during the build. No MCP client runs in
-the browser. The Python tab is a separate code sample with its own fixture.
+the browser. Python loads Pyodide and the shared Rust WebAssembly runtime on first use
+(about 14 MB before compression). The four read-only demo scenarios run in a
+worker. The walkthrough stops at confirmation and never writes.
 
 | Demo | Try |
 | --- | --- |
 | Restaurant | Ask for a table for four tonight. |
 | Inventory | Check red (12), blue (8) or an unknown SKU (0). |
 | Shared | Compare Stock red and Shortage red with the same simulated staff permission. |
-| Walkthrough | Follow the five chips in order. Inspect the rejected blue SKU, history, reasoning, unapproved reservation and HTTP 429. Mock only. |
+| Walkthrough | Follow the five chips in order. Inspect the rejected blue SKU, history, reasoning, unapproved reservation and budget exhaustion. Mock only. |
 
 ## Use an account
 
@@ -38,6 +40,11 @@ npm test
 npm start
 ```
 
+The browser runs the Python SDK sources from this checkout. To regenerate
+the Python bridge after a Rust change, install wasm-bindgen-cli 0.2.105 and
+the wasm32-unknown-unknown Rust target, then run `sh python/build.sh`.
+The checked-in WASM bridge covers the four demos, not the full native API.
+
 The app consumes the built SDK packages from this checkout. Rebuild them and
 repeat npm ci here after SDK changes. To host the static app, run npm run build
 and serve dist/ over HTTPS at a directory URL ending in a slash.
@@ -46,7 +53,7 @@ and serve dist/ over HTTPS at a directory URL ending in a slash.
 
 After setup, run `npm run chatgpt` in playground/ and open the printed
 127.0.0.1 URL. Select ChatGPT, then Continue with ChatGPT. After authorizing
-plan usage, select a model in Chat. Only Send starts inference. This uses the
+plan usage, select a model in Chat. Only Send starts inference. In this mode the local server runs the selected SDK. This uses the
 [local open-source OAuth flow](https://developers.openai.com/siwc/token-sharing-open-source).
 Remote hosting requires a separate OpenAI integration.
 

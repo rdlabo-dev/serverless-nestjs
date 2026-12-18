@@ -8,6 +8,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { createOpenAI } from '@ai-sdk/openai';
 import { aiSdkDecisions } from '@agent-inside/core/ai-sdk';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
+import { localPythonSession } from './python-node.js';
 import { createSession } from './run.js';
 
 const issuer = 'https://auth.openai.com';
@@ -15,7 +16,7 @@ const jwks = createRemoteJWKSet(new URL(issuer + '/.well-known/jwks.json'));
 const resource = 'https://api.openai.com/v1';
 const random = () => randomBytes(32).toString('base64url');
 const check = ok => { if (!ok) throw Error('Request rejected'); };
-const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.woff2':'font/woff2', '.py':'text/plain' };
+const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.woff2':'font/woff2', '.py':'text/plain', '.mjs':'text/javascript', '.wasm':'application/wasm', '.zip':'application/zip', '.json':'application/json' };
 
 async function request(url, options) {
   const response = await fetch(url, { signal: AbortSignal.timeout(30000), ...options, redirect: 'error' });
@@ -106,17 +107,20 @@ export async function localServer(directory = join(homedir(), '.config', 'agent-
           return send({ id:session.id, models:session.models });
         }
         check(req.headers.authorization === 'Bearer ' + session.id);
-        if (pathname === '/logout') { session = null; return send({}); }
+        if (pathname === '/logout') { session.chat?.close?.(); session = null; return send({}); }
         check(pathname === '/ask' && !session.busy);
         const current = session;
         current.busy = true;
         try {
-          const { demo, question, thread, slug } = await json(req);
+          const { demo, question, thread, slug, language } = await json(req);
           check(['restaurant','inventory','shared'].includes(demo) && current.models.some(m=>m.slug === slug));
           check(typeof question === 'string' && question.trim() && question.length <= 1000 && typeof thread === 'string');
-          const key = JSON.stringify([demo,thread,slug]);
+          const key = JSON.stringify([demo,thread,slug,language]);
           if (current.key !== key) {
-            current.chat = createSession(demo, chatProvider(current.token,slug));
+            const provider = chatProvider(current.token,slug);
+            const next = language === 'py' ? await localPythonSession(demo, provider) : createSession(demo, provider);
+            current.chat?.close?.();
+            current.chat = next;
             current.key = key;
           }
           return send(await current.chat.ask(question));
@@ -145,6 +149,7 @@ export async function localServer(directory = join(homedir(), '.config', 'agent-
         const catalog = await (await request(resource + '/models',{ headers:{Authorization:'Bearer ' + token} })).json();
         const models = catalog.models.filter(m=>m.visibility === 'list').map(({slug,display_name})=>({slug,display_name}));
         check(models.length && credentials.expires_in > 0);
+        session?.chat?.close?.();
         session = { id:random(), ticket:random(), token, models, expires:Date.now()+1000*Math.min(3600,credentials.expires_in) };
         res.setHeader('Set-Cookie','claim=' + session.ticket + '; Path=/auth; SameSite=Lax; HttpOnly; Max-Age=60');
         return redirect('/?connected');
@@ -159,7 +164,7 @@ export async function localServer(directory = join(homedir(), '.config', 'agent-
     }
   });
   const timer = setInterval(()=>{
-    if (session?.expires <= Date.now()) session = null;
+    if (session?.expires <= Date.now()) { session.chat?.close?.(); session = null; }
     if (pending?.expires <= Date.now()) pending = null;
   },30000).unref();
   server.on('close',()=>clearInterval(timer));

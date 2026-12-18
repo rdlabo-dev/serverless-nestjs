@@ -4,20 +4,23 @@ export type FileName = typeof files[number];
 export function setupExample(file: Exclude<FileName, 'tools'>, language: 'ts' | 'py', demo: string) {
   if (language === 'py') {
     if (file === 'agent') return `from agent_inside import Agent
-from tools import tools
+from tools import tools${demo === 'walkthrough' ? ', actions' : ''}
 
 
-def build_agent(provider):
-    return Agent(provider, tools=tools)
+def start(model):
+    agent = Agent(model, tools=tools${demo === 'walkthrough' ? ', actions=actions' : ''})
+    return agent.start_thread()
 `;
 
-    return `from mcp.server.fastmcp import FastMCP
+    return `from agent_inside import Agent
+from agent_inside.mcp import create_mcp_server
 from tools import tools
 
-server = FastMCP("${demo}")
-
-for tool in tools:
-    server.add_tool(tool)
+app = create_mcp_server(
+    "${demo}",
+    tools=Agent(None, tools=tools),
+    allowed_hosts=["127.0.0.1:*"],
+)
 `;
   }
 

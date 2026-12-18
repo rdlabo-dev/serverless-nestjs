@@ -5,6 +5,8 @@ import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { demos } from '../demos.js';
 import { createSession } from '../run.js';
 import { Toolbar, type Connection, type Demo, type Language } from './toolbar';
+import { pythonSession } from '../python-session.js';
+import pythonDefinitions from './python-definitions.json';
 import definitions from './definitions.json';
 import { inspect, inspectDefinitions, tabs, type Trace, type View } from './trace';
 import { files, setupExample, type FileName } from './examples';
@@ -71,7 +73,7 @@ class Playground {
   readonly expanded = signal<Panel | null>(null);
   readonly detail = computed(() => {
     const tab = this.tab();
-    if (tab === 'MCP') return inspectDefinitions(definitions[this.demoId()]);
+    if (tab === 'MCP') return inspectDefinitions((this.language() === 'py' ? pythonDefinitions : definitions)[this.demoId()]);
     const entry = this.selected();
     return entry && inspect(entry.trace, tab);
   });
@@ -97,6 +99,11 @@ class Playground {
     this.start(this.demoId());
   }
 
+  changeLanguage(language: Language) {
+    this.language.set(language);
+    this.start(this.demoId());
+  }
+
   start(id: Demo) {
     this.demoId.set(id);
     this.clear();
@@ -109,12 +116,12 @@ class Playground {
       ask: async (question: string) => {
         const response = await fetch('/ask', {
           method:'POST', headers:{ Authorization:'Bearer ' + this.localId, 'Content-Type':'application/json' },
-          body:JSON.stringify({ demo:this.demoId(), slug:this.slug(), thread, question }),
+          body:JSON.stringify({ demo:this.demoId(), language:this.language(), slug:this.slug(), thread, question }),
         });
         if (!response.ok) throw Error();
         return response.json();
       },
-    } : createSession(this.demoId(), this.provider);
+    } : this.language() === 'py' ? pythonSession(this.demoId(), this.provider) : createSession(this.demoId(), this.provider);
     this.turns.set([]);
     this.runs.set([]);
     this.runIndex.set(-1);

@@ -1,11 +1,16 @@
-from typing import Literal
-
-inventory = {"red": 12, "white": 3, "rose": 0}
+from typing import TypedDict
 
 
-def stock(sku: Literal["red", "white", "rose"]) -> dict[str, int]:
+class Stock(TypedDict):
+    count: int
+
+
+inventory = {"red": 12, "blue": 8}
+
+
+def stock(sku: str) -> Stock:
     """Check wine inventory by SKU"""
-    return {"count": inventory[sku]}
+    return {"count": inventory.get(sku, 0)}
 
 
 tools = [stock]

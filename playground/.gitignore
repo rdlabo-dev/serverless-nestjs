@@ -2,3 +2,5 @@ dist/
 node_modules/
 .angular/
 src/definitions.json
+src/python-definitions.json
+src/agent_inside/

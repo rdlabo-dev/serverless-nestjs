@@ -1,7 +1,7 @@
 <header class="flex items-center gap-3 px-[2.6vw] max-[901px]:flex-wrap max-[901px]:gap-2 max-[901px]:p-3">
   <strong>Agent Inside</strong><span class="max-[1040px]:hidden"><span class="slash">/</span> Playground</span>
   <mat-select class="language" panelClass="picker-menu" aria-label="Code language"
-    [disabled]="busy() || demo() === 'shared' || demo() === 'walkthrough'" [value]="language()" (selectionChange)="language.set($event.value)">
+    [disabled]="busy()" [value]="language()" (selectionChange)="language.set($event.value)">
     <mat-option value="ts">TypeScript</mat-option>
     <mat-option value="py">Python</mat-option>
   </mat-select>
@@ -12,7 +12,7 @@
         <app-icon name="demo" /> {{ demo() }}
       </mat-select-trigger>
       @for (id of options; track id) {
-        <mat-option [value]="id" [disabled]="(id === 'walkthrough' && active() !== 'Mock model') || (language() === 'py' && (id === 'walkthrough' || id === 'shared'))" class="capitalize">{{ id }}</mat-option>
+        <mat-option [value]="id" [disabled]="(id === 'walkthrough' && active() !== 'Mock model')" class="capitalize">{{ id }}</mat-option>
       }
     </mat-select>
     <mat-select class="picker status" panelClass="picker-menu" aria-label="Model" [value]="active()" [disabled]="busy() || demo() === 'walkthrough'"

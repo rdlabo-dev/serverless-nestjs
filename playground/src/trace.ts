@@ -1,6 +1,8 @@
 
 interface Schema {
-  properties: Record<string, {
+  type?: string;
+  items?: { type:string };
+  properties?: Record<string, {
     type: string;
     minimum?: number;
     enum?: string[];
@@ -11,14 +13,14 @@ interface Schema {
 export interface Trace {
   events: { type: string; stepId?: number; stage?: string; name?: string; status?: string; model?: string;
     verdict?: string; targetStepId?: number; selected?: string; tokens?: number; totalTokens?: number; durationMs?: number }[];
-  status: number;
+  status?: number;
   finishReason: string;
   args?: Record<string, string | number>;
   result?: unknown;
   answer: string;
   model: { name: string; description: string; inputSchema: Schema }[];
   reviews: {
-    state: { proposal: { calls?: { name: string; args: unknown }[]; answer?: string } };
+    state: { proposal: { name?: string; args?: unknown; text?: string; calls?: { name: string; args: unknown }[]; answer?: string } };
     decision: string;
   }[];
 }
@@ -27,7 +29,8 @@ export const tabs = ['Model', 'Reviewer', 'Events', 'MCP'] as const;
 export type View = typeof tabs[number];
 
 function fields(schema: Schema) {
-  return Object.entries(schema?.properties ?? {}).map(([name, item]) => {
+  if (!schema.properties) return schema.items ? schema.items.type + '[]' : schema.type ?? '—';
+  return Object.entries(schema.properties).map(([name, item]) => {
     if (!item) return '';
     const type = item.enum?.join(' | ') ?? (item.items ? item.items.type + '[]' : item.type);
     return name + ' · ' + type + (item.minimum == null ? '' : ' ≥ ' + item.minimum);
@@ -59,9 +62,9 @@ export function inspect(trace: Trace, tab: Exclude<View, 'MCP'>) {
     case 'Reviewer':
       data = trace.reviews;
       for (const { state, decision } of trace.reviews) {
-        const call = state.proposal.calls?.[0];
+        const call = state.proposal.calls?.[0] ?? (state.proposal.name ? { name:state.proposal.name, args:state.proposal.args } : undefined);
         rows.push(call ? ['Tool call', call.name + '(' + JSON.stringify(call.args) + ')']
-          : ['Answer', state.proposal.answer ?? ''], ['Decision', decision]);
+          : ['Answer', state.proposal.answer ?? state.proposal.text ?? ''], ['Decision', decision]);
       }
       break;
   }
