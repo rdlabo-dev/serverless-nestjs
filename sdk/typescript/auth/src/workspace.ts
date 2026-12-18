@@ -43,9 +43,15 @@ export interface WorkspaceOptions<C extends object> {
     ) => Promise<Response>;
   };
 }
-const forbidden = () => new Response('Forbidden', { status: 403 });
-const invalid = () => new Response('Invalid workspace request', { status: 400 });
-const json = (body: unknown) => Response.json(body, { headers: { 'Cache-Control': 'no-store' } });
+function forbidden() {
+  return new Response('Forbidden', { status: 403 });
+}
+function invalid() {
+  return new Response('Invalid workspace request', { status: 400 });
+}
+function json(body: unknown) {
+  return Response.json(body, { headers: { 'Cache-Control': 'no-store' } });
+}
 
 /** The host supplies a principal only on its own authenticated management route. */
 export function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>) {
@@ -243,8 +249,8 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     return json({ redirectTo });
   }
 
-  const provider = (ctx: ExecutionContext) =>
-    createWorkersOAuthProvider<Environment, C>({
+  function provider(ctx: ExecutionContext) {
+    return createWorkersOAuthProvider<Environment, C>({
       resourceMetadata: { resource },
       scopesSupported: scopes,
       requiredScopes: [WorkspaceScope.Read],
@@ -335,6 +341,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
         },
       },
     });
+  }
   return {
     fetch(request: Request, kv: KVNamespace, ctx: ExecutionContext, principal?: Principal) {
       if (new URL(request.url).origin !== target.origin) return forbidden();

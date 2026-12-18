@@ -19,12 +19,14 @@ export function messageInput(
       options: { type: 'array', items: { type: 'string' }, maxItems: 4 },
     }),
   };
-  const shape = () => ({
-    type: 'object',
-    properties,
-    required: Object.keys(properties),
-    additionalProperties: false,
-  });
+  function shape() {
+    return {
+      type: 'object',
+      properties,
+      required: Object.keys(properties),
+      additionalProperties: false,
+    };
+  }
   const invalid = { issues: [{ message: 'Expected a message' }] };
   return {
     '~standard': {

@@ -47,7 +47,7 @@ it('feeds a non-terminal result back and continues the turn', async () => {
   const reply = await runTurn({
     maxSteps: 2,
     context: () => undefined,
-    query: (_, items) => {
+    query(_, items) {
       steps.push(JSON.stringify(items));
       return {
         tools: [
@@ -140,7 +140,7 @@ describe('execution policy', () => {
         { args: undefined, name: 'b' },
       ],
     }),
-    usage: () => {},
+    usage() {},
     answer: (value: unknown) => `answered:${String(value)}`,
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
@@ -167,14 +167,14 @@ describe('execution policy', () => {
   it('each validates the current tool even if a sibling replaces it before dispatch', async () => {
     const items: Item[] = [];
     const executed: string[] = [];
-    const run = async (name: string) => {
+    async function run(name: string) {
       executed.push(name);
       return 'ran';
-    };
+    }
     const offered = [
       {
         name: 'a',
-        validate: () => {
+        validate() {
           offered[1] = { name: 'b', validate: () => false, execute: () => run('replacement') };
           return true;
         },
@@ -220,7 +220,7 @@ describe('execution policy', () => {
         tools: [
           {
             name: 'a',
-            execute: async () => {
+            async execute() {
               executed.push('a');
               return 'ran';
             },
@@ -263,14 +263,14 @@ describe('execution policy', () => {
           {
             name: 'a',
             terminal: true,
-            execute: async () => {
+            async execute() {
               executed.push('a');
               return 'A';
             },
           },
           {
             name: 'b',
-            execute: async () => {
+            async execute() {
               executed.push('b');
               return 'B';
             },
@@ -308,7 +308,7 @@ describe('cancellation', () => {
     maxSteps: 3,
     context: () => undefined,
     query: () => ({ tools: [{ name: 'a', terminal: true, execute }] }),
-    usage: () => {},
+    usage() {},
     answer: () => 'answered',
     aborted: () => 'stopped',
     unavailable: () => 'offline',
@@ -323,7 +323,7 @@ describe('cancellation', () => {
       ...base,
       items,
       signal: abort.signal,
-      context: () => {
+      context() {
         abort.abort();
         abort.signal.throwIfAborted();
       },
@@ -345,7 +345,7 @@ describe('cancellation', () => {
       ...base,
       items,
       signal: abort.signal,
-      context: () => {
+      context() {
         abort.abort();
         return undefined;
       },
@@ -368,7 +368,7 @@ describe('cancellation', () => {
       dispatch: 'each',
       items,
       signal: abort.signal,
-      infer: async () => {
+      async infer() {
         abort.abort();
         return {
           status: 'calls',
@@ -473,7 +473,7 @@ describe('cancellation edge cases', () => {
     maxSteps: 2,
     context: () => undefined,
     query: () => ({ tools: [] }),
-    usage: () => {},
+    usage() {},
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
@@ -502,7 +502,7 @@ describe('cancellation edge cases', () => {
           {
             name: 'a',
             terminal: true,
-            execute: async () => {
+            async execute() {
               abort.abort();
               return 'result';
             },
@@ -525,7 +525,7 @@ describe('invalid and aborted calls', () => {
     maxSteps: 2,
     context: () => undefined,
     query: () => ({ tools: [] }),
-    usage: () => {},
+    usage() {},
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
@@ -553,7 +553,7 @@ describe('invalid and aborted calls', () => {
         tools: [
           {
             name: 'a',
-            execute: async () => {
+            async execute() {
               executed.push('a');
               return 'done';
             },
@@ -581,7 +581,7 @@ describe('invalid and aborted calls', () => {
         tools: [
           {
             name: 'a',
-            execute: async () => {
+            async execute() {
               abort.abort();
               throw new DOMException('The operation was aborted', 'AbortError');
             },
@@ -605,7 +605,7 @@ describe('invalid and aborted calls', () => {
           tools: [
             {
               name: 'a',
-              execute: async () => {
+              async execute() {
                 throw new DOMException('The operation was aborted', 'AbortError');
               },
             },
@@ -622,7 +622,7 @@ it.each(['resolve', 'reject'])('stops on cancellation during terminal finalize (
     maxSteps: 1,
     items: [],
     context: () => undefined,
-    usage: () => {},
+    usage() {},
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
@@ -635,7 +635,7 @@ it.each(['resolve', 'reject'])('stops on cancellation during terminal finalize (
           name: 'a',
           terminal: true,
           execute: async () => 'raw',
-          finalize: async () => {
+          async finalize() {
             abort.abort();
             if (outcome === 'reject') throw new DOMException('The operation was aborted', 'AbortError');
             return 'finalized';
@@ -654,13 +654,13 @@ it.each(['resolve', 'reject'])('stops on cancellation during answer (%s)', async
     items: [],
     context: () => undefined,
     query: () => ({ tools: [] }),
-    usage: () => {},
+    usage() {},
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
     aborted: () => 'stopped',
     signal: abort.signal,
     infer: async () => ({ status: 'answer', answer: 'text', tokens: 1 }),
-    answer: async () => {
+    async answer() {
       abort.abort();
       if (outcome === 'reject') throw new DOMException('The operation was aborted', 'AbortError');
       return 'answered';
@@ -676,13 +676,13 @@ it('returns the aborted reply when infer rejects through cancellation', async ()
     items: [],
     context: () => undefined,
     query: () => ({ tools: [] }),
-    usage: () => {},
+    usage() {},
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
     aborted: () => 'stopped',
     signal: abort.signal,
-    infer: async () => {
+    async infer() {
       abort.abort();
       throw new DOMException('The operation was aborted', 'AbortError');
     },
@@ -695,7 +695,7 @@ describe('provider-executed calls', () => {
     maxSteps: 1,
     context: () => undefined,
     query: () => ({ tools: [] }),
-    usage: () => {},
+    usage() {},
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
@@ -719,7 +719,7 @@ describe('provider-executed calls', () => {
           {
             name: 'a',
             terminal: true,
-            execute: async () => {
+            async execute() {
               executed.push('a');
               return 'done';
             },
@@ -792,16 +792,16 @@ it('invokes the aborted reply once when answer resolves after the signal', async
     items: [],
     context: () => undefined,
     query: () => ({ tools: [] }),
-    usage: () => {},
+    usage() {},
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
-    aborted: () => {
+    aborted() {
       abortedCalls += 1;
       return 'stopped';
     },
     signal: abort.signal,
     infer: async () => ({ status: 'answer', answer: 'text', tokens: 1 }),
-    answer: async () => {
+    async answer() {
       abort.abort();
       return 'answered';
     },
@@ -817,7 +817,7 @@ it('rejects the whole response when a valid call arrives with a provider-invalid
     maxSteps: 1,
     items,
     context: () => undefined,
-    usage: () => {},
+    usage() {},
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
@@ -833,7 +833,7 @@ it('rejects the whole response when a valid call arrives with a provider-invalid
       tools: [
         {
           name: 'a',
-          execute: async () => {
+          async execute() {
             executed.push('a');
             return 'done';
           },
@@ -853,7 +853,7 @@ it('records provider-executed-only steps without marking them invalid under sing
     items,
     context: () => undefined,
     query: () => ({ tools: [] }),
-    usage: () => {},
+    usage() {},
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',

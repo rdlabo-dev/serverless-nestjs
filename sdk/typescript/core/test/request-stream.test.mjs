@@ -6,14 +6,17 @@ import { inventoryAgent } from '../../../../examples/typescript/server.mjs';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
 const endpoint = 'https://example.test/chat';
-const post = signal =>
-  new Request(endpoint, {
+function post(signal) {
+  return new Request(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message: 'red' }),
     signal,
   });
-const options = count => ({ context: { inventory: { count }, secret: 'private-ctx' }, threadId: null });
+}
+function options(count) {
+  return { context: { inventory: { count }, secret: 'private-ctx' }, threadId: null };
+}
 
 test('the client receives progress before the read finishes and the same public reply as JSON', async () => {
   const agent = inventoryAgent(localProvider);

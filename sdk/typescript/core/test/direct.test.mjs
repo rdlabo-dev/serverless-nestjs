@@ -40,7 +40,7 @@ test('direct preset runs a declared read and resumes with its own history and ac
     stock: tool({
       ...stock,
       kind: ToolKind.Read,
-      execute: ({ sku }) => {
+      execute({ sku }) {
         reads.push(sku);
         return { count: 12 };
       },
@@ -101,11 +101,11 @@ test('confirmation is separate from review, and action results stay private', as
       ...stock,
       kind: ToolKind.Action,
       approval: allowed ? 'not_required' : 'required',
-      preview: () => {
+      preview() {
         approvals++;
         return { revision: '1', summary: 'Reserve', changes: {} };
       },
-      execute: () => {
+      execute() {
         writes++;
         return 'private-id';
       },
@@ -127,7 +127,7 @@ test('direct providers reject unmarked SDK tools and unsupported policies before
     { tools: { stock: sdk } },
     { context: {} },
     { allow: async () => false },
-    { jev: () => {} },
+    { jev() {} },
     { guard: {} },
     { memory: {} },
     { tools: { other: bindOperation({ ...stock, kind: 'read', name: 'stock', execute: () => 1 }) } },
@@ -136,12 +136,13 @@ test('direct providers reject unmarked SDK tools and unsupported policies before
   assert.equal(requests.length, 0);
 });
 
-const post = (message = 'red stock?') =>
-  new Request('https://example.test/assistant', {
+function post(message = 'red stock?') {
+  return new Request('https://example.test/assistant', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ message }),
   });
+}
 
 test('the shared server checks tenant and user before inference and rebinds authorized services', async () => {
   const { inventoryAgent, handleInventory } = await import('../../../../examples/typescript/server.mjs');
@@ -215,7 +216,7 @@ test('Workers binds approval, execution and token settlement to one scoped reque
     ...stock,
     kind: ToolKind.Action,
     preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
-    approval: (_, options) => {
+    approval(_, options) {
       seen.push(options.context);
       return options.context.allowed ? 'not_required' : 'required';
     },
@@ -250,7 +251,7 @@ test('a proposal yields only a safe public status and cancelled approval never w
     ...stock,
     kind: ToolKind.Action,
     approval: 'required',
-    preview: () => {
+    preview() {
       controller.abort();
       return { revision: '1', summary: 'Reserve', changes: {} };
     },
@@ -308,7 +309,7 @@ test('Workers filters reads and actions before routing and preserves only reply 
       ...hidden,
       kind: ToolKind.Action,
       approval: 'not_required',
-      preview: () => {
+      preview() {
         executions++;
         return { revision: '1', summary: 'Reserve', changes: {} };
       },
@@ -337,7 +338,7 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
       return tool({
         ...stock,
         kind: ToolKind.Read,
-        execute: () => {
+        execute() {
           seen.push('stock');
           return 12;
         },
@@ -347,7 +348,7 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
       ...stock,
       kind: ToolKind.Read,
       description: 'Do not expose',
-      execute: () => {
+      execute() {
         seen.push('hidden');
         return 0;
       },

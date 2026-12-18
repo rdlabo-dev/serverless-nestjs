@@ -43,8 +43,8 @@ function fixture(difficulty = 'routine', { logs, textOnly, counts, cost, lookups
         : { result };
     },
   };
-  const model = modelId =>
-    new MockLanguageModelV3({
+  function model(modelId) {
+    return new MockLanguageModelV3({
       modelId,
       async doGenerate({ prompt }) {
         calls.push({ model: modelId, input: { messages: prompt } });
@@ -72,6 +72,7 @@ function fixture(difficulty = 'routine', { logs, textOnly, counts, cost, lookups
         };
       },
     });
+  }
   return {
     calls,
     provider: {
@@ -90,12 +91,13 @@ test('OpenRouter builds the full loop from one key and permits one tier override
   assert.throws(() => openRouter(' '));
 });
 
-const request = body =>
-  new Request('https://example.org', {
+function request(body) {
+  return new Request('https://example.org', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body: JSON.stringify(body),
   });
+}
 
 test('a portable read receives the model call ID through the AI SDK preset', async () => {
   const { provider, calls } = fixture();

@@ -579,7 +579,7 @@ export function inventory(ai: WorkersProviderBinding, gateway: string, currentAc
       reply: (message, details) => ({ message, fields: [], action: null, ...details }),
       guard: {
         fields: { shop: z.string().nullable() },
-        check: ({ shop: requested }, current: Shop) => {
+        check({ shop: requested }, current: Shop) {
           if (requested !== null && requested !== current.name) return 'Select that shop first.';
         },
       },

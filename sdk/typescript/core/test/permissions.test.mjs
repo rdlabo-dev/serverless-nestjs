@@ -45,7 +45,7 @@ test('principal, membership version and effective grants isolate even previously
   let access = policy;
   const seen = [];
   const auth = createAuth({
-    authorize: async p => {
+    async authorize(p) {
       seen.push(p);
       return access;
     },
@@ -82,7 +82,7 @@ test('authorize after acquiring the thread lock and refresh services for each tu
   let locked = false;
   const rows = new Map();
   const auth = createAuth({
-    authorize: async p => {
+    async authorize(p) {
       assert.ok(locked);
       assert.equal(p.scopeId, 'A');
       return { ...policy, context: { count } };
@@ -549,8 +549,8 @@ for (const stage of ['preview', 'review', 'no reviewer'])
 
 test('AI SDK shares one forecast policy across actions and excludes ungranted writes', async () => {
   const seen = [];
-  const change = description =>
-    tool({
+  function change(description) {
+    return tool({
       kind: 'action',
       approval: 'not_required',
       description,
@@ -561,6 +561,7 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
       },
       execute: assert.fail,
     });
+  }
   const policy = { permissions: ['write'], preview: { permissions: ['view'] } };
   const tools = createToolCatalog({
     reserve: { ...policy, tool: change('Reserve') },

@@ -21,15 +21,17 @@ const notes = {
   catalog: '参考価格。現在の店頭販売価格の根拠には使えない。',
   register: '現在の店頭販売価格。消費税込み。',
 };
-const append = (description, note) => (note ? description + '\n' + note : description);
+function append(description, note) {
+  return note ? description + '\n' + note : description;
+}
 
 export async function trial(provider, variant, task) {
   assert.ok(['A', 'B', 'C', 'D', 'E'].includes(variant) && Object.hasOwn(tasks, task));
   const calls = [],
     trace = [],
     offers = [];
-  const read = (key, description, value, enabled = true) =>
-    tool({
+  function read(key, description, value, enabled = true) {
+    return tool({
       kind: 'read',
       enabled,
       description: variant === 'C' ? append(description, notes[key]) : description,
@@ -43,6 +45,7 @@ export async function trial(provider, variant, task) {
         return value;
       },
     });
+  }
   const tools = {
     central: read('central', '中央在庫を確認する', { quantity: 17 }),
     local: read('local', '地域在庫を確認する', { quantity: 3 }, task !== 'hidden'),

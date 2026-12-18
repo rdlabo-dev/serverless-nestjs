@@ -7,7 +7,9 @@ import { inventory, tools } from './support/inventory.mjs';
 
 const info = { name: 'inventory', title: 'Wine inventory', version: '1.0.0' };
 const app = createMcpServer({ ...info, tools });
-const suggest = prefix => ['red', 'blue'].filter(sku => sku.startsWith(prefix));
+function suggest(prefix) {
+  return ['red', 'blue'].filter(sku => sku.startsWith(prefix));
+}
 
 serveStdio(() => {
   const sdk = new McpServer(info);

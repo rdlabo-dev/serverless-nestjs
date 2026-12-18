@@ -157,7 +157,7 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
           }
           return false;
         },
-        execute: async (call: ToolCall, context: Context) => {
+        async execute(call: ToolCall, context: Context) {
           const parsed = parsedArguments<ArgumentsOf<S>>(call, schema) ?? (await parse(call));
           return parsed.success ? execute(parsed.data, context) : undefined;
         },
@@ -439,7 +439,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const context = observer
         ? {
             ...(ctx as object),
-            [actionStart]: (key?: string) => {
+            [actionStart](key?: string) {
               started = true;
               (ctx as DispatchObserver | undefined)?.[actionStart]?.(key);
             },

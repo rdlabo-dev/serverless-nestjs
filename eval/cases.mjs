@@ -63,7 +63,7 @@ export function fixture(task, record, read = spec => tool({ kind: 'read', ...spe
         inputSchema: z.strictObject({
           day: z.number().int().min(-1).max(1).describe(dayOffset),
         }),
-        execute: ({ day }) => {
+        execute({ day }) {
           const result = { name, day, value: ledger[name]?.[day + 1] ?? null };
           record.push(result);
           return result;

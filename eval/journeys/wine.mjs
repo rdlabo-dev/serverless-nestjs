@@ -26,7 +26,9 @@ export const answers = [
 ];
 export const sources = ['stock', 'stockDetail', null, 'stock', 'wineGuide'];
 const sku = z.enum(['R17', 'R42', 'R83']);
-const bytes = value => Buffer.byteLength(JSON.stringify(value));
+function bytes(value) {
+  return Buffer.byteLength(JSON.stringify(value));
+}
 
 export function inventory(record, remaining) {
   function read(name, description, shape, lookup) {

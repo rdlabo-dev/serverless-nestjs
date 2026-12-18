@@ -8,7 +8,9 @@ import { tool } from '@agent-inside/core';
 import { lookup } from '../examples/typescript/support/inventory.mjs';
 import { skuProvider, formatStock } from '../examples/typescript/support/local-provider.mjs';
 
-const bytes = value => Buffer.byteLength(JSON.stringify(value));
+function bytes(value) {
+  return Buffer.byteLength(JSON.stringify(value));
+}
 for (const [size, selected] of [
   [1, true],
   [119, true],

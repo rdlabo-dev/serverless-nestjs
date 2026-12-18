@@ -70,7 +70,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
         const context = {
           context: options.context,
           [consumeApproval]: options.consumeApproval,
-          [actionStart]: (key?: string) => {
+          [actionStart](key?: string) {
             dispatchedKey = key;
             observe(() => options.onActionStart?.());
           },

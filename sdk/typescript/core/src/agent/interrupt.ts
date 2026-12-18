@@ -241,10 +241,16 @@ export function executionFor(
     ) {
       const command = state.interrupt;
       const { interruptId, approved } = answer;
-      const fail = (
+      function fail(
         errorCode:
           'budget_exceeded' | 'invalid_request' | 'forbidden' | 'thread_conflict' | 'internal_error' | 'cancelled',
-      ) => finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { errorCode });
+      ) {
+        return finishTurn(
+          id,
+          { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() },
+          { errorCode },
+        );
+      }
       if (!command || command.interruptId !== interruptId) return fail('invalid_request');
       const done = (text: string) =>
         finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { text });

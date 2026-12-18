@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import { turnQuestions } from './questions.js';
 
-const read = (context: object | undefined) => (context as { dialogue?: { role: string; content: string }[] })?.dialogue;
+function read(context: object | undefined) {
+  return (context as { dialogue?: { role: string; content: string }[] })?.dialogue;
+}
 
 it('bounds the classifier dialogue to six prior messages and 512 code units each', () => {
   const messages = Array.from({ length: 10 }, (_, i) => ({

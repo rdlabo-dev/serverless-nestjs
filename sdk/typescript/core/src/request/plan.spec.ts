@@ -16,7 +16,9 @@ import { handleAssistant } from '../agent/response.js';
 import type { JevDecision, StructuredTransport } from '../providers/contract.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
-const choice = (choice: string) => ({ type: 'choice', choice, confidence: 1 });
+function choice(choice: string) {
+  return { type: 'choice', choice, confidence: 1 };
+}
 const stock = defineTerminalTool('stock', 'Current quantity', z.strictObject({}), () => ({
   message: '7',
   fields: [],
@@ -182,8 +184,8 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
   const store = memoryBudgetStore();
   const jev = vi.fn(decide);
   const transport = vi.fn(generate);
-  const post = (scope: string, shared = true, usedTokens?: number) =>
-    handleAssistant(new Request('https://app.test', { method: 'POST', body: '{}' }), {
+  function post(scope: string, shared = true, usedTokens?: number) {
+    return handleAssistant(new Request('https://app.test', { method: 'POST', body: '{}' }), {
       provider: { jev, transport },
       schema: z.object({}),
       configure: async () => ({
@@ -193,6 +195,7 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
         budget: { scope, limitTokens: 10, usedTokens, store: shared ? store : undefined },
       }),
     });
+  }
   await expect(post('one', false)).rejects.toThrow('shared store');
   expect((await post('one')).status).toBe(200);
   // The first refusal spends the last token classifying. The next is denied before inference.

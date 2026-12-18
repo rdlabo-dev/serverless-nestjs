@@ -146,20 +146,22 @@ test('a late selection cannot announce a read from an earlier generation', async
     events = [],
     calls = [];
   let stale;
-  const provider = () => ({
-    async transport(_, announce) {
-      if (!stale) {
-        stale = announce;
-        await announce('active');
-        return { status: 'calls', calls: [{ name: 'active', args: { day: 0 } }], tokens: 2 };
-      }
-      await stale('cancelled');
-      return { status: 'calls', calls: [{ name: 'answer_question', args: { message: '3' } }], tokens: 1 };
-    },
-    async jev() {
-      return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } }, tokens: 1 };
-    },
-  });
+  function provider() {
+    return {
+      async transport(_, announce) {
+        if (!stale) {
+          stale = announce;
+          await announce('active');
+          return { status: 'calls', calls: [{ name: 'active', args: { day: 0 } }], tokens: 2 };
+        }
+        await stale('cancelled');
+        return { status: 'calls', calls: [{ name: 'answer_question', args: { message: '3' } }], tokens: 1 };
+      },
+      async jev() {
+        return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } }, tokens: 1 };
+      },
+    };
+  }
   provider.models = { routine: 'demo' };
   const result = await direct({
     provider,
@@ -219,10 +221,10 @@ test('Rust drops stale notices in the next generation and seals a cancelled stre
 
 test('invalid limits prevent even a metered classifier from starting', async () => {
   let calls = 0;
-  const routing = () => {
+  function routing() {
     calls++;
     return { value: null, tokens: 1, cost: 0.01 };
-  };
+  }
   for (const overrides of [
     { maxParallelReads: 3 },
     { maxParallelReads: false },

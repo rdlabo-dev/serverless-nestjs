@@ -6,7 +6,9 @@ const encoder = new TextEncoder();
 export const cursorDescription =
   'Start with null. Pass nextCursor unchanged with identical filters until null. On restart discard earlier excerpts.';
 export const cursorLimit = 96;
-const shape = () => ({ type: ['string', 'null'], maxLength: cursorLimit, description: cursorDescription });
+function shape() {
+  return { type: ['string', 'null'], maxLength: cursorLimit, description: cursorDescription };
+}
 export const pageCursor: ModelSchema & { optional: true } = {
   optional: true,
   '~standard': {

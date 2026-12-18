@@ -105,7 +105,7 @@ test('registered actions enforce confirmation', async () => {
       inputSchema: z.object({}),
       kind: root.ToolKind.Action,
       approval: 'required',
-      preview: () => {
+      preview() {
         approvals++;
         return { revision: '1', summary: 'Reserve', changes: {} };
       },

@@ -6,7 +6,9 @@ import { createStructuredAgent } from '../dist/agent/response.js';
 import { modelHistory, encryptedConversation, ReplyTool } from '@agent-inside/core/structured';
 import { defineRead, defineAction, defineProposal } from '../dist/tools/terminal.js';
 
-const choice = choice => ({ choice, type: 'choice', confidence: 1 });
+function choice(choice) {
+  return { choice, type: 'choice', confidence: 1 };
+}
 const models = { routine: 'small', reasoning: 'middle', advanced: 'large' };
 const schema = z.strictObject({ day: z.number().int() });
 function fixture(steps, verdicts = [], read = 'other') {
@@ -19,7 +21,7 @@ function fixture(steps, verdicts = [], read = 'other') {
         ? { difficulty: choice('routine'), read: choice(read) }
         : { review: choice(verdicts.shift() ?? 'accept') },
     }),
-    transport: async query => {
+    async transport(query) {
       queries.push(query);
       const [name, args] = steps.shift();
       return { status: 'calls', calls: [{ name, args }], tokens: 2, cost: 0.005 };
@@ -27,7 +29,9 @@ function fixture(steps, verdicts = [], read = 'other') {
   };
   return { queries, provider };
 }
-const answer = message => [ReplyTool.Answer, { message }];
+function answer(message) {
+  return [ReplyTool.Answer, { message }];
+}
 test('composes multiple read results, keeps evidence private and recalls it on the next turn', async () => {
   const { queries, provider } = fixture([
     ['stock', { day: 1 }],
@@ -38,7 +42,7 @@ test('composes multiple read results, keeps evidence private and recalls it on t
   let state;
   const memory = {
     load: async () => state,
-    save: async next => {
+    async save(next) {
       state = next;
     },
   };
@@ -97,18 +101,19 @@ test('a proposal cannot self-confirm and an approved change gets only validated 
   const proposal = defineProposal('change', 'Change', schema);
   assert.equal((await proposal.execute(call)).status, 'proposed');
   let writes = 0;
-  const change = approval =>
-    defineAction('change', 'Change', schema, {
+  function change(approval) {
+    return defineAction('change', 'Change', schema, {
       approval: approval ? 'not_required' : 'required',
-      preview: async args => {
+      async preview(args) {
         args.day = 99;
         return { revision: '1', summary: 'Change', changes: {} };
       },
-      execute: async args => {
+      async execute(args) {
         writes++;
         return args.day;
       },
     });
+  }
   assert.equal((await change(false).execute(call)).status, 'confirmation_required');
   assert.equal(await change(true).execute({ ...call, args: { day: 2, approved: true } }), undefined);
   assert.equal(writes, 0);
@@ -119,8 +124,8 @@ test('a proposal cannot self-confirm and an approved change gets only validated 
 test('budget holds are scoped, settled once and charged to their original UTC month', async () => {
   const store = memoryBudgetStore();
   let date = new Date('2026-12-31T23:59:59Z');
-  const create = scope =>
-    monthlyBudget({
+  function create(scope) {
+    return monthlyBudget({
       scope,
       store,
       monthlyTokens: 100,
@@ -129,6 +134,7 @@ test('budget holds are scoped, settled once and charged to their original UTC mo
       reserveUSD: 0.8,
       now: () => date,
     });
+  }
   const a = create('venue1');
   const [first, denied] = await Promise.all([a.reserve(80), create('venue1').reserve(80)]);
   assert.equal(denied.reply.status, 429);
@@ -190,15 +196,16 @@ test('an exception releases a reservation after charging completed steps', async
 test('encrypted memory binds ciphertext to its scope and serializes separate assistants sharing the store', async () => {
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   let bytes;
-  const store = scope =>
-    encryptedConversation({
+  function store(scope) {
+    return encryptedConversation({
       scope,
       key,
       load: async () => bytes,
-      save: async value => {
+      async save(value) {
         bytes = value;
       },
     });
+  }
   const memory = store('one');
   const ask = (text, reply) =>
     createStructuredAgent({ models, memory, provider: fixture([answer(reply)]).provider }).run(text);
@@ -470,7 +477,7 @@ test('encrypted exchanges expire together and reject partial or delayed records'
     key,
     expiresAt,
     load: async () => bytes,
-    save: async b => {
+    async save(b) {
       bytes = b;
     },
   });

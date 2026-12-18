@@ -92,11 +92,11 @@ export function turnGeneration(options: {
 
 export function wait(ms: number, signal?: AbortSignal) {
   return new Promise<void>(resolve => {
-    const finish = () => {
+    function finish() {
       clearTimeout(timer);
       signal?.removeEventListener('abort', finish);
       resolve();
-    };
+    }
     const timer = setTimeout(finish, ms);
     signal?.addEventListener('abort', finish, { once: true });
     if (signal?.aborted) finish();

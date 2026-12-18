@@ -9,10 +9,10 @@ import type { AssistantTool, ModelContext } from './model-session.js';
 // Pair each recorded call with its outcome — the retained projection of the
 // result is what future inference sees; references are kept on the entry
 // for the app only. Both survive pack/unpack.
-export const recordedTools = (
+export function recordedTools(
   items: readonly Item[],
   projections: ReadonlyMap<string, Pick<AssistantTool, 'retain' | 'references'>>,
-) => {
+) {
   const tools: { name: string; args: unknown; result?: unknown; error?: string }[] = [];
   const references: { name: string; value: unknown }[] = [];
   // runTurn records each outcome immediately after its call. A projection
@@ -41,7 +41,7 @@ export const recordedTools = (
     ...(tools.length > 0 && { tools }),
     ...(references.length > 0 && { references }),
   };
-};
+}
 
 export function normalizeTools(tools: readonly AssistantTool[], hosted: ToolSet = {}) {
   const sdkTools: ToolSet = Object.assign(Object.create(null), hosted);

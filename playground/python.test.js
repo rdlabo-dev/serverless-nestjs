@@ -101,10 +101,10 @@ test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', a
 
 test('Python walkthrough keeps history, rejects blue and stops before writing or spending', async () => {
   const session = create('walkthrough');
-  const ask = async question => {
+  async function ask(question) {
     const { name, args } = demos.walkthrough.parse(question);
     return JSON.parse(await session.ask(question, JSON.stringify(args), name));
-  };
+  }
   try {
     assert.equal(await ask('Use six'), null);
     const first = await ask('Check red');

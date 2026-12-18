@@ -54,11 +54,11 @@ export function tokenOptions(
   const days = durations?.days ?? workspacePolicy.tokenLifetimes.filter(value => value !== 'never');
   const lifetime = durations?.defaultDays ?? workspacePolicy.tokenDays;
   const now = Date.now();
-  const validDays = (value: number) => {
+  function validDays(value: number) {
     if (typeof value !== 'number' || value <= 0) return false;
     const ms = value * 86400000;
     return Number.isSafeInteger(ms) && Number.isFinite(new Date(now + ms).getTime());
-  };
+  }
   if (!days.includes(lifetime) || !days.every(validDays)) throw new TypeError('Invalid workspace token durations');
   return {
     lifetimes: allowNonExpiringTokens === true ? [...days, 'never'] : days,

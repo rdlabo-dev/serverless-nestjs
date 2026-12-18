@@ -8,8 +8,12 @@ import { checkPackage } from './packages.mjs';
 
 // The consumer must resolve only the installed tarballs and their declared dependencies.
 const root = mkdtempSync(join(tmpdir(), 'agent-inside-'));
-const npm = (args, cwd) => execFileSync('npm', args, { cwd, encoding: 'utf8' });
-const pinned = name => name + '@' + JSON.parse(readFileSync('node_modules/' + name + '/package.json')).version;
+function npm(args, cwd) {
+  return execFileSync('npm', args, { cwd, encoding: 'utf8' });
+}
+function pinned(name) {
+  return name + '@' + JSON.parse(readFileSync('node_modules/' + name + '/package.json')).version;
+}
 function compile(cwd, ...flags) {
   execFileSync(
     process.execPath,
@@ -303,12 +307,12 @@ try {
       `,
       );
       const toolsGuide = readFileSync('docs/typescript/tools.md', 'utf8');
-      const toolExample = (heading, guide = toolsGuide) => {
+      function toolExample(heading, guide = toolsGuide) {
         const section = guide.split('## ' + heading + '\n')[1]?.split('\n## ')[0];
         const code = section?.match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
         assert.ok(code, 'Missing TypeScript example in ' + heading);
         return code;
-      };
+      }
       writeFileSync(
         join(cwd, 'tables.mts'),
         toolExample('Look up tables') +

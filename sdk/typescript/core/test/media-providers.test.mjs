@@ -17,11 +17,13 @@ globalThis.fetch = () => assert.fail('Unmocked fetch');
 const jpeg =
   '/9j/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAJgABAAAAAAAAAAAAAAAAAAAAABABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAAPwA//9k=';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-const image = (mediaType, data) => ({
-  type: 'image',
-  mediaType,
-  data: Uint8Array.from(Buffer.from(data, 'base64')),
-});
+function image(mediaType, data) {
+  return {
+    type: 'image',
+    mediaType,
+    data: Uint8Array.from(Buffer.from(data, 'base64')),
+  };
+}
 const first = image('image/jpeg', jpeg);
 const second = image('image/png', png);
 // One silent 16-bit PCM sample at 8 kHz.

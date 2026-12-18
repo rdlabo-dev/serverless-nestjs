@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+function git(...args) {
+  return execFileSync('git', args, { encoding: 'utf8' }).trim();
+}
 const [increment, ...extra] = process.argv.slice(2);
 const index = ['major', 'minor', 'patch'].indexOf(increment);
 if (index < 0 || extra.length) throw new Error('Choose major, minor or patch.');

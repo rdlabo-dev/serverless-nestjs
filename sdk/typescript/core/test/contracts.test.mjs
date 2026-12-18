@@ -13,7 +13,9 @@ import { localProvider } from '../../../../examples/typescript/support/local-pro
 import { tools } from '../../../../examples/typescript/support/inventory.mjs';
 import { z } from 'zod';
 
-const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+function choice(choice) {
+  return { type: 'choice', choice, confidence: 1 };
+}
 function workers() {
   let first = true;
   return workersProvider(
@@ -116,7 +118,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
           kind: ToolKind.Read,
           description: 'Stock',
           inputSchema: z.strictObject({ sku: z.string() }),
-          execute: ({ sku }) => {
+          execute({ sku }) {
             reads++;
             if (scenario === 'tool') throw new TypeError('private tool error');
             if (scenario === 'abort') controller.abort();
@@ -523,19 +525,20 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const denial = agentError('forbidden', 'account paused');
     denial.headers.set('x-reason', 'paused');
     let saves = 0;
-    const create = reply =>
-      createAgent({
+    function create(reply) {
+      return createAgent({
         provider: connect(),
         storage: {
           conversations: {
             load: async () => undefined,
-            save: async () => {
+            async save() {
               saves++;
             },
           },
         },
         budget: { maxTurnTokens: 100, maxOutputTokens: 100, reserve: async () => ({ reply }) },
       });
+    }
     const turn = await create(denial).run('red', { scope: ['local'] });
     assert.equal(turn.errorCode, 'forbidden');
     assert.equal(turn.usage.totalTokens, 0);
@@ -592,7 +595,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
           kind: ToolKind.Read,
           description: 'Stock',
           inputSchema: z.strictObject({ sku: z.string() }),
-          execute: ({ sku }, { context }) => {
+          execute({ sku }, { context }) {
             calls.push(context.scopeId);
             return { sku, count: 3 };
           },
@@ -655,7 +658,7 @@ for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => 
       const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
       const effects = [];
       const auth = createAuth({
-        authorize: async () => {
+        async authorize() {
           effects.push('authorize');
           return null;
         },
@@ -873,7 +876,7 @@ for (const failure of ['classify', 'review', 'abort', 'invalid usage']) {
         },
       },
       tools,
-      onEvent: e => {
+      onEvent(e) {
         events.push(e);
         if (e.type === 'stage.started' && failure === 'abort') controller.abort();
       },
@@ -903,7 +906,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       inputSchema: z.object({ sku: z.string().default(() => String(++defaults)) }),
       approval: 'required',
       preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
-      execute: () => {},
+      execute() {},
     });
     createAgent({
       provider: connect([]),
@@ -926,19 +929,20 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       inputSchema: z.object({ sku: z.string() }),
       approval: 'required',
       preview: ({ sku }) => ({ summary: 'Reserve ' + sku, revision: current, changes: {} }),
-      execute: (args, ctx) => {
+      execute(args, ctx) {
         writes.push({ args, key: ctx.idempotencyKey, version: ctx.expectedVersion });
         return { secret: 1 };
       },
     });
-    const create = () =>
-      createAgent({
+    function create() {
+      return createAgent({
         provider: connect(log),
         tools: { reserve },
         onEvent: e => events.push(e),
         storage: { conversations },
         execution: { interrupts: true, checkpoints, version: '1' },
       });
+    }
     const scope = ['tenant', 'owner'];
     const thread = create().startThread({ scope });
     return {
@@ -1151,7 +1155,7 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
             inputSchema: z.object({ sku: z.string().transform(value => value + '!') }),
             approval: 'required',
             preview: args => ({ summary: args.sku, revision: 'stock1', changes: {} }),
-            execute: (args, { context }) => {
+            execute(args, { context }) {
               assert.equal(args.sku, 'red!');
               assert.equal(context.owner.userId, 'alice');
               writes++;
@@ -1350,7 +1354,7 @@ test('run rejects misplaced authorization and limits before preparing a request'
     request: {
       schema: z.object({}),
       reply: message => ({ message }),
-      prepare: () => {
+      prepare() {
         prepared++;
         return { message: '  ', context: {} };
       },

@@ -170,7 +170,7 @@ test('adapter fields preserve closed model inputs and the original MCP view', as
 });
 
 test('catalog registration rejects policies that would be discarded when binding tools', () => {
-  const host = { visible: () => true, authorize: async () => {} };
+  const host = { visible: () => true, async authorize() {} };
   const read = tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => 1 });
   for (const key of [
     'approve',
@@ -190,7 +190,7 @@ test('catalog registration rejects policies that would be discarded when binding
 });
 
 test('catalogs require a callable handler and retain it across fresh authorization checks', async () => {
-  const host = { visible: () => true, authorize: async () => {} };
+  const host = { visible: () => true, async authorize() {} };
   let calls = 0;
   const action = {
     kind: 'action',
@@ -240,7 +240,7 @@ test('a host receipt cannot override a tool denial', async () => {
     { reserve: { tool: reserve, permissions: ['write'] } },
     {
       visible: () => true,
-      authorize: async () => {},
+      async authorize() {},
     },
   );
   const [operation] = bindTools(catalog.tools);
@@ -271,7 +271,7 @@ test('a changing kind cannot turn an action into a read after registration check
     { reserve: { tool: reserve, permissions: ['write'] } },
     {
       visible: () => true,
-      authorize: async () => {},
+      async authorize() {},
     },
   );
   const [op] = bindTools(catalog.tools);
@@ -299,7 +299,7 @@ test('catalog pagination uses the value validated at registration', () => {
     { stock: { tool: stock, permissions: ['read'] } },
     {
       visible: () => true,
-      authorize: async () => {},
+      async authorize() {},
     },
   );
   const [op] = bindTools(catalog.tools);
@@ -329,7 +329,7 @@ test('shared definitions isolate concurrent credentials and authorize again afte
     },
   );
   const [op] = bindTools(catalog.tools);
-  const run = (user, count, more = {}) => {
+  function run(user, count, more = {}) {
     const ctx = { user, visible: true, canWrite: true, ...more };
     return op.execute(
       { count },
@@ -339,7 +339,7 @@ test('shared definitions isolate concurrent credentials and authorize again afte
         return ctx.user + '-receipt';
       }),
     );
-  };
+  }
   const readOnly = catalog.access({ visible: true });
   assert.deepEqual(readOnly.allowedTools, []);
   await assert.rejects(op.execute({ count: 1 }, readOnly));
@@ -404,7 +404,7 @@ test('target checks precede approval and cannot reuse stale data after consumpti
     },
   );
   const [op] = bindTools(catalog.tools);
-  const run = (valid, revoke = false) => {
+  function run(valid, revoke = false) {
     const ctx = { valid, version: 1 };
     return op.execute(
       {},
@@ -415,7 +415,7 @@ test('target checks precede approval and cannot reuse stale data after consumpti
         return 'key';
       }),
     );
-  };
+  }
   await assert.rejects(run(false), /Target/);
   assert.deepEqual(actions.splice(0), ['check']);
   await assert.rejects(run(true, true), /Target/);
@@ -439,11 +439,11 @@ test('host reads share validation, scope and live authorization with protocol ca
     { stock: { tool: read, permissions: ['see'] } },
     {
       visible: (_, ctx) => ctx.visible,
-      scope: async (_, run) => {
+      async scope(_, run) {
         events.push('scope');
         return run();
       },
-      authorize: async (_, input, ctx) => {
+      async authorize(_, input, ctx) {
         events.push(input.sku);
         if (!ctx.allowed) throw Error('denied');
       },
@@ -476,7 +476,7 @@ test('catalog chat binds history to the tenant, user and membership before loadi
     { stock: { tool: stock, permissions: ['stock'] } },
     {
       visible: () => true,
-      authorize: async () => {},
+      async authorize() {},
     },
   );
   const agent = createAgent({
@@ -512,7 +512,7 @@ test('a catalog still requires an owner when all registrations are disabled', as
     {},
     {
       visible: () => true,
-      authorize: async () => {},
+      async authorize() {},
     },
   );
   const agent = createAgent({
@@ -738,20 +738,22 @@ test('throwing and rejecting observers cannot consume an approval without dispat
   );
   const [operation] = bindTools(catalog.tools);
   for (const fail of ['throw', 'reject', 'getter']) {
-    const options = context => ({
-      context,
-      get onActionStart() {
-        if (fail === 'getter') {
-          writes.push('notify');
-          throw Error('log');
-        }
-        return () => {
-          writes.push('notify');
-          if (fail === 'reject') return Promise.reject(Error('log'));
-          throw Error('log');
-        };
-      },
-    });
+    function options(context) {
+      return {
+        context,
+        get onActionStart() {
+          if (fail === 'getter') {
+            writes.push('notify');
+            throw Error('log');
+          }
+          return () => {
+            writes.push('notify');
+            if (fail === 'reject') return Promise.reject(Error('log'));
+            throw Error('log');
+          };
+        },
+      };
+    }
     await direct.execute({}, options({}));
     await operation.execute({}, options(catalog.access({}, async () => 'key').context));
     assert.deepEqual(writes.splice(0), ['notify', 'direct', 'notify', 'catalog']);
@@ -896,7 +898,7 @@ test('host and model reads share validated results, including asynchronous trans
     { stock: { tool: read, permissions: ['read'] } },
     {
       visible: () => true,
-      authorize: () => {},
+      authorize() {},
     },
   );
   const [operation] = bindTools(catalog.tools);
@@ -1063,7 +1065,7 @@ test('an owner-bound catalog rejects a second receipt consumer at registration',
         { reserve: { tool: reserve, permissions: ['write'] } },
         {
           visible: () => true,
-          authorize: async () => {},
+          async authorize() {},
         },
       ),
     /receipt/,
@@ -1093,7 +1095,7 @@ for (const decision of ['stop', 'continue', 'revoke']) {
       { reserve: { tool: reserve, permissions: ['write'] } },
       {
         visible: () => active,
-        authorize: async () => {},
+        async authorize() {},
       },
     );
     const agent = createAgent({

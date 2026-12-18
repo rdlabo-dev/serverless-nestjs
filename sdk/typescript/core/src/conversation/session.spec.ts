@@ -10,20 +10,24 @@ interface Obs {
 }
 type Reply = { message: string };
 
-const toolDef = (name: string, reply: string): TurnTool<Ctx, Reply> => ({
-  terminal: true,
-  name,
-  description: name,
-  parameters: { type: 'object', properties: {} },
-  execute: async () => ({ message: reply }),
-});
+function toolDef(name: string, reply: string): TurnTool<Ctx, Reply> {
+  return {
+    terminal: true,
+    name,
+    description: name,
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({ message: reply }),
+  };
+}
 
-const infer = (inference: Inference) => async () => inference;
+function infer(inference: Inference) {
+  return async () => inference;
+}
 const options = {
   maxSteps: 2,
   context: () => ({ flag: true }),
   infer: infer({ status: 'calls', tokens: 0, calls: [{ name: 'do', args: {} }] }),
-  usage: () => {},
+  usage() {},
   answer: (value: unknown) => ({ message: String(value) }),
   unavailable: () => ({ message: 'down' }),
   exhausted: () => ({ message: 'retry' }),
@@ -133,10 +137,10 @@ describe('send boundaries', () => {
       encode: { user: text => `User ${text}`, reply: r => `Assistant ${r.message}` },
     });
     const gates: (() => void)[] = [];
-    const infer = async () => {
+    async function infer() {
       await new Promise<void>(resolve => gates.push(resolve));
       return { status: 'calls' as const, calls: [{ name: 'do', args: {} }], tokens: 1 };
-    };
+    }
     const first = session.send('one', {
       ...options,
       infer,

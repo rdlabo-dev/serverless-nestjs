@@ -19,7 +19,9 @@ function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error('Store conformance failed: ' + message);
 }
 
-const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+function delay(ms: number) {
+  return new Promise<void>(resolve => setTimeout(resolve, ms));
+}
 
 type TargetInput = { target: string };
 
@@ -179,7 +181,7 @@ export async function testThreadStore(
           summary: `Update ${target}`,
           changes: { target: { before: 'table-2', after: target } },
         }),
-        execute: ({ target }, { expectedVersion, idempotencyKey }) => {
+        execute({ target }, { expectedVersion, idempotencyKey }) {
           state.executions += 1;
           state.idempotencyKey = idempotencyKey;
           check(expectedVersion === 'rev-1', 'expectedVersion must match approved preview revision');

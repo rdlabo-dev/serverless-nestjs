@@ -296,11 +296,12 @@ export function responseRunner<Reply extends object>(
     }
     return { result };
   }
-  const invoke = (message: string, signal?: AbortSignal, request: Execution = {}) =>
-    observeRun(settings.onEvent, signal, async observation => ({
+  function invoke(message: string, signal?: AbortSignal, request: Execution = {}) {
+    return observeRun(settings.onEvent, signal, async observation => ({
       ...(await run(message, signal, { ...request, observation })),
       runId: observation.runId,
     })).catch(rethrowCause);
+  }
   return {
     plan,
     invoke,

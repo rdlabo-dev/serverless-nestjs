@@ -25,20 +25,22 @@ function managedFixture(options: AssistantOptions) {
   return { ask: run };
 }
 
-const call = (sku: string, id = 'a') => ({
-  type: 'tool-call' as const,
-  toolCallId: id,
-  toolName: 'stock',
-  input: JSON.stringify({ sku }),
-});
+function call(sku: string, id = 'a') {
+  return {
+    type: 'tool-call' as const,
+    toolCallId: id,
+    toolName: 'stock',
+    input: JSON.stringify({ sku }),
+  };
+}
 function setup(outputs: (string | ReturnType<typeof call>[])[], verdicts: string[] = []) {
   const seen: string[] = [];
   const prompts: unknown[] = [];
   const offered: string[][] = [];
-  const model = (modelId: string) =>
-    new MockLanguageModelV3({
+  function model(modelId: string) {
+    return new MockLanguageModelV3({
       modelId,
-      doGenerate: async ({ prompt, tools }) => {
+      async doGenerate({ prompt, tools }) {
         seen.push(modelId);
         prompts.push(prompt);
         offered.push(tools?.map(tool => tool.name) ?? []);
@@ -55,6 +57,7 @@ function setup(outputs: (string | ReturnType<typeof call>[])[], verdicts: string
         };
       },
     });
+  }
   const models = { routine: model('small'), reasoning: model('medium'), advanced: model('large') };
   const read = vi.fn(async ({ sku }: { sku: string }) => ({ sku, count: 12 }));
   const tools = {
@@ -188,7 +191,7 @@ it('retains metered work on errors and never dispatches after cancellation durin
   const agent = managedFixture({
     models: h.models,
     tools: h.tools,
-    jev: async input => {
+    async jev(input) {
       const result = await h.decide(input);
       if (input.questions.review) controller.abort();
       return result;
@@ -202,7 +205,7 @@ it('retains metered work on errors and never dispatches after cancellation durin
   const agent2 = managedFixture({
     models: failed.models,
     tools: failed.tools,
-    jev: async input => {
+    async jev(input) {
       if (input.questions.review) throw Error('offline');
       return failed.decide(input);
     },
@@ -432,7 +435,7 @@ it('passes HTTP denials through before inference and settles failed turns withou
   const assistant = createAgent({
     models: h.models,
     tools: h.tools,
-    jev: async input => {
+    async jev(input) {
       if (input.questions.review) throw Error('offline');
       return h.decide(input);
     },
@@ -466,13 +469,13 @@ it('selects the cheaper capable provider model and charges actual rates', async 
 
 it('loads before reserving and never charges a failed load', async () => {
   const h = setup([]);
-  const reserve = vi.fn(async () => ({ settle: async () => {} }));
+  const reserve = vi.fn(async () => ({ async settle() {} }));
   const agent = createAgent({
     models: h.models,
     jev: h.decide,
     storage: {
       conversations: {
-        load: async () => {
+        async load() {
           throw Error('store unavailable');
         },
         save: vi.fn(),
@@ -512,7 +515,7 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
     provider: {
       models: { routine: 'routine', reasoning: 'reasoning', advanced: 'advanced' },
       model: id => h.models[id as keyof typeof h.models],
-      jev: async input => {
+      async jev(input) {
         if (!input.questions.difficulty) return h.decide(input);
         expect(input.questions.read?.criteria).toEqual({
           wrong: 'Wrong',
@@ -894,7 +897,7 @@ it('settles missing reviews without saving fallback text across HTTP and threads
   const save = vi.fn(async () => {});
   const settle = vi.fn(async () => {});
   const offline = openRouterJev({
-    create: async () => {
+    async create() {
       throw Error('offline');
     },
   });
@@ -1193,7 +1196,7 @@ it('keeps the ninth correction verbatim and advances after reviewing the previou
   const agent = managedFixture({
     models: h.models,
     compaction: { turns: 1 },
-    jev: async input => {
+    async jev(input) {
       const result = await h.decide(input);
       return {
         ...result!,

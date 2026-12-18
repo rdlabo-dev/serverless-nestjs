@@ -105,7 +105,7 @@ export async function fromAiSdkResult(result: {
   // `error` is unknown — a circular or unserializable value must still
   // describe to a string rather than throw the conversion (and the turn's
   // recorded calls and usage) away.
-  const describeError = (error: unknown): string => {
+  function describeError(error: unknown): string {
     if (typeof error === 'string') {
       return error;
     }
@@ -125,7 +125,7 @@ export async function fromAiSdkResult(result: {
         return 'provider_executed';
       }
     }
-  };
+  }
   // Only remote results need ID matching here. The turn checks all IDs before local dispatch.
   const invalid =
     !truncated && toolCalls?.some(call => call.providerExecuted)

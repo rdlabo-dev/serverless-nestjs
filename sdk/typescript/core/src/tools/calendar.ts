@@ -7,8 +7,12 @@ export interface CalendarOptions {
   weekStartsOn?: 0 | 1;
 }
 
-const atMidnight = (day: string) => new Date(day + 'T00:00:00Z');
-const label = (value: Date) => value.toISOString().slice(0, 10);
+function atMidnight(day: string) {
+  return new Date(day + 'T00:00:00Z');
+}
+function label(value: Date) {
+  return value.toISOString().slice(0, 10);
+}
 
 function parseDay(day: string) {
   if (typeof day !== 'string' || day.length !== 10 || label(atMidnight(day)) !== day)

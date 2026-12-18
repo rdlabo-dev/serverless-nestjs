@@ -33,7 +33,7 @@ async function measure(workers, size, policy, target, restricted = false) {
         return { available: 12 };
       },
     };
-    const preview = () => {
+    function preview() {
       previews.push(name);
       return {
         revision: 'internal-revision',
@@ -41,7 +41,7 @@ async function measure(workers, size, policy, target, restricted = false) {
         changes: { available: { before: 12, after: 11 } },
         warnings: ['private-warning'],
       };
-    };
+    }
     entries[name] = {
       permissions: i >= size - 2 ? ['inventory.use', 'inventory.private'] : ['inventory.use'],
       tool:

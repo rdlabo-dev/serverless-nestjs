@@ -27,7 +27,7 @@ function makeDirectProvider({ onDecide, onGenerate, prefer }) {
   return defineProvider({
     models: 'test-model',
     capabilities: { 'test-model': { tools: true, maxOutputTokens: true } },
-    decide: async input => {
+    async decide(input) {
       onDecide?.(input);
       const answers = {};
       for (const [key, q] of Object.entries(input.questions)) {
@@ -77,7 +77,7 @@ test('review modes select reads, answers and writes independently', async () => 
     description: 'Confirm booking',
     inputSchema: z.strictObject({ sku: z.string() }),
     approval: 'not_required',
-    execute: async ({ sku }) => {
+    async execute({ sku }) {
       writes++;
       return { booked: sku };
     },
@@ -88,11 +88,11 @@ test('review modes select reads, answers and writes independently', async () => 
     let called = false;
     const model = makeDirectProvider({
       prefer: reject ? 'retry' : callTool,
-      onDecide: input => {
+      onDecide(input) {
         if ('review' in input.questions) decisionStages.push('review');
         else decisionStages.push('classify');
       },
-      onGenerate: async () => {
+      async onGenerate() {
         if (!called) {
           called = true;
           return {
@@ -144,7 +144,7 @@ test('review: off preserves explicit classification and constraint routing', asy
     models,
     review: 'off',
     provider: {
-      jev: async ({ questions }) => {
+      async jev({ questions }) {
         if ('review' in questions) {
           reviewCalls++;
           return { tokens: 1, answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } } };
@@ -175,7 +175,7 @@ test('review: off skips reviewer during history compaction', async () => {
   let reviewCalls = 0;
   const driver = decisions('next', {
     review: 'off',
-    jev: async () => {
+    async jev() {
       reviewCalls++;
       return { tokens: 1, answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } } };
     },
@@ -193,7 +193,7 @@ test('AI SDK path respects review: writes (skips read/answer review, reviews wri
   let reviewCalls = 0;
   let step = 0;
   const model = new MockLanguageModelV3({
-    doGenerate: async () => {
+    async doGenerate() {
       step++;
       return {
         content:
@@ -219,7 +219,7 @@ test('AI SDK path respects review: writes (skips read/answer review, reviews wri
   const agent = createAiSdkAgent({
     review: 'writes',
     models: { routine: model, reasoning: model, advanced: model },
-    jev: async ({ questions }) => {
+    async jev({ questions }) {
       if ('review' in questions) reviewCalls++;
       const answers = {};
       for (const [key, q] of Object.entries(questions)) {
@@ -269,7 +269,7 @@ for (const review of ['writes', 'off'])
         summary: `Book for ${guests}`,
         changes: { guests: { after: guests } },
       }),
-      execute: async () => {
+      async execute() {
         writes++;
         return { ok: true };
       },

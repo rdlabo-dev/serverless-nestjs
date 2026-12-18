@@ -47,7 +47,7 @@ for (const mode of ['legacy', 'limited'])
     );
     const code = new URL(consent.headers.get('location')).searchParams.get('code');
     assert.ok(code);
-    const token = async fields => {
+    async function token(fields) {
       const response = await fetch('/token', {
         method: 'POST',
         body: new URLSearchParams({ client_id, resource, ...fields }),
@@ -55,7 +55,7 @@ for (const mode of ['legacy', 'limited'])
       const result = await response.json();
       assert.equal(response.status, 200, result.error_description);
       return result;
-    };
+    }
     const initial = await token({ grant_type: 'authorization_code', code, code_verifier, redirect_uri });
     const next = await token({ grant_type: 'refresh_token', refresh_token: initial.refresh_token });
     const selection = mode === 'legacy' ? { restriction: 'limited' } : {};
@@ -80,7 +80,7 @@ for (const mode of ['legacy', 'limited'])
       await client.connect(
         new StreamableHTTPClientTransport(new URL(resource), {
           requestInit: { headers: { authorization: 'Bearer ' + credential } },
-          fetch: async (url, init) => {
+          async fetch(url, init) {
             const response = await mf.dispatchFetch(String(url), init);
             return new Response(response.body, { status: response.status, headers: response.headers });
           },
@@ -175,16 +175,18 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   const { origin, fetch } = await worker(t, './workspace-worker.mjs');
   const path = '/mcp/workspace/',
     resource = origin + path;
-  const call = (secret, input) =>
-    fetch(path, {
+  function call(secret, input) {
+    return fetch(path, {
       headers: { authorization: 'Bearer ' + secret, 'test-restricted': '1' },
       ...(input && { method: 'POST', body: JSON.stringify(input) }),
     });
-  const manage = (body, extra = {}) =>
-    fetch('/user/mcp', {
+  }
+  function manage(body, extra = {}) {
+    return fetch('/user/mcp', {
       headers: { 'test-session': 'alice', 'content-type': 'application/json', ...extra },
       ...(body && { method: 'POST', body: JSON.stringify(body) }),
     });
+  }
   const settings = await (await manage()).json();
   for (const restriction of [undefined, 'invalid']) {
     assert.equal(
@@ -330,7 +332,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     await manage({ action: 'allow', query: specific, restriction: 'inventory' }, { 'test-restricted': '1' })
   ).json();
   const code = new URL(redirectTo).searchParams.get('code');
-  const token = async fields => {
+  async function token(fields) {
     const response = await fetch('/oauth/token', {
       method: 'POST',
       body: new URLSearchParams({ client_id, resource, ...fields }),
@@ -338,16 +340,17 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
     const result = await response.json();
     assert.equal(response.status, 200, result.error_description);
     return result;
-  };
+  }
   const initial = await token({ grant_type: 'authorization_code', code, code_verifier, redirect_uri });
-  const challenge = (secret, name) =>
-    fetch(path, {
+  function challenge(secret, name) {
+    return fetch(path, {
       headers: {
         authorization: 'Bearer ' + secret,
         'test-restricted': '1',
         'test-step-up': name,
       },
     });
+  }
   const missing = await challenge(initial.access_token, 'details');
   assert.equal(missing.status, 403);
   assert.match(
@@ -363,7 +366,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   t.after(() => client.close());
   await client.connect(
     new StreamableHTTPClientTransport(new URL(resource), {
-      fetch: async (_, init) => {
+      async fetch(_, init) {
         const headers = new Headers(init.headers);
         headers.set('authorization', 'Bearer ' + bearer);
         headers.set('test-restricted', '1');
@@ -376,8 +379,8 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
   );
   const inputToReserve = { sku: 'red', qty: 2 };
   const reserve = () => client.callTool({ name: 'reserve', arguments: inputToReserve });
-  const writes = async () =>
-    (
+  async function writes() {
+    return (
       await fetch(path, {
         headers: {
           authorization: 'Bearer ' + bearer,
@@ -386,6 +389,7 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
         },
       })
     ).json();
+  }
   await assert.rejects(reserve());
   assert.match(challengeHeader, /scope="workspace.read workspace.write catalog.detail"/);
   assert.deepEqual(await writes(), []);
@@ -486,19 +490,21 @@ test('the app owns consent and single-use approvals, bearer credentials cannot m
 
 test('workspace records successful token use at dispatch without losing completed operations', async t => {
   const { fetch } = await worker(t, './workspace-worker.mjs');
-  const manage = body =>
-    fetch('/user/mcp', {
+  function manage(body) {
+    return fetch('/user/mcp', {
       headers: { 'test-session': 'alice', 'test-short': '1', 'content-type': 'application/json' },
       ...(body && { method: 'POST', body: JSON.stringify(body) }),
     });
-  const issue = lifetime =>
-    manage({
+  }
+  function issue(lifetime) {
+    return manage({
       action: 'issue',
       requestId: crypto.randomUUID(),
       write: false,
       label: 'reader',
       lifetime,
     });
+  }
   const settings = async () => (await manage()).json();
   assert.equal((await issue(90)).status, 400);
   const before = Date.now();
@@ -506,11 +512,12 @@ test('workspace records successful token use at dispatch without losing complete
   const record = async () => (await settings()).tokens.find(token => token.id === id);
   const { expiresAt } = await record();
   assert.ok(expiresAt >= before + 21600000 && expiresAt <= Date.now() + 21600000);
-  const use = mode =>
-    fetch('/mcp/workspace/', {
+  function use(mode) {
+    return fetch('/mcp/workspace/', {
       method: 'POST',
       headers: { authorization: 'Bearer ' + secret, 'test-operation': mode },
     });
+  }
   for (const mode of ['throw', 'reject', 'slow']) {
     const response = await use(mode);
     assert.equal(response.status, 201, mode);
@@ -528,10 +535,11 @@ test('workspace records successful token use at dispatch without losing complete
   const latest = async () => (await settings()).tokens.find(token => token.id === second.id);
   const defaultExpiry = (await latest()).expiresAt;
   assert.ok(defaultExpiry >= issuedAt + 2 * 86400000 && defaultExpiry <= Date.now() + 2 * 86400000);
-  const expire = () =>
-    fetch('/mcp/workspace/', {
+  function expire() {
+    return fetch('/mcp/workspace/', {
       headers: { authorization: 'Bearer ' + second.secret, 'test-operation': 'expire' },
     });
+  }
   assert.equal((await expire()).status, 201);
   assert.ok((await latest()).expiresAt <= Date.now());
   assert.equal((await expire()).status, 401);

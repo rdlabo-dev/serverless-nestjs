@@ -27,12 +27,12 @@ function setup(reviewMedia) {
     kind: 'action',
     description: 'Reserve',
     inputSchema: z.object({ sku: z.string() }),
-    approval: () => {
+    approval() {
       actions.push('approve');
       return 'not_required';
     },
     preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
-    execute: () => {
+    execute() {
       actions.push('write');
       return { ok: true };
     },

@@ -52,7 +52,7 @@ for (const channel of ['sdk', 'workers']) {
     unsupported: () => ({ text: '予約が確定しました。' }),
     thisWeek: () => ({ name: 'reserve', args: { date: '今週金曜', guests: 4 } }),
     mistargeted: () => ({ name: 'reserve', args: { date: '2026-12-24', guests: 4 } }),
-    offline: () => {
+    offline() {
       throw Error('Connection failed');
     },
   })) {

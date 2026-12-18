@@ -29,9 +29,12 @@ function check(schema) {
     for (const [rule, value] of Object.entries(rules))
       assert.equal(schema.properties[key][rule], value, key + ' ' + rule);
 }
-const choice = choice => ({ type: 'choice', choice, confidence: 1 });
-const answers = q =>
-  q.difficulty ? { difficulty: choice('routine'), read: choice('other') } : { review: choice('accept') };
+function choice(choice) {
+  return { type: 'choice', choice, confidence: 1 };
+}
+function answers(q) {
+  return q.difficulty ? { difficulty: choice('routine'), read: choice('other') } : { review: choice('accept') };
+}
 for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
   test(channel + ' stock v1 input and execution contract', async t => {
     const permissions = definePermissions({ Read: 'inventory.read', Issue: 'tokens.issue' });
@@ -51,7 +54,7 @@ for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
             sku: z.string().max(50),
             quantity: z.number().int().min(1).max(100),
           }),
-          execute: args => {
+          execute(args) {
             calls.push(args);
             return { stock: 12 };
           },
@@ -248,14 +251,15 @@ for (const channel of ['sdk', 'workers'])
               : 'unknown';
           },
         });
-        const agent = budget =>
-          createAgent({
+        function agent(budget) {
+          return createAgent({
             model: channel === 'workers' ? reservationProvider(log) : aiSdk(reservationProvider(log)),
             storage,
             budget,
             tools: { [approval.tool]: action },
             execution: { interrupts: true, version: '1' },
           });
+        }
         const limits = [{ metric: 'tool.dispatch', period: 'day', limit: 2, reserve: 1 }];
         const store = memoryBudgetStore();
         const allowance = accountId => ({ accountId, limitTokens: 50000, store });
@@ -276,12 +280,13 @@ for (const channel of ['sdk', 'workers'])
         assert.equal(first.finishReason, 'interrupted');
         const decision = { interruptId: first.interrupt.interruptId, approved: true };
         const resume = account => host(account).resumeThread(thread.id, { scope }).resume(decision, options(account));
-        const moved = () =>
-          kind === 'dispatch'
+        function moved() {
+          return kind === 'dispatch'
             ? resume(budget)
             : kind === 'agent'
               ? agent().resumeThread(thread.id, { scope }).resume(decision, { budget })
               : agent(budget).resumeThread(thread.id, { scope }).resume(decision);
+        }
         const calls = log.length;
         for (const other of replacements) assert.equal((await resume(other)).errorCode, 'thread_conflict');
         assert.deepEqual(writes, []);
@@ -387,7 +392,7 @@ for (const mode of ['stop', 'continue', 'stricter', 'cancel']) {
           description: 'Update reservation',
           inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),
           approval: mode === 'stricter' ? 'not_required' : 'required',
-          preview: () => {
+          preview() {
             if (mode === 'cancel') controller.abort();
             return approval.initialPreview;
           },
@@ -435,7 +440,7 @@ for (const mode of ['stop', 'conflict', 'failed_refresh']) {
           description: 'Update reservation',
           inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),
           approval: mode === 'conflict' ? 'not_required' : 'required',
-          preview: () => {
+          preview() {
             if (revision === '2' && mode === 'failed_refresh') throw new Error('offline');
             return { revision, summary: 'Update ' + revision, changes: {} };
           },

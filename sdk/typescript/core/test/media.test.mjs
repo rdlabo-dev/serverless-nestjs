@@ -42,7 +42,7 @@ function setup(configure = () => {}) {
     onEvent: e => events.push(e),
     storage: {
       conversations: {
-        load: async () => {
+        async load() {
           loads++;
           return saved.at(-1);
         },
@@ -190,20 +190,21 @@ for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'decline
       inputSchema: z.object({ sku: z.string() }),
       approval: mode === 'reconcile' || mode === 'recover' ? 'not_required' : 'required',
       preview: () => ({ summary: 'Confirm reserve', revision: 'v1', changes: {} }),
-      execute: () => {
+      execute() {
         writes++;
         if (mode === 'reconcile') throw Error('lost receipt');
         return { ok: true };
       },
       reconcile: async () => 'completed',
     });
-    const create = () =>
-      createAgent({
+    function create() {
+      return createAgent({
         provider,
         tools: { reserve },
         storage: { conversations, artifacts },
         execution: { version: 'v1', interrupts: true, checkpoints: true },
       });
+    }
     const scope = ['tenant', 'user'];
     if (mode === 'recover') {
       const save = conversations.save;
@@ -277,11 +278,11 @@ for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
       description: 'Reserve',
       inputSchema: z.object({ sku: z.string() }),
       approval: phase === 'immediate write' ? 'not_required' : 'required',
-      preview: () => {
+      preview() {
         if (phase === 'proposal') t.mock.timers.tick(61000);
         return { summary: 'Reserve', revision: 'v1', changes: {} };
       },
-      execute: () => {
+      execute() {
         writes++;
         t.mock.timers.tick(61000);
         return { ok: true };
@@ -371,12 +372,12 @@ for (const [Model, warning, write] of [
           kind: 'action',
           description: 'Reserve',
           inputSchema: z.object({}),
-          approval: () => {
+          approval() {
             approvals++;
             return 'not_required';
           },
           preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
-          execute: () => {
+          execute() {
             writes++;
           },
         }),

@@ -8,18 +8,23 @@ import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
-const message = text => ({
-  status: 'calls',
-  calls: [{ name: ReplyTool.Answer, args: { message: text } }],
-  tokens: 2,
-});
-const answer = choice => ({ type: 'choice', choice, confidence: 1 });
-const request = body =>
-  new Request('https://app.test/', {
+function message(text) {
+  return {
+    status: 'calls',
+    calls: [{ name: ReplyTool.Answer, args: { message: text } }],
+    tokens: 2,
+  };
+}
+function answer(choice) {
+  return { type: 'choice', choice, confidence: 1 };
+}
+function request(body) {
+  return new Request('https://app.test/', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
 async function collect(events) {
   const received = [];
   for await (const event of events) received.push(event);
@@ -252,7 +257,7 @@ test('read results survive resumption but progress events only expose the name',
 });
 
 test('a fixed conversation cannot silently become shared thread memory', () => {
-  const { agent } = setup({ memory: { load: async () => undefined, save: async () => {} } });
+  const { agent } = setup({ memory: { load: async () => undefined, async save() {} } });
   assert.throws(() => agent.startThread(), /fixed/);
 });
 
@@ -341,25 +346,25 @@ for (const stage of ['classify', 'generate', 'review', 'tool']) {
     const started = [];
     const assistant = structuredRuntime({
       models,
-      jev: async ({ questions }) => {
+      async jev({ questions }) {
         started.push(questions.difficulty ? 'classify' : 'review');
         return {
           answers: questions.difficulty ? { difficulty: answer('routine') } : { review: answer('accept') },
           tokens: 1,
         };
       },
-      transport: async () => {
+      async transport() {
         started.push('generate');
         return { status: 'calls', calls: [{ name: 'change', args: {} }], tokens: 1 };
       },
       tools: [
         defineAction('change', 'Change', z.object({}), {
           approval: 'not_required',
-          preview: async () => {
+          async preview() {
             started.push('tool');
             return { revision: '1', summary: 'Change', changes: {} };
           },
-          execute: async () => {
+          async execute() {
             throw Error('unexpected write');
           },
         }),

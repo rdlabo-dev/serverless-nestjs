@@ -42,10 +42,11 @@ it('releases at expiry even on denial and only charges a late receipt once', asy
 
 it('needs only the account row to release capacity and settle once across restarts', async () => {
   const row = { tokens: 0, reservations: [] as TokenHold[] };
-  const open = () =>
-    createReservationStore<string>({
+  function open() {
+    return createReservationStore<string>({
       update: async (_, __, change) => change(row),
     });
+  }
   const grant = await open().reserve('shop', 'jan', 10, 10);
   if (grant.status !== 'reserved') throw Error('Expected a grant');
   expect(grant).not.toHaveProperty('outcomes');

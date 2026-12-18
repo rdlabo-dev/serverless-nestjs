@@ -173,10 +173,10 @@ test('routing honors confidence and allows a selected read to finish paging with
     const seen = [];
     let cursor = null;
     let count = 0;
-    const model = modelId =>
-      new MockLanguageModelV3({
+    function model(modelId) {
+      return new MockLanguageModelV3({
         modelId,
-        doGenerate: async ({ tools, toolChoice }) => {
+        async doGenerate({ tools, toolChoice }) {
           seen.push({ modelId, names: tools?.map(t => t.name) ?? [], choice: toolChoice?.type });
           return completion(
             count === 2 || !tools?.length
@@ -190,6 +190,7 @@ test('routing honors confidence and allows a selected read to finish paging with
           );
         },
       });
+    }
     const stock = tool({
       kind: ToolKind.Read,
       description: 'Look up stock',
@@ -228,7 +229,7 @@ test('aborting a turn cancels the decision request before any generation', async
   const jev = aiSdkDecisions(
     new MockLanguageModelV3({
       modelId: 'judge',
-      doGenerate: async ({ abortSignal }) => {
+      async doGenerate({ abortSignal }) {
         controller.abort();
         cancelled = abortSignal?.aborted;
         throw controller.signal.reason;
@@ -236,7 +237,7 @@ test('aborting a turn cancels the decision request before any generation', async
     }),
   );
   const model = new MockLanguageModelV3({
-    doGenerate: async () => {
+    async doGenerate() {
       generated++;
       throw new Error();
     },
@@ -260,7 +261,7 @@ test('a comparison uses all three current pages and no superseded records', asyn
     const prompts = [];
     const model = new MockLanguageModelV3({
       modelId: 'inventory',
-      doGenerate: async ({ prompt }) => {
+      async doGenerate({ prompt }) {
         prompts.push(JSON.stringify(prompt));
         const pages = prompt.filter(m => m.role === 'tool').flatMap(m => m.content.map(p => p.output.value));
         const cursor = pages.at(-1)?.nextCursor ?? null;
@@ -285,19 +286,21 @@ test('a comparison uses all three current pages and no superseded records', asyn
         return changed && count === 1 ? ['obsolete', ...records] : records;
       },
     });
-    const jev = async ({ questions }) => ({
-      tokens: 1,
-      answers: Object.fromEntries(
-        Object.keys(questions).map(key => [
-          key,
-          {
-            type: 'choice',
-            choice: key === 'difficulty' ? 'routine' : key === 'read' ? 'stock' : 'accept',
-            confidence: 1,
-          },
-        ]),
-      ),
-    });
+    async function jev({ questions }) {
+      return {
+        tokens: 1,
+        answers: Object.fromEntries(
+          Object.keys(questions).map(key => [
+            key,
+            {
+              type: 'choice',
+              choice: key === 'difficulty' ? 'routine' : key === 'read' ? 'stock' : 'accept',
+              confidence: 1,
+            },
+          ]),
+        ),
+      };
+    }
     const agent = createAgent({
       model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev }),
       tools: { stock },

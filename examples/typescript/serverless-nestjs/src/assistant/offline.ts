@@ -40,7 +40,9 @@ const model = new MockLanguageModelV3({
     };
   },
 });
-const choice = (choice: string) => ({ type: 'choice', choice, confidence: 1 });
+function choice(choice: string) {
+  return { type: 'choice', choice, confidence: 1 };
+}
 export const provider = {
   models: { routine: model, reasoning: model, advanced: model },
   async jev({ questions }: { questions: Record<string, unknown> }) {

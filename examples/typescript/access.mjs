@@ -84,7 +84,9 @@ await assert.rejects(forecast.execute({ ...input, project: 'private' }, viewer),
 session.grants.pop();
 await assert.rejects(forecast.execute(input, viewer), /not permitted/);
 session.grants.push('projects.read');
-const decision = () => team.inspect(session, true).find(entry => entry.rule.name === 'submit');
+function decision() {
+  return team.inspect(session, true).find(entry => entry.rule.name === 'submit');
+}
 assert.deepEqual(decision().missingScopes, ['expenses.submit']);
 console.log('Missing scopes', decision().missingScopes);
 

@@ -46,7 +46,9 @@ const agent = staff
       onEvent: printEvent,
       instructions: 'Use stock for inventory questions.',
     });
-const start = () => (staff ? agent.startThread({ principal: staff.principal }) : agent.startThread());
+function start() {
+  return staff ? agent.startThread({ principal: staff.principal }) : agent.startThread();
+}
 let thread = start();
 if (staff) console.log('Shared reads', mode ? Object.keys(staff.tools).join(', ') : name);
 console.log(

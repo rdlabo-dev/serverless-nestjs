@@ -7,7 +7,9 @@ import { ReplyTool } from '../../sdk/typescript/core/dist/tools/replies.js';
 import { compare, summary } from './workers.mjs';
 
 const catalog = Object.keys(fixture(tasks[0], []));
-const nonnegative = n => Number.isFinite(n) && n >= 0;
+function nonnegative(n) {
+  return Number.isFinite(n) && n >= 0;
+}
 
 // Every task must have one result from each engine under the same read limit.
 function pairs(report) {

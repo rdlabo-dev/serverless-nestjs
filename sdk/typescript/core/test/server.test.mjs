@@ -10,17 +10,20 @@ import { tool } from '@agent-inside/core';
 import { createAgentClient } from '@agent-inside/core/client';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
-const post = (body = { message: 'red' }) =>
-  new Request('https://example.test/', {
+function post(body = { message: 'red' }) {
+  return new Request('https://example.test/', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
-const session = (user, count, usedTokens = 0) => ({
-  scope: ['venue', user],
-  context: { inventory: { count: async () => count }, secret: 'do-not-publish' },
-  budget: { limitTokens: 10000, usedTokens },
-});
+}
+function session(user, count, usedTokens = 0) {
+  return {
+    scope: ['venue', user],
+    context: { inventory: { count: async () => count }, secret: 'do-not-publish' },
+    budget: { limitTokens: 10000, usedTokens },
+  };
+}
 function server(options = {}) {
   const stock = tool(lookup);
   return createAgent({ model: aiSdk(localProvider), tools: { stock }, ...options });

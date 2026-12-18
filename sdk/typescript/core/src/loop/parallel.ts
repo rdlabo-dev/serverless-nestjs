@@ -4,7 +4,9 @@ import type { Item } from './turn.js';
 
 // Only publication is ordered. I/O starts immediately for all eligible reads.
 const previous = new WeakMap<ToolCall, () => Promise<void>>();
-export const precedingReads = (call: ToolCall) => previous.get(call);
+export function precedingReads(call: ToolCall) {
+  return previous.get(call);
+}
 
 export async function readBatch(
   calls: ToolCall[],
@@ -21,11 +23,11 @@ export async function readBatch(
   const pending = calls.map(call => {
     const before = tail;
     let arrived = false;
-    const arrive = () => {
+    function arrive() {
       if (arrived) return;
       arrived = true;
       if (--remaining === 0) release();
-    };
+    }
     previous.set(call, async () => {
       arrive();
       await ready;

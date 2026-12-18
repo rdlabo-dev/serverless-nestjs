@@ -193,31 +193,31 @@ export function modelAssistant<T extends object>(
         pack: options.pack ?? (options.contextBytes !== undefined ? defaultPack : undefined),
       };
       const session: Session<T, string> = openSession(assistant, state);
-      const historyMessages = (question: string) => {
+      function historyMessages(question: string) {
         if (options.contextBytes === undefined) return session.entries.map(renderEntry);
         const pack = assistant.pack!;
         const entries = session.entries;
         const policy = options.recall;
         const start = dialogue?.start() ?? 0;
-        const render = (packed: PackedTurns<T>, recent = packed.messages.length, recalled?: Set<number>) => {
+        function render(packed: PackedTurns<T>, recent = packed.messages.length, recalled?: Set<number>) {
           const rendered = unpackTurns(packed).map(renderEntry);
           if (!dialogue) return rendered;
           if (!rendered.length) throw new RangeError('The current question exceeds the conversation budget');
           const suffix = rendered.slice(-recent);
           return [...dialogue.project(entries.length - suffix.length, jsonBytes(suffix), recalled), ...suffix];
-        };
+        }
         if (!policy) return render(packTurns(entries.slice(start), options.contextBytes, pack));
         const recalled = new Set<number>();
         const { archived, recent } = recallTurns(entries.map((_, index) => index).slice(start), question, {
           activeBudget: policy.activeBudget,
           locale: policy.locale,
-          startsTurn: index => {
+          startsTurn(index) {
             const row = entries[index]!;
             return pack.startsTurn(typeof row === 'string' ? row : row.text, row, entries[index - 1]);
           },
           searchable: index => policy.searchable(entries[index]!),
           subjects: index => policy.subjects?.(entries[index]!) ?? [],
-          project: (index, archived) => {
+          project(index, archived) {
             if (archived) recalled.add(index);
             return entries[index]!;
           },
@@ -227,7 +227,7 @@ export function modelAssistant<T extends object>(
           archived: (_, index) => index < archived.length,
         });
         return render(packed, recent.length, packed.messages.length > recent.length ? recalled : undefined);
-      };
+      }
       return {
         entries: session.entries,
         get items() {
@@ -264,7 +264,7 @@ export function modelAssistant<T extends object>(
               onTool: options.onTool,
               dispatch: options.dispatch ?? 'single',
               ...(signal !== undefined && { signal }),
-              query: (step, items) => {
+              query(step, items) {
                 const control = observation?.control;
                 if (control?.begin()) {
                   boundary.redirect();
@@ -286,12 +286,12 @@ export function modelAssistant<T extends object>(
                   if (part?.type !== 'tool-result' || part.output.type !== 'json' || !readNames.has(part.toolName))
                     continue;
                   const original = part.output.value;
-                  const reduce = (omit = false) => {
+                  function reduce(omit = false) {
                     const value = compactResult(original, omit, boundary.core);
                     return value
                       ? { ...message, content: [{ ...part, output: { type: 'json' as const, value } }] }
                       : message;
-                  };
+                  }
                   compressible(
                     message,
                     () => reduce(),
@@ -331,7 +331,7 @@ export function modelAssistant<T extends object>(
                 ...(options.context !== undefined && { context: options.context }),
                 ...(signal !== undefined && { abortSignal: signal }),
               }),
-              infer: async (query, step) => {
+              async infer(query, step) {
                 if (options.routing && !modelForAttempt) {
                   const route = await routeForTurn(boundary.core, options.routing, text ?? '', {
                     hasPriorContext: session.entries.length > (text === undefined ? 0 : 1),
@@ -375,7 +375,7 @@ export function modelAssistant<T extends object>(
 // Remaining context is serialized into the content so structured facts
 // (recorded tool calls, domain observations) stay model-legible, except
 // `references` — app-only data that never reaches the model.
-const renderEntry = <T extends object>(entry: Entry<T>): ModelMessage => {
+function renderEntry<T extends object>(entry: Entry<T>): ModelMessage {
   if (typeof entry === 'string') {
     return { role: 'user', content: entry };
   }
@@ -384,7 +384,7 @@ const renderEntry = <T extends object>(entry: Entry<T>): ModelMessage => {
     role: role === 'assistant' ? 'assistant' : 'user',
     content: Object.keys(context).length ? JSON.stringify({ ...context, reply: entry.text }) : entry.text,
   };
-};
+}
 
 const defaultPack: NonNullable<AssistantOptions<{ role?: string }, string>['pack']> = {
   maxTextLength: 2000,

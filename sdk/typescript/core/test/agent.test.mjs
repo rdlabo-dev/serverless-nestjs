@@ -101,7 +101,7 @@ test('cancellation during a read preserves billed work and never saves', async (
     kind: ToolKind.Read,
     description: 'stock',
     inputSchema: z.strictObject({ sku: z.string() }),
-    execute: () => {
+    execute() {
       controller.abort();
       return { count: 4 };
     },

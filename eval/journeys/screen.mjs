@@ -161,7 +161,7 @@ export async function run(id, channel, live) {
     const data = ambiguous ? { candidates: plan.data.candidates } : { wine: plan.data.wine };
     const provider = live ? (live.model ?? live.provider) : replay(script(id, workers), workers);
     const auth = createAuth({
-      authorize: async () => {
+      async authorize() {
         if (!isDeepStrictEqual(current, initial)) {
           row.blocked = true;
           return null;

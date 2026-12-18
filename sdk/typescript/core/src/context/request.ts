@@ -2,7 +2,9 @@ import { fitMemory, memoryReserveBytes } from './compaction.js';
 import type { Memory } from './compaction.js';
 
 const encoder = new TextEncoder();
-const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+function bytes(value: unknown) {
+  return encoder.encode(JSON.stringify(value)).length;
+}
 
 // Only arrays that can also represent an empty or shortened prefix are safe.
 export type TrimmableKey<T> = {

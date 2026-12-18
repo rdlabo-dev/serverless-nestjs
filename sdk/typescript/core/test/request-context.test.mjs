@@ -24,14 +24,15 @@ for (const transcript of [undefined, { read: () => ({ latest: 'hello', history: 
     const data = { message: 'Select a shop', budget: 42 };
     const screen = prepare =>
       createAgent({ model: provider, tools: {}, request: { ...base, transcript, prepare, presentation: assert.fail } });
-    const send = (agent, accept) =>
-      agent.handle(
+    function send(agent, accept) {
+      return agent.handle(
         new Request('https://app.test', {
           method: 'POST',
           body: '{}',
           headers: { accept },
         }),
       );
+    }
     const routes = [
       agent => agent.plan({}),
       agent => agent.run({}),
@@ -186,12 +187,13 @@ test('isolation defaults discard wider memory while retaining authorized dialogu
     { role: 'assistant', content: 'which color?' },
     { role: 'user', content: 'red' },
   ];
-  const plan = settings =>
-    createAgent({
+  function plan(settings) {
+    return createAgent({
       model: provider,
       tools: {},
       request: { ...base, prepare: () => ({ message: 'red', history, ...settings }) },
     }).plan(input);
+  }
   const selection = { kind: 'item', load: async () => ({ color: 'red' }) };
   for (const settings of [{ context: null }, { context: {}, selection }]) {
     const isolated = await plan(settings);
@@ -211,12 +213,13 @@ test('isolation defaults discard wider memory while retaining authorized dialogu
 
 test('step schema supplies the default answer length and prepare can override it', async () => {
   const stepSchema = screenStep({ maxLength: 80 });
-  const plan = maxLength =>
-    createAgent({
+  function plan(maxLength) {
+    return createAgent({
       model: provider,
       tools: {},
       request: { ...base, stepSchema, prepare: () => ({ context: null, message: 'hello', maxLength }) },
     }).plan({});
+  }
   assert.equal((await plan()).maxAnswerLength, 80);
   assert.equal((await plan(40)).maxAnswerLength, 40);
 });
@@ -233,12 +236,13 @@ test('only enabled lookup tools supply classifier facts and collisions are rejec
   const policies = {
     stock: { enabled: c => c.enabled, lookup: () => ({ key: 'stock', facts: { lastItem: 'red' } }) },
   };
-  const plan = (enabled, facts) =>
-    createAgent({
+  function plan(enabled, facts) {
+    return createAgent({
       model: provider,
       tools,
       request: { ...base, policies, prepare: () => ({ message: 'stock?', context: { enabled }, facts }) },
     }).plan({});
+  }
   assert.deepEqual((await plan(false, { region: 'north' })).classification.context, { region: 'north' });
   assert.deepEqual((await plan(true, { region: 'north' })).classification.context, {
     lastItem: 'red',

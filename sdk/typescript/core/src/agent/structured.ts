@@ -278,22 +278,22 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
         invocation?.maxOutputTokens,
         observation.maxParallelReads,
       );
-      const unavailable = () => {
+      function unavailable() {
         observation.failure = 'unavailable';
         return options.unavailable();
-      };
+      }
       async function run() {
-        const exhausted = () => {
+        function exhausted() {
           if (signal?.aborted) observation.failure = 'cancelled';
           else if (ledger.total().budgetStopped) observation.failure = 'budget_exceeded';
           else if (progress.stopped === 'unavailable') return unavailable();
           else observation.failure = 'exhausted';
           return options.exhausted(ledger.total().budgetStopped ? 'budget' : undefined);
-        };
-        const aborted = () => {
+        }
+        function aborted() {
           observation.failure = 'cancelled';
           return options.aborted ? options.aborted() : exhausted();
-        };
+        }
         if (signal?.aborted) return aborted();
         if (!ledger.canStart()) return exhausted();
         await options.progress?.();
@@ -390,7 +390,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           onRejected: observation?.rejected,
           calendar: observation.calendar,
           maxParallelReads: observation.maxParallelReads,
-          query: step => {
+          query(step) {
             const control = observation.control;
             if (control?.begin()) {
               progress.redirect();
@@ -414,9 +414,9 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
                 }),
             );
           },
-          usage: () => {}, // generation and nested drafts share the same ledger
+          usage() {}, // generation and nested drafts share the same ledger
           review: selection.review,
-          context: () => {
+          context() {
             const { compose } = draft;
             return {
               ...options.context,
@@ -427,7 +427,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           },
           unavailable: () =>
             draft.started || progress.stopped || ledger.total().budgetStopped ? exhausted() : unavailable(),
-          exhausted: () => {
+          exhausted() {
             observation.maxStepsReached = generation.remaining === 0;
             return exhausted();
           },

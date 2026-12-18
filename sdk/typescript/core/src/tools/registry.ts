@@ -88,11 +88,11 @@ export function guardReads(
       const source = entry[readDefinition];
       if (!source || !operation || !('read' in operation)) throw new TypeError('Only reads can be guarded: ' + name);
       const bound = bindGuard(name, source.inputSchema, guard);
-      const prepare = async (args: Record<string, unknown>, context: object, signal?: AbortSignal) => {
+      async function prepare(args: Record<string, unknown>, context: object, signal?: AbortSignal) {
         const checked = await bound.prepare(args, context, signal);
         if ('blocked' in checked) return checked;
         return source.prepare ? source.prepare(checked.input, context, signal) : { input: checked.input };
-      };
+      }
       // Chat runs prepare before reporting progress. Protocol callers use the same check inline.
       const wrapped = register(
         {

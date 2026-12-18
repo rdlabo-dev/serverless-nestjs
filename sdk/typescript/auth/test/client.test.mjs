@@ -31,10 +31,10 @@ function view(override = {}) {
     headers: async () => ({ authorization: 'app' }),
     isCurrent: () => current,
     watch: () => () => {},
-    onChange: s => {
+    onChange(s) {
       state = s;
     },
-    fetch: async (url, init) => {
+    async fetch(url, init) {
       assert.equal(init.cache, 'no-store');
       assert.equal(init.redirect, 'error');
       const body = init.body ? JSON.parse(init.body) : null;
@@ -134,7 +134,7 @@ test('late authentication cannot replace a later login', async () => {
   let first = true;
   const login = deferred();
   const v = view({
-    authenticate: () => {
+    authenticate() {
       if (first) {
         first = false;
         return login.promise;
@@ -154,10 +154,10 @@ test('an ignored abort cannot reveal a secret after logout', async () => {
   const sent = deferred(),
     response = deferred();
   const v = view({
-    watch: (_, end) => {
+    watch(_, end) {
       invalidate = end;
     },
-    fetch: async (_, init) => {
+    async fetch(_, init) {
       if (!init.body) return Response.json(data);
       sent.resolve();
       return response.promise;
@@ -193,7 +193,7 @@ test('a failed list refresh preserves the issued secret and blocks a second issu
   let calls = 0,
     issues = 0;
   const v = view({
-    fetch: async (_, init) => {
+    async fetch(_, init) {
       if (init.body) {
         issues++;
         return Response.json({ secret: 'one' });
@@ -264,7 +264,7 @@ test('a lost issue response seals the dialog and refreshes once after dismissal'
   let sent = 0,
     gets = 0;
   const v = view({
-    fetch: async (_, init) => {
+    async fetch(_, init) {
       if (init.body) {
         sent++;
         throw Error('reply lost');
@@ -290,8 +290,8 @@ test('a lost issue response seals the dialog and refreshes once after dismissal'
 test('retry initial list failure and preserve stale-list warning across clipboard success', async () => {
   let gets = 0;
   const v = view({
-    writeClipboard: async () => {},
-    fetch: async () => {
+    async writeClipboard() {},
+    async fetch() {
       if (++gets !== 2) throw Error('offline');
       return Response.json(data);
     },
@@ -310,11 +310,11 @@ test('preflight failures and definitive denials keep the form editable', async (
   let headers = 0,
     posts = 0;
   const v = view({
-    headers: async () => {
+    async headers() {
       if (++headers === 2) throw Error('session refresh failed');
       return {};
     },
-    fetch: async (_, init) => {
+    async fetch(_, init) {
       if (!init.body) return Response.json(data);
       if (++posts === 1) return new Response(null, { status: 403 });
       return Response.json({ secret: 'issued' });
@@ -341,7 +341,7 @@ test('closing cancels a pending request without AbortSignal.any', async () => {
   try {
     Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true });
     const v = view({
-      fetch: async (_, init) => {
+      async fetch(_, init) {
         started.resolve(init.signal);
         return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(Error('closed'))));
       },

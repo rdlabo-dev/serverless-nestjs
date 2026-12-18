@@ -129,10 +129,10 @@ test('invalid provider counts cannot silently release reserved funds', async () 
 test('a classifier callback runs only after admission and is priced even on failure', async () => {
   const budget = account();
   let calls = 0;
-  const routing = () => {
+  function routing() {
     calls++;
     return { value: { classification: null }, tokens: 1, cost: 0.5 };
-  };
+  }
   assert.equal((await run(budget, { routing })).errorCode, 'budget_exceeded');
   assert.equal(budget.snapshot.usd, '0.5');
   assert.equal((await run(budget, { routing })).errorCode, 'budget_exceeded');
@@ -160,10 +160,10 @@ test('abort after generation retains the tier for pending charges', async () => 
 test('charge a malformed classifier receipt but reject invalid limits before routing', async () => {
   const budget = account();
   let calls = 0;
-  const routing = () => {
+  function routing() {
     calls++;
     return { value: { classification: null }, tokens: -1, cost: 0.03 };
-  };
+  }
   await assert.rejects(run(budget, { routing, limits: { maxSteps: 2, maxTokens: -1 } }));
   assert.equal(calls, 0);
   await assert.rejects(run(budget, { routing }));
@@ -181,10 +181,10 @@ test('classification attempts survive failure before Rust receives grant metadat
       attempts = result.attempts;
       return result;
     };
-    const routing = () => {
+    function routing() {
       if (!malformed) throw Error('classifier disconnected');
       return { value: { classification: null }, tokens: -1, cost: 0.03 };
-    };
+    }
     await assert.rejects(run(budget, { routing }));
     assert.deepEqual(attempts, [{ stage: 'classify', tokens: null, usd: malformed ? '0.03' : null }]);
     assert.equal(budget.snapshot.unknownTokens, true);
@@ -194,10 +194,10 @@ test('classification attempts survive failure before Rust receives grant metadat
 test('a zero token limit never starts classification', async () => {
   const budget = account();
   let calls = 0;
-  const routing = () => {
+  function routing() {
     calls++;
     return { value: null, tokens: 1, cost: 0.03 };
-  };
+  }
   assert.equal((await run(budget, { routing, limits: { maxSteps: 2, maxTokens: 0 } })).errorCode, 'budget_exceeded');
   assert.equal(calls, 0);
   assert.equal(budget.snapshot.tokens, 0);

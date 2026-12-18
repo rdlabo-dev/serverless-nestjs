@@ -12,7 +12,7 @@ const reserve = tool({
   description: 'Reserve bottles',
   inputSchema: z.object({ quantity: z.number().int().positive() }),
   approval: 'required',
-  preview: ({ quantity }, { context }: ToolContext<{ inventory: number; revision: string }>) => {
+  preview({ quantity }, { context }: ToolContext<{ inventory: number; revision: string }>) {
     if (quantity > context.inventory) throw new Error('Insufficient stock');
     return {
       revision: context.revision,
@@ -20,7 +20,7 @@ const reserve = tool({
       changes: { inventory: { before: context.inventory, after: context.inventory - quantity } },
     };
   },
-  execute: async ({ quantity }, { idempotencyKey, expectedVersion }) => {
+  async execute({ quantity }, { idempotencyKey, expectedVersion }) {
     if (!idempotencyKey || !expectedVersion) throw Error('Missing confirmation');
     await reserveStock(quantity, idempotencyKey, expectedVersion);
   },

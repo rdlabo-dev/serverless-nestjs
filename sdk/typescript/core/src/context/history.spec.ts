@@ -7,7 +7,9 @@ const policy = {
   startsTurn: (text: string) => text.startsWith('user '),
   tailEntry: (text: string) => text.startsWith('event '),
 };
-const cost = (s: string) => new TextEncoder().encode(JSON.stringify(s)).length + 1;
+function cost(s: string) {
+  return new TextEncoder().encode(JSON.stringify(s)).length + 1;
+}
 // packTurns charges the serialized envelope base before pricing entries.
 const base = new TextEncoder().encode('{"messages":[]}').length;
 

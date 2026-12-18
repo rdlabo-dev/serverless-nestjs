@@ -23,8 +23,8 @@ export const tasks = [
 
 export async function runTask(provider, [task, message, ephemeral]) {
   const calls = [];
-  const read = (name, description, input, outputSchema, execute) =>
-    tool({
+  function read(name, description, input, outputSchema, execute) {
+    return tool({
       kind: 'read',
       description,
       inputSchema: z.strictObject(input),
@@ -40,6 +40,7 @@ export async function runTask(provider, [task, message, ephemeral]) {
         return result;
       },
     });
+  }
   const list = z.array(z.object({ bottleId: id, name: id }));
   const catalog = {
     detail: read(

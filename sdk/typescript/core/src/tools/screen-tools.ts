@@ -46,12 +46,13 @@ export function screenTools(
     controls.some(c => !Number.isSafeInteger(c.id) || c.id < 0)
   )
     throw new TypeError('Invalid or duplicate control id');
-  const allowed = (ids: number[]) =>
-    z
+  function allowed(ids: number[]) {
+    return z
       .number()
       .int()
       .refine(id => ids.includes(id))
       .meta({ enum: ids });
+  }
   type Proposal = ToolDefinition<unknown, object> & { presentation?: boolean };
   const tools: Proposal[] = [...replies.tools];
   if (actions.length) {

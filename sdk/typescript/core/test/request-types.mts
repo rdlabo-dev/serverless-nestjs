@@ -29,7 +29,7 @@ ReplyTool.Answer satisfies ReplyTool;
 'ask_usr' satisfies ReplyTool;
 const formatted = replyTools({
   descriptions: { [ReplyTool.Answer]: 'Answer' },
-  format: reply => {
+  format(reply) {
     // @ts-expect-error A built-in text reply never includes actions.
     void reply.action;
     return { text: reply.message };

@@ -45,11 +45,11 @@ async function setup(t) {
       fetch: (url, init) => server.handle(new Request(url, init)),
     }),
   );
-  const call = async (name, input = args) => {
+  async function call(name, input = args) {
     const response = await client.callTool({ name, arguments: input });
     assert.doesNotMatch(JSON.stringify(response), /internal-|business-key/);
     return response.structuredContent;
-  };
+  }
   function confirm(display) {
     // The app rebuilds and compares the display before accepting the UI decision.
     const current = quote(args);

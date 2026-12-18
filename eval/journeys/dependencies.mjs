@@ -7,8 +7,12 @@ import { bindTools } from '@agent-inside/core/tools';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 
-const fields = schema => (schema?.type === 'array' ? schema.items : schema)?.properties ?? {};
-const key = (name, schema) => name + ':' + schema.type;
+function fields(schema) {
+  return (schema?.type === 'array' ? schema.items : schema)?.properties ?? {};
+}
+function key(name, schema) {
+  return name + ':' + schema.type;
+}
 
 export function candidates(definitions, context, results) {
   const known = new Set(Object.entries(context).map(([name, value]) => key(name, { type: typeof value })));

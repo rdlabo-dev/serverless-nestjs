@@ -10,14 +10,18 @@ import { draftReply, formatReply } from './rendering.js';
 
 import { Evidence } from './evidence.js';
 type Context = { shop: string; allowed: boolean };
-const reply = (message: string) => ({ message });
+function reply(message: string) {
+  return { message };
+}
 type Reply = ReturnType<typeof reply>;
 const context = { shop: 'east', allowed: true };
 const inputSchema = z.strictObject({});
 const base = { kind: ToolKind.Read as const, description: 'stock', inputSchema };
 const stock = tool({ ...base, execute: () => ({ count: 12 }) });
 const privateRead = tool({ ...base, execute: () => 'ok' });
-const format = ({ count }: { count: number }) => reply(String(count));
+function format({ count }: { count: number }) {
+  return reply(String(count));
+}
 const guard = {
   fields: { shop: z.string() },
   check: ({ shop }: { shop: string }, ctx: Context) => (ctx.shop === shop ? undefined : 'Denied'),
@@ -42,9 +46,9 @@ it('shares only explicit reads, including checks and excluding chat formatting',
 });
 
 it('preserves permission declarations and scopes error handling to one group', async () => {
-  const fail = () => {
+  function fail(): never {
     throw Error('unavailable');
-  };
+  }
   const { operation } = createToolCatalog({
     operation: { tool: tool({ ...base, execute: fail }), permissions: ['read'] },
   });
@@ -122,7 +126,7 @@ it('keeps rejected reads private and preserves the fallback if its reporter fail
   const denied = new Error('denied');
   const bad = tool({
     ...base,
-    execute: () => {
+    execute() {
       throw denied;
     },
   });

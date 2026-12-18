@@ -74,6 +74,12 @@ them. Give a shared contract its own module when it has independent consumers
 and a clear domain name. Update the [TypeScript source map](sdk/typescript/core/src/README.md)
 when moving responsibilities.
 
+### TypeScript and JavaScript
+
+- Use function declarations for exported functions and module-level helpers. Prefer them for named local helpers with multi-line bodies.
+- Use arrows for inline callbacks and short local helpers. Use method shorthand for object methods.
+- Keep arrows when they capture lexical `this` or `arguments`, or when TypeScript relies on contextual typing or control-flow narrowing.
+
 ### Agent behavior
 
 - Reproduce an observable failure with a failing integration test first.

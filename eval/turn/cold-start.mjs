@@ -107,7 +107,9 @@ const report = {
   manifestSha256: digest(readFileSync(join(root, 'manifest.json'))),
   hosts: {},
 };
-const save = () => writeFileSync(join(root, 'startup.json'), JSON.stringify(report, null, 2) + '\n');
+function save() {
+  return writeFileSync(join(root, 'startup.json'), JSON.stringify(report, null, 2) + '\n');
+}
 save();
 assert.equal(manifest.node, process.version, 'Use the same Node version for packing and measuring');
 assert.equal(manifest.baseline, baseline);

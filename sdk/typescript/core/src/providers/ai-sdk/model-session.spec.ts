@@ -355,7 +355,7 @@ it('routes once per send and escalates failed steps only', async () => {
     routing: { models: { routine: 'small', reasoning: 'medium', advanced: 'large' }, classify },
     tools,
     onUsage: usage,
-    infer: async ({ model, step }) => {
+    async infer({ model, step }) {
       seen.push(model);
       if (step === 0)
         return { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', args: { q: 'red' }, id: 'c1' }] };
@@ -382,7 +382,7 @@ it('recalls related snapshots together without modifying stored history', async 
         searchable: entry => (typeof entry === 'string' ? entry : entry.text),
         subjects: entry => (typeof entry === 'string' ? [] : [entry.context.key]),
       },
-      infer: async ({ messages }) => {
+      async infer({ messages }) {
         seen.push(messages.map(m => String(m.content)));
         return { status: 'answer', answer: 'ok', tokens: 1 };
       },
@@ -411,7 +411,7 @@ it('never restores duplicate provider calls as successful evidence', async () =>
   const assistant = createModelAssistant<{ role?: string }>({
     tools,
     contextBytes: 4096,
-    infer: async ({ messages }) => {
+    async infer({ messages }) {
       prompts.push(messages);
       if (prompts.length === 1)
         return {

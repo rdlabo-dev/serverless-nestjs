@@ -14,13 +14,19 @@ import { z } from 'zod';
 
 const url = new URL('https://shop.example/mcp');
 const inputSchema = z.strictObject({ wine: z.string().min(1, 'private validation message') });
-const preview = ({ wine }) => ({
-  revision: 'private-version',
-  summary: 'Reserve ' + wine,
-  changes: { [wine]: { after: 1 } },
-});
-const read = execute => tool({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
-const call = (client, name, args = { wine: 'red' }) => client.callTool({ name, arguments: args });
+function preview({ wine }) {
+  return {
+    revision: 'private-version',
+    summary: 'Reserve ' + wine,
+    changes: { [wine]: { after: 1 } },
+  };
+}
+function read(execute) {
+  return tool({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
+}
+function call(client, name, args = { wine: 'red' }) {
+  return client.callTool({ name, arguments: args });
+}
 
 async function connect(t, server, scope, mode = 'legacy') {
   const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode } });
@@ -441,7 +447,7 @@ test('elicitation only requests a fresh check of an independent host approval', 
         server.handle(new Request(u, init), {
           allowedTools: ['reserve'],
           context: {},
-          consumeApproval: async (_, __, current) => {
+          async consumeApproval(_, __, current) {
             if (!isDeepStrictEqual(current, receipt)) return;
             receipt = undefined;
             return 'one-use';
@@ -536,8 +542,8 @@ test(
 );
 
 test('reject invalid MCP names and header declarations before clients discover the tool', () => {
-  const register = (name, fields) =>
-    createMcpServer({
+  function register(name, fields) {
+    return createMcpServer({
       name: 'shop',
       version: '1',
       tools: {
@@ -549,6 +555,7 @@ test('reject invalid MCP names and header declarations before clients discover t
         }),
       },
     });
+  }
   for (const name of ['bad name', 'a'.repeat(129)]) assert.throws(() => register(name, {}), /tool name/i);
   const region = z.string().meta({ 'x-mcp-header': 'Region' });
   register('app.echo', { 'x-mcp-header': z.string(), route: z.object({ region }) });
@@ -592,9 +599,9 @@ test('a call over quota never consumes approval or dispatches', async t => {
 
 test('errors stay private and failed projections never replay a write', async t => {
   let calls = 0;
-  const fail = () => {
+  function fail() {
     throw Error('private error');
-  };
+  }
   const tools = {
     broken: read(fail),
     empty: read(() => undefined),
@@ -756,7 +763,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
           kind: ToolKind.Read,
           inputSchema,
           description: 'Stock',
-          execute: (_, { context }) => {
+          execute(_, { context }) {
             calls++;
             return { subject: context.subject, scopeId: context.scopeId };
           },
@@ -768,7 +775,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
           kind: ToolKind.Read,
           inputSchema,
           description: 'Hidden',
-          execute: () => {
+          execute() {
             throw Error('hidden');
           },
         }),
@@ -1099,7 +1106,7 @@ test('Valibot publishes the input contract and validates before approval on MCP'
       summary: 'Reserve bottles',
       changes: { quantity: { after: quantity } },
     }),
-    execute: args => {
+    execute(args) {
       checked.push(args);
       return 'private';
     },
@@ -1209,11 +1216,11 @@ test('project grants, discovery and dynamic expense approval share one catalog',
     },
   );
   const server = createMcpServer({ name: 'projects', version: '1', catalog });
-  const approve = async () => {
+  async function approve() {
     approvals++;
     ctx.limit = 0;
     return 'key';
-  };
+  }
   const client = await connect(t, { handle: (req, c) => server.handle(req, c, approve) }, ctx);
   const list = async () => (await client.listTools()).tools.map(tool => tool.name);
   assert.deepEqual(await list(), ['projects']);
@@ -1918,11 +1925,12 @@ test('deferred catalog writes reconcile inside the current scope only', async ()
     },
   );
   const [expense] = bindTools(catalog.tools);
-  const run = wine =>
-    expense.execute(
+  function run(wine) {
+    return expense.execute(
       { wine },
       catalog.access({}, async () => wine),
     );
+  }
   assert.equal((await run('red')).status, 'completed');
   await assert.rejects(run('blue'));
   assert.deepEqual(checks, ['red']);

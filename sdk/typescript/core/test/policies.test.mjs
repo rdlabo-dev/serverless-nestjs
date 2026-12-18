@@ -11,7 +11,9 @@ import { createStructuredAgent } from '../dist/agent/response.js';
 import { handleAssistant } from '../dist/agent/response.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
-const unexpected = async () => assert.fail('Unexpected model call');
+async function unexpected() {
+  return assert.fail('Unexpected model call');
+}
 const provider = { models, jev: unexpected };
 const structured = { ...provider, transport: unexpected };
 const raw = {
@@ -75,10 +77,10 @@ test('invalid grants fail before routing, valid denials preserve the response', 
     );
   }
   const reply = new Response(null, { status: 429 });
-  const reserve = async tokens => {
+  async function reserve(tokens) {
     assert.equal(tokens, 10);
     return { reply };
-  };
+  }
   const agent = createAgent({ provider, budget: { reserve, maxTurnTokens: 100 }, limits: { maxTokens: 10 } });
   const turn = await agent.run('hi');
   assert.equal(turn.toResponse().status, reply.status);
@@ -99,7 +101,7 @@ for (const mode of ['named', 'portable']) {
     const reserve = {
       ...raw,
       approval: 'required',
-      preview: () => {
+      preview() {
         approvals++;
         return { revision: '1', summary: 'Reserve', changes: {} };
       },
@@ -109,10 +111,11 @@ for (const mode of ['named', 'portable']) {
       mode === 'named'
         ? [bindOperation({ ...stock, name: 'stock' }), bindOperation({ ...reserve, name: 'reserve' })]
         : { stock: tool(stock), reserve: tool(reserve) };
-    const infer = async ({ step }) =>
-      step < 2
+    async function infer({ step }) {
+      return step < 2
         ? { status: 'calls', tokens: 1, calls: [{ name: ['stock', 'reserve'][step], args: {} }] }
         : { status: 'answer', tokens: 1, answer: 'done' };
+    }
     await createModelAssistant({ tools, infer }).open().send('reserve');
     assert.deepEqual({ reads, approvals, writes }, { reads: 1, approvals: 1, writes: 0 });
   });
@@ -125,7 +128,7 @@ test('only explicit admission allows an HTTP request to prepare a turn', async (
       schema: z.object({}),
       provider: structured,
       allow: async () => allowed,
-      configure: async () => {
+      async configure() {
         prepared++;
         return new Response(null, { status: 204 });
       },
@@ -138,13 +141,15 @@ test('only explicit admission allows an HTTP request to prepare a turn', async (
 test('managed and structured grants settle once even if the cap is invalid', async () => {
   for (const managed of [true, false]) {
     let settlements = 0;
-    const reserve = async () => ({
-      grantedTokens: -1,
-      settle: async usage => {
-        assert.equal(usage.totalTokens, 0);
-        settlements++;
-      },
-    });
+    async function reserve() {
+      return {
+        grantedTokens: -1,
+        async settle(usage) {
+          assert.equal(usage.totalTokens, 0);
+          settlements++;
+        },
+      };
+    }
     const agent = managed
       ? createAgent({ provider, budget: { reserve, maxTurnTokens: 100 } })
       : createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } });

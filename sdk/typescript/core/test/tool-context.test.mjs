@@ -17,7 +17,7 @@ test('standalone reads get a distinct call ID and only public invocation fields'
     execute: (_, request) => request,
   });
   const [read] = bindTools({ stock });
-  const options = { context: {}, abortSignal: new AbortController().signal, progress: async () => {} };
+  const options = { context: {}, abortSignal: new AbortController().signal, async progress() {} };
   const invoke = () => read.execute({ sku: 'red' }, options);
   const { toolCallId, ...request } = await invoke();
   assert.ok(toolCallId);
@@ -133,7 +133,7 @@ test('a preview is a scoped read even for actions with no approval gate', async 
   const access = {
     context: {},
     permissions: ['stock'],
-    consumeApproval: async () => {
+    async consumeApproval() {
       consumed++;
     },
   };

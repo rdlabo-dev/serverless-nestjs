@@ -48,7 +48,7 @@ export function packTurns<T extends object>(
   // first, then messages from the `drop` side until it does. The greedy path
   // drops the oldest kept context; the fallback drops the newest tail
   // entries so the request survives.
-  const bound = (packed: PackedTurns<T>, drop: 'oldest' | 'newest' = 'oldest'): PackedTurns<T> => {
+  function bound(packed: PackedTurns<T>, drop: 'oldest' | 'newest' = 'oldest'): PackedTurns<T> {
     if (!defaultMeasure) {
       return packed;
     }
@@ -74,7 +74,7 @@ export function packTurns<T extends object>(
     }
     const retained = drop === 'newest' ? messages.slice(0, low) : messages.slice(messages.length - low);
     return { ...result, messages: retained };
-  };
+  }
   const envelopeBase = encoder.encode('{"messages":[]}').length;
   if (defaultMeasure) {
     if (budget < envelopeBase) {
@@ -87,15 +87,18 @@ export function packTurns<T extends object>(
   // Prices one observation payload in the active unit — the serialized
   // context including its `turn` index, whose digit length changes when
   // older turns are prepended in front of it.
-  const obsPayloadPrice = (entry: Exclude<Entry<T>, string>, turn: number) => {
+  function obsPayloadPrice(entry: Exclude<Entry<T>, string>, turn: number) {
     const payload = JSON.stringify({ ...entry.context, turn });
     return defaultMeasure ? encoder.encode(payload).length : measure(payload, entry);
-  };
-  const obsShiftDelta = (entry: Exclude<Entry<T>, string>, from: number, to: number) =>
-    // A custom serializer can use the reindexed turn to change the entire payload.
-    defaultMeasure && !Object.hasOwn(entry.context, 'toJSON')
-      ? digitLength(to) - digitLength(from)
-      : obsPayloadPrice(entry, to) - obsPayloadPrice(entry, from);
+  }
+  function obsShiftDelta(entry: Exclude<Entry<T>, string>, from: number, to: number) {
+    return (
+      // A custom serializer can use the reindexed turn to change the entire payload.
+      defaultMeasure && !Object.hasOwn(entry.context, 'toJSON')
+        ? digitLength(to) - digitLength(from)
+        : obsPayloadPrice(entry, to) - obsPayloadPrice(entry, from)
+    );
+  }
   // The byte measure also pays the `,"observations":[...]` key once and one
   // element delimiter per extra observation; a custom measure prices the
   // payload the same way it prices entries, so a turn's cost stays in one

@@ -123,7 +123,7 @@ function extendStandard(schema: ToolInput, fields: GuardFields): ToolInput {
         version: 1,
         jsonSchema: {
           input: options => shape(options.libraryOptions),
-          output: () => {
+          output() {
             throw new TypeError('Adapter fields describe input only');
           },
         },

@@ -11,12 +11,12 @@ export async function workerAction(request, tools, pending, journal, signal, ste
   const tool = tools[source.name];
   const conflict = () => step(null, { failure: 'thread_conflict' });
   const denied = () => step(null, { failure: 'forbidden' });
-  const authorize = async () => {
+  async function authorize() {
     signal.throwIfAborted();
     const allowed = await journal.authorize(source.name);
     signal.throwIfAborted();
     return allowed === true;
-  };
+  }
   if (!(await authorize())) return denied();
   if (request.reconcile) {
     const reconcile = reconcilers.get(tool);

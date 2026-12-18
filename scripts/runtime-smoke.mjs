@@ -10,7 +10,7 @@ const readStock = tool({
   kind: ToolKind.Read,
   description: 'Read stock level',
   inputSchema: z.strictObject({ sku: z.string() }),
-  execute: async ({ sku }) => {
+  async execute({ sku }) {
     reads.push(sku);
     return { sku, count: 7 };
   },
@@ -20,7 +20,7 @@ let called = false;
 const model = defineProvider({
   models: 'smoke-model',
   capabilities: { 'smoke-model': { tools: true, maxOutputTokens: true } },
-  decide: async input => {
+  async decide(input) {
     const answers = {};
     for (const [key, q] of Object.entries(input.questions)) {
       const choices = Object.keys(q.criteria ?? {});
@@ -29,7 +29,7 @@ const model = defineProvider({
     }
     return { answers, tokens: 1, inputTokens: 1, outputTokens: 0 };
   },
-  generate: async () => {
+  async generate() {
     if (!called) {
       called = true;
       return {

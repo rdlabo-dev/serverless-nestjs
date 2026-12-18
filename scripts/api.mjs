@@ -4,7 +4,9 @@ import ts from 'typescript';
 
 const write = process.argv.includes('--write');
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
-const read = file => readFileSync(file, 'utf8');
+function read(file) {
+  return readFileSync(file, 'utf8');
+}
 const packages = readdirSync('sdk/typescript').sort();
 if (write) mkdirSync('test/api', { recursive: true });
 for (const name of packages) {

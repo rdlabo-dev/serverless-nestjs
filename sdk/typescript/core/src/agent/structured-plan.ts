@@ -63,8 +63,12 @@ export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply
   maxAnswerLength?: number;
 }
 
-const system = (content: string) => ({ role: 'system' as const, content });
-const data = (value: object) => ({ role: 'user' as const, content: JSON.stringify(value) });
+function system(content: string) {
+  return { role: 'system' as const, content };
+}
+function data(value: object) {
+  return { role: 'user' as const, content: JSON.stringify(value) };
+}
 
 export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) {
   const dialogue = plan.dialogue?.length ? plan.dialogue : [{ role: 'user' as const, content: question }];

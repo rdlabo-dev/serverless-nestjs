@@ -46,7 +46,9 @@ if (archive.status() !== 'pending') throw Error('Expected a pending transcript')
 await archive.extend(async () => ({ items: [] }));
 if (archive.status() !== 'complete') throw Error('Expected complete history');
 
-const shape = () => ({ type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] });
+function shape() {
+  return { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] };
+}
 type Stock = { sku: string };
 const schema = {
   '~standard': {
