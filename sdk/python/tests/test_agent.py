@@ -102,6 +102,32 @@ class TurnReplayTests(unittest.TestCase):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_invalid_read_output_stays_out_of_history(self):
+        def price() -> int:
+            return "private"
+
+        model = Script({"calls": [call("price")]}, {"text": "private"})
+        with self.assertRaisesRegex(ValueError, "^Invalid read result$"):
+            await Agent(model, tools=[price]).run("Price?")
+        self.assertEqual(model.reviews, [call("price")])
+
+    async def test_review_observes_the_recovery_offer(self):
+        class Provider(Script):
+            def review(self, question, proposal, *, tools, **kwargs):
+                if "name" in proposal:
+                    return "lookup"
+                self.final_tools = tools
+                return "accept"
+
+        def stock() -> int:
+            self.fail("rejected read executed")
+
+        request = {"calls": [call("stock")]}
+        provider = Provider(request, request, {"text": "Cannot confirm."})
+        result = await Agent(provider, tools=[stock]).run("Store stock?")
+        self.assertEqual(result.text, "Cannot confirm.")
+        self.assertEqual(provider.final_tools, {})
+
     async def test_model_is_required_only_for_inference_when_explicitly_none(self):
         with self.assertRaisesRegex(TypeError, "model"):
             Agent()

@@ -63,11 +63,11 @@ Reject unauthenticated requests before dispatch. For a mounted app, run
 - `authorized_tools` requires every permission in both grants. If the host
   already filters functions, return its list directly. Keep object-level
   checks in the service. Do not register write handlers as reads.
-- The client sees docstrings, parameter schemas and the entire returned
+- The client sees docstrings, parameter schemas, declared output schemas and the entire returned
   value. Select public fields in the lookup. The adapter rejects invalid
   inputs before dispatch and keeps handler exception details private.
 - Responses include JSON text and structured content. Older protocol versions
-  wrap non-object values under `result`. Results are limited to 1 MiB.
+  wrap non-object results under `result` and receive a matching schema. Results are limited to 1 MiB.
 - Set `allowed_hosts` to your HTTP hostnames including nonstandard ports.
   List trusted browser origins in `allowed_origins` when needed. The default
   limit is 100 tool calls per second per server instance. Configure

@@ -1,0 +1,5 @@
+[
+  "stores() -> { storeId, name, id }[]",
+  "stock(sku) -> integer",
+  "tags() -> string[]"
+]

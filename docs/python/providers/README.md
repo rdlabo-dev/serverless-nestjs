@@ -71,7 +71,8 @@ model and converts its response into Python values.
 - `review(question, proposal, *, tools, history, rubric)` receives **one**
   call (`{"name": "stock", "args": {"sku": "red"}}`) or an answer
   (`{"text": "..."}`). Check it against the question, rubric and evidence.
-  Return `"accept"` or a correction verdict such as `"retry"`. Reserve
+  The `tools` mapping contains only the current offer. Annotated reads include
+  `outputSchema`. Return `"accept"` or a correction verdict such as `"retry"`. Reserve
   `"arguments"` for calls. The [SQLite example](../examples.md) always accepts its fixed
   proposals. A live adapter needs an independent review.
 

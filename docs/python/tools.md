@@ -14,7 +14,7 @@ def tables(guests: int) -> list[str]:
 ```
 
 Pass `tools=[tables]` to `Agent` or [serve the same lookup over MCP](mcp.md).
-The docstring describes the lookup and the type hint defines its input.
+The docstring describes the lookup and the parameter types define its input. The return type defines the public result.
 Register only functions the caller can use. Names must be unique.
 
 ## Preview a change
@@ -40,6 +40,24 @@ Use named parameters. The SDK accepts `str`, `bool`, safe integers, single-type
 `Literal` values, lists and nonrecursive `TypedDict` objects. A nullable
 parameter such as `sku: str | None` is still required. Give it a default of
 `None` to allow omission. Validate business rules inside the handler.
+
+## Validate a read result
+
+Annotate the return value with the same types as the inputs. For example,
+`-> list[str]` checks each time returned by `tables`. Use a `TypedDict` to
+declare public fields. Select those fields in the function. Unexpected
+fields cause validation to fail before a result reaches the model or MCP.
+Chat raises `ValueError` and MCP returns a tool error.
+
+A function with no parameters accepts only empty arguments. Omitting the
+return annotation keeps the existing JSON result behavior. An unsupported
+annotation raises `TypeError` when the read is registered. Action receipts
+keep their own [approval contract](confirmation.md).
+
+With multiple reads and at least one annotated result, the built-in
+Chat Completions reviewer can see signatures such as `tables(guests) -> string[]`.
+Only reads offered in that step contribute. Both SDKs omit the entire
+summary above 4,096 UTF-16 code units.
 
 ## Read from a database
 

@@ -8,7 +8,7 @@ import uuid
 from types import UnionType
 from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
-from ._turn import Turn, visible_tools as _visible_tools
+from ._turn import Turn, accepts_arguments as _accepts, visible_tools as _visible_tools
 
 _TYPES = {str: "string", int: "integer", bool: "boolean"}
 
@@ -77,6 +77,8 @@ def _object(fields, required):
 
 
 def _schema(hint, parents=()):
+    if hint is type(None):
+        return {"type": "null"}
     if hint in _TYPES:
         return {"type": _TYPES[hint]}
     origin, args = get_origin(hint), get_args(hint)
@@ -117,7 +119,18 @@ def _describe(fn, kind, versioned=False):
         elif param.default is not None or type(None) not in get_args(hint):
             raise TypeError(f"{fn.__name__}.{name} only supports a nullable None default")
         fields[name] = _schema(hint)
-    return {"kind": kind, "description": inspect.getdoc(fn) or "", "parameters": _object(fields, required)}
+    spec = {"kind": kind, "description": inspect.getdoc(fn) or "", "parameters": _object(fields, required)}
+    if kind == "read" and "return" in hints:
+        spec["outputSchema"] = _schema(hints["return"])
+    return spec
+
+
+async def _read(fn, spec, args):
+    result = await _invoke(fn, **args)
+    schema = spec.get("outputSchema")
+    if schema and (not _portable(result) or not _accepts(_wire(schema), _wire(result))):
+        raise ValueError("Invalid read result")
+    return result
 
 
 def _portable(value):
@@ -301,6 +314,7 @@ class Agent:
             return Result(request.get("complete"), reason, usage, run_id=run_id,
                           error_code=code, retry_after_ms=failure.get("retryAfterMs") if failure else None)
 
+        offered = {}
         classify = callable(routing)
         if classify:
             active["pending"] = {}
@@ -373,7 +387,7 @@ class Agent:
             elif "review" in request:
                 response, usage = await infer(
                     self._reviewer.review, deepcopy(request["review"]), rubric=json.loads(request["rubric"]),
-                    tools=deepcopy(self._tools), history=_visible(history, view["review"]),
+                    tools=deepcopy(offered), history=_visible(history, view["review"]),
                 )
                 if "failure" not in usage:
                     history[-1]["verdicts"].append(response)
@@ -401,8 +415,9 @@ class Agent:
                     name = call["name"]
                     if "expectedVersion" in request:
                         return await _invoke(self._handlers[name], expected_version=request["expectedVersion"], **call["args"])
-                    result = await _invoke(self._handlers[name], **call["args"])
-                    return deepcopy(result) if self._tools[name]["kind"] == "read" else result
+                    if self._tools[name]["kind"] == "read":
+                        return deepcopy(await _read(self._handlers[name], self._tools[name], call["args"]))
+                    return await _invoke(self._handlers[name], **call["args"])
 
                 response = await asyncio.gather(*(
                     execute(call) for call in request["execute"]

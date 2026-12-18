@@ -16,6 +16,8 @@ mod limits;
 mod native;
 mod policy;
 mod prompts;
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
+mod read_summaries;
 mod routing;
 mod schema;
 mod signals;

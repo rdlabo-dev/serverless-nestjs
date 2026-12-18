@@ -2,6 +2,7 @@
 import asyncio
 import json
 import unittest
+from typing import TypedDict
 from unittest.mock import patch
 
 import httpx2 as httpx
@@ -19,7 +20,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
         self.grants = ["read", "staff"]
 
         def tools_for(venue, scopes):
-            async def tables(guests: int, terrace: bool | None = None):
+            async def tables(guests: int, terrace: bool | None = None) -> list[str]:
                 """Find tables tonight"""
                 await asyncio.sleep(0)
                 self.calls.append((venue, guests, terrace))
@@ -77,6 +78,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 tools = (await client.list_tools()).tools
                 self.assertEqual([t.name for t in tools], ["tables"])
                 self.assertEqual(tools[0].input_schema, self.schema)
+                self.assertEqual(tools[0].output_schema, {"type": "array", "items": {"type": "string"}})
                 before = self.lookups
                 reply = await client.call_tool("tables", {"guests": 4})
                 self.assertEqual(self.lookups, before + 1)
@@ -101,6 +103,23 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             replies = await asyncio.gather(*(self.call("tables", {"guests": 4}, token) for token in ("a", "b")))
             self.assertEqual([r["structuredContent"]["result"][0] for r in replies], ["North", "South"])
             self.assertEqual(len(self.calls), 2)
+
+    async def test_mismatched_result_never_reaches_the_client(self):
+        class Slot(TypedDict):
+            time: str
+
+        def tables() -> list[Slot]:
+            return [{"time": "19:00", "guest": "private"}]
+
+        app = create_mcp_server("test", tools=lambda _: [tables], allowed_hosts=["test"])
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="https://test") as client:
+            self.client = client
+            schema = (await self.send("tools/list", {})).json()["result"]["tools"][0]["outputSchema"]
+            self.assertEqual(schema["properties"]["result"]["type"], "array")
+            result = await self.call("tables", {})
+            self.assertTrue(result["isError"])
+            self.assertNotIn("private", str(result))
 
     async def test_catalog_failure_keeps_private_details_out_of_responses(self):
         def resolve(request):

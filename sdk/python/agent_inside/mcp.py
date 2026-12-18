@@ -9,8 +9,14 @@ from mcp.server import Server
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from . import _describe, _invoke, _wire
+from . import _describe, _invoke, _read, _wire
 from ._turn import accepts_arguments
+
+
+def _wrap_output(ctx, output, data=None):
+    if ctx.protocol_version in MODERN_PROTOCOL_VERSIONS:
+        return False
+    return output.get("type") != "object" if output else not isinstance(data, dict)
 
 
 def _error(message):
@@ -41,8 +47,11 @@ def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version
     async def list_tools(ctx, params):
         offered = []
         for key, (_, read) in (await catalog(ctx)).items():
+            output = read.get("outputSchema")
+            if output and _wrap_output(ctx, output):
+                output = {"type": "object", "properties": {"result": output}, "required": ["result"]}
             offered.append(types.Tool(name=key, description=read["description"], input_schema=read["parameters"],
-                                      annotations=types.ToolAnnotations(read_only_hint=True)))
+                                      output_schema=output, annotations=types.ToolAnnotations(read_only_hint=True)))
         return types.ListToolsResult(tools=offered)
 
     async def call_tool(ctx, params):
@@ -60,8 +69,8 @@ def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version
             fn, read = entry
             if not accepts_arguments(_wire(read["parameters"]), _wire(args)):
                 return _error("Invalid arguments")
-            data = await _invoke(fn, **args)
-            if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS and not isinstance(data, dict):
+            data = await _read(fn, read, args)
+            if _wrap_output(ctx, read.get("outputSchema"), data):
                 data = {"result": data}
             text = _wire(data)
             result = types.CallToolResult(content=[types.TextContent(type="text", text=text)],

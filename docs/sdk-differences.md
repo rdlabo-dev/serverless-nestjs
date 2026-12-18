@@ -6,7 +6,7 @@ a write. Choose the binding that fits your application and its storage.
 | Task | TypeScript | Python |
 | --- | --- | --- |
 | Share a lookup | Reuse a Core read | Reuse a typed read with the `mcp` extra. |
-| Review related reads | Core can derive [field summaries](typescript/tools.md#reviewing-related-reads) from the offered reads | Describe the source in the function docstring. Python does not add these summaries. |
+| Review related reads | Core can derive [field summaries](typescript/tools.md#reviewing-related-reads) from the offered reads | The built-in Chat Completions reviewer uses the same summaries from [typed functions](python/tools.md#validate-a-read-result). |
 | Limit access | Use catalog permissions or host-selected tools and check the target | Use `authorized_tools` or select reads in the host. Bind services to the caller |
 | Write over MCP | Consume host approval for protected actions | Keep writes in the app. The MCP adapter serves reads only. |
 | Explore a change | Grant a catalog preview or register `previewOf(action)` | Expose an authorized, side-effect-free lookup explicitly. Journal previews support approval. |

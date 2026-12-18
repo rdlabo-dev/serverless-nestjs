@@ -1,5 +1,8 @@
 """Run against the installed wheel. No paid calls."""
+import json
 import unittest
+from pathlib import Path
+from typing import TypedDict
 from unittest.mock import patch
 
 from agent_inside import Agent, Metered, ProviderFailure
@@ -43,12 +46,23 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sku, "red")
             return 12
 
+        class Store(TypedDict):
+            storeId: str
+            name: str
+            id: str
+
+        def stores() -> list[Store]:
+            return []
+
+        def tags() -> list[str]:
+            return []
+
         accept = reply({"tool_calls": [call("decide", '{"choice":"accept"}')]})
         self.post.side_effect = [
             reply({"tool_calls": [call("stock", '{"sku":"red"}')]}), accept,
             reply({"content": "12 bottles"}, "stop"), accept,
         ]
-        result = await Agent(self.provider, tools=[stock]).run("Red stock?")
+        result = await Agent(self.provider, tools=[stores, stock, tags]).run("Red stock?")
         self.assertEqual(result.text, "12 bottles")
         self.assertEqual(result.usage.total_tokens, 40)
         self.assertEqual(result.usage.input_tokens, 32)
@@ -56,7 +70,11 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.usage.cost, 0.04)
         bodies = [request.args[2] for request in self.post.call_args_list]
         self.assertEqual([b["model"] for b in bodies], ["gen", "judge"] * 2)
-        self.assertEqual(bodies[0]["tools"][0]["function"]["name"], "stock")
+        self.assertIn("stock", [t["function"]["name"] for t in bodies[0]["tools"]])
+        state = json.loads(bodies[1]["messages"][-1]["content"])
+        fixture = Path(__file__).resolve().parents[3] / "test/fixtures/tool-contract/read-signatures.json"
+        self.assertEqual(state["tools"], json.loads(fixture.read_text()))
+        self.assertNotIn("outputSchema", state["tool"])
         self.assertIn("12", str(bodies[2]["messages"]))
 
     async def test_error_preserves_reported_usage(self):
