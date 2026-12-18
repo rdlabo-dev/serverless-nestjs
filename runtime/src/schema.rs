@@ -175,22 +175,24 @@ impl Schema {
 
     // A scalar mismatch can be retried. Dropping an unknown field can change the target.
     pub fn undeclared(&self, value: &Value) -> bool {
-        match self {
-            Self::Object(fields) => value.as_object().is_some_and(|args| {
-                args.iter().any(|(key, item)| {
-                    fields
-                        .get(key)
-                        .is_none_or(|(_, field)| field.undeclared(item))
-                })
-            }),
-            Self::Array(item) => value
-                .as_array()
-                .is_some_and(|items| items.iter().any(|v| item.undeclared(v))),
-            Self::Bounded(inner, ..) => inner.undeclared(value),
-            Self::AnyOf(branches) => {
-                !self.accepts(value) && branches.iter().any(|branch| branch.undeclared(value))
+        fn contains_fields(value: &Value) -> bool {
+            match value {
+                Value::Object(fields) => !fields.is_empty(),
+                Value::Array(items) => items.iter().any(contains_fields),
+                _ => false,
             }
-            _ => false,
+        }
+
+        match (self, value) {
+            (Self::Object(fields), Value::Object(args)) => args.iter().any(|(key, item)| {
+                fields
+                    .get(key)
+                    .is_none_or(|(_, field)| field.undeclared(item))
+            }),
+            (Self::Array(item), Value::Array(items)) => items.iter().any(|v| item.undeclared(v)),
+            (Self::Bounded(inner, ..), _) => inner.undeclared(value),
+            (Self::AnyOf(branches), _) => branches.iter().all(|branch| branch.undeclared(value)),
+            _ => contains_fields(value),
         }
     }
 
@@ -240,6 +242,19 @@ mod tests {
         let shape = Schema::compile(&node, true).unwrap();
         assert!(shape.accepts(&json!({"red":1.5,"white":2})));
         assert!(!shape.accepts(&json!({"red":true})));
+    }
+
+    #[test]
+    fn field_ownership_survives_malformed_containers_and_nullable_unions() {
+        let schema = Schema::parse(&json!({"anyOf":[
+            {"type":"null"},
+            {"type":"object","properties":{"guests":{"type":"integer"}},"additionalProperties":false},
+            {"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}
+        ]})).unwrap();
+        assert!(!schema.undeclared(&json!({"guests":"3"})));
+        assert!(schema.undeclared(&json!({"guests":{"booking":"B"}})));
+        assert!(schema.undeclared(&json!([[{"booking":"B"}]])));
+        assert!(schema.undeclared(&json!({"guests":3,"booking":"B"})));
     }
 
     #[test]

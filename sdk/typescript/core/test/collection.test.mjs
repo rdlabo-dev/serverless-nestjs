@@ -75,6 +75,15 @@ test('recursive and tagged model inputs reject extra keys on the selected branch
   assert.equal(await quote.validate(call), false);
 });
 
+test('a union accepts a declared array of records alongside a scalar array', async () => {
+  const change = z.union([z.array(z.int()), z.array(z.object({ booking: z.string() }))]);
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
+  const call = { name: 'quote', args: { change: [{ booking: 'K8' }] } };
+  assert.equal(await quote.validate(call), true);
+  call.args.change[0].store = 'A';
+  assert.equal(await quote.validate(call), false);
+});
+
 test('an ambiguous union cannot strip the target through its first branch', async () => {
   const change = z.union([z.object({ guests: z.int() }), z.object({ guests: z.int(), booking: z.string() })]);
   const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);

@@ -68,8 +68,14 @@ export function modelSchema(input: object, strict?: boolean) {
 // Check field ownership before Standard Schema can strip a conflicting target.
 // Leave scalar validation, defaults and transforms to the application's validator.
 export function hasUndeclaredFields(root: object, input: unknown): boolean {
-  function check(schema: unknown, value: unknown, refs?: Set<string>): boolean {
+  function containsFields(value: unknown): boolean {
+    return Array.isArray(value) ? value.some(containsFields) : record(value) && Object.keys(value).length > 0;
+  }
+  function check(schema: unknown, value: unknown, refs?: Set<string>, checkShape = true): boolean {
     if (!record(schema) || (!record(value) && !Array.isArray(value))) return false;
+    const type = Array.isArray(value) ? 'array' : 'object';
+    if (typeof schema.type === 'string' && schema.type !== type) return checkShape && containsFields(value);
+    if (Array.isArray(schema.type) && !schema.type.includes(type)) return checkShape && containsFields(value);
     const ref = schema.$ref;
     if (typeof ref === 'string' && (ref === '#' || ref.startsWith('#/')) && !refs?.has(ref)) {
       let target: unknown = root;
@@ -77,20 +83,27 @@ export function hasUndeclaredFields(root: object, input: unknown): boolean {
         const key = decodeURIComponent(part).replaceAll('~1', '/').replaceAll('~0', '~');
         target = record(target) && Object.hasOwn(target, key) ? target[key] : undefined;
       }
-      if (check(target, value, new Set(refs).add(ref))) return true;
+      if (check(target, value, new Set(refs).add(ref), checkShape)) return true;
     }
-    if (Array.isArray(schema.allOf) && schema.allOf.some(branch => check(branch, value, refs))) return true;
+    if (Array.isArray(schema.allOf) && schema.allOf.some(branch => check(branch, value, refs, checkShape))) return true;
     for (const key of ['anyOf', 'oneOf']) {
       const variants = schema[key];
-      if (
-        Array.isArray(variants) &&
-        variants.some(branch => matchesContainer(branch, value, selectors.get(schema)) && check(branch, value, refs))
-      )
-        return true;
+      if (!Array.isArray(variants)) continue;
+      const candidates = variants.filter(branch => matchesContainer(branch, value, selectors.get(schema)));
+      // A branch that strips a key is unsafe even if another branch accepts it.
+      // A container mismatch matters only if no branch can own the supplied shape.
+      if (!candidates.length) {
+        if (checkShape && containsFields(value)) return true;
+      } else if (candidates.length === 1) {
+        if (check(candidates[0], value, refs, checkShape)) return true;
+      } else {
+        if (candidates.some(branch => check(branch, value, refs, false))) return true;
+        if (checkShape && candidates.every(branch => check(branch, value, refs))) return true;
+      }
     }
     if (Array.isArray(value)) {
       const prefix = Array.isArray(schema.prefixItems) ? schema.prefixItems : [];
-      return value.some((item, i) => check(prefix[i] ?? schema.items, item));
+      return value.some((item, i) => check(prefix[i] ?? schema.items, item, undefined, checkShape));
     }
     const fields = record(schema.properties) ? schema.properties : {};
     const patterns = Object.entries(schema.patternProperties ?? {}).map(
@@ -98,13 +111,16 @@ export function hasUndeclaredFields(root: object, input: unknown): boolean {
     );
     return Object.entries(value).some(([key, item]) => {
       let declared = Object.hasOwn(fields, key);
-      if (declared && check(fields[key], item)) return true;
+      if (declared && check(fields[key], item, undefined, checkShape)) return true;
       for (const [pattern, child] of patterns) {
         if (!pattern.test(key)) continue;
         declared = true;
-        if (check(child, item)) return true;
+        if (check(child, item, undefined, checkShape)) return true;
       }
-      return !declared && (schema.additionalProperties === false || check(schema.additionalProperties, item));
+      return (
+        !declared &&
+        (schema.additionalProperties === false || check(schema.additionalProperties, item, undefined, checkShape))
+      );
     });
   }
   return check(root, input);
