@@ -16,7 +16,7 @@ function scripted(demo, current) {
     async jev({ questions, state }) {
       const turn = current();
       if (questions.difficulty) return { tokens: 1, answers: {
-        difficulty: choice(turn.question === 'Cases' ? 'reasoning' : 'routine'),
+        difficulty: choice(turn.direct && turn.question === 'Cases' ? 'reasoning' : 'routine'),
         read: choice(turn.direct || turn.name === 'reserve' ? 'other' : turn.name),
       } };
       const wrong = turn.correct && state.proposal.calls?.[0]?.args.sku === 'blue';
@@ -29,10 +29,10 @@ function scripted(demo, current) {
           const turn = current();
           const done = prompt.at(-1).role === 'tool';
           let text;
-          if (turn.question === 'Use six') {
+          if (turn.direct && turn.question === 'Use six') {
             if (!JSON.stringify(prompt).includes('12 red bottles in stock.')) throw Error('Missing history');
             text = 'Six bottles would remain.';
-          } else if (turn.question === 'Cases') text = 'Two cases of six cover the order.';
+          } else if (turn.direct && turn.question === 'Cases') text = 'Two cases of six cover the order.';
           else if (done && turn.trace.result !== 'rejected') text = demo.answer(turn.args, turn.trace.result);
           const input = turn.correct && !turn.attempt++ ? { sku: 'blue' } : turn.args;
           const part = text ? { type: 'text', text } : {

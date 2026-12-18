@@ -248,3 +248,13 @@ test('local OAuth accepts only verified plan grants and issues a one-time sessio
   assert.equal((await post('/logout',{authorization})).status,200);
   assert.equal((await post('/logout',{authorization})).status,400);
 });
+
+test('walkthrough commands remain ordinary SKUs outside the walkthrough', async () => {
+  for (const demo of ['inventory', 'shared']) {
+    const trace = await run(demo, 'Cases');
+    assert.equal(trace.finishReason, 'completed');
+    assert.equal(trace.args.sku, 'cases');
+    assert.equal(trace.result.count, 0);
+    assert.equal(trace.events.find(e => e.type === 'route.selected').difficulty, 'routine');
+  }
+});
