@@ -590,3 +590,14 @@ test('a cheaper quote needs fresh consent and cannot replace the original spendi
   assert.equal(stopped.interrupt, undefined);
   assert.deepEqual([blocked, writes], [1, 0]);
 });
+
+test('snapshot encoding rejects a recent list whose iterator hides an inconsistent storage order', () => {
+  class LatestFirst extends Array {
+    *[Symbol.iterator]() {
+      for (let i = this.length - 1; i >= 0; i--) yield this[i];
+    }
+  }
+  const history = { messages: ['question', 'answer'] };
+  const recent = new LatestFirst('answer', 'question');
+  assert.throws(() => codec.encode({ history, recent }), /Inconsistent thread snapshot/);
+});

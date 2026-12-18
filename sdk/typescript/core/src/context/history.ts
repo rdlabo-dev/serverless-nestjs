@@ -54,13 +54,13 @@ export function packTurns<T extends object>(
     }
     let result = packed;
     const fits = (messages: string[]) => encoder.encode(JSON.stringify({ ...result, messages })).length <= requested;
-    if (result.observations && !fits(result.messages)) {
+    if (fits(result.messages)) return result;
+    if (result.observations) {
       result = { messages: result.messages };
+      if (fits(result.messages)) return result;
     }
     const { messages } = result;
-    if (messages.length === 0 || fits(messages)) {
-      return result;
-    }
+    if (messages.length === 0) return result;
     let low = 0;
     let high = messages.length - 1;
     while (low < high) {
@@ -92,7 +92,10 @@ export function packTurns<T extends object>(
     return defaultMeasure ? encoder.encode(payload).length : measure(payload, entry);
   };
   const obsShiftDelta = (entry: Exclude<Entry<T>, string>, from: number, to: number) =>
-    defaultMeasure ? digitLength(to) - digitLength(from) : obsPayloadPrice(entry, to) - obsPayloadPrice(entry, from);
+    // A custom serializer can use the reindexed turn to change the entire payload.
+    defaultMeasure && !Object.hasOwn(entry.context, 'toJSON')
+      ? digitLength(to) - digitLength(from)
+      : obsPayloadPrice(entry, to) - obsPayloadPrice(entry, from);
   // The byte measure also pays the `,"observations":[...]` key once and one
   // element delimiter per extra observation; a custom measure prices the
   // payload the same way it prices entries, so a turn's cost stays in one
