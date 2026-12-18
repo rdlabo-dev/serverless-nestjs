@@ -2,6 +2,7 @@
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass, field
+import hashlib
 import inspect
 import json
 import math
@@ -9,7 +10,7 @@ import uuid
 from types import UnionType
 from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
-from ._thread import Thread
+from ._thread import Thread, approval_id as _approval_id
 from ._turn import Turn, accepts_arguments as _accepts, visible_tools as _visible_tools
 
 _TYPES = {str: "string", int: "integer", bool: "boolean"}
@@ -21,6 +22,7 @@ class Usage:
     output_tokens: int | None
     total_tokens: int | None
     cost: float | None
+    calls: tuple = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -32,10 +34,13 @@ class Result:
     error_code: str | None = None
     retry_after_ms: int | None = None
     output: object = None
+    proposal: dict | None = None
+    approval_id: str | None = None
+    trace: tuple = field(default=(), compare=False, repr=False)
 
     @property
     def status(self) -> str:
-        if self.finish_reason == "confirmation_required":
+        if self.finish_reason in ("confirmation_required", "proposal"):
             return "interrupted"
         if self.finish_reason in ("completed", "max_steps", "budget_exceeded", "cancelled"):
             return self.finish_reason
@@ -132,6 +137,15 @@ def _describe(fn, kind, versioned=False):
             raise TypeError(f"{fn.__name__}.{name} only supports a nullable None default")
         fields[name] = _schema(hint)
     spec = {"kind": kind, "description": inspect.getdoc(fn) or "", "parameters": _object(fields, required)}
+    if kind == "read" and hasattr(fn, "__agent_read__"):
+        project, paginate = fn.__agent_read__
+        if project is not None:
+            hints = get_type_hints(project)
+        if paginate:
+            if "cursor" in fields:
+                raise TypeError("Use either a native cursor or automatic pagination")
+            fields["cursor"] = _schema(str | None)
+            spec["description"] += " Pass nextCursor unchanged with identical filters until null. Discard older pages on restart."
     if kind == "read" and "return" in hints:
         spec["outputSchema"] = _schema(hints["return"], result=fn.__name__)
     return spec
@@ -142,12 +156,56 @@ def _context_args(fn, context):
     return {"context": context} if param and param.kind == param.KEYWORD_ONLY else {}
 
 
-def action(*, preview, preview_enabled=False):
+def read(*, to_model_output=None, paginate=False):
+    """Project a private return value before validation, paging and disclosure."""
+    def decorate(fn):
+        if type(paginate) is not bool or (to_model_output is not None and not callable(to_model_output)):
+            raise TypeError("Invalid read policy")
+        fn.__agent_read__ = (to_model_output, paginate)
+        return fn
+    return decorate
+
+
+def _page(value, cursor):
+    source = _wire(value)
+    raw = source.encode()
+    if not cursor and len(raw) <= 8192:
+        return value
+    version = hashlib.sha256(raw).hexdigest()
+    units = source.encode("utf-16-le")
+    start = 0
+    if cursor and len(cursor) <= 96:
+        digest, _, offset = cursor.partition(":")
+        if digest == version and offset.isascii() and offset.isdecimal() and str(int(offset)) == offset:
+            pos = 2 * int(offset)
+            # TypeScript indexes UTF-16 code units. Never resume inside a surrogate pair.
+            if 0 < pos < len(units) and not 0xDC <= units[pos + 1] <= 0xDF:
+                start = pos
+    length = len(units) // 2
+    remaining = 8192 - 128 - len(_wire({"text": "", "nextOffset": length if length >= 1000 else None}))
+    chunk = []
+    for char in units[start:].decode("utf-16-le"):
+        remaining -= len(_wire(char).encode()) - 2
+        if remaining < 0:
+            break
+        chunk.append(char)
+    text = "".join(chunk)
+    end = (start + len(text.encode("utf-16-le"))) // 2
+    return {"text": text, "nextCursor": f"{version}:{end}" if end < length else None,
+            "restarted": bool(cursor) and not start}
+
+
+def action(*, preview=None, preview_enabled=False, to_model_output=None):
     """Share a private approval preview. Explicitly permit a public preview read."""
     def decorate(fn):
-        if not callable(preview) or not (callable(preview_enabled) or type(preview_enabled) is bool):
+        if preview is None and preview_enabled is not False:
+            raise TypeError("Exposing a preview requires a preview function")
+        if (preview is not None and not callable(preview)) or not (callable(preview_enabled) or type(preview_enabled) is bool):
             raise TypeError("Invalid preview policy")
-        fn.__agent_preview__ = (preview, preview_enabled)
+        if to_model_output is not None and not callable(to_model_output):
+            raise TypeError("Invalid projection")
+        fn.__agent_projection__ = to_model_output
+        fn.__agent_preview__ = (preview, preview_enabled) if preview is not None else None
         return fn
     return decorate
 
@@ -218,10 +276,14 @@ def _visible(history, plan):
 class Agent:
     """Register typed reads in tools and writes in actions. Each run owns its turn."""
 
-    def __init__(self, model, *, reviewer=None, tools=(), actions=(), approve=None, contract_version=None, enabled=None):
+    from ._http import handle
+
+    def __init__(self, model, *, reviewer=None, tools=(), actions=(), proposals=(), approve=None,
+                 contract_version=None, enabled=None, storage=None):
         if contract_version is not None and (not isinstance(contract_version, str) or not contract_version.strip()):
             raise ValueError("Expected a nonempty contract version")
         self._versioned = contract_version is not None
+        self._storage = storage
         self._model = model
         self._reviewer = model if reviewer is None else reviewer
         self._approve = approve
@@ -231,12 +293,16 @@ class Agent:
         self._handlers = {}
         self._tools = {}
         catalog = []
-        for kind, functions in (("read", tools), ("action", actions)):
+        for kind, functions in (("read", tools), ("action", actions), ("proposal", proposals)):
             for fn in functions:
                 name = fn.__name__
                 if name in self._handlers:
                     raise ValueError(f"Duplicate tool: {name}")
                 versioned = kind == "action" and self._versioned
+                if hasattr(fn, "__agent_projection__") and kind != "action":
+                    raise TypeError("Register actions in actions")
+                if hasattr(fn, "__agent_read__") and kind != "read":
+                    raise TypeError("Read policies require a read")
                 tool = _describe(fn, kind, versioned)
                 preview = getattr(fn, "__agent_preview__", None)
                 if preview:
@@ -263,7 +329,20 @@ class Agent:
                 if versioned:
                     entry.update(contractVersion=contract_version, capabilities={"approval": True, "preview": True})
                 catalog.append(entry)
+        self._has_actions = any(item["kind"] == "action" for item in catalog)
         self._catalog = {item["name"]: item for item in catalog}
+
+    async def cancel_pending(self, record, *, journal, operation, context=None):
+        """The host must atomically replace this exact pending record or return False."""
+        if (not self._versioned or not operation or record.get("operation") != operation
+                or record.get("state") != "pending"):
+            return False
+        name = record["call"]["name"]
+        entry = self._catalog.get(name)
+        if not entry or entry.get("kind") != "action" or entry["contractVersion"] != record.get("contractVersion"):
+            return False
+        await self._require(name, context)
+        return await _invoke(journal.cancel, deepcopy(record), deepcopy({**record, "state": "cancelled"})) is True
 
     def start_thread(self, *, scope=None):
         return Thread(self, scope=scope)
@@ -286,13 +365,21 @@ class Agent:
     async def _read(self, name, args, context):
         await self._require(name, context)
         fn = self._handlers[name]
+        project, paginate = getattr(fn, "__agent_read__", (None, False))
+        if paginate:
+            args = args.copy()
+            cursor = args.pop("cursor", None)
+            if cursor is not None and len(cursor) > 96:
+                raise ValueError("Invalid cursor")
         value = await _invoke(fn, **args, **_context_args(fn, context))
+        if project is not None:
+            value = await _invoke(project, value, **_context_args(project, context))
         schema = self._tools[name].get("outputSchema")
         if schema and not _matches(schema, value):
             raise ValueError("Invalid read result")
         if name in self._preview_reads:
             return json.loads(Turn.public_preview(_wire(value)))
-        return value
+        return _page(value, cursor) if paginate else value
 
     async def _action_step(self, request, journal, operation, question, context):
         if "preview" in request:
@@ -330,6 +417,11 @@ class Agent:
         if "expectedVersion" in request:
             private["expected_version"] = request["expectedVersion"]
         result = await _invoke(fn, **call["args"], **private)
+        project = getattr(fn, "__agent_projection__", None)
+        if project is not None and not (isinstance(result, dict) and result == {"status": "version_conflict"}):
+            result = await _invoke(project, result, **_context_args(project, context))
+            if not isinstance(result, str):
+                raise TypeError("Expected a public receipt string")
         return result if "expectedVersion" in request and isinstance(result, dict) else [result]
 
     async def stream(self, question: str, **options):
@@ -362,10 +454,13 @@ class Agent:
                    if ("contractVersion" not in entry or (journal is not None and operation is not None))
                    and await self._allowed(entry["name"], context)]
         turn = Turn.configured(_wire(limits), _wire(catalog))
-        if on_event is not None:
-            turn.watch()
+        trace = []
+        turn.watch()
 
         async def publish(events):
+            trace.extend(events)
+            if on_event is None:
+                return
             # Rust already committed the event sequence. Drain the batch before
             # propagating cancellation, including a queued terminal event.
             cancelled = None
@@ -405,7 +500,7 @@ class Agent:
                 return Result(None, "budget_exceeded", Usage(0, 0, 0, 0), run_id=run_id, error_code="budget_exceeded")
             grant = {"tokens": reservation["tokens"], "cost": reservation["cost"]}
         try:
-            return await self._drive(turn, publish, question, routing, journal, saved, prior,
+            return await self._drive(turn, publish, trace, question, routing, journal, saved, prior,
                                      grant, active, operation, steering, run_id, budget_scope, context, schema)
         except BaseException as error:
             await publish(json.loads(turn.finish(isinstance(error, asyncio.CancelledError))))
@@ -424,7 +519,7 @@ class Agent:
                 if cancelled is not None:
                     raise cancelled
 
-    async def _drive(self, turn, publish, question, routing, journal, saved, prior,
+    async def _drive(self, turn, publish, trace, question, routing, journal, saved, prior,
                      grant, active, operation, steering, run_id, budget_scope, context, schema):
         history = []
         request = {}
@@ -437,16 +532,20 @@ class Agent:
 
         def finish(reason):
             failure = receipt.get("failure") if reason == "unavailable" else None
-            code = None if reason in ("completed", "confirmation_required") else reason
+            code = None if reason in ("completed", "confirmation_required", "proposal") else reason
             if failure:
                 code = Turn.failure_reason(_wire(failure)) or reason
             summary = request["usage"]
-            usage = Usage(summary["inputTokens"], summary["outputTokens"], summary["totalTokens"], summary["cost"])
+            usage = Usage(summary["inputTokens"], summary["outputTokens"], summary["totalTokens"], summary["cost"],
+                          tuple(json.loads(turn.attempts())))
             return Result(request.get("complete"), reason, usage, run_id=run_id,
-                          output=answer if reason == "completed" else None,
+                          output=answer if reason == "completed" and request["complete"] == accepted_text else None,
+                          trace=tuple(trace), proposal=request.get("proposal"),
+                          approval_id=(_approval_id(request["pending"])
+                                       if reason == "confirmation_required" and "pending" in request else None),
                           error_code=code, retry_after_ms=failure.get("retryAfterMs") if failure else None)
 
-        answer = None
+        answer = accepted_text = None
         offered = {}
         classify = callable(routing)
         if classify:
@@ -494,6 +593,8 @@ class Agent:
                     history.append({"results": data["evidence"]})
                 offered = {name: self._tools[name] for name in data["tools"]}
                 system = data["system"]
+                if request.get("rejection") == "invalid_output":
+                    system += "\nThe last answer failed validation. Correct the JSON response."
                 if schema:
                     system += "\nReturn the final answer as JSON matching this schema: " + _wire(schema)
                 response, usage = await infer(
@@ -519,10 +620,17 @@ class Agent:
                         params = self._tools[call["name"]]["parameters"]
                         for key in params["properties"].keys() - set(params["required"]):
                             call["args"].setdefault(key, None)
+                if schema and isinstance(response.get("text"), str) and "calls" not in response:
+                    try:
+                        answer = _answer(schema, response["text"])
+                    except ValueError:
+                        response = None
+                        usage["rejection"] = "invalid_output"
+                        continue
                 history.append({"proposal": response, "verdicts": []})
             elif "review" in request:
                 proposal = request["review"]
-                answer = _answer(schema, proposal["text"]) if schema and "text" in proposal else None
+                accepted_text = proposal.get("text") if schema else None
                 response, usage = await infer(
                     self._reviewer.review, deepcopy(request["review"]), rubric=json.loads(request["rubric"]),
                     tools=deepcopy(offered), history=_visible(history, view["review"]),
@@ -541,9 +649,12 @@ class Agent:
                     usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
             elif any(key in request for key in ("preview", "approve", "claim", "reconcile", "execute")):
                 response = await self._action_step(request, journal, operation, question, context)
+            elif "proposal" in request:
+                await self._require(request["proposal"]["name"], context)
+                return finish("proposal")
             elif "complete" in request:
                 return finish("completed")
             else:
-                if "pending" in request and await _invoke(journal.pending, request["pending"]) is not True:
+                if "pending" in request and await _invoke(journal.pending, deepcopy(request["pending"])) is not True:
                     return finish("thread_conflict")
                 return finish(request["stop"])

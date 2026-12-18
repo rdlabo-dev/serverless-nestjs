@@ -173,8 +173,9 @@ app = create_mcp_server(
 
 In an authenticated TypeScript route, `return agent.runStreamed(request).toResponse()`
 streams progress over SSE. The answer arrives after review.
-The [Python inventory screen](examples/python/screen.py) shows JSON and SSE
-with a validated stock card. Both SDKs support [approved changes over MCP](docs/sdk-differences.md).
+The [Python inventory screen](examples/python/screen.py) uses
+[`agent.handle`](docs/python/api.md#agenthandle) to serve the same validated
+stock card over JSON and SSE. Both SDKs support [approved changes over MCP](docs/sdk-differences.md).
 
 Agent Inside follows the MCP specifications for [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
 and [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).

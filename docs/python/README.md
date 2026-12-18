@@ -65,4 +65,6 @@ Replace the sample times with [a lookup scoped to the caller](tools.md).
 Keep [each guest’s conversation](conversations.md) private. To let an external
 assistant check the same times, [serve the lookup over MCP](mcp.md).
 
+For a screen, [serve a typed result](api.md#agenthandle) over JSON or SSE.
+
 A lookup never holds a table. To change a booking, [ask for approval](confirmation.md).

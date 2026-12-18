@@ -14,7 +14,7 @@ import zipfile
 root = Path(__file__).resolve().parents[2]
 runtime = root / "runtime"
 out = Path(__file__).resolve().parent / "dist"
-modules = ("__init__.py", "_thread.py", "providers.py", "mcp.py")
+modules = ("__init__.py", "_http.py", "_thread.py", "providers.py", "mcp.py")
 
 
 def built_wheel():

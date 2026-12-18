@@ -1,12 +1,11 @@
 """Offline inventory screen over JSON and SSE. No socket, credentials or model calls."""
 import asyncio
-from contextlib import aclosing
 import json
 from typing import TypedDict
 
 import httpx2
 from starlette.applications import Starlette
-from starlette.responses import JSONResponse, StreamingResponse
+from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from agent_inside import Agent
@@ -40,28 +39,8 @@ async def chat(request):
     shop = {"staff": {"red": 12}}.get(request.headers.get("authorization"))
     if shop is None:
         return JSONResponse({}, status_code=403)
-    try:
-        body = await request.json()
-    except ValueError:
-        return JSONResponse({}, status_code=400)
-    if (not isinstance(body, dict) or set(body) != {"message"} or
-            not isinstance(body["message"], str) or not body["message"].strip()):
-        return JSONResponse({}, status_code=400)
-    question = body["message"]
-    if request.headers.get("accept") != "text/event-stream":
-        result = await agent.run(question, context=shop, output=Card)
-        return JSONResponse({"status": result.status, "card": result.output})
-
-    async def events():
-        async with aclosing(agent.stream(question, context=shop, output=Card)) as stream:
-            async for event in stream:
-                payload = {"type": event["type"]}
-                if "result" in event:
-                    result = event["result"]
-                    payload.update(status=result.status, card=result.output)
-                yield f"data: {json.dumps(payload)}\n\n"
-
-    return StreamingResponse(events(), media_type="text/event-stream")
+    return await agent.handle(request, context=shop, output=Card,
+                              serialize=lambda card: {"card": card})
 
 
 async def main():

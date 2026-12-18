@@ -108,6 +108,10 @@ impl Turn {
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pymethods]
 impl Turn {
+    fn attempts(&self) -> String {
+        serde_json::to_string(&self.usage.attempts).unwrap()
+    }
+
     // A direct call already has a target. Enter the same journal and approval
     // phases as a reviewed action without manufacturing a model receipt.
     fn begin_action(&mut self, operation: String, call: &str, saved: &str) -> PyResult<String> {

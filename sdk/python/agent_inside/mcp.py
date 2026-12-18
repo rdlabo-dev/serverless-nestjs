@@ -15,7 +15,7 @@ from ._turn import Turn, accepts_arguments
 
 _ACTION_OUTPUT = {"type": "object", "required": ["status"], "additionalProperties": False,
                   "properties": {"status": {"type": "string", "enum": [
-                      "completed", "confirmation_required", "outcome_unknown", "not_executed", "thread_conflict"
+                      "completed", "confirmation_required", "outcome_unknown", "not_executed", "thread_conflict", "cancelled"
                   ]}}}
 
 
@@ -89,12 +89,20 @@ async def _direct(agent, name, args, context, operation, journal):
                 return "outcome_unknown"
 
 def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version="", max_calls_per_second=100,
-                      context=None, operation=None):
+                      context=None, operation=None, tool_metadata=None, title=None, description=None,
+                      instructions=None, website_url=None, icons=None, on_list_resources=None,
+                      on_list_resource_templates=None, on_read_resource=None, on_list_prompts=None,
+                      on_get_prompt=None, on_completion=None):
     """Return an ASGI app at /mcp. Pass an Agent or a request-scoped catalog resolver."""
     security = TransportSecuritySettings(allowed_hosts=allowed_hosts, allowed_origins=allowed_origins)
     if type(max_calls_per_second) is not int or max_calls_per_second < 1:
         raise ValueError("Expected a positive call limit")
     calls = deque()
+    metadata = {}
+    for key, item in (tool_metadata or {}).items():
+        if set(item) - {"title", "icons", "_meta"}:
+            raise ValueError("Only title, icons and _meta may decorate a tool")
+        metadata[key] = dict(item)
 
     async def catalog(ctx, selected=None):
         # A list response never grants access. Resolve the host context on each call.
@@ -119,11 +127,18 @@ def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version
 
     async def list_tools(ctx, params):
         offered = []
-        for key, (_, _, spec) in (await catalog(ctx)).items():
-            read = spec["kind"] == "read"
-            output = _output_schema(ctx, spec.get("outputSchema")) if read else _ACTION_OUTPUT
+        for key, (agent, _, spec) in (await catalog(ctx)).items():
+            read = spec["kind"] != "action"
+            output = spec.get("outputSchema") if read else _ACTION_OUTPUT
+            if output and getattr(agent._handlers[key], "__agent_read__", (None, False))[1]:
+                output = {"anyOf": [*output.get("anyOf", [output]), {
+                    "type": "object", "required": ["text", "nextCursor", "restarted"],
+                    "properties": {"text": {"type": "string"}, "nextCursor": {"type": ["string", "null"]},
+                                   "restarted": {"type": "boolean"}}, "additionalProperties": False,
+                }]}
+            output = _output_schema(ctx, output)
             offered.append(types.Tool(name=key, description=spec["description"], input_schema=spec["parameters"],
-                                      output_schema=output, annotations=types.ToolAnnotations(read_only_hint=read)))
+                                      output_schema=output, **metadata.get(key, {}), annotations=types.ToolAnnotations(read_only_hint=read)))
         return types.ListToolsResult(tools=offered)
 
     async def call_tool(ctx, params):
@@ -160,6 +175,9 @@ def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version
                     return _approval_check()
                 data = {"status": status}
                 failed = status not in ("completed", "confirmation_required")
+            elif spec["kind"] == "proposal":
+                await agent._require(params.name, private)
+                data = {"proposal": {"name": params.name, "args": args}}
             else:
                 data = await agent._read(params.name, args, private)
             if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS and not isinstance(data, dict):
@@ -175,6 +193,10 @@ def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version
 
     # No Python parameter maps to a transport header. Avoid a second tools/list
     # and permission lookup during the SDK's Mcp-Param header check.
-    server = Server(name, version=version, on_list_tools=list_tools, on_call_tool=call_tool,
+    server = Server(name, version=version, title=title, description=description, instructions=instructions,
+                    icons=icons, website_url=website_url, on_list_tools=list_tools, on_call_tool=call_tool,
+                    on_list_resources=on_list_resources, on_list_resource_templates=on_list_resource_templates,
+                    on_read_resource=on_read_resource, on_list_prompts=on_list_prompts,
+                    on_get_prompt=on_get_prompt, on_completion=on_completion,
                     get_tool_input_schema=lambda name: {})
     return server.streamable_http_app(stateless_http=True, json_response=True, transport_security=security)

@@ -499,6 +499,13 @@ room for a reply within the original step limit.
   [ASGI inventory example](../examples/python/screen.py). The scripted
   ASGI client received the same final stock card over JSON and SSE, 403
   without authentication and 400 for a body-supplied context. The host
-  owns identity and rendering. For this workflow a typed result and the
-  existing stream suffice. Revisit a shared HTTP adapter if multiple
-  applications repeat the same transport code.
+  owns identity and rendering. The Python adapter now handles the shared
+  body validation, JSON and SSE negotiation and final serialization.
+  The application still authenticates the caller and selects public fields.
+
+### Python parity with the TypeScript inventory and reservation flows
+
+- Return an invalid count then 12. With three steps, repair before review and save only 12. With one, stop without saving. Keep usage for both attempts.
+- Page through a public inventory projection. A changed result invalidates the cursor. Never serialize supplier costs. A proposed edit must stop without dispatch.
+- Restart a scoped thread after interruption. Recover the same operation or reject the exact pending record. A stale cancellation must not erase a newer decision or a claim.
+- Serve the same authorized result over JSON and SSE. Reuse MCP metadata, resources and prompts without widening access to private tools.

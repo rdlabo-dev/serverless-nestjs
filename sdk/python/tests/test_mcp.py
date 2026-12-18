@@ -55,6 +55,44 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["result"]
 
+    async def test_sdk_resources_prompts_and_tool_metadata(self):
+        from mcp import types
+        from agent_inside import read
+
+        @read(to_model_output=lambda row: row["public"])
+        def stock():
+            return {"public": 12, "cost": "private"}
+
+        async def resources(ctx, params):
+            return types.ListResourcesResult(resources=[types.Resource(uri="shop://stock", name="stock")])
+
+        async def resource(ctx, params):
+            return types.ReadResourceResult(contents=[types.TextResourceContents(uri=params.uri, text="12")])
+
+        async def prompts(ctx, params):
+            return types.ListPromptsResult(prompts=[types.Prompt(name="count")])
+
+        async def prompt(ctx, params):
+            return types.GetPromptResult(messages=[types.PromptMessage(role="user", content=types.TextContent(type="text", text="count"))])
+
+        app = create_mcp_server("shop", title="Shop", tools=Agent(None, tools=[stock]), allowed_hosts=["test"],
+                                tool_metadata={"stock": {"title": "Inventory", "_meta": {"app/view": "card"}}},
+                                on_list_resources=resources, on_read_resource=resource,
+                                on_list_prompts=prompts, on_get_prompt=prompt)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="https://test") as client:
+            self.client = client
+            async def fetch(method, **params):
+                return (await self.send(method, params)).json()["result"]
+            tool = (await fetch("tools/list"))["tools"][0]
+            self.assertEqual(tool["title"], "Inventory")
+            self.assertEqual(tool["_meta"]["app/view"], "card")
+            self.assertNotIn("private", str(await self.call("stock", {})))
+            self.assertEqual((await fetch("resources/list"))["resources"][0]["name"], "stock")
+            self.assertEqual((await fetch("resources/read", uri="shop://stock"))["contents"][0]["text"], "12")
+            self.assertEqual((await fetch("prompts/list"))["prompts"][0]["name"], "count")
+            self.assertEqual((await fetch("prompts/get", name="count"))["messages"][0]["content"]["text"], "count")
+
     async def test_chat_and_official_client(self):
         async with self.app.router.lifespan_context(self.app):
             class Model:

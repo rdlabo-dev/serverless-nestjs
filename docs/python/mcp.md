@@ -62,8 +62,8 @@ Reject unauthenticated requests before dispatch. For a mounted app, run
 - `authorized_tools` requires every permission in both grants. If the host
   already filters functions, return its list directly. Keep object-level
   checks in the service. Do not register write handlers as reads.
-- The client sees docstrings, parameter schemas, declared output schemas and the entire returned
-  value. Select public fields in the lookup. The adapter rejects invalid
+- The client sees docstrings, parameter schemas, declared output schemas and the
+  [public result](tools.md#select-public-fields). Select public fields in the lookup. The adapter rejects invalid
   inputs before dispatch and keeps handler exception details private.
 - Responses include JSON text and structured content. Older protocol versions
   keep records at the top level and wrap non-object values under `result`.
@@ -95,7 +95,7 @@ def booking_server(agent):
     )
 ```
 
-With no `operation` resolver the adapter offers only reads. Only versioned
+With no `operation` resolver the adapter hides writes. Only versioned
 actions are eligible. A direct call bypasses model inference. The resolver
 must bind a stable business ID and durable journal to the authenticated
 tenant, user and intended operation. Reuse them across retries, but never
@@ -111,3 +111,17 @@ reconciliation and a later call can resume it. For `outcome_unknown`, keep
 the original ID and check the business record. Never start a second write.
 For `thread_conflict`, stop and check the operation binding. A confirmed
 `not_executed` requires a fresh operation.
+
+## Resources and prompts
+
+Pass `title`, `description`, `website_url`, `icons` and `instructions` to
+`create_mcp_server` for server information. Use
+`tool_metadata={"tables": {"title": "Table availability"}}` for a tool.
+Only `title`, `icons` and `_meta` may decorate visible tools.
+
+Reuse the installed MCP SDK's async callbacks for `on_list_resources`,
+`on_list_resource_templates`, `on_read_resource`, `on_list_prompts`,
+`on_get_prompt` and `on_completion`. Each receives the SDK request context
+and parameters. Check the authenticated principal in each callback,
+including direct reads and prompt requests. Tool grants do not authorize
+resource or prompt access. See the [offline server example](../../sdk/python/tests/test_mcp.py).

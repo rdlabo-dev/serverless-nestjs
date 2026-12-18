@@ -57,3 +57,19 @@ a scope prevents approval and reconciliation of an existing operation.
 Run the [offline recovery example](examples.md) to see a lost response reconciled.
 See the [SQLite reservation tests](../../sdk/python/tests/test_agent.py) for versioned writes.
 The [unversioned journal](../../runtime/README.md#resume-a-pending-approval) uses a different `claim` callback that returns `True` on success.
+
+## Cancel before dispatch
+
+From an authenticated application route, use
+`await thread.discard(run_id, context=shop, operation=key, journal=journal)`
+for a checkpointed request. For a standalone chat or MCP operation, pass
+the exact host-held record to
+`await agent.cancel_pending(record, context=shop, operation=key, journal=journal)`.
+Both require `journal.cancel(expected, replacement)` to atomically compare
+the entire pending record and persist the cancelled replacement only on a
+match. Return literal `True` on success. Recheck ownership in that transaction.
+
+Keep the cancelled record under the original ID so retries return `cancelled`.
+A stale decision or a claim cannot be cancelled this way. Reconcile any
+claimed operation before starting a new one. Closing a stream or declining
+an MCP approval recheck does not cancel an existing business operation.

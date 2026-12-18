@@ -122,7 +122,8 @@ impl Turn {
         }) else {
             return conflict;
         };
-        if tool.contract_version.is_some() && self.operation.is_none() {
+        let versioned = tool.contract_version.is_some();
+        if versioned && self.operation.is_none() {
             return conflict;
         }
         if tool.preview {
@@ -138,7 +139,10 @@ impl Turn {
             if saved != self.record(&call, state) {
                 return conflict;
             }
-            // This journal stores pending calls and claims only. It has no durable completion receipt.
+            if state == "cancelled" && versioned {
+                return json!({"stop":"cancelled"});
+            }
+            // Only the application can supply an authoritative completion receipt.
             let recovery = super::policy::recover(state, false);
             if recovery == "approve" {
                 if self.usage.exhausted() {

@@ -33,3 +33,28 @@ accepts ordered question and answer pairs.
 
 History gives the model context. A pending approval or an uncertain write
 also needs the [original operation ID and journal](confirmation.md).
+
+## Recover after a restart
+
+For durable conversations, pass `storage=store` to `Agent`. The host supplies
+an async context manager `store(scope, thread_id)` holding an exclusive lock
+across the turn. It yields an object with async `load()` and `save(snapshot)`.
+Load returns the saved dictionary or `None` for a new conversation. Each save
+must commit independently, including when the rest of the turn is interrupted.
+Use a trusted owner scope and an operation journal separate from this store.
+
+```python
+async def resume(agent, owner, thread_id, run_id, shop):
+    thread = agent.resume_thread(thread_id, scope=owner)
+    return await thread.recover(run_id, context=shop)
+```
+
+Start with `agent.start_thread(scope=owner)`. Keep the thread ID and pass a
+unique server-generated `run_id` to `thread.run` before work begins. Recovery
+restarts a read from its saved question and completed history. Supply current
+access and the original budget again. Repeated inference can incur charges.
+For actions, use a versioned agent and pass the original `operation` and
+`journal` on both calls. A claim resumes through reconciliation. Never create
+a new operation to bypass an uncertain outcome. Use [discard](confirmation.md#cancel-before-dispatch)
+to stop a pending request. Checkpointed turns reject `output`. Use a
+snapshot-managed thread for typed turns.

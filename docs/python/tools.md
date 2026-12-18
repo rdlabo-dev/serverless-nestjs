@@ -127,3 +127,45 @@ Use async handlers for network I/O. Synchronous handlers run inline.
 Return JSON-compatible values and copy mutable buffers before returning.
 
 [Run the SQLite inventory example](examples.md) to see two reads in one turn.
+
+## Select public fields
+
+When your existing function returns private fields, project the result before
+validation, paging or disclosure to chat and MCP. The projection's return
+annotation describes the public result.
+
+```python
+from agent_inside import read
+
+def public_names(rows) -> list[str]:
+    return [row["name"] for row in rows]
+
+@read(to_model_output=public_names, paginate=True)
+def inventory(*, context):
+    """List wines in the current shop."""
+    return context.shop.inventory()
+```
+
+Calling `inventory` in your own application still returns the original rows.
+With paging enabled, a small first result is unchanged. For larger results,
+collect the JSON text excerpts using `nextCursor` with the same filters.
+Discard older excerpts when `restarted` is true. A page alone cannot establish
+a total. Each call rechecks access and reads current data. For a native
+cursor, omit `paginate`. An action can use `@action(to_model_output=...)`
+to select a public receipt string. Reconciliation must also return public text.
+
+## Draft a change
+
+```python
+from agent_inside import Agent
+
+def edit(guests: int):
+    """Propose a party size for the user to review."""
+
+def draft_agent(model):
+    return Agent(model, proposals=[edit])
+```
+
+A reviewed proposal returns `result.proposal` with `name` and `args`.
+The function describes the form and is never executed. Render the draft
+in your app. A write still requires its own authorization and approval.

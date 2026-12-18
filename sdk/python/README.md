@@ -35,9 +35,11 @@ Expect 7 or 8 pm for four guests. Try six and only 8 pm is available.
 See the [Python guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/README.md)
 for model configuration and approval handling.
 
-For follow-ups, use [a thread](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/conversations.md).
+For follow-ups and recovery after a restart, use [a thread](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/conversations.md).
 For a screen, pass a [typed output](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/api.md#structured-answers)
-to `agent.run` and render `result.output` after completion.
+to `agent.run` and render `result.output` after completion. In a Starlette
+route, [agent.handle](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/api.md#agenthandle)
+serves JSON and SSE with the same public fields.
 
 ## Share tools over MCP
 
