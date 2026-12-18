@@ -62,8 +62,12 @@ The [unversioned journal](../../runtime/README.md#resume-a-pending-approval) use
 
 From an authenticated application route, use
 `await thread.discard(run_id, context=shop, operation=key, journal=journal)`
-for a checkpointed request. For a standalone chat or MCP operation, pass
-the exact host-held record to
+for a checkpointed request. The conversation owner can withdraw that exact
+pending request even after losing permission to execute it or after the
+action contract changes. This never authorizes execution.
+
+For a standalone chat or MCP operation, the current permission and contract
+checks still apply. Pass the exact host-held record to
 `await agent.cancel_pending(record, context=shop, operation=key, journal=journal)`.
 When using a budget, also pass the original `budget` to `discard`.
 Both require `journal.cancel(expected, replacement)` to atomically compare
@@ -74,6 +78,10 @@ If a thread stops before any journal entry exists, `discard` calls
 `journal.cancel(None, replacement)`. In the same transaction, verify the
 owner and insert the cancellation only if the operation ID is still unused.
 An existing pending record or claim must win over this insert.
+
+If the journal saves the cancellation but the thread store fails, retry
+`discard` with the same IDs. A matching cancellation lets the thread finish
+clearing its checkpoint without writing to the journal again.
 
 Keep the cancelled record under the original ID so retries return `cancelled`.
 A stale decision or a claim cannot be cancelled this way. Reconcile any

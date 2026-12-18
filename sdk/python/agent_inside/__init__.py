@@ -245,6 +245,10 @@ async def _invoke(fn, /, *args, **kwargs):
     return await result if inspect.isawaitable(result) else result
 
 
+async def _cancel_record(journal, record):
+    return await _invoke(journal.cancel, deepcopy(record), deepcopy({**record, "state": "cancelled"})) is True
+
+
 def authorized_tools(requirements, *, current, scopes):
     """Select functions requiring grants in both current membership and credential scopes."""
     catalog = [{"name": fn.__name__, "permissions": permissions} for fn, permissions in requirements.items()]
@@ -365,7 +369,7 @@ class Agent:
         if not entry or entry.get("kind") != "action" or entry["contractVersion"] != record.get("contractVersion"):
             return False
         await self._require(name, context)
-        return await _invoke(journal.cancel, deepcopy(record), deepcopy({**record, "state": "cancelled"})) is True
+        return await _cancel_record(journal, record)
 
     def start_thread(self, *, scope=None):
         return Thread(self, scope=scope)

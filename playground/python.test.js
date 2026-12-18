@@ -8,6 +8,25 @@ import { infer } from './python-model.js';
 const py = await loadPyodide();
 const create = await pythonRuntime(py);
 
+test('Python previews use the Rust public projection without exposing a revision', async () => {
+  const result = await py.runPythonAsync(`
+from agent_inside import Agent, action
+from agent_inside._turn import Turn
+
+def quote(guests: int):
+    return dict(revision="private", summary="Change seats", changes={"guests": {"after": guests}})
+
+@action(preview=quote, preview_enabled=True)
+def change(guests: int, *, expected_version):
+    raise AssertionError("A quote cannot write")
+
+agent = Agent(None, actions=[change], contract_version="1")
+json.dumps(await agent._read("preview_change", {"guests": 3}, None))
+`);
+  assert.deepEqual(JSON.parse(result), { summary: 'Change seats', changes: { guests: { after: 3 } } });
+  await assert.rejects(py.runPythonAsync(`Turn.public_preview("{}")`), /invalid preview/);
+});
+
 test('Python can resume a paginated read through the browser Wasm bridge', async () => {
   const restored = await py.runPythonAsync(`
 from agent_inside import Agent, read

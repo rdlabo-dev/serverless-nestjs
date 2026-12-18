@@ -47,4 +47,13 @@ for (const file of files) {
 execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], {
   stdio: 'inherit',
 });
-execFileSync('git', ['add', project, ...pythonGuides, ...files, 'package-lock.json']);
+// npm records local file dependencies separately when install-links is enabled.
+const playground = 'playground/package-lock.json';
+const lock = JSON.parse(readFileSync(playground, 'utf8'));
+const core = lock.packages['node_modules/@agent-inside/core'];
+const mcp = lock.packages['node_modules/@agent-inside/mcp'];
+core.version = version;
+mcp.version = version;
+mcp.peerDependencies['@agent-inside/core'] = version;
+writeFileSync(playground, JSON.stringify(lock, null, 2) + '\n');
+execFileSync('git', ['add', project, ...pythonGuides, ...files, 'package-lock.json', playground]);

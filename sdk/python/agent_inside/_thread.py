@@ -200,20 +200,30 @@ class Thread:
             if operation is not None:
                 if journal is None:
                     return False
-                from . import _invoke
+                from . import _cancel_record, _invoke
 
                 record = await _invoke(journal.load)
-                if record is None and not checkpoint.get("pending"):
+                # A previous attempt may have committed the cancellation but
+                # failed to save the thread. Accept only that exact cancellation.
+                if not checkpoint.get("pending"):
                     # Only the host can prove absence and reserve the ID in one transaction.
                     cancelled = dict(operation=operation, question=checkpoint["question"], state="cancelled")
                     if checkpoint.get("budget_scope"):
                         cancelled["budgetScope"] = checkpoint["budget_scope"]
-                    if await _invoke(journal.cancel, None, cancelled) is not True:
+                    if record is None:
+                        if await _invoke(journal.cancel, None, cancelled) is not True:
+                            return False
+                    elif record != cancelled:
                         return False
-                elif not record or approval_id(record) != checkpoint.get("pending"):
-                    return False
-                elif not await self._agent.cancel_pending(
-                    record, journal=journal, operation=operation, context=context
+                # The scoped checkpoint identifies the exact pending request even
+                # if the owner can no longer execute the action. The journal must
+                # still check ownership and compare the record atomically.
+                elif (
+                    not record
+                    or record.get("state") not in ("pending", "cancelled")
+                    or record.get("operation") != operation
+                    or approval_id({**record, "state": "pending"}) != checkpoint["pending"]
+                    or (record["state"] == "pending" and not await _cancel_record(journal, record))
                 ):
                     return False
             self._checkpoint = None

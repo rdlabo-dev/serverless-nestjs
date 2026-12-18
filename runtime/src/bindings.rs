@@ -64,11 +64,24 @@ impl Turn {
     }
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "python"))]
+fn public_preview(data: &str) -> Option<String> {
+    let mut value: serde_json::Value = serde_json::from_str(data).ok()?;
+    if !super::journal::valid_preview(&value) {
+        return None;
+    }
+    value.as_object_mut()?.remove("revision");
+    Some(value.to_string())
+}
+
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 impl Turn {
     pub fn attempts(&self) -> String {
         serde_json::to_string(&self.usage.attempts).unwrap()
+    }
+    pub fn public_preview(data: &str) -> Option<String> {
+        public_preview(data)
     }
     pub fn failure_reason(data: &str) -> Option<String> {
         let failure = serde_json::from_str(data).ok()?;
@@ -157,12 +170,8 @@ impl Turn {
 
     #[staticmethod]
     fn public_preview(data: &str) -> PyResult<String> {
-        let mut value: serde_json::Value = serde_json::from_str(data).unwrap_or_default();
-        if !super::journal::valid_preview(&value) {
-            return Err(pyo3::exceptions::PyValueError::new_err("invalid preview"));
-        }
-        value.as_object_mut().unwrap().remove("revision");
-        Ok(value.to_string())
+        public_preview(data)
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("invalid preview"))
     }
 
     #[pyo3(name = "can_classify")]
