@@ -18,3 +18,10 @@ class Turn:
     @staticmethod
     def failure_reason(data):
         return wasm.Turn.failure_reason(data)
+
+    @staticmethod
+    def public_preview(data):
+        value = wasm.Turn.public_preview(data)
+        if not value:
+            raise ValueError("invalid preview")
+        return value

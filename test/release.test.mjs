@@ -67,6 +67,7 @@ test('release pushes aligned versions and an annotated tag only from synchronize
   for (const path of [
     'package.json',
     'package-lock.json',
+    'playground/package-lock.json',
     'scripts/version.mjs',
     'scripts/release.mjs',
     'README.md',
@@ -109,6 +110,11 @@ test('release pushes aligned versions and an annotated tag only from synchronize
     if (pkg.peerDependencies?.['@agent-inside/core']) assert.equal(pkg.peerDependencies['@agent-inside/core'], version);
   }
   assert.ok(show('sdk/python/pyproject.toml').includes('version = "' + version + '"'));
+  const { packages } = JSON.parse(show('playground/package-lock.json'));
+  assert.equal(packages['node_modules/@agent-inside/core'].version, version);
+  const mcp = packages['node_modules/@agent-inside/mcp'];
+  assert.equal(mcp.version, version);
+  assert.equal(mcp.peerDependencies['@agent-inside/core'], version);
   const minimum = show('sdk/python/pyproject.toml').match(/^requires-python = ">=([0-9.]+)"$/m)[1];
   for (const [path, extras] of Object.entries({
     'README.md': ['chat,mcp', 'chat', 'mcp'],

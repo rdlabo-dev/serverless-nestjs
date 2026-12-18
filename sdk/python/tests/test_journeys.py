@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import TypedDict
+from unittest.mock import patch
 
 from agent_inside import Agent, action
 
@@ -61,6 +62,25 @@ def memory_store():
     return store
 
 
+class PendingJournal:
+    saved = None
+    loads = 0
+
+    def load(self):
+        self.loads += 1
+        return self.saved
+
+    def pending(self, record):
+        self.saved = record
+        return True
+
+    def cancel(self, expected, replacement):
+        if self.saved != expected:
+            return False
+        self.saved = replacement
+        return True
+
+
 class Journeys(unittest.IsolatedAsyncioTestCase):
     async def test_shared_reservations(self):
         fixture = Path(__file__).resolve().parents[3] / "test/fixtures/tool-contract/reservation.json"
@@ -101,29 +121,20 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                 raise asyncio.CancelledError()
             return "saved"
 
-        class Journal:
-            saved = None
-
-            def load(self):
-                return self.saved
-
+        class Journal(PendingJournal):
             def pending(self, record):
                 confirmations.append(record["previewResult"])
-                self.saved = record
-                return True
-
-            def cancel(self, original, replacement):
-                if original != self.saved:
-                    return False
-                self.saved = replacement
-                return True
+                return super().pending(record)
 
             def claim(self, record):
                 self.saved = record
                 return dict(claimed=record, authorized=True, valid=True, revision="A-1")
 
             def reconcile(self, call):
-                return dict(status="completed", text="saved") if writes else dict(status="unknown")
+                if not writes:
+                    return dict(status="unknown")
+                booking, guests = writes[0]
+                return dict(status="completed", text=f"予約{booking}は{guests}人に変更済みです。")
 
         def approve(record):
             if case == "stop-before":
@@ -184,7 +195,20 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await thread.discard(pending.run_id, **options))
             else:
                 result = await approved.recover(pending.run_id, **options)
-                self.assertEqual(result.text, "saved")
+                if case in ("lost", "stop-after"):
+                    self.assertEqual(result.text, "予約Aは3人に変更済みです。")
+                else:
+                    self.assertEqual(result.text, "saved")
+            if case == "stop-after":
+                # A late withdrawal cannot undo a committed change. Echo only
+                # what the next generation actually received after recovery.
+                class FollowUp(Model):
+                    def generate(self, question, *, history, **kwargs):
+                        return {"text": history[-1]["assistant"]}
+
+                resumed = Agent(FollowUp(), **config).resume_thread(thread.id, scope="shop")
+                reply = await resumed.run(messages["withdraw"], operation="follow-up", journal=Journal())
+                self.assertEqual(reply.text, "予約Aは3人に変更済みです。")
             with self.assertRaises(ValueError):
                 await approved.recover(pending.run_id, **options)
         self.assertEqual(len(confirmations), expected["confirmations"])
@@ -208,26 +232,49 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         await thread.run("four", steering=Queue(["actually three"]))
         self.assertEqual(seen, ["four\nactually three"])
 
+    async def test_owner_can_withdraw_after_access_or_contract_changes(self):
+        for version, allowed in [("1", False), ("2", True)]:
+            with self.subTest(version=version, allowed=allowed):
+                store = memory_store()
+                model = Model({"calls": [{"name": "update", "args": {"guests": 4}}]})
+                agent = Agent(model, actions=[update], contract_version="1", storage=store)
+                thread = agent.start_thread(scope="owner")
+                journal = PendingJournal()
+                ctx = dict(revision="v1", view=False, writes=[])
+                options = dict(context=ctx, journal=journal, operation="booking")
+                pending = await thread.run("change", **options)
+                self.assertEqual(pending.finish_reason, "confirmation_required")
+                current = Agent(
+                    Model({"text": "hello"}),
+                    actions=[update],
+                    contract_version=version,
+                    enabled=lambda name, ctx: allowed,
+                    storage=store,
+                )
+                with self.assertRaises(PermissionError):
+                    await current.resume_thread(thread.id, scope="other").discard(pending.run_id, **options)
+                # Without the trusted thread checkpoint, the agent still needs
+                # the original contract and current action permission.
+                if allowed:
+                    self.assertFalse(await current.cancel_pending(journal.saved, **options))
+                else:
+                    with self.assertRaises(PermissionError):
+                        await current.cancel_pending(journal.saved, **options)
+                same = current.resume_thread(thread.id, scope="owner")
+                self.assertEqual((await same.recover(pending.run_id, **options)).finish_reason, "thread_conflict")
+                self.assertFalse(await same.discard(pending.run_id, **{**options, "operation": "wrong"}))
+                with patch.object(journal, "cancel", return_value=False):
+                    self.assertFalse(await same.discard(pending.run_id, **options))
+                self.assertTrue(await same.discard(pending.run_id, **options))
+                self.assertEqual(journal.saved["state"], "cancelled")
+                with self.assertRaises(ValueError):
+                    await thread.recover(pending.run_id, **options)
+                reply = await same.run("hello", context=ctx, journal=PendingJournal(), operation="next")
+                self.assertEqual(reply.text, "hello")
+                self.assertFalse(ctx["writes"])
+
     async def test_durable_checkpoint_and_discard(self):
         store = memory_store()
-
-        class Journal:
-            saved = None
-            loads = 0
-
-            def load(self):
-                self.loads += 1
-                return self.saved
-
-            def pending(self, record):
-                self.saved = record
-                return True
-
-            def cancel(self, expected, replacement):
-                if self.saved != expected:
-                    return False
-                self.saved = replacement
-                return True
 
         agent = Agent(
             Model({"calls": [{"name": "update", "args": {"guests": 4}}]}),
@@ -236,7 +283,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             storage=store,
         )
         ctx = dict(revision="v1", view=False, writes=[])
-        journal = Journal()
+        journal = PendingJournal()
         thread = agent.start_thread(scope="tenant")
         options = dict(context=ctx, journal=journal, operation="booking")
         result = await thread.run("change", **options)
