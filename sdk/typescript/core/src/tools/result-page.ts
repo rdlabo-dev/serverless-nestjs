@@ -34,12 +34,10 @@ export async function pageToolResult<T>(value: T, cursor?: string | null) {
   const parsed = cursor ? policy(version + '\n' + cursor).page_cursor(source.length) : NaN;
   const resume = !Number.isNaN(parsed) && source.codePointAt(parsed - 1)! <= 0xffff;
   const start = resume ? parsed : 0;
-  // Leave room for the digest and restart marker inside the 8 KiB envelope.
-  const pageLimit = 8192 - 128;
-  const remaining = policy().page_budget(pageLimit, source.length);
-  const limit = Math.min(source.length, start + pageLimit);
+  // One UTF-16 unit costs at least one byte. Rust reserves space for the envelope.
+  const limit = Math.min(source.length, start + 8192);
   const windowEnd = limit < source.length && source.codePointAt(limit - 1)! > 0xffff ? limit + 1 : limit;
-  const end = start + policy(source.slice(start, windowEnd)).page_slice(remaining);
+  const end = start + policy(source.slice(start, windowEnd)).page_slice(source.length);
   return {
     text: source.slice(start, end),
     nextCursor: end === source.length ? null : version + ':' + end,

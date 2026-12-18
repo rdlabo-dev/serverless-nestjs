@@ -1,10 +1,28 @@
+import { loadPyodide } from 'pyodide';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pythonRuntime, localPythonSession } from './python-node.js';
 import { inspect, inspectDefinitions } from './src/trace.ts';
 import { infer } from './python-model.js';
 
-const create = await pythonRuntime();
+const py = await loadPyodide();
+const create = await pythonRuntime(py);
+
+test('Python can resume a paginated read through the browser Wasm bridge', async () => {
+  const restored = await py.runPythonAsync(`
+from agent_inside import Agent, read
+
+@read(paginate=True)
+def inventory() -> str:
+    return "🍷" * 3000
+
+agent = Agent(None, tools=[inventory])
+first = await agent._read("inventory", {}, None)
+last = await agent._read("inventory", {"cursor": first["nextCursor"]}, None)
+json.loads(first["text"] + last["text"])
+`);
+  assert.equal(restored, '🍷'.repeat(3000));
+});
 
 test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', async () => {
   for (const [source, name, args, result] of [

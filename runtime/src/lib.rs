@@ -14,6 +14,7 @@ mod journal;
 mod limits;
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "python")))]
 mod native;
+#[cfg(any(target_arch = "wasm32", feature = "python", test))]
 mod page;
 mod policy;
 mod prompts;

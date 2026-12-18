@@ -69,7 +69,7 @@ export interface Runtime {
   measure(): number;
   failure_index(status: number): number;
   retry_after(): number;
-  page_slice(remaining: number): number;
+  page_slice(utf16_len: number): number;
   page_cursor(utf16_len: number): number;
   complete_tokens(known: number, missing: boolean): number;
   token_sum(total: number, next: number): number;
@@ -77,7 +77,6 @@ export interface Runtime {
   token_stop(known: number, limit: number, reserved: boolean): 0 | 1;
   settle_tokens(known: number, reserved: number, unknown: boolean): number;
   reservation_status(used: number, held: number, requested: number, limit: number, background: boolean): Reservation;
-  grant_begin(): void;
   current_permission(id: number): void;
   granted_scope(id: number): void;
   active_scope(id: number): void;
@@ -136,7 +135,6 @@ export interface Runtime {
   evidence(): 0 | 1;
   visible_page(key: number, restarted: boolean, cursor: boolean): 0 | 1;
   output_bytes(): number;
-  page_budget(max_bytes: number, utf16_len: number): number;
   output_remaining(remaining: number, bytes: number): number;
   compact_output(bytes: number): 0 | 1;
   retain_field(boolean: boolean, number: boolean, text: boolean, utf16: number): 0 | 1;

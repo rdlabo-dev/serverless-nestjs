@@ -1,4 +1,4 @@
-import { validateOutputLimit } from './outputs.js';
+import { jsonBytes, validateOutputLimit } from './outputs.js';
 
 function jsonCharBytes(cp: number) {
   if (cp === 0x22 || cp === 0x5c || cp === 0x08 || cp === 0x0c || cp === 0x0a || cp === 0x0d || cp === 0x09) return 2;
@@ -19,9 +19,7 @@ export function textPage(source: string, offset = 0, maxBytes = 8192) {
   )
     throw new RangeError('Invalid text offset');
 
-  // Reserve room for the widest possible cursor: `{"text":"","nextOffset":<null|len>}`.
-  const cursorBytes = source.length < 1000 ? 4 : Math.floor(Math.log10(source.length)) + 1;
-  let remaining = maxBytes - (25 + cursorBytes);
+  let remaining = maxBytes - jsonBytes({ text: '', nextOffset: source.length < 1000 ? null : source.length });
   let end = offset;
   const limit = Math.min(source.length, offset + maxBytes);
   while (end < limit) {
