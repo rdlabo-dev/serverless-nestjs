@@ -2,6 +2,10 @@ export function isNonArrayObject(value: unknown): value is Record<string, unknow
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+export function asObject(value: unknown): Record<string, unknown> {
+  return isNonArrayObject(value) ? value : {};
+}
+
 export function canonicalJson(input: unknown) {
   return JSON.stringify(input, (_, value) =>
     isNonArrayObject(value)

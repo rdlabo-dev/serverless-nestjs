@@ -1,3 +1,4 @@
+import { asObject } from '../utils/json.js';
 import { modelUsage } from '../providers/inference.js';
 import type { Declaration, JevDecision, StructuredTransport } from '../providers/contract.js';
 import { needsConfidence } from './questions.js';
@@ -75,8 +76,4 @@ export function modelDecisions(generate: StructuredTransport, reviewer: string):
     if (Object.values(answers).some(answer => !answer)) return { ...usage, answers, failure: 'invalid_response' };
     return { ...usage, answers };
   };
-}
-
-function asObject(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
