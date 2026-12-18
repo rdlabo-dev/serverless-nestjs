@@ -67,6 +67,13 @@ impl Turn {
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 impl Turn {
+    pub fn attempts(&self) -> String {
+        serde_json::to_string(&self.usage.attempts).unwrap()
+    }
+    pub fn failure_reason(data: &str) -> Option<String> {
+        let failure = serde_json::from_str(data).ok()?;
+        super::failure::reason(&failure).map(str::to_owned)
+    }
     #[wasm_bindgen(js_name = canClassify)]
     pub fn can_classify_js(&self) -> bool {
         self.can_classify()
@@ -209,10 +216,13 @@ fn read_summaries(input: &str) -> Option<String> {
     crate::read_summaries::summarize(input)
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
-#[pyfunction]
-#[pyo3(signature = (schema, arguments, *, output=false))]
-fn accepts_arguments(schema: &str, arguments: &str, output: bool) -> bool {
+#[cfg(any(target_arch = "wasm32", feature = "python"))]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+#[cfg_attr(
+    all(not(target_arch = "wasm32"), feature = "python"),
+    pyfunction(signature = (schema, arguments, *, output=false))
+)]
+pub fn accepts_arguments(schema: &str, arguments: &str, output: bool) -> bool {
     let Ok(node) = serde_json::from_str(schema) else {
         return false;
     };
