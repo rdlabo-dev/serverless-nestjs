@@ -8,25 +8,18 @@ import { renderDialogue } from '../context/index.js';
 import { z } from 'zod';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
-const stock = {
-  type: 'choice',
-  instructions: 'Look up stock?',
-  criteria: { yes: 'read', no: 'other' },
-} as const;
 function choice(choice: string) {
   return { type: 'choice', choice, confidence: 1 };
 }
 const jev: JevDecision = async ({ questions }) => ({
   tokens: 1,
-  answers: questions.difficulty
-    ? { difficulty: choice('routine'), stock: choice('yes') }
-    : { review: choice('accept') },
+  answers: questions.difficulty ? { difficulty: choice('routine') } : { review: choice('accept') },
 });
 const fallback = defineTerminalTool('clarify', 'Ask', z.object({}), () => 'clarify');
 const common = {
   models,
   jev,
-  classification: { questions: { stock } },
+
   tools: [fallback],
   instructions: 'base',
   exhausted: () => 'exhausted',

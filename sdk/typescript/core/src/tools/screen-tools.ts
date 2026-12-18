@@ -6,9 +6,8 @@ import { registerPresentation, replyTools } from './replies.js';
 import type { ReplyTool } from './replies.js';
 import { screenStep } from '../context/schema.js';
 
-/** Names of the built-in screen proposals: acknowledge, choose a control, fill fields. */
+/** Names of the built-in screen proposals: choose a control, fill fields. */
 export const ScreenTool = Object.freeze({
-  Acknowledge: 'acknowledge_answer',
   Choose: 'choose_control',
   Fill: 'fill_form',
 } as const);

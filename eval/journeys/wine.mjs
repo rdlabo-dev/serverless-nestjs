@@ -1,7 +1,7 @@
 import { createAgent, tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay } from '../replay.mjs';
-import { textPlan } from '../../sdk/typescript/core/dist/agent/response.js';
+import { createStructuredAgent, textPlan } from '../../sdk/typescript/core/dist/agent/response.js';
 import { toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { observe } from './observe.mjs';
 
@@ -69,11 +69,11 @@ function start(model, tools, variant) {
   const { instructions, tools: operations, directReads } = settings;
   const replies = {};
   if (variant === 'A') {
-    // Current explicit plan. A guide is available to generation, but is
+    // Historical control. A guide is available to generation, but is
     // never an authoritative first-read shortcut in this configuration.
     replies.directReads = { tools: directReads.tools.filter(t => t.name !== 'wineGuide') };
   } else if (variant !== 'B') throw Error('Unknown comparison');
-  return createAgent({ model, tools: operations, instructions, replies }).startThread();
+  return createStructuredAgent({ provider: model, tools: operations, instructions, ...replies }).startThread();
 }
 
 // This script controls proposals only. Score the actual reads and model-visible history separately.

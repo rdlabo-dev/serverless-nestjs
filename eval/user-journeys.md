@@ -103,6 +103,11 @@ intact. Do not merge a failing default suite.
 
 ### 2. Check identity, references and disclosure
 
+- **Invoice screen.** Ask “What is the total?” after switching accounts. Use only
+  the invoice authorized in `prepare` and the projected dialogue. Never send a
+  wider checkpoint or private services to a model. Missing records must stop
+  before inference. Check both the draft and its review.
+
 Extend [shared tests](../test/shared.test.mjs) and [adapter conformance](../test/conformance.test.mjs).
 The existing music example covers two listeners. Add a distinct case with a
 changed selection or revoked access, using the same application service.

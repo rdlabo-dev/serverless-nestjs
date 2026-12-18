@@ -10,6 +10,35 @@ export const retiredSettings = [
   'presentation',
 ] as const;
 
+// Public agent registration never accepts a caller-supplied execution plan.
+const orchestrationKeys = [
+  'facts',
+  'selection',
+  'selected',
+  'isolated',
+  'constraints',
+  'acknowledgement',
+  'descriptions',
+  'stepSchema',
+  'directReads',
+  'required',
+  'answerTools',
+  'routing',
+  'classification',
+  'hasPriorContext',
+  'needsReasoning',
+  'retryInstructions',
+  'reasoningSignal',
+  'branches',
+  'routes',
+  'topic',
+  'shareEvents',
+] as const;
+export type NoOrchestration = { [K in (typeof orchestrationKeys)[number]]?: never };
+export function checkOrchestration(input: object) {
+  for (const key of orchestrationKeys) if (key in input) throw new TypeError('Unsupported agent setting: ' + key);
+}
+
 const admissionKeys = ['allow', 'schema', 'transcript'] as const;
 export type WithoutRequest = {
   [K in (typeof retiredSettings)[number] | (typeof admissionKeys)[number]]?: never;
@@ -64,18 +93,14 @@ export function snapshotPlan<T extends object>(options: T) {
     'instructions',
     'message',
     'context',
-    'classification',
     'review',
     'visibleTurnIds',
     'maxAnswerLength',
     'modelHistory',
     'rates',
-    'reasoningSignal',
     'hasPriorContext',
-    'needsReasoning',
     'required',
     'directReads',
-    'constraints',
     'dialogue',
     ...admissionKeys,
   ]);

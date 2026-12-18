@@ -9,7 +9,6 @@ export const sharedSettings = [
   'compaction',
   'maxSteps',
   'modelHistory',
-  'reasoningSignal',
   'maxTurnTokens',
   'modelInputBytes',
   'maxToolOutputBytes',
@@ -34,7 +33,6 @@ export const registrationKeys = [
   'recall',
   'sdkTools',
   'model',
-  'routing',
   'infer',
 ] as const;
 

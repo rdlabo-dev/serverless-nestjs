@@ -29,7 +29,6 @@ import type { AiAssistantOptions } from './model-session.js';
 import { compactionThresholds, type CompactionOptions } from '../../context/compaction.js';
 import { createJevClassifier, jevMessage } from '../../routing/jev.js';
 import type { JevDecision, Tier } from '../../types/provider.js';
-import type { RoutingPolicy } from '../../routing/route-model.js';
 import { optionalPrice } from '../../usage/cost.js';
 import { checkReviewMode, decisions, type ReviewMode } from '../../loop/decisions.js';
 import { applyGrant, withSettlement } from '../../usage/settlement.js';
@@ -69,10 +68,8 @@ export interface ManagedOptions
   compaction?: CompactionOptions;
   /** Stop starting work at this token count. An in-flight call can exceed it. */
   maxTurnTokens?: number;
-  /** Proposal review policy (`'all'` by default). Independent of classification and constraints. */
+  /** Proposal review policy (`'all'` by default). Independent of classification. */
   review?: ReviewMode;
-  /** Raise the minimum tier to reasoning when this returns true. */
-  reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
 }
 
 /** A connection supplying models, the Jev decision function and optional pricing. */
@@ -287,7 +284,7 @@ function managedAssistant(
               eligible: thread?.media?.tiers,
               rates,
               onRoute: ledger.route,
-              reasoningSignal: options.reasoningSignal,
+
               async classify(question, prior) {
                 const result = await decide(question, prior);
                 const { control, journal } = ledger.observation;

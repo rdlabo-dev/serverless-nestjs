@@ -402,15 +402,11 @@ const stock: number = decoded.finishReason === 'completed' ? decoded.data.stock 
 void stock;
 
 import type { RequestContext } from '@agent-inside/core';
-const _selection: RequestContext<{ team: string }, { message: string }>['selection'] = {
-  kind: 'order',
-  async load(context) {
-    // @ts-expect-error The loader has no access to other services.
-    void context.privateField;
-    return { team: context.team };
-  },
-};
-
+const _screen: RequestContext<{ team: string }> = { context: { team: 'shop' }, data: { total: 42 } };
+// @ts-expect-error Screen data is supplied by the host without a selection loader.
+const _selection: RequestContext<object> = { context: {}, selection: { kind: 'order' } };
+// @ts-expect-error Routing cannot be supplied to createAgent.
+createAgent({ model: preset, tools: {}, routing: {} });
 const conversationOptions = {
   schema: z.object({ messages: z.array(z.string()) }),
   transcript: {

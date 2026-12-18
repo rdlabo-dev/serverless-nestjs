@@ -68,13 +68,13 @@ const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), (
   action: null,
   fields: [],
 }));
-const { tools, instructions, ...replies } = requestPlan({ reads: [count] });
+const { tools, instructions } = requestPlan({ reads: [count] });
 const metered = createAgent<ScreenReply>({
   model: provider,
   models,
   tools,
   ...(instructions && { instructions }),
-  replies: { ...replies, budget: { limitTokens: 500_000, usedTokens: 120_000 } },
+  replies: { budget: { limitTokens: 500_000, usedTokens: 120_000 } },
 });
 const meteredTurn = await metered.startThread().run('Stock?');
 meteredTurn.budget?.remainingTokens.toFixed();
@@ -139,11 +139,17 @@ const endpoint = bindRequestHandler({
   provider: preset,
   schema: z.object({ message: z.string() }),
   tools({ message }) {
-    return { message, tools: [{ ...count, read: true }], context: { shop: 'central' } };
+    return { message, tools: [{ ...count, read: true }], data: { shop: 'central' } };
   },
 });
+const injected = { budget: { limitTokens: 20 }, prepare: () => ({ tools: [] }) };
+// @ts-expect-error Reply settings cannot replace the registered tools.
+createAgent({ model: preset, tools: [count], replies: injected });
 const preview = await endpoint.plan({ message: 'test' });
+// @ts-expect-error A screen has no classifier payload supplied by the host.
 if (!(preview instanceof Response)) preview.classification.context?.shop.toUpperCase();
+// @ts-expect-error Selection is derived from authorized tools.
+createAgent({ model: preset, tools: [count], replies: { required: 'count' } });
 (await endpoint.handle(request)) satisfies Response;
 // @ts-expect-error Preview input follows the validated schema.
 endpoint.plan({ message: 3 });

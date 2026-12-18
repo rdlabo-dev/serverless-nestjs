@@ -2,7 +2,7 @@
 export type { StructuredResult, RequestPlan } from './agent/response.js';
 export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
 export type { ToolDefinition, ToolDeclaration, ReadTool, ToolCall } from './types/tool.js';
-export { screenReply, localizedConstraints } from './tools/controls.js';
+export { screenReply } from './tools/controls.js';
 export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
 export { fromEvidence, type Evidence } from './tools/evidence.js';
 export { reservedResponseTokens } from './usage/budget.js';

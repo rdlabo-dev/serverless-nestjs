@@ -561,7 +561,7 @@ test('screen isolation survives a class-based turn and reads the gate only once'
         reads++;
         return async () => true;
       },
-      prepare: async () => Object.assign(Object.create({ isolated: true }), { message: 'stock', context: {} }),
+      prepare: async () => Object.assign(Object.create({ message: 'stock' }), { context: {} }),
     },
   });
   const plan = await screen.plan({ memory: { checkpoint: 'private' } });

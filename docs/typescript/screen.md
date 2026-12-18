@@ -44,16 +44,11 @@ with `meta.threadId` set to `null` and zero tokens, even when the client
 accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 
 - `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. Portable reads can report display-safe progress with `await progress?.('inventory')` inside `execute(args, { context, progress })`.
-- `facts` contains public routing hints. Use `selection: { kind: "invoice" }` for a selected record even on the first turn. The runtime does not infer selection from field names.
 - Set `timeZone` once for calendar-aware requests. A trusted `calendar.today` or `calendar.timeZone` in `prepare` overrides the defaults for this turn. Tools and model input use the same date anchor. Keep `today` and `timeZone` out of your data to use these defaults.
 - Keep only public fields in `data`. Every generation can see these fields, including retries.
-- For a [tagged transcript](context.md), set `transcript: format` and use `prepare(input, question) { return { context: authorizedServices, data: { events: question.events } } }` if the events are safe to share. Core supplies the message and history.
-- When supplying `history` manually, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier and model. Tool handlers receive validated input and the host context. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
+- Return only authorized `history`, ending with the current question. With a [transcript](context.md), the reader supplies the question and history. Project public event fields into `data` explicitly. Screen requests ignore broader checkpoints.
 - Set `enabled: ctx => ctx.canRead` on the stock tool. Any enabled read can be selected directly or offered after an uncertain classification.
-- For a tagged transcript, enable `shareEvents: true` only when every tagged UI event is safe to send to all model reads. Only the event text and turn index are included. Custom reader metadata stays private by default.
-- Set `instructions` once on the agent. A selected record inherits the full instructions plus `selection.instructions`. Per-turn overrides take precedence.
-- By default, acknowledgements follow the same language instructions as other replies.
-- Return a localized `acknowledgement` from `prepare` to answer a standalone thank-you without generation. The runtime reserves the `thanks` constraint and offers the same response on follow-up turns.
+- Return domain instructions from `prepare` when the model needs them. The same instructions and public data guide automatic answers and their review.
 - Supply `budget: { limitTokens, usedTokens }` on the assistant or return it from `prepare` for a known balance, or
   `budget: { store, scope, period, limitTokens }` for atomic reservations.
   The server supplies these values. The restaurant app
@@ -86,7 +81,7 @@ It never drafts from a partial page.
 
 For a screen read without an output schema, a string goes through `reply`
 and an application reply is returned directly. A missing result requests
-a retry. Use `stepSchema` to inherit the message length limit.
+a retry. Return `maxLength` from `prepare` for a shorter reply limit.
 
 ## Custom requests
 
@@ -167,46 +162,28 @@ const { reply, usage } = await assistant.run('How many bottles of R12 are left?'
 The read supplies evidence for the structured reply. Keep application-specific
 formatting in the host when the UI needs a deterministic representation.
 
-The [client](context.md#encrypted-history-with-cursor-pagination)
-decrypts authorized messages independently of scrolling. It can load up to
-two additional pages per question during catch-up. A missing prefix blocks
-new checkpoints until restored. The restaurant app’s projection
-uses model-safe text, keeps order evidence separately and skips general
-memory when an event is selected. The checkpoint travels inside the next
-encrypted reply. The server stores opaque envelopes.
-
 ## Using a custom HTTP transport
 
 For XHR or another transport that owns authentication, pass your application payload schema to
 `createReplyDecoder({ replySchema, onProgress })` from `@agent-inside/core/client`.
 Use `isEventStream(contentType)` to choose the decoding path and `AgentClientError.fromResponse(status, body)` for HTTP failures. Use `await decoder.finish(jsonText)` for JSON. For SSE call `decoder.cumulative(textSoFar)` on progress and
-`await decoder.finish()` at EOF. The client awaits Standard Schema validation, including async transformations. Client schemas need no JSON Schema converter. Read your validated result from `data` and the separately validated usage, budget and checkpoint from `meta`.
+`await decoder.finish()` at EOF. The client awaits Standard Schema validation, including async transformations. Client schemas need no JSON Schema converter. Read your validated result from `data` and the separately validated usage and budget from `meta`.
 A transactional quota store can import `mergeOutcomes` and the `Outcomes` type from `@agent-inside/core/structured`.
 
 
 ## Ground an answer in the selected record
 
-An app can require a read before the first model decision. Inside
-`prepare(input)`, authorize the user and return the selection with the
-private service context.
+Use the application's existing access check in `prepare`. If the record
+is unavailable, stop before inference. Return only fields safe for the model.
 
 ```ts
-return {
-  message: input.message,
-  context: { invoices },
-  selection: {
-    kind: 'invoice',
-    async load({ invoices }) {
-      const row = await invoices.findVisible(input.id);
-      return row && { invoice: { dueDate: row.dueDate, total: row.total } };
-    },
-  },
-};
+async prepare({ message, id }, context) {
+  const invoice = await context?.invoices.findVisible(id);
+  if (!invoice) return new Response(null, { status: 403 });
+  const { dueDate, total } = invoice;
+  return { message, context, data: { invoice: { dueDate, total } } };
+}
 ```
 
-Core loads the record once per plan. A missing context or an undefined
-result stops the request with HTTP 403. A loaded selection keeps the
-authorized dialogue and drops broader memory by default. The classifier
-receives the public kind as `selectedRecord`. Model input receives the
-fields returned by `load`. Never return a raw database row or use the
-selection kind as an authorization decision.
+The classifier sees recent dialogue and whether there is prior context.
+The invoice fields go to generation and review. Private services stay in the host.

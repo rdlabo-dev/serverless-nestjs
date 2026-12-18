@@ -1,54 +1,42 @@
-import { checkHostAccess, snapshotOptions, retiredSettings } from '../agent/admission.js';
+import { checkOrchestration, checkHostAccess, retiredSettings } from '../agent/admission.js';
 import type { PreparedTurn } from './transcript.js';
 import { agentError } from '../transport/errors.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import { checkBudget } from '../usage/limits.js';
-import { resolveSelection } from './selection.js';
 
-/** Validate the host's turn before any record loader or tool policy runs. */
-export async function admitTurn({ request, dialogue }: PreparedTurn, budget: PreparedTurn['request']['budget']) {
+export function admitTurn({ request, dialogue }: PreparedTurn, budget: PreparedTurn['request']['budget']) {
   for (const key of retiredSettings) if (key in request) throw new TypeError('Unsupported request setting: ' + key);
+  checkOrchestration(request);
   checkHostAccess(request);
   checkPlanLimits(request);
-  const { context, facts, calendar, selection, ...settings } = snapshotOptions(request, [
-    'selection',
-    'message',
-    'context',
-    'calendar',
-    'facts',
-    'history',
-    'isolated',
-    'selected',
-    'acknowledgement',
-    'budget',
-    'constraints',
-    'instructions',
-    'data',
-    'maxLength',
-    'maxFields',
-    'maxValueLength',
-    'descriptions',
-  ]);
-  const message = dialogue?.message ?? settings.message;
+  const {
+    context,
+    calendar,
+    message: supplied,
+    history,
+    budget: allowance,
+    instructions,
+    data,
+    maxLength,
+    maxFields,
+    maxValueLength,
+  } = request;
+  const message = dialogue?.message ?? supplied;
   if (typeof message !== 'string' || !message.trim()) return agentError('invalid_request');
-  const turn = { ...settings, message, history: dialogue?.history ?? settings.history };
-  if (dialogue?.screenEvents?.length) turn.data = { screenEvents: dialogue.screenEvents, ...turn.data };
+  const turn = {
+    message,
+    history: dialogue?.history ?? history,
+    budget: allowance,
+    instructions,
+    data,
+    maxLength,
+    maxFields,
+    maxValueLength,
+  };
   checkBudget(turn.budget);
   if (budget !== undefined && turn.budget !== undefined) throw new TypeError('Supply one budget per turn');
   if (context !== null && (!context || typeof context !== 'object'))
     throw new TypeError('Expected an authorized tool context or null');
-  const record = await resolveSelection(selection, context);
-  if (record instanceof Response) return record;
-  if (record) turn.selected = true;
-  if (record?.data) turn.data = { ...turn.data, ...record.data };
-  turn.isolated ??= context === null || !!record?.data;
   turn.budget ??= budget;
-  return {
-    turn,
-    context,
-    facts,
-    calendar,
-    selectedRecord: record?.kind,
-    selectionInstructions: selection?.instructions,
-  };
+  return { turn, context, calendar };
 }

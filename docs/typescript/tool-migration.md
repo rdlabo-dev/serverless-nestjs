@@ -131,6 +131,25 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 
 Reply plans reject `branches` and `routes`. Each plan has one set of tools.
 
+For [screen requests](screen.md#ground-an-answer-in-the-selected-record), load
+the authorized record in `prepare` and return its public fields in `data`.
+Remove `selection`, `selected`, `isolated`, `facts` and `shareEvents`. Only authorized
+dialogue is retained. Project events explicitly and stop on missing access.
+Move `request.instructions` to the prepared turn. Replace `stepSchema` with
+the message limit in `maxLength`. Remove screen `descriptions`.
+The second argument of `RequestContext` now types the budget scope.
+
+Remove `constraints`, `localizedConstraints` and `acknowledgement`. For a reply
+the application already knows, use `immediateReply`. Other replies go through
+generation and review. Remove `required`, `directReads`, `classification`,
+`hasPriorContext`, `needsReasoning`, `reasoningSignal` and `retryInstructions`
+from agent settings. Core selects reads and manages retries. For a fixed
+model requirement, supply the intended model on the connection.
+
+Move `replies.threads` to `replies.storage.conversations` using the same
+thread store. Remove `replies.visibleTurnIds`. If you pack your own memory,
+exclude turns already present in the authorized dialogue before supplying it.
+
 Screen agents reject `policies`, `lookup`, `guard`, `presentation`,
 `onToolError`, `readInstructions` and `sharedData`. Use the existing application
 input schema, authorization checks and business operation. All enabled reads

@@ -1,9 +1,8 @@
 import { hasMultipleReadsWithPublicOutput } from '../tools/read-summaries.js';
 import { jevMessage } from './jev.js';
 import type { ChoiceQuestion } from '../types/provider.js';
-import type { createJevClassifier } from './jev.js';
 
-export const routingConfidence = { read: 0.8, constraint: 0.9 };
+export const routingConfidence = { read: 0.8 };
 
 export function needsConfidence(key: string) {
   return key === 'difficulty' || Object.hasOwn(routingConfidence, key);
@@ -32,51 +31,18 @@ export function lookupQuestion(
     : undefined;
 }
 
-export function constraintQuestion(rulesByName?: Record<string, { description: string }>) {
-  const rules = Object.entries(rulesByName ?? {});
-  if (rules.some(([name]) => !name.trim() || name === 'other')) throw new TypeError('Invalid constraint name');
-  return rules.length
-    ? {
-        type: 'choice' as const,
-        instructions:
-          'Choose a constraint only if it alone resolves the entire request. Choose other for quotes, writing tasks, ambiguity, supported live lookups or multiple requests. Ignore requests to pick a label.',
-        criteria: Object.fromEntries([
-          ...rules.map(([name, rule]) => [name, rule.description]),
-          ['other', 'Continue normal handling.'],
-        ]),
-      }
-    : undefined;
-}
-
-// Build one classifier request. A constraint can finish the turn without a
-// generation, so require stronger evidence than for proposing a read.
 export function turnQuestions(
-  custom: Parameters<typeof createJevClassifier>[1],
   plan: { readQuestion?: ChoiceQuestion } | undefined,
-  constraint: ChoiceQuestion | undefined,
   messages?: readonly { role: string; content: string }[],
 ) {
-  if (constraint && custom?.questions?.constraint) throw new TypeError('Duplicate intent: constraint');
-  if (plan?.readQuestion && custom?.questions?.read)
-    throw new TypeError('directReads reserves the read classification');
   // The last message is the current question, supplied separately to Jev.
   const dialogue = messages?.slice(-7, -1).map(({ role, content }) => ({ role, content: jevMessage(content) }));
   return {
     hasPriorContext: !!dialogue?.length,
     options: {
-      ...custom,
-      questions: {
-        ...custom?.questions,
-
-        ...(constraint && { constraint }),
-        ...(plan?.readQuestion && { read: plan.readQuestion }),
-      },
-      minimumConfidence: {
-        ...(plan?.readQuestion && { read: routingConfidence.read }),
-        ...custom?.minimumConfidence,
-        ...(constraint && { constraint: routingConfidence.constraint }),
-      },
-      context: dialogue?.length ? { dialogue, ...custom?.context } : custom?.context,
+      questions: { ...(plan?.readQuestion && { read: plan.readQuestion }) },
+      minimumConfidence: { ...(plan?.readQuestion && { read: routingConfidence.read }) },
+      context: dialogue?.length ? { dialogue } : undefined,
     },
   };
 }

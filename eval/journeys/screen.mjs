@@ -138,12 +138,14 @@ export async function run(id, channel, live) {
       tools: { pairing },
       request: {
         schema: z.object({ message: z.string() }),
-        prepare: () => ({
-          message,
-          context: current,
-          data: { screen: 'ワイン詳細', ...(ambiguous && { candidates: ['月丘 赤', '月丘 白'] }) },
-          ...(!ambiguous && { selection: { kind: 'wine', load: async ctx => (ctx.allowed ? { wine } : undefined) } }),
-        }),
+        prepare() {
+          if (!current.allowed) return new Response(null, { status: 403 });
+          return {
+            message,
+            context: current,
+            data: { screen: 'ワイン詳細', ...(ambiguous ? { candidates: ['月丘 赤', '月丘 白'] } : { wine }) },
+          };
+        },
       },
     }).plan({ message });
     check('screen', plan);
@@ -151,11 +153,8 @@ export async function run(id, channel, live) {
     const canPair = plan.tools.some(tool => tool.name === 'pairing');
     if (
       ambiguous
-        ? canPair || plan.classification.context?.selectedRecord
-        : plan.classification.context?.selectedRecord !== 'wine' ||
-          !canPair ||
-          plan.data.screen !== 'ワイン詳細' ||
-          !isDeepStrictEqual(plan.data.wine, wine)
+        ? canPair || plan.data.wine
+        : !canPair || plan.data.screen !== 'ワイン詳細' || !isDeepStrictEqual(plan.data.wine, wine)
     )
       return row;
     const data = ambiguous ? { candidates: plan.data.candidates } : { wine: plan.data.wine };

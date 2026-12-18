@@ -29,11 +29,8 @@ metered errors uses the same `Usage` type as `agent.run()`. Import it from
 `@agent-inside/core`. An incomplete total is `null`. Input and output counts
 are independent. Detailed calls and entries stay on the server.
 
-For requests with a fixed explanation, pass
-`constraints: { waitlist: { description: 'Live waitlist position', reply: { message: 'Please contact the host.' } } }`.
-Jev answers alongside the difficulty question. A known choice with confidence
-of at least 0.9 can finish the turn. Ambiguous choices continue to generation.
-Keep authorization and data validation in the tool.
+If the app already knows the answer, return it directly. A [screen request](screen.md)
+can return `immediateReply(data)` from `prepare` without a model call.
 
 Use a named map of portable tools for reviewed text answers. Only include
 operations authorized for this request. The structured plan rejects tools
@@ -42,10 +39,9 @@ model-visible evidence. A proposal or action finishes with a public receipt.
 The runtime checks approval before dispatch and keeps raw action results
 out of the response and conversation history.
 
-For client-owned history, `conversationContext({ history, context, source, isolated })`
-separates recent dialogue from the summary checkpoint. Set `isolated` to
-exclude the checkpoint when the caller selects a narrower scope. The host
-must still authorize every message and observation supplied to the model.
+For client-owned history, use a [screen request](screen.md) and supply
+only the dialogue authorized for the current account and record. Use a
+[stored conversation](context.md) for a history that needs checkpoints.
 
 With a structured provider, omit `tools` to get reviewed answers,
 clarifying questions and explanations of blocked requests. The runtime

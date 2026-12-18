@@ -10,7 +10,7 @@ it('bounds the classifier dialogue to six prior messages and 512 code units each
     role: i % 2 ? 'assistant' : 'user',
     content: i === 7 ? 'x'.repeat(1024) : 'message ' + i,
   }));
-  const { options, hasPriorContext } = turnQuestions(undefined, undefined, undefined, messages);
+  const { options, hasPriorContext } = turnQuestions(undefined, messages);
   expect(hasPriorContext).toBe(true);
   expect(read(options.context)?.map(message => message.content)).toEqual([
     'message 3',
@@ -22,20 +22,11 @@ it('bounds the classifier dialogue to six prior messages and 512 code units each
   ]);
 });
 
-it('keeps a host-supplied dialogue override intact and reports a lone question as fresh', () => {
-  const { options, hasPriorContext } = turnQuestions({ context: { dialogue: 'override' } }, undefined, undefined, [
-    { role: 'user', content: 'hello' },
-  ]);
+it('treats a single question as fresh', () => {
+  const { options, hasPriorContext } = turnQuestions(undefined, [{ role: 'user', content: 'hello' }]);
   expect(hasPriorContext).toBe(false);
-  expect(read(options.context)).toBe('override');
-});
-
-it('lets a host context replace the projected dialogue', () => {
-  const { options } = turnQuestions({ context: { dialogue: 'custom' } }, undefined, undefined, [
-    { role: 'user', content: 'first' },
-    { role: 'user', content: 'second' },
-  ]);
-  expect(read(options.context)).toBe('custom');
+  expect(options.context).toBeUndefined();
+  expect(options.questions).toEqual({});
 });
 
 it('only projects role and text and never splits an emoji at the boundary', () => {
@@ -45,7 +36,7 @@ it('only projects role and text and never splits an emoji at the boundary', () =
     { role: 'assistant', content: 'ok', privateId: 'secret' },
     { role: 'user', content: 'next' },
   ];
-  const { options } = turnQuestions(undefined, undefined, undefined, messages);
+  const { options } = turnQuestions(undefined, messages);
   expect(options.context).toEqual({
     dialogue: [
       { role: 'user', content: prefix },

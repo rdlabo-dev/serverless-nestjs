@@ -31,28 +31,11 @@ function provider(constraint) {
   };
 }
 
-test('one classification can return a static constraint, but ambiguous matches proceed normally', async () => {
-  for (const [label, confidence, blocked] of [
-    ['offline', 1, true],
-    ['offline', 0.89, false],
-    ['__proto__', 1, false],
-    ['other', 1, false],
-  ]) {
-    const agent = createStructuredAgent({
-      provider: provider(choice(label, confidence)),
-      models,
-      constraints: {
-        offline: { description: 'Restore an interrupted operation', reply: { message: 'Check first' } },
-      },
-    });
-    const result = await agent.run('status');
-    assert.equal(result.reply.message, blocked ? 'Check first' : 'ok');
-    assert.equal(result.usage.totalTokens, blocked ? 1 : 7);
-    assert.equal(
-      result.trace.some(row => row.stage === 'constraint'),
-      blocked,
-    );
-  }
+test('a classifier label cannot bypass generation or review', async () => {
+  const agent = createAgent({ model: provider(choice('offline')), models, replies: {} });
+  const result = await agent.run('status');
+  assert.equal(result.reply.message, 'ok');
+  assert.equal(result.usage.totalTokens, 7);
 });
 
 test('validated constraints stop the handler, never run for malformed input and stay off the wire', async () => {
@@ -162,17 +145,13 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
 });
 
 test('isolated context retains recent dialogue but cannot inherit a wider summary', () => {
-  const source = {
-    observations: [{ origin: { id: 'r' } }],
-    memory: { checkpoint: { through: 'old', summary: 'private' } },
-  };
   const history = [{ role: 'user', content: 'here', internal: 'secret' }];
-  const result = conversationContext({ source, history, context: {}, isolated: true });
+  const result = conversationContext({ history });
   assert.equal(result.memory, undefined);
   assert.deepEqual(result.dialogue, [{ role: 'user', content: 'here' }]);
-  assert.deepEqual([...result.visibleTurnIds], ['r']);
+  assert.equal(result.visibleTurnIds, undefined);
   assert.equal(result.hasPriorContext, false);
-  assert.equal(conversationContext({ source, history, context: {} }).hasPriorContext, true);
+  assert.equal(conversationContext({ history, data: { invoice: 42 } }).hasPriorContext, true);
 });
 
 function envelope(data, meta = {}) {
@@ -534,7 +513,7 @@ test('reply plans reject request settings on literals and class instances alike'
     }
   }
   for (const replies of [{ transcript: assert.fail }, new Settings()]) {
-    assert.throws(() => createAgent({ model: provider(), models, replies }), /Request admission/);
+    assert.throws(() => createAgent({ model: provider(), models, replies }), /Unsupported reply setting: transcript/);
   }
 });
 

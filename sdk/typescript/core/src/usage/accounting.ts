@@ -51,7 +51,7 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     const { difficulty: _childTier, ...charge } = sample;
     samples.push(charge);
   };
-  const trace = observation.entries;
+
   function add(sample: Sample, status?: 'failed' | 'cancelled') {
     // Normalize provider metadata before pricing, tracing or publishing it.
     sample = { ...sample };
@@ -118,9 +118,6 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     total,
     canStart,
     trace: (): TraceEntry[] => observation.trace(),
-    constraint(name: string) {
-      trace.push({ ...observation.instant(), stage: 'constraint', name });
-    },
     route(tier: Tier, selected: Tier = tier, confidence?: number) {
       observation.route(tier, selected, confidence);
       difficulty = tier;

@@ -222,9 +222,8 @@ it('isolates history on a selected record', async () => {
     schema,
     tools: ({ message }) => ({
       message,
-      isolated: true,
       tools: [stock],
-      selected: true,
+      data: { record: 42 },
     }),
   });
   const input = {
@@ -307,9 +306,7 @@ it('binds only enabled reads and projects the visible dialogue', async () => {
       prepare: ctx => ({
         message: 'stock?',
         history,
-        facts: { selectedRecord: ctx.allowed ? 0 : [] },
-        selected: ctx.allowed ? true : undefined,
-        isolated: true,
+        data: ctx.allowed ? { record: 42 } : undefined,
         context: ctx,
       }),
     },
@@ -321,7 +318,6 @@ it('binds only enabled reads and projects the visible dialogue', async () => {
   const plan = await assistant.plan({
     shop: 'north',
     allowed: true,
-    memory: { checkpoint: { through: 'old', summary: 'secret' } },
   });
   if (plan instanceof Response) throw Error('Expected plan');
   expect(plan.hasPriorContext).toBe(true);
@@ -352,10 +348,11 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
     request: {
       schema: z.object({ message: z.string().min(1) }),
       budget: { limitTokens: 20, usedTokens: 2 },
-      instructions: 'Read inventory',
+
       reply: message => ({ message }),
       prepare: ({ message }) => ({
         message,
+        instructions: 'Read inventory',
         context: message === 'no access' ? null : { user: 'private-owner' },
       }),
     },
@@ -412,45 +409,6 @@ it('projects prior dialogue before routing and generation without interpreting a
   }
 });
 
-it('shares the application reply format between acknowledgements and follow-up tools', async () => {
-  const assistant = createAgent({
-    model: { models, jev: decide, transport: generate },
-    tools: {
-      stock: tool({
-        kind: ToolKind.Read,
-        description: 'Read',
-        inputSchema: z.strictObject({}),
-        execute: () => '7',
-      }),
-    },
-    request: {
-      schema: z.object({}),
-
-      reply: message => ({ message, kind: 'notice' }),
-      prepare: () => ({
-        message: 'thanks',
-        context: {},
-        acknowledgement: 'welcome',
-        history: [
-          { role: 'assistant' as const, content: '7' },
-          { role: 'user' as const, content: 'thanks' },
-        ],
-      }),
-    },
-  });
-  const plan = await assistant.plan({});
-  if (plan instanceof Response) throw Error('Expected plan');
-  const expected = { message: 'welcome', kind: 'notice' };
-  expect(plan.constraints?.thanks?.reply).toEqual(expected);
-  const closing = plan.tools.find(t => t.name === 'acknowledge_answer')!;
-  expect(
-    await closing.execute!(
-      { name: closing.name, args: {} },
-      { answer: async () => undefined, compose: async () => undefined },
-    ),
-  ).toEqual(expected);
-});
-
 it.each(['selected', 'unselected', 'denied', 'retry'])('sends only public screen inputs during %s', async mode => {
   const execute = vi.fn(() => '7');
   const secret = vi.fn(() => 'private-result');
@@ -482,10 +440,7 @@ it.each(['selected', 'unselected', 'denied', 'retry'])('sends only public screen
       prepare: () => ({
         message: 'stock?',
         context: mode === 'denied' ? null : { credential: 'private-key' },
-        data: { screen: 'Shop' },
-        ...(mode === 'selected'
-          ? { selection: { kind: 'product', load: async () => ({ label: 'public-wine' }) } }
-          : {}),
+        data: { screen: 'Shop', ...(mode === 'selected' && { label: 'public-wine' }) },
       }),
     },
   });
@@ -499,32 +454,4 @@ it.each(['selected', 'unselected', 'denied', 'retry'])('sends only public screen
   else expect(execute).toHaveBeenCalledOnce();
   if (mode === 'denied') expect(transport.mock.calls[0]![0].tools.map(t => t.name)).not.toContain('stock');
   if (mode === 'retry') expect(transport.mock.calls.length).toBeGreaterThan(1);
-});
-
-it.each([false, true])('uses the localized acknowledgement without generation (follow-up %s)', async followUp => {
-  const transport = vi.fn(generate);
-  const jev: JevDecision = async () => ({
-    tokens: 1,
-    answers: { difficulty: choice('routine'), constraint: choice('thanks') },
-  });
-  const agent = createAgent({
-    model: { models, transport, jev },
-    tools: {},
-    request: {
-      schema: z.object({}),
-      prepare: () => ({
-        context: {},
-        message: 'Thanks',
-        acknowledgement: 'Welcome',
-        history: followUp
-          ? [
-              { role: 'assistant' as const, content: '7' },
-              { role: 'user' as const, content: 'Thanks' },
-            ]
-          : [],
-      }),
-    },
-  });
-  expect(await agent.run({})).toMatchObject({ text: 'Welcome' });
-  expect(transport).not.toHaveBeenCalled();
 });

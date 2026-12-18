@@ -24,39 +24,26 @@ import { checkBudget } from '../usage/limits.js';
 import { reservedResponseTokens, type ReservationOptions, type TokenAllowance } from '../usage/budget.js';
 import type { Rates } from '../types/usage.js';
 import { agentError } from '../transport/errors.js';
-import type { Memory } from '../context/compaction.js';
 import { immediate, type ImmediateReply } from './immediate.js';
 import { replyResponse } from '../transport/http.js';
 
-export interface RequestCatalog<Reply extends object, Context extends object = object> extends Pick<
+export interface RequestCatalog<Reply extends object> extends Pick<
   RequestPlanOptions<BoundRead<Reply>>,
-  'data' | 'maxLength' | 'maxFields' | 'maxValueLength' | 'descriptions' | 'instructions'
+  'data' | 'maxLength' | 'maxFields' | 'maxValueLength' | 'instructions'
 > {
   /** Tools offered this turn: reads, proposals and reply tools. */
   tools: readonly BoundRead<Reply>[];
-  /** Localized reply for a standalone thank-you, without generation. */
-  acknowledgement?: Reply;
-  /** Fixed explanatory replies the classifier may select without generation. */
-  constraints?: Record<string, { description: string; reply: Reply }>;
   /** Authorized dialogue including the latest user message. Omit for a single-message turn. */
   history?: readonly DialogueMessage[];
-  /** Model-visible facts only. */
-  context?: Context;
-  /** Mark an existing subject on the first turn. */
-  selected?: boolean;
-  /** Discard broader memory while retaining the authorized dialogue. */
-  isolated?: boolean;
 }
 
 type RequestInput = {
   controls?: RequestPlanOptions<never>['controls'];
-  memory?: Memory;
-  observations?: readonly { origin?: { id: string } }[];
 };
 
 /** One authorized turn: the catalog plus the user message and optional admission budget. */
-export interface AuthorizedTurn<Reply extends object, Context extends object = object, Scope = string>
-  extends RequestCatalog<Reply, Context>, HostAuthorized, NoRunLimits {
+export interface AuthorizedTurn<Reply extends object, Scope = string>
+  extends RequestCatalog<Reply>, HostAuthorized, NoRunLimits {
   /** The user's message for this turn. */
   message: string;
   /** Per-turn admission: `{ limitTokens, usedTokens? }` or atomic reservation options. */
@@ -64,11 +51,9 @@ export interface AuthorizedTurn<Reply extends object, Context extends object = o
 }
 
 /** The resolved plan `assistant.plan(input)` returns for server-side inspection. */
-export type PreparedRequest<Reply extends object, Context extends object> = RequestPlan<Reply> & {
+export type PreparedRequest<Reply extends object> = RequestPlan<Reply> & {
   /** Exercise one enabled application read in a server test. No inference, billing or presentation. */
   read(name: string, args: unknown): ReturnType<BoundRead<Reply>['execute']>;
-  /** Facts visible to the classifier for this turn. */
-  classification: { context: (Context & { selectedRecord?: string }) | undefined };
 };
 
 /** Wire schema, admission gate and provider for a custom request. */
@@ -87,12 +72,10 @@ export type RequestConnection<Input extends object, Reply extends object> = Host
     modelInputBytes?: Readonly<Record<string, number>>;
   };
 
-export type RequestHandlerOptions<
-  Input extends object,
-  Reply extends object,
-  Context extends object = object,
-  Scope = string,
-> = RequestConnection<Input, Reply> & {
+export type RequestHandlerOptions<Input extends object, Reply extends object, Scope = string> = RequestConnection<
+  Input,
+  Reply
+> & {
   budget?: never;
   format?: (value: import('../tools/controls.js').Step) => Reply;
   /**
@@ -103,10 +86,10 @@ export type RequestHandlerOptions<
     input: Input,
     host: object | null,
   ):
-    | AuthorizedTurn<Reply, Context, Scope>
+    | AuthorizedTurn<Reply, Scope>
     | ImmediateReply<Reply>
     | Response
-    | Promise<AuthorizedTurn<Reply, Context, Scope> | ImmediateReply<Reply> | Response>;
+    | Promise<AuthorizedTurn<Reply, Scope> | ImmediateReply<Reply> | Response>;
 };
 
 type Delivery = Omit<DeliveryOptions, 'signal'> & { onEvent?: never };
@@ -114,7 +97,7 @@ type HostContext<C extends object> = {
   /** Trusted services for prepare. Never inferred from the request body or exposed as routing facts. */
   context?: C | null;
 };
-export interface RequestAgent<Input, Reply extends object, Facts extends object = object, C extends object = object> {
+export interface RequestAgent<Input, Reply extends object, C extends object = object> {
   /** Validate and authorize a host request. Immediate HTTP replies skip inference. */
   run(
     input: Input,
@@ -129,15 +112,12 @@ export interface RequestAgent<Input, Reply extends object, Facts extends object 
   plan(
     input: Input & RequestInput,
     options?: HostAuthorized & HostContext<C>,
-  ): Promise<PreparedRequest<Reply, Facts> | Response>;
+  ): Promise<PreparedRequest<Reply> | Response>;
 }
 
-export function bindRequestHandler<
-  Input extends object,
-  Reply extends object,
-  Context extends object = object,
-  Scope = string,
->(options: RequestHandlerOptions<Input, Reply, Context, Scope>): RequestAgent<Input, Reply, Context> {
+export function bindRequestHandler<Input extends object, Reply extends object, Scope = string>(
+  options: RequestHandlerOptions<Input, Reply, Scope>,
+): RequestAgent<Input, Reply> {
   checkDelivery(options);
   const { provider, schema, rates } = options;
   const gate = options.allow;
@@ -155,57 +135,31 @@ export function bindRequestHandler<
     if (immediate in turn) return replyResponse(turn[immediate], { usage: { totalTokens: 0 } });
     checkHostAccess(turn);
     checkPlanLimits(turn);
-    const {
-      tools: sources,
-      message,
-      budget,
-      history = [],
-      context,
-      selected,
-      isolated,
-      constraints,
-      acknowledgement,
-      ...screen
-    } = turn;
+    const { tools: sources, message, budget, history = [], ...screen } = turn;
     checkBudget(budget);
-    if (acknowledgement && constraints && Object.hasOwn(constraints, 'thanks'))
-      throw new TypeError('Duplicate acknowledgement constraint');
-    // Only custom screens use the optional Zod controls.
-    const { acknowledgementTool, requestPlan, conversationContext } = await import('./plan.js');
-    const closing: BoundRead<Reply> | undefined =
-      acknowledgement && history.length > 1 ? acknowledgementTool(acknowledgement) : undefined;
-    const settings: Omit<PreparedRequest<Reply, Context>, 'read'> = {
+    const { requestPlan, conversationContext } = await import('./plan.js');
+    const settings: Omit<PreparedRequest<Reply>, 'read'> = {
       message,
       onEvent: options.onEvent,
       models: resolveModels(provider, options.models),
       maxToolOutputBytes: options.maxToolOutputBytes,
       modelInputBytes: options.modelInputBytes,
       rates,
-      constraints: acknowledgement
-        ? {
-            ...constraints,
-            thanks: {
-              description: 'Only thanks and acknowledgement without another request',
-              reply: acknowledgement,
-            },
-          }
-        : constraints,
       budget: budget && 'period' in budget ? reservedResponseTokens(budget) : budget,
       ...requestPlan({
         ...screen,
         controls: input.controls,
         format: options.format,
-        closing,
         reads: sources,
       }),
-      ...conversationContext({ history, context, selected, isolated, source: input }),
+      ...conversationContext({ history, data: screen.data }),
     };
     return { settings, sources };
   }
   async function plan(
     input: Input & RequestInput,
     host: HostContext<object> = {},
-  ): Promise<PreparedRequest<Reply, Context> | Response> {
+  ): Promise<PreparedRequest<Reply> | Response> {
     checkDelivery(host);
     const resolved = await resolve(input, host);
     if (resolved instanceof Response) return resolved;

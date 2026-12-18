@@ -26,7 +26,7 @@ export type RequestSource<
       ) => Awaitable<Response | ImmediateReply<Reply> | (Turn & { message: string })>;
     }
   | {
-      transcript: { shareEvents?: boolean; read: (input: NoInfer<I>) => Q };
+      transcript: { shareEvents?: never; read: (input: NoInfer<I>) => Q };
       prepare: (
         input: I,
         question: Q,
@@ -37,7 +37,6 @@ export type RequestSource<
 export type PreparedTurn = {
   request: RuntimeTurn & { message?: string };
   dialogue?: {
-    screenEvents?: { turn: number; event: string }[];
     message: string;
     history: readonly DialogueMessage[];
   };
@@ -54,7 +53,8 @@ export function bindSource(
     };
   }
   if (typeof options.transcript?.read !== 'function') throw new TypeError('Supply a transcript reader');
-  const shareEvents = options.transcript.shareEvents === true;
+  if ('shareEvents' in options.transcript)
+    throw new TypeError('Project public events into data instead of shareEvents');
   const read = options.transcript.read.bind(options.transcript);
   const prepare = options.prepare.bind(options);
   return async (input, context) => {
@@ -76,10 +76,6 @@ export function bindSource(
       dialogue: {
         message: latest,
         history,
-        screenEvents:
-          shareEvents && 'events' in question
-            ? (await import('./plan.js')).publicEvents.parse(question.events)
-            : undefined,
       },
     };
   };

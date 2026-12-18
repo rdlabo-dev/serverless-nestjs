@@ -71,13 +71,13 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
 }
   ? NoTopLevelLimits &
       HostAuthorized &
+      import('./admission.js').NoOrchestration &
       Pick<O, Extract<keyof O, PublicSettings>> & {
         limits?: InvocationLimits;
         onUsage?: never;
         interrupts?: never;
         timeZone?: string;
         calendar?: never;
-        stepSchema?: never;
         ephemeral?: never;
         output?: never;
         onEvent?: import('../types/events.js').Observer;
@@ -281,7 +281,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
   if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');
-  if (options.prepare !== undefined || options.reply !== undefined || options.stepSchema !== undefined)
+  if (options.prepare !== undefined || options.reply !== undefined)
     throw new TypeError('Supply schema, prepare and reply together');
   const snapshot = snapshotOptions(options, registrationKeys);
   const { auth, onEvent, limits, execution, timeZone, ...config } = snapshot;

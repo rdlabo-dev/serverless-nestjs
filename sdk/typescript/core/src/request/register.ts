@@ -1,12 +1,18 @@
 import { screenReply, type Step } from '../tools/controls.js';
-import { routingFacts } from './facts.js';
 import { admitTurn } from './admission.js';
 import { calendarAnchor } from '../tools/calendar.js';
-import type { HostTurn } from '../types/request.js';
+import type { RequestContext } from '../types/request.js';
 import { checkBudget } from '../usage/limits.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import { checkDelivery } from '../transport/delivery.js';
-import { retiredSettings, checkHostAccess, checkNoRequest, snapshotOptions } from '../agent/admission.js';
+import {
+  checkOrchestration,
+  type NoOrchestration,
+  retiredSettings,
+  checkHostAccess,
+  checkNoRequest,
+  snapshotOptions,
+} from '../agent/admission.js';
 import {
   bindRequestHandler,
   type RequestAgent,
@@ -18,23 +24,19 @@ import { prepareReads, type ReadRegistry } from './reads.js';
 import { bindSource, type ConversationInput, type RequestSource } from './transcript.js';
 import { immediate } from './immediate.js';
 
-type Screen<C extends object, R extends object, Facts extends object = object, Scope = string> = (Step extends R
-  ? { reply?: ReadRegistry<C, R>['reply'] }
-  : Pick<ReadRegistry<C, R>, 'reply'>) & {
-  timeZone?: string;
-  /** Use the step message limit as the default maxLength. Other field limits stay per turn. */
-  stepSchema?: { shape: { message: { maxLength: number | null } } };
-  storage?: never;
-  execution?: never;
-  /** System guidance for the turn, used when prepare returns no instructions. */
-  instructions?: string;
-  /** Set the budget here or in `prepare`. Supplying both throws. */
-  budget?: AuthorizedTurn<R, Facts, Scope>['budget'];
-};
+type Screen<C extends object, R extends object, Scope = string> = NoOrchestration &
+  (Step extends R ? { reply?: ReadRegistry<C, R>['reply'] } : Pick<ReadRegistry<C, R>, 'reply'>) & {
+    timeZone?: string;
+    instructions?: never;
+    storage?: never;
+    execution?: never;
+    /** Set the budget here or in `prepare`. Supplying both throws. */
+    budget?: AuthorizedTurn<R, Scope>['budget'];
+  };
 
 type RequestSettings = Omit<RequestConnection<object, object>, 'provider' | 'models'> &
-  Screen<object, object, object> &
-  RequestSource<object, ConversationInput, HostTurn<object, object, object, string>, object>;
+  Screen<object, object> &
+  RequestSource<object, ConversationInput, RequestContext<object, string>, object>;
 
 export function registerRequest(input: object) {
   checkDelivery(input);
@@ -56,6 +58,8 @@ export function registerRequest(input: object) {
   );
   if (Object.keys(rest).length) throw new TypeError('Unsupported request agent setting: ' + Object.keys(rest)[0]);
 
+  checkOrchestration(options);
+  if ('instructions' in options) throw new TypeError('Return instructions from prepare');
   checkHostAccess(options);
   checkPlanLimits(options);
   for (const key of [
@@ -79,52 +83,36 @@ export function registerRequest(input: object) {
   ]) {
     if (key in options) throw new TypeError('Unsupported request setting: ' + key);
   }
-  const plan = snapshotOptions(options, [
-    'onEvent',
-    'schema',
-    'allow',
-    'rates',
-    'modelInputBytes',
-    'maxToolOutputBytes',
-    'stepSchema',
-    'instructions',
-    'budget',
-  ]);
-  const { timeZone } = options;
-  const { allow, instructions, budget, stepSchema, ...connection } = plan;
-  const maxLength = stepSchema?.shape.message.maxLength ?? undefined;
+  const { onEvent, schema, allow, rates, modelInputBytes, maxToolOutputBytes, budget, timeZone } = options;
   checkBudget(budget);
   const { reply: customReply } = options;
   const reply = customReply === undefined ? screenReply : customReply.bind(options);
-  if (typeof reply !== 'function' || !options.schema?.safeParse || typeof options.prepare !== 'function')
+  if (typeof reply !== 'function' || !schema?.safeParse || typeof options.prepare !== 'function')
     throw new TypeError('Supply schema, prepare and an optional reply function for a custom request');
   const prepare = bindSource(options);
   const bind = prepareReads({ tools, reply });
   return bindRequestHandler<object, object>({
-    ...connection,
+    onEvent,
+    schema,
+    rates,
+    modelInputBytes,
+    maxToolOutputBytes,
     ...({ provider: model, models } as RequestModel),
     format: ({ message, ...details }) => reply(message, details),
     allow: typeof allow === 'function' ? allow.bind(options) : allow,
     async tools(input, host) {
       const prepared = await prepare(input, host);
       if (prepared instanceof Response || immediate in prepared) return prepared;
-      const admitted = await admitTurn(prepared, budget);
+      const admitted = admitTurn(prepared, budget);
       if (admitted instanceof Response) return admitted;
-      const { turn, context, calendar, facts, selectedRecord } = admitted;
+      const { turn, context, calendar } = admitted;
       const anchor = calendarAnchor(calendar, timeZone);
       if (calendar || timeZone !== undefined) {
         turn.data = { today: anchor.today, timeZone: anchor.timeZone, ...turn.data };
       }
-      const guidance = admitted.selectionInstructions
-        ? [turn.instructions ?? instructions, admitted.selectionInstructions].filter(Boolean).join('\n')
-        : (turn.instructions ?? instructions);
       return {
         ...turn,
-        acknowledgement: turn.acknowledgement ? reply(turn.acknowledgement) : undefined,
-        context: routingFacts(facts, selectedRecord),
-        maxLength: turn.maxLength ?? maxLength,
-        instructions: guidance,
-        tools: context === null ? [] : bind(context, anchor, { instructions: guidance, data: turn.data }),
+        tools: context === null ? [] : bind(context, anchor, { instructions: turn.instructions, data: turn.data }),
       };
     },
   });
@@ -132,19 +120,14 @@ export function registerRequest(input: object) {
 
 type Preset = import('../agent/structured.js').StructuredPreset;
 type Connection = import('../agent/structured.js').StructuredProvider | undefined;
-type Registration<
-  I extends object,
-  C extends object,
-  R extends object,
-  F extends object,
-  S,
-  M extends Connection,
-  Source,
-> = Pick<ReadRegistry<C, R>, 'tools'> & {
+type Registration<I extends object, C extends object, R extends object, S, M extends Connection, Source> = Pick<
+  ReadRegistry<C, R>,
+  'tools'
+> & {
   model: M;
   request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
     schema: { safeParse(value: unknown): { success: false } | { success: true; data: I } };
-  } & Screen<C, R, F, S> &
+  } & Screen<C, R, S> &
     Source;
 } & ([M] extends [Preset | undefined] ? { models?: Partial<Preset['models']> } : { models: Preset['models'] });
 
@@ -155,7 +138,6 @@ export interface RequestFactory {
     I extends object,
     C extends object,
     R extends object = Step,
-    Facts extends object = object,
     Scope = string,
     Q extends ConversationInput = ConversationInput,
   >(
@@ -163,18 +145,16 @@ export interface RequestFactory {
       I,
       C,
       R,
-      Facts,
       Scope,
       M,
-      Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript: object }>
+      Extract<RequestSource<I, Q, RequestContext<C, Scope>, NoInfer<R>>, { transcript: object }>
     >,
-  ): RequestAgent<I, R, Facts, C>;
+  ): RequestAgent<I, R, C>;
   <
     M extends Connection,
     I extends object,
     C extends object,
     R extends object = Step,
-    Facts extends object = object,
     Scope = string,
     Q extends ConversationInput = ConversationInput,
   >(
@@ -182,10 +162,9 @@ export interface RequestFactory {
       I,
       C,
       R,
-      Facts,
       Scope,
       M,
-      Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript?: never }>
+      Extract<RequestSource<I, Q, RequestContext<C, Scope>, NoInfer<R>>, { transcript?: never }>
     >,
-  ): RequestAgent<I, R, Facts, C>;
+  ): RequestAgent<I, R, C>;
 }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { ToolKind, tool } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { screenStep } from '@agent-inside/core/context/schema';
+
 import { transcriptFormat } from '@agent-inside/core/context';
 
 const provider = workersProvider(
@@ -17,7 +17,7 @@ const provider = workersProvider(
   'test',
 );
 const base = { schema: z.object({}), reply: message => ({ message }) };
-const input = { memory: { checkpoint: { through: 'a', summary: 'unrelated history' } } };
+const input = { memory: { checkpoint: { through: 'a', summary: 'unrelated-checkpoint' } } };
 
 for (const transcript of [undefined, { read: () => ({ latest: 'hello', history: [] }) }]) {
   test('prepare returns only typed immediate successes or HTTP errors, transcript=' + !!transcript, async () => {
@@ -83,7 +83,7 @@ test('host context stays request-local and separate from transcript input and pu
     handler.plan({ context: staff }, { context: { canRead: false } }),
   ]);
   assert.deepEqual(await allowed.read('stock', {}), { message: '12 bottles' });
-  assert.doesNotMatch(JSON.stringify(allowed.classification), /server-only/);
+  assert.doesNotMatch(JSON.stringify(allowed), /server-only/);
   await assert.rejects(denied.read('stock', {}), /Unavailable read/);
 
   const screen = createAgent({
@@ -128,106 +128,53 @@ test('the selected payload cannot change after prepare creates an immediate repl
   assert.deepEqual((await reply.json()).data, { message: 'public' });
 });
 
-test('load a selected record once after access, before inference, without sharing wider memory', async () => {
-  let calls = 0;
-  const context = { secret: 'private' };
-  const selection = {
-    kind: 'invoice',
-    async load(auth) {
-      calls++;
-      assert.equal(auth, context);
-      return { amount: 42 };
+test('the application authorizes the record once and denies missing records before generation', async () => {
+  const calls = [];
+  const screen = createAgent({
+    model: provider,
+    tools: {},
+    request: {
+      ...base,
+      schema: z.object({ id: z.string() }),
+      async prepare({ id }, context) {
+        if (!context) return new Response(null, { status: 403 });
+        const row = await context.findVisible(id);
+        if (!row) return new Response(null, { status: 403 });
+        return { message: 'this?', context, data: { amount: row.amount, currency: 'USD' } };
+      },
+    },
+  });
+  const context = {
+    async findVisible(id) {
+      calls.push(id);
+      return id === 'mine' ? { amount: 42, secret: 'private' } : undefined;
     },
   };
-  const plan = await createAgent({
-    model: provider,
-    tools: {},
-    request: { ...base, prepare: () => ({ message: 'this?', context, selection, data: { currency: 'USD' } }) },
-  }).plan(input);
-  assert.equal(calls, 1);
-  assert.equal(plan.hasPriorContext, true);
-  assert.equal(plan.memory, undefined);
+  const plan = await screen.plan({ id: 'mine', ...input }, { context });
   assert.equal(plan.data.amount, 42);
   assert.equal(plan.data.currency, 'USD');
-  assert.deepEqual(plan.classification.context, { selectedRecord: 'invoice' });
-  assert.ok(!JSON.stringify(plan).includes('private'));
-  for (const prepare of [
-    () => new Response(null, { status: 403 }),
-    () => ({ message: 'no', context: null, selection }),
-  ]) {
-    assert.equal(
-      (await createAgent({ model: provider, tools: {}, request: { ...base, prepare } }).plan(input)).status,
-      403,
-    );
-  }
-  assert.equal(calls, 1);
-  const missing = { ...selection, load: async () => undefined };
-  assert.equal(
-    (
-      await createAgent({
-        model: provider,
-        tools: {},
-        request: { ...base, prepare: () => ({ message: 'gone', context, selection: missing }) },
-      }).plan(input)
-    ).status,
-    403,
-  );
+  assert.doesNotMatch(JSON.stringify(plan), /private|unrelated-checkpoint/);
+  assert.equal((await screen.run({ id: 'other' }, { context })).status, 403);
+  assert.equal((await screen.run({ id: 'mine' })).status, 403);
+  assert.deepEqual(calls, ['mine', 'other']);
 });
 
-test('isolation defaults discard wider memory while retaining authorized dialogue', async () => {
+test('authorized dialogue remains available even when application reads are disabled', async () => {
   const history = [
-    { role: 'user', content: 'stock?' },
-    { role: 'assistant', content: 'which color?' },
-    { role: 'user', content: 'red' },
+    { role: 'assistant', content: 'Earlier' },
+    { role: 'user', content: 'hello' },
   ];
-  function plan(settings) {
-    return createAgent({
+  for (const context of [null, {}]) {
+    const plan = await createAgent({
       model: provider,
       tools: {},
-      request: { ...base, prepare: () => ({ message: 'red', history, ...settings }) },
+      request: { ...base, prepare: () => ({ context, message: 'hello', history, maxLength: 40 }) },
     }).plan(input);
+    assert.deepEqual(plan.dialogue, history);
+    assert.equal(plan.memory, undefined);
+    assert.equal(plan.hasPriorContext, true);
+    assert.equal(plan.maxAnswerLength, 40);
   }
-  const selection = { kind: 'item', load: async () => ({ color: 'red' }) };
-  for (const settings of [{ context: null }, { context: {}, selection }]) {
-    const isolated = await plan(settings);
-    assert.equal(isolated.memory, undefined);
-    assert.deepEqual(isolated.dialogue, history);
-    assert.equal(isolated.hasPriorContext, true);
-    assert.deepEqual((await plan({ ...settings, isolated: false })).memory, input.memory);
-  }
-  assert.deepEqual((await plan({ context: {}, selection: { kind: 'item' } })).memory, input.memory);
-  const single = await createAgent({
-    model: provider,
-    tools: {},
-    request: { ...base, prepare: () => ({ context: null, message: 'hello' }) },
-  }).plan(input);
-  assert.equal(single.hasPriorContext, false);
-});
-
-test('step schema supplies the default answer length and prepare can override it', async () => {
-  const stepSchema = screenStep({ maxLength: 80 });
-  function plan(maxLength) {
-    return createAgent({
-      model: provider,
-      tools: {},
-      request: { ...base, stepSchema, prepare: () => ({ context: null, message: 'hello', maxLength }) },
-    }).plan({});
-  }
-  assert.equal((await plan()).maxAnswerLength, 80);
-  assert.equal((await plan(40)).maxAnswerLength, 40);
-});
-
-test('reject duplicate selected record hints', async () => {
-  const request = {
-    ...base,
-    prepare: () => ({
-      message: 'stock?',
-      context: {},
-      facts: { selectedRecord: 'other' },
-      selection: { kind: 'wine' },
-    }),
-  };
-  await assert.rejects(createAgent({ model: provider, tools: {}, request }).plan({}), /Duplicate routing fact/);
 });
 
 test('restore only projected observations and preserve wire indices across navigation', () => {
@@ -343,14 +290,13 @@ test('one business clock for screen reads, with explicit evidence boundaries', a
         calendar: { today: '2026-01-02' },
         data: { record: 42, events: ['opened'] },
 
-        facts: { active: true },
         instructions: 'General.',
       }),
     },
   }).plan({});
   const common = { today: '2026-01-02', timeZone: 'Asia/Tokyo', events: ['opened'] };
   assert.deepEqual(plan.data, { ...common, record: 42, controls: [] });
-  assert.deepEqual(plan.classification.context, { active: true });
+  assert.equal(plan.classification, undefined);
   assert.ok(plan.instructions.endsWith('General.'));
   assert.ok(!JSON.stringify(plan).includes('secret'));
 });
@@ -377,7 +323,7 @@ test('a configured clock preserves explicit field values', async () => {
   assert.equal(plan.data.today, 'display date');
 });
 
-test('standalone thanks use normal generation unless the host supplies a reply', async () => {
+test('standalone thanks use normal generation', async () => {
   for (const [locale, message] of [
     ['en-GB', 'Cheers'],
     ['en', 'Thanks'],
@@ -398,13 +344,11 @@ test('request defaults respect class settings and never infer sharing from trans
     schema = base.schema;
 
     transcript = { read: () => ({ latest: 'Q', history: [], screenEvents: events, events }) };
-    instructions = 'Default';
 
     prepare() {
       return {
         context: {},
-        acknowledgement: 'Cu plăcere!',
-        selection: { kind: 'invoice', instructions: 'Selected' },
+        instructions: 'Default',
       };
     }
   }
@@ -421,22 +365,16 @@ test('request defaults respect class settings and never infer sharing from trans
   const plan = await createAgent({ model: provider, tools, request: settings }).plan({});
   assert.ok(!JSON.stringify(plan).includes('UI private'));
   assert.ok(!plan.tools.some(t => t.name === 'hidden'));
-  assert.ok(plan.instructions.endsWith('Default\nSelected'));
-  assert.deepEqual(plan.constraints.thanks.reply, { fields: [], action: null, message: 'Cu plăcere!' });
+  assert.ok(plan.instructions.endsWith('Default'));
   settings.transcript.shareEvents = true;
-  const visible = await createAgent({ model: provider, tools, request: settings }).plan({});
-  assert.deepEqual(visible.data.screenEvents, [{ turn: 0, event: 'UI private' }]);
-  assert.ok(!JSON.stringify(visible.classification).includes('UI private'));
+  assert.throws(() => createAgent({ model: provider, tools, request: settings }), /shareEvents/);
 });
 
-test('localized fallback and choice schema only accept known replies and bounded positions', async () => {
-  const { localizedConstraints } = await import('@agent-inside/core/structured');
+test('choice schema only accepts known replies and bounded positions', async () => {
   const { choiceSelections, readTurn } = await import('@agent-inside/core/context/schema');
   const { nextCalendarDay } = await import('@agent-inside/core/tools');
   assert.equal(nextCalendarDay('2024-02-28'), '2024-02-29');
   assert.equal(nextCalendarDay('2026-12-31'), '2027-01-01');
-  assert.equal(localizedConstraints({ help: { description: 'Help', en: 'Hello' } }, 'en').help.reply.message, 'Hello');
-  assert.throws(() => localizedConstraints({ help: { description: 'Help' } }, 'fr'));
   assert.equal(readTurn.safeParse(-1).success, false);
   const choices = choiceSelections({ sku: z.string() }, { groups: 1, items: 3 });
   assert.deepEqual(choices.parse([{ sku: 'a', numbers: [3] }]), [{ sku: 'a', numbers: [3] }]);
@@ -534,7 +472,18 @@ test('reject removed screen settings before loading a selection or exposing a to
 });
 
 test('legacy reply selections never silently widen the fallback tool set', () => {
-  for (const key of ['routes', 'branches']) {
+  for (const key of [
+    'routes',
+    'branches',
+    'directReads',
+    'required',
+    'constraints',
+    'classification',
+    'hasPriorContext',
+    'reasoningSignal',
+    'routing',
+    'retryInstructions',
+  ]) {
     for (const tools of [[], {}]) {
       for (const replies of [{ [key]: [] }, Object.create({ [key]: undefined })])
         assert.throws(() => createAgent({ model: provider, tools, replies }), new RegExp(key));
@@ -544,7 +493,23 @@ test('legacy reply selections never silently widen the fallback tool set', () =>
 
 test('retired screen settings cannot silently change access or disclosure', async () => {
   const prepare = () => ({ message: 'stock?', context: {} });
-  for (const key of ['guard', 'onToolError', 'presentation', 'readInstructions', 'sharedData']) {
+  for (const key of [
+    'guard',
+    'onToolError',
+    'presentation',
+    'readInstructions',
+    'sharedData',
+    'selection',
+    'selected',
+    'isolated',
+    'facts',
+    'stepSchema',
+    'descriptions',
+    'acknowledgement',
+    'constraints',
+    'answerTools',
+    'topic',
+  ]) {
     const request = Object.assign(Object.create({ [key]: undefined }), base, { prepare });
     assert.throws(() => createAgent({ model: provider, tools: {}, request }), new RegExp(key));
     const agent = createAgent({
@@ -552,7 +517,7 @@ test('retired screen settings cannot silently change access or disclosure', asyn
       tools: {},
       request: {
         ...base,
-        prepare: () => ({ ...prepare(), [key]: {}, selection: { kind: 'stock', load: assert.fail } }),
+        prepare: () => ({ ...prepare(), [key]: {} }),
       },
     });
     await assert.rejects(agent.plan({}), new RegExp(key));
@@ -630,10 +595,11 @@ for (const oversized of [false, true])
         tools: { stock },
         request: {
           maxToolOutputBytes: 128,
-          instructions: 'Preserve carton units',
+
           schema: z.object({}),
           prepare: () => ({
             message: 'Check stock',
+            instructions: 'Preserve carton units',
             context: { secret: 'private-context' },
             data: { unit: 'carton-unit' },
           }),
@@ -657,3 +623,55 @@ for (const oversized of [false, true])
       }
     },
   );
+
+test('screen data grounds the turn without importing a wider checkpoint or classifier payload', async () => {
+  const plan = await createAgent({
+    model: provider,
+    tools: {},
+    request: {
+      ...base,
+      prepare: () => ({ context: {}, message: 'What is the total?', data: { invoice: { total: 42 } } }),
+    },
+  }).plan(input);
+  assert.equal(plan.memory, undefined);
+  assert.equal(plan.hasPriorContext, true);
+  assert.equal(plan.classification?.context, undefined);
+  assert.equal(plan.data.invoice.total, 42);
+});
+
+test('transcriptFormat rejects the former automatic event projection even on a prototype', () => {
+  for (const settings of [{ shareEvents: true }, Object.create({ shareEvents: false })]) {
+    const options = Object.assign(settings, {
+      tags: { user: 'Q ', assistant: 'A ' },
+      maxTextLength: 300,
+      metadata: () => ({}),
+      facts: row => row,
+    });
+    assert.throws(() => transcriptFormat(options), /shareEvents/);
+  }
+});
+
+test('reply options cannot replace the registered execution plan', () => {
+  for (const replies of [
+    { prepare: assert.fail },
+    Object.create({ prepare: assert.fail }),
+    { tools: [] },
+    { instructions: 'ignored' },
+  ]) {
+    assert.throws(() => createAgent({ model: provider, tools: {}, replies }), /Unsupported reply setting/);
+  }
+});
+
+test('a screen leaves application observations to the application', async () => {
+  const agent = createAgent({
+    model: provider,
+    tools: {},
+    request: {
+      schema: z.object({ observations: z.string() }),
+      prepare: ({ observations }) => ({ message: observations, context: null }),
+    },
+  });
+  const plan = await agent.plan({ observations: 'notes' });
+  assert.equal(plan.message, 'notes');
+  assert.equal(plan.visibleTurnIds, undefined);
+});

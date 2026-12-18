@@ -27,14 +27,13 @@ import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.j
 import { createJevClassifier } from '../routing/jev.js';
 import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../types/provider.js';
 import { routeForTurn } from '../routing/route-model.js';
-import type { RoutingPolicy } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
 import type { TurnTool } from '../types/turn.js';
 import type { ReservedBudget, TokenGrant } from '../usage/budget.js';
 import type { Rates, TurnUsage } from '../types/usage.js';
 
 import { structuredInference } from '../loop/structured-inference.js';
-import { constraintQuestion, turnQuestions } from '../routing/questions.js';
+import { turnQuestions } from '../routing/questions.js';
 interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized, PlanLimits {
   /** Model id per tier. */
   models: Record<Tier, string>;
@@ -46,20 +45,14 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
   rates?: Rates;
   /** Optional record of model usage and reviewer decisions. */
   modelHistory?: ModelHistory;
-  // Only for fixed explanatory replies. Authorization runs in the actual tools.
-  constraints?: Record<string, { description: string; reply: Reply }>;
   /** Packed conversation memory carried into each prompt. */
   memory?: Memory;
   /** IDs already in the dialogue. Deduplicates pending history and does not control access. */
   visibleTurnIds?: ReadonlySet<string>;
-  /** Extra questions appended to each classification call. */
-  classification?: Parameters<typeof createJevClassifier>[1];
   // Recent dialogue for the classifier's context projection.
   dialogue?: readonly DialogueMessage[];
   /** Whether earlier context exists beyond the current message. */
   hasPriorContext?: boolean;
-  /** Require at least the reasoning tier for this turn. */
-  needsReasoning?: boolean;
   /** Combined UTF-8 JSON size of live tool results per model input. @default 16384 */
   maxToolOutputBytes?: number;
   /** Optional UTF-8 JSON message limits keyed by model id, excluding tool schemas. */
@@ -68,10 +61,8 @@ interface Options<Reply, Context extends object> extends WithoutRequest, HostAut
   maxSteps?: number;
   /** Stop starting work at this token count. An in-flight call can exceed it. */
   maxTurnTokens?: number;
-  /** Proposal review policy (`'all'` by default). Independent of classification and constraints. */
+  /** Proposal review policy (`'all'` by default). Independent of classification. */
   review?: ReviewMode;
-  /** Raise the minimum tier to reasoning when this returns true. */
-  reasoningSignal?: RoutingPolicy<unknown>['reasoningSignal'];
   budget?: never;
   prepare(
     attempt: number,
@@ -198,7 +189,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
   if (config.budget && !('reserve' in config.budget)) throw new TypeError('Structured budgets require reserve');
   if (config.prepare && config.budget) throw new TypeError('Use a tool list with budget instead of prepare');
   if (!config.prepare && config.settle) throw new TypeError('Return settle from budget.reserve when using tools');
-  const constraint = constraintQuestion(config.constraints);
+
   const maxSteps = stepLimit(config.maxSteps, invocation?.maxSteps);
   const limits = prepared?.limits ?? inputLimits(config.modelInputBytes);
   const outputBytes = prepared?.outputBytes ?? outputLimit(config.maxToolOutputBytes);
@@ -227,7 +218,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
       const plan = config.prepare ? undefined : preparePlan(config, question);
       const review: typeof inspect = (proposal, messages, ...args) =>
         inspect(proposal, reviewHistory(messages, plan?.currentQuestion, observation.control), ...args);
-      const classification = turnQuestions(config.classification, plan, constraint, config.dialogue);
+      const classification = turnQuestions(plan, config.dialogue);
       const options = config.prepare ? config : { ...config, ...plan! };
       let settle: TokenGrant['settle'] | undefined = config.settle;
       let grant: TokenGrant | undefined;
@@ -293,37 +284,21 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
         // Skip only a built-in difficulty prediction with no observable routing choice.
         const singleModel = new Set(Object.values(options.models)).size === 1;
         const skipClassification =
-          prepared?.automatic &&
-          singleModel &&
-          !config.classification &&
-          !Object.keys(classification.options.questions).length;
+          prepared?.automatic && singleModel && !Object.keys(classification.options.questions).length;
         const route = await routeForTurn(
           progress.core,
           {
             models: options.models,
             rates: options.rates,
             onRoute: ledger.route,
-            reasoningSignal: options.reasoningSignal,
+
             classify: skipClassification ? undefined : createJevClassifier(classify, classification.options),
           },
           question,
           {
             hasPriorContext: options.hasPriorContext ?? classification.hasPriorContext,
-            needsReasoning: options.needsReasoning,
           },
         );
-        const chosen = route.metadata?.constraint;
-        if (
-          constraint &&
-          chosen &&
-          chosen !== 'other' &&
-          options.constraints &&
-          Object.hasOwn(options.constraints, chosen)
-        ) {
-          if (signal?.aborted) return aborted();
-          ledger.constraint(chosen);
-          return options.constraints[chosen]!.reply;
-        }
         const live = liveHistory();
         const generation = createGeneration({
           steps: maxSteps,

@@ -56,7 +56,7 @@ const agent = createAgent({ model, tools, review: 'writes' });
 
 Skipping review can let inaccurate replies reach users. A completed reply
 alone cannot establish that a booking succeeded. Use the app's execution
-record for that. Classification, constraints, authorization, required human
+record for that. Classification, authorization, required human
 approval, schema validation and budget limits still apply in every mode.
 
 ## Create an agent

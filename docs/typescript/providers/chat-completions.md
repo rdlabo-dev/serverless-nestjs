@@ -51,7 +51,7 @@ with IDs declared by that connection.
 
 For built-in decisions a single effective model skips difficulty prediction
 when there are no additional routing questions. A simple answer now takes
-two requests, generation and review. Read selection, constraints, explicit
+two requests, generation and review. Read selection, explicit
 classification and multi-model routing retain their classifiers.
 ### Migrating independent reviewers
 

@@ -15,7 +15,7 @@ import type { JevDecision } from '../types/provider.js';
 import { usageLedger } from '../usage/accounting.js';
 import type { Rates, Sample } from '../types/usage.js';
 
-/** Proposal review policy, independent of classification and constraint routing. */
+/** Proposal review policy, independent of classification. */
 export type ReviewMode = 'all' | 'writes' | 'off';
 
 export function checkReviewMode(mode: unknown): ReviewMode {

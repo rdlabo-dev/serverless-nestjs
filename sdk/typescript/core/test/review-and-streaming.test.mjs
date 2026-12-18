@@ -7,7 +7,6 @@ import { createAgent as createAiSdkAgent } from './runtime-fixture.mjs';
 import { defineProvider } from '@agent-inside/core/provider';
 import { createAgentClient } from '@agent-inside/core/client';
 import { createStructuredAgent } from '../dist/agent/response.js';
-import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { decisions } from '../dist/loop/decisions.js';
 import { lockedStore } from './action-fixture.mjs';
 
@@ -131,44 +130,6 @@ test('review modes select reads, answers and writes independently', async () => 
   const offAction = await runDirect('off', 'book');
   assert.equal(writes, 2);
   assert.equal(offAction.filter(s => s === 'review').length, 0, 'review: off skips all proposal reviews');
-});
-
-test('review: off preserves explicit classification and constraint routing', async () => {
-  const models = { routine: 's', reasoning: 'm', advanced: 'l' };
-  let classifyCalls = 0;
-  let reviewCalls = 0;
-  const answer = defineTerminalTool('answer', 'Answer', z.strictObject({ message: z.string() }), ({ message }) => ({
-    message,
-  }));
-  const agent = createStructuredAgent({
-    models,
-    review: 'off',
-    provider: {
-      async jev({ questions }) {
-        if ('review' in questions) {
-          reviewCalls++;
-          return { tokens: 1, answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } } };
-        }
-        classifyCalls++;
-        return {
-          tokens: 1,
-          answers: {
-            difficulty: { type: 'choice', choice: 'routine', confidence: 1 },
-            constraint: { type: 'choice', choice: 'closed', confidence: 1 },
-          },
-        };
-      },
-      transport: async () => assert.fail('Constraint reply should short-circuit before generation'),
-    },
-    constraints: {
-      closed: { description: 'Store is closed', reply: { message: 'We are closed today.' } },
-    },
-    tools: [answer],
-  });
-  const result = await agent.run('Can I book right now?');
-  assert.equal(classifyCalls, 1);
-  assert.equal(reviewCalls, 0);
-  assert.deepEqual(result.reply, { message: 'We are closed today.' });
 });
 
 test('review: off skips reviewer during history compaction', async () => {

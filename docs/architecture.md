@@ -132,8 +132,7 @@ flowchart TD
   confidence of at least 0.8 by default. An uncertain or missing verdict sets
   a reasoning minimum. An explicit advanced decision wins. The classifier receives recent text for follow-ups
   (up to six messages and 512 UTF-16 code units per message). Wording alone never forces a
-  tier. An optional `reasoningSignal(question, hasPriorContext)` can impose
-  an application-specific minimum.
+  tier.
 - **Check before executing.** The default is one local call. With
   [parallel reads](typescript/execution.md#parallel-reads), the runtime validates the
   entire batch and reviews each read separately before starting any.

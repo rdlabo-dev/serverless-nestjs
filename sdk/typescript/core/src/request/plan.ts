@@ -1,12 +1,9 @@
 import { evidenceInstructions } from '../tools/reads.js';
-import type { Memory } from '../context/compaction.js';
-import { visibleTurnIds } from '../context/format.js';
+
 import type { DialogueMessage } from '../types/structured-plan.js';
 import type { TurnTool } from '../types/turn.js';
 import { ReplyTool } from '../tools/replies.js';
-import { z } from 'zod';
-import { defineTerminalTool } from '../tools/terminal.js';
-import { screenTools, ScreenTool } from '../tools/screen-tools.js';
+import { screenTools } from '../tools/screen-tools.js';
 
 type ScreenDefinition = Pick<TurnTool<never, unknown>, 'name' | 'execute'> & {
   description: string;
@@ -24,8 +21,6 @@ export type RequestPlanOptions<Read extends ScreenDefinition> = NonNullable<Para
   instructions?: string;
   /** Authorized side-effect-free reads offered to the model. */
   reads?: readonly Read[];
-  /** Tool that closes the exchange on a thank-you (returns its fixed reply). */
-  closing?: Read;
 };
 
 function guidance(controls: boolean, domain?: string): string {
@@ -42,20 +37,11 @@ function guidance(controls: boolean, domain?: string): string {
     .join(' ');
 }
 
-export function acknowledgementTool<R extends object>(reply: R) {
-  return defineTerminalTool(
-    ScreenTool.Acknowledge,
-    'Close the exchange only when the user thanks you or is done and no question or request remains.',
-    z.strictObject({}),
-    () => reply,
-  );
-}
-
 /** Build the read/proposal/reply tool set and instructions for a screen turn without wiring a request handler. */
 export function requestPlan<Read extends ScreenDefinition = never>(options: RequestPlanOptions<Read>) {
   const screen = screenTools(options.controls ?? [], options);
   const reads = options.reads ?? [];
-  const tools = [...screen.tools, ...reads, ...(options.closing ? [options.closing] : [])];
+  const tools = [...screen.tools, ...reads];
   if (new Set(tools.map(tool => tool.name)).size !== tools.length || tools.some(tool => !tool.name.trim()))
     throw new TypeError('Expected unique tool names');
   const replies = new Set<string>(Object.values(ReplyTool));
@@ -71,27 +57,17 @@ export function requestPlan<Read extends ScreenDefinition = never>(options: Requ
   };
 }
 
-// Project the wire history once. A scoped request can use its own recent
-// dialogue without inheriting a summary from a wider conversation.
-export function conversationContext<C extends object | undefined>(options: {
+// Screens see only the dialogue authorized by prepare, never a broader client checkpoint.
+export function conversationContext({
+  history,
+  data,
+}: {
   history: readonly DialogueMessage[];
-  source?: { memory?: Memory; observations?: readonly { origin?: { id: string } }[] };
-  context: C;
-  isolated?: boolean;
-  selected?: boolean;
+
+  data?: object;
 }) {
-  const { history, source, context, isolated } = options;
-  const selected = options.selected;
   return {
     dialogue: history.map(({ role, content }) => ({ role, content })),
-    hasPriorContext: !!selected || history.length > 1 || !!(!isolated && source?.memory?.checkpoint),
-    classification: { context },
-    memory: isolated ? undefined : source?.memory,
-    visibleTurnIds: visibleTurnIds(source ?? {}),
+    hasPriorContext: history.length > 1 || !!(data && Object.keys(data).length),
   };
 }
-
-// A custom transcript may have private events of any shape. Project only opted-in fields.
-export const publicEvents: { parse(input: unknown): { turn: number; event: string }[] } = z.array(
-  z.object({ turn: z.number().int().nonnegative(), event: z.string() }),
-);

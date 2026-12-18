@@ -121,8 +121,7 @@ and `fitMemory` remain available.
 Generation and review receive the summary and any uncompressed turns that
 fell outside the active window as untrusted background. The default managed
 assistant allows three times the dialogue byte budget for those extra turns.
-The restaurant app uses the remaining space in its 64 KiB request after packing screen
-controls, current dialogue and the checkpoint update. When the backlog
+When the backlog
 exceeds that space, the runtime flags incomplete context and keeps the most
 recent complete turns. Only an accepted summary advances the boundary.
 Keep the original transcript for exact quotations. A summary cannot authorize a write or replace a fresh read.
@@ -145,6 +144,10 @@ The host manages keys and access. Structured reads retain observations
 separately from recent messages, newest first within the evidence budget.
 Only return facts suitable for storage and future model calls.
 
+[Screen requests](screen.md) read only the authorized dialogue. They ignore
+the client's memory envelope and do not advance a summary checkpoint.
+Use `turn.advance` below only with an endpoint that returns a reviewed checkpoint.
+
 For an existing client transcript, `transcriptFormat` from
 `@agent-inside/core/context` binds role and event prefixes to the history
 policy. Pass authorized rows to `openTurn` once per question. For a retry
@@ -155,7 +158,7 @@ saving the question. Use a model-safe reply and allowlist evidence in `facts`.
 const turn = history.openTurn(rows, question, { date: businessDate, previous, scope });
 const body = turn.request({ controls }, { maxBytes: 65536, trimTail: 'controls' });
 const reply = await send(body);
-const checkpoint = turn.advance(reply.checkpoint);
+if (reply.checkpoint) turn.advance(reply.checkpoint);
 turn.reply(reply.message, { sku: reply.sku });
 ```
 
