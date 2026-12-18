@@ -11,6 +11,15 @@ export interface PackedTurns<T extends object> {
   observations?: ({ turn: number } & Omit<T, 'turn'>)[];
 }
 
+const encoder = new TextEncoder();
+
+function digitLength(value: number) {
+  if (value < 10) return 1;
+  if (value < 100) return 2;
+  if (value < 1000) return 3;
+  return String(value).length;
+}
+
 // Budgets serialized UTF-8, retaining whole turns and their reindexed observations.
 // `measure` prices one truncated entry; the default counts the entry's JSON
 // serialization as an element of messages. A different unit (tokens, a
@@ -31,7 +40,6 @@ export function packTurns<T extends object>(
     measure?: (text: string, entry: Entry<T>) => number;
   },
 ): PackedTurns<T> {
-  const encoder = new TextEncoder();
   const requested = budget;
   // With the default byte measure the serialized envelope must fit `budget`;
   // a custom measure defines its own unit and its own bound.
@@ -45,18 +53,27 @@ export function packTurns<T extends object>(
       return packed;
     }
     let result = packed;
-    if (result.observations && encoder.encode(JSON.stringify(result)).length > requested) {
+    const fits = (messages: string[]) => encoder.encode(JSON.stringify({ ...result, messages })).length <= requested;
+    if (result.observations && !fits(result.messages)) {
       result = { messages: result.messages };
     }
-    const messages = [...result.messages];
-    while (messages.length > 0 && encoder.encode(JSON.stringify({ ...result, messages })).length > requested) {
-      if (drop === 'newest') {
-        messages.pop();
+    const { messages } = result;
+    if (messages.length === 0 || fits(messages)) {
+      return result;
+    }
+    let low = 0;
+    let high = messages.length - 1;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      const slice = drop === 'newest' ? messages.slice(0, mid) : messages.slice(messages.length - mid);
+      if (fits(slice)) {
+        low = mid;
       } else {
-        messages.shift();
+        high = mid - 1;
       }
     }
-    return messages.length === result.messages.length ? result : { ...result, messages };
+    const retained = drop === 'newest' ? messages.slice(0, low) : messages.slice(messages.length - low);
+    return { ...result, messages: retained };
   };
   const envelopeBase = encoder.encode('{"messages":[]}').length;
   if (defaultMeasure) {
@@ -74,6 +91,8 @@ export function packTurns<T extends object>(
     const payload = JSON.stringify({ ...entry.context, turn });
     return defaultMeasure ? encoder.encode(payload).length : measure(payload, entry);
   };
+  const obsShiftDelta = (entry: Exclude<Entry<T>, string>, from: number, to: number) =>
+    defaultMeasure ? digitLength(to) - digitLength(from) : obsPayloadPrice(entry, to) - obsPayloadPrice(entry, from);
   // The byte measure also pays the `,"observations":[...]` key once and one
   // element delimiter per extra observation; a custom measure prices the
   // payload the same way it prices entries, so a turn's cost stays in one
@@ -113,7 +132,7 @@ export function packTurns<T extends object>(
     }
     // Reprice the retained observations at their shifted `turn` indexes.
     for (const obs of retainedObs) {
-      cost += obsPayloadPrice(obs.entry, obs.turn + candidateLength) - obsPayloadPrice(obs.entry, obs.turn);
+      cost += obsShiftDelta(obs.entry, obs.turn, obs.turn + candidateLength);
     }
     if (cost > budget) {
       // Price the request at its real reindexed size — its observation is
@@ -161,7 +180,7 @@ export function packTurns<T extends object>(
             price += obsPrice(tailEntry, 1, !hasObservations);
           }
           for (const obs of tailObs) {
-            price += obsPayloadPrice(obs.entry, obs.turn + 1) - obsPayloadPrice(obs.entry, obs.turn);
+            price += obsShiftDelta(obs.entry, obs.turn, obs.turn + 1);
           }
           if (price > budget) {
             break;

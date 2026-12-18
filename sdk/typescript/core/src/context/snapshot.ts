@@ -41,9 +41,7 @@ export const threadSnapshot = {
   encode(state: ThreadState): string {
     const envelope = { schemaVersion: 1, state: wireValue({ ...state }) };
     validateSnapshot(envelope);
-    const data = JSON.stringify(envelope);
-    validateSnapshot(JSON.parse(data));
-    return data;
+    return JSON.stringify(envelope);
   },
   decode(data: string): ThreadState {
     return validateSnapshot(JSON.parse(data));

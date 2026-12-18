@@ -389,3 +389,14 @@ test('a compatible reviewer cannot approve a portable write or reuse a changed p
   );
   assert.doesNotMatch(JSON.stringify(requests), /private-r1|idempotencyKey|interruptId/);
 });
+
+test('openAICompatible rejects an empty model even when reviewer is provided', () => {
+  assert.throws(
+    () => openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: '   ', reviewer: 'judge' }),
+    TypeError,
+  );
+  assert.throws(
+    () => openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen', reviewer: '   ' }),
+    TypeError,
+  );
+});
