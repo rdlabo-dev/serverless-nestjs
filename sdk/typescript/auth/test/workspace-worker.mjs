@@ -16,6 +16,8 @@ const reserve = tool({
     writes.push(input);
   },
 });
+const details = tool({ kind: 'read', enabled: false, description: 'Details', execute: () => null });
+const list = tool({ kind: 'read', enabled: false, description: 'List', execute: () => null });
 const mcp = createMcpServer({ name: 'shop', version: '1', tools: { reserve } });
 const records = new Map();
 let membership = '1';
@@ -32,7 +34,10 @@ const options = {
       if (request.headers.has('test-catalog')) return mcp.handle(request, access, challenge);
       if (request.headers.has('test-writes')) return Response.json(writes);
       if (request.headers.has('test-step-up')) {
-        return (await challenge?.(request.headers.get('test-step-up'))) ?? new Response(null, { status: 404 });
+        return (
+          (await challenge?.(new Map(Object.entries({ details, list })).get(request.headers.get('test-step-up')))) ??
+          new Response(null, { status: 404 })
+        );
       }
       if (request.headers.has('test-operation')) {
         const started = Date.now();
@@ -49,10 +54,10 @@ const options = {
 const workspace = createWorkspaceHandler(options);
 const restricted = createWorkspaceHandler({
   ...options,
-  stepUp(context, name) {
-    if (name === 'details') return ['catalog.detail'];
-    if (name === 'list') return ['catalog.read'];
-    if (name === 'reserve' && context.restriction === 'inventory' && !context.canReserve)
+  stepUp(context, operation) {
+    if (operation === details) return ['catalog.detail'];
+    if (operation === list) return ['catalog.read'];
+    if (operation === reserve && context.restriction === 'inventory' && !context.canReserve)
       return [WorkspaceScope.Write, 'catalog.detail'];
   },
   restrictions: {

@@ -408,8 +408,6 @@ parent.run('Check stock');
 asTool(parent, { description: 'Again' });
 // @ts-expect-error The parent owns the reservation.
 asTool(createAgent({ ...childOptions, budget: dailyBudget }), { description: 'Separate budget' });
-// @ts-expect-error Writes cannot be delegated as reads.
-asTool(createAgent({ model: provider, tools: { reserve: tool(action) } }), { description: 'Reserve' });
 // @ts-expect-error An empty catalog cannot act as a delegated reader.
 asTool(createAgent({ model: provider, tools: {} }), { description: 'Empty' });
 declare const optionalBudget: { budget?: typeof dailyBudget };
@@ -418,15 +416,14 @@ asTool(createAgent({ ...childOptions, ...optionalBudget }), { description: 'Ambi
 // @ts-expect-error Delegation requires a non-durable parent.
 createAgent({ model: provider, tools: { delegate } }).threads(storage, checkpoints);
 const writer = createAgent({ model: provider, tools: { reserve: tool(action) } });
-export const reserve = asTool(writer, { action: 'reserve', description: 'Reserve' });
-// @ts-expect-error A child action must be selected by name.
-asTool(writer, { action: 'cancel', description: 'Cancel' });
+export const reserve = asTool(writer, { description: 'Reserve' });
+// @ts-expect-error The child already owns its action name.
+asTool(writer, { action: 'reserve', description: 'Reserve' });
 // @ts-expect-error Delegated writes require a durable parent.
 createAgent({ model: provider, tools: { reserve } }).run('reserve');
 createAgent({ model: provider, tools: { reserve } }).threads(storage, interrupts);
 // @ts-expect-error Only a single action may be delegated.
 asTool(createAgent({ model: provider, tools: { reserve: tool(action), other: tool(action) } }), {
-  action: 'reserve',
   description: 'Reserve',
 });
 // @ts-expect-error A parent cannot rename the persisted child command.

@@ -36,11 +36,11 @@ function fixture() {
       reply: ({ sku }) => 'Reserved ' + sku + '.',
     });
     const child = createAgent({ model: aiSdk(actionSdk(calls)), tools: { reserve } });
+    assert.throws(() => asTool(child, { action: 'reserve', description: 'Reserve' }), /action name/);
     const tools = {
       reserve: local
         ? reserve
         : asTool(child, {
-            action: 'reserve',
             description: 'Reserve inventory',
             ...(auth && { enabled: ctx => ctx.write }),
           }),

@@ -1,3 +1,4 @@
+import { tokenIssueScope } from '@agent-inside/core';
 import { resourceRoutes } from './resource-routes.js';
 import OAuthProvider, {
   ExternalTokenError,
@@ -67,8 +68,8 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
   const challenge = 'Bearer resource_metadata="' + new URL(routes.resourceMetadata, resource).href + '"';
   const required = provider.requiredScopes ?? [];
-  if (configure && required.includes('tokens.issue'))
-    throw new TypeError('Personal tokens cannot require tokens.issue');
+  if (configure && required.includes(tokenIssueScope))
+    throw new TypeError('Personal tokens cannot require ' + tokenIssueScope);
   function policy(env: Env) {
     return {
       restrictions,

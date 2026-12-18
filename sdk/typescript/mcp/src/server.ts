@@ -25,7 +25,7 @@ import {
 } from '@modelcontextprotocol/server';
 import { bounded, failure, outputValidator, publicSchema, result } from './result.js';
 
-type Challenge = (tool: string) => Promise<Response | undefined>;
+type Challenge = (tool: PortableTools[string]) => Promise<Response | undefined>;
 export function createMcpServer<T extends PortableTools>(
   options: AuthenticatedMcpServerOptions<T>,
 ): AuthenticatedMcpServer;
@@ -118,7 +118,11 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
   const admitted: number[] = [];
   let oldest = 0;
   const origins = new Set(options.allowedOrigins);
-  const catalog = bindTools(options.tools, { authenticated: true }).map(
+  const tools =
+    options.tools && typeof options.tools === 'object' && !Array.isArray(options.tools)
+      ? { ...options.tools }
+      : options.tools;
+  const catalog = bindTools(tools, { authenticated: true }).map(
     ({ name, title, description, describe, kind, parameters, outputSchema, execute, enabled }) => {
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(name)) throw new TypeError('Invalid MCP tool name: ' + name);
       const annotations = options.annotations?.[name as keyof T & string];
@@ -172,7 +176,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
   function attach(
     access: McpRequestOptions<T> | Exclude<Awaited<ReturnType<McpAuth<ToolServices<T>>['authenticate']>>, Response>,
     request?: Request,
-    batch?: { operations: number; denied?: string },
+    batch?: { operations: number; denied?: PortableTools[string] },
     target?: SdkServer,
   ) {
     const { context, consumeApproval } = access;
@@ -207,7 +211,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
       if (batch) batch.operations++;
       const operation = visible.find(({ tool }) => tool.name === name);
       if (!operation) {
-        if (batch && typeof name === 'string' && catalog.some(entry => entry.tool.name === name)) batch.denied = name;
+        if (batch && typeof name === 'string' && Object.hasOwn(tools, name)) batch.denied = tools[name]!;
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool');
       }
       return operation;
@@ -353,7 +357,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
     if (access instanceof Response) return access;
     if (!access || !validAccess(access, !!auth)) return new Response('Forbidden', { status: 403 });
     // A batch may already contain a successful write. Never replace it with a retry challenge.
-    const batch = challenge ? { operations: 0, denied: undefined as string | undefined } : undefined;
+    const batch = challenge ? { operations: 0, denied: undefined as PortableTools[string] | undefined } : undefined;
     const response = await createMcpHandler(() => attach(access, request, batch)).fetch(request);
     if (batch?.operations === 1 && batch.denied && challenge) {
       const stepUp = await challenge(batch.denied);

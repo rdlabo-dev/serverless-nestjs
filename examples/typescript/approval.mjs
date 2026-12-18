@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { ToolKind, tool } from '@agent-inside/core';
+import { ToolKind, tool, tokenIssueScope } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 
@@ -75,7 +75,7 @@ const auth = localAuth(
     if (tenantId !== principal.tenantId || userId !== principal.userId || scopeId !== null) return null;
     return {
       context,
-      scopes: [Scope.View, Scope.Change, 'tokens.issue'],
+      scopes: [Scope.View, Scope.Change, tokenIssueScope],
       accessVersion: '1',
     };
   },

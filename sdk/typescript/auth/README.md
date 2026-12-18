@@ -33,12 +33,12 @@ The TypeScript example uses your application's `./app` module for membership,
 inventory, model access and storage. See the [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/typescript/shared.mjs) for a working local setup.
 
 ```ts
-import { tool, ToolKind, type ToolContext } from '@agent-inside/core';
+import { tool, ToolKind, tokenIssueScope, type ToolContext } from '@agent-inside/core';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import { z } from 'zod';
 import { membership, inventoryFor, model, storage, oauth, activeScopes } from './app';
 
-const Scope = { InventoryRead: 'inventory.read', IssueTokens: 'tokens.issue' } as const;
+const Scope = { InventoryRead: 'inventory.read', IssueTokens: tokenIssueScope } as const;
 
 type Services = { inventory: ReturnType<typeof inventoryFor>; canRead: boolean };
 const stock = tool({
@@ -414,6 +414,8 @@ Omit `scopes` for the existing read or read/write preset. The set must agree
 with `write`. Personal tokens cannot request `tokens.issue`.
 
 To offer OAuth step-up, supply `stepUp(context, tool, granted)` on the workspace.
+The callback receives the registered tool object. Compare it by reference
+(e.g. `tool === tools.reserve`). The MCP adapter resolves the wire name once.
 Return the required scopes only for operations the caller may discover and
 obtain with renewed consent. Return undefined for private tools, role denials
 and resource restrictions. Keep the scope mapping in the OAuth integration.

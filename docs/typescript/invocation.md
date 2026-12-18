@@ -134,13 +134,13 @@ The parent reserves and settles usage once. Each child attempt keeps its own cha
 
 ### Delegate an action for approval
 
-Let a child propose arguments for a single portable Action. The parent owns the durable approval. Both catalogs must use the same action name.
+Let a child propose arguments for a single portable Action. The parent owns the durable approval. `asTool` infers the only action from the child. Use the same map key in the parent to preserve the stored command identity.
 
 ```ts
 const stock = createAgent({ model, tools: { reserve } });
 const parent = createAgent({
   model,
-  tools: { reserve: asTool(stock, { action: 'reserve', description: 'Reserve stock' }) },
+  tools: { reserve: asTool(stock, { description: 'Reserve stock' }) },
 }).threads({ conversations }, { version: 'stock-v1' });
 const thread = parent.startThread({ scope: [userId] });
 const result = await thread.run('Reserve one bottle of red');

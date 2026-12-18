@@ -2,7 +2,8 @@ import { memoryBudgetStore } from '../usage/budget-store.js';
 import { isRead } from '../tools/reads.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { resumable } from '../tools/confirmation.js';
-import { actionDefinition, type PortableAction, readDefinition, type PortableRead } from '../tools/registry.js';
+import { ToolKind } from '../tools/define.js';
+import { actionDefinition, type PortableAction, registeredKind, type PortableRead } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor, executionKeys } from './interrupt.js';
@@ -159,7 +160,7 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
     }
     const childAction =
       operations.length === 1 &&
-      actionDefinition in operations[0] &&
+      registeredKind(operations[0]) === ToolKind.Action &&
       runtime.catalog.length === 1 &&
       resumable.has(runtime.catalog[0])
         ? runtime.catalog[0]
@@ -177,7 +178,7 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
         !delegates &&
         operations.length > 0 &&
         (!!childAction ||
-          (operations.every(tool => readDefinition in tool) &&
+          (operations.every(tool => registeredKind(tool) === ToolKind.Read) &&
             runtime.catalog.length === operations.length &&
             runtime.catalog.every(isRead))),
       requiresScope: !!storage?.conversations,

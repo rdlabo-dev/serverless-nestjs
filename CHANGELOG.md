@@ -12,9 +12,11 @@
   limits, observers and budgets per invocation.
   Pass a plain tool map to chat and MCP. Publish forecasts with `previewOf`.
   Resolve effective OAuth grants into the caller's context before MCP dispatch.
+  Delegated actions infer their name from the child. Omit `action` in `asTool`.
+  Workspace `stepUp` receives the registered tool object. Compare it by identity.
   Old catalog configurations and unprocessed scope arrays are rejected.
   [Migrate existing settings](docs/typescript/tool-migration.md)
-- **Breaking Python change.** Register every function in `tools`. Mark writes
+- **Breaking Python change.** Register every function in `tools`. Published previews now use the preview function name. Mark writes
   with `@action()` and drafts with `@proposal()` before moving them out of
   `actions` and `proposals`. Undecorated functions are reads.
   Implement `review` and optional `classify(question)` on the model provider.

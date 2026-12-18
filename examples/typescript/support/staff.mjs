@@ -1,9 +1,10 @@
+import { tokenIssueScope } from '@agent-inside/core';
 import { inventory } from './inventory.mjs';
 import { tools } from './staff-tools.mjs';
 import { localAuth, principal } from './local-auth.mjs';
 import { skuProvider, formatStock } from './local-provider.mjs';
 
-export const Scope = { Read: 'inventory.read', Issue: 'tokens.issue' };
+export const Scope = { Read: 'inventory.read', Issue: tokenIssueScope };
 export const context = { inventory, canReadInventory: true };
 export const scope = [principal.tenantId, principal.userId];
 export const auth = localAuth(

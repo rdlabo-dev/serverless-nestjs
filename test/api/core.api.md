@@ -73,6 +73,7 @@ Public
 - reservedTokens
 - scopeGrant
 - summarizeRun
+- tokenIssueScope
 - tool
 
 ## @agent-inside/core/provider
@@ -247,6 +248,7 @@ Public
 ```ts
 
 // access.d.ts
+export declare const tokenIssueScope = "tokens.issue";
 export declare function scopeGrant(input: {
     current: readonly string[];
     scopes: readonly string[];
@@ -444,7 +446,6 @@ export declare function asTool<C extends object = object>(child: Eligible, optio
     enabled?: Availability<C>;
 }): DelegatedTool<C>;
 export declare function asTool<N extends string, C extends object = object>(child: Eligible<N>, options: {
-    action: NoInfer<N>;
     description: string;
     enabled?: Availability<C>;
 }): DelegatedAction<N, C>;
@@ -1329,7 +1330,7 @@ export { type RunResult, type Usage, type Budget } from './types/result.js';
 export type { ActionContext, ToolContext } from './types/tool.js';
 export { tool, type AgentTools } from './tools/registry.js';
 export type { PortableRead, PortableAction, PortableTools, Tools, ToolServices, ToolOperation, } from './tools/registry.js';
-export { scopeGrant } from './access.js';
+export { scopeGrant, tokenIssueScope } from './access.js';
 export type { UsageStatus } from './types/provider.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
@@ -1927,6 +1928,8 @@ type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = Fin
     title?: string;
     description: string;
     name?: never;
+    permissions?: never;
+    scopes?: never;
     readonly [bind]?: never;
     needsApproval?: never;
     constraints?: never;
@@ -1941,17 +1944,10 @@ type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = Fin
 } : never));
 export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
     outputSchema: StandardSchemaV1<Raw, Output>;
-    permissions?: never;
 }): PortableRead<C extends object ? C : object, Output, InputOf<S>>;
-export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
-    permissions?: never;
-}): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
-export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action> & {
-    permissions?: never;
-}): PortableAction<C extends object ? C : object, InputOf<S>>;
-export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & {
-    permissions?: never;
-}): ToolOperation<C extends object ? C : object>;
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read>): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action>): PortableAction<C extends object ? C : object, InputOf<S>>;
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal>): ToolOperation<C extends object ? C : object>;
 export declare function previewOf<C extends object, S extends ToolInput>(action: PortableAction<C, S>, enabled?: Availability<C>): PortableRead<C, Omit<ToolPreview, 'revision'>, S>;
 
 // tools/replies.d.ts

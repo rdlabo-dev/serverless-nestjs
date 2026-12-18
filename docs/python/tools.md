@@ -44,7 +44,7 @@ def build_agent(model, approve):
 ```
 
 For “What would four cost?”, call `await agent.run(question, context=ctx)`.
-The available read is `preview_update`. It returns summary, changes and
+The read uses the preview function’s name, `quote`. It returns summary, changes and
 optional warnings. It cannot consume approval. The preview function must
 be side-effect free and return only public fields plus a private revision.
 Omit `preview_enabled` to keep the entire preview private. Use `@read(enabled=...)`,

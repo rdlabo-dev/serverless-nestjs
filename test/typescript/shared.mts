@@ -67,7 +67,7 @@ bindTools(delegated);
 // @ts-expect-error MCP cannot register a delegated read even inside a mixed catalog.
 createMcpServer({ name: 'wine', version: '1', tools: { ...tools, ...delegated } });
 const actionTools = {
-  reserve: asTool(writer, { description: 'Reserve', action: 'reserve', enabled: true }),
+  reserve: asTool(writer, { description: 'Reserve', enabled: true }),
 };
 // @ts-expect-error Authentication does not supply a parent run.
 createMcpServer({ name: 'wine', version: '1', tools: actionTools, auth });

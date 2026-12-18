@@ -25,6 +25,10 @@ function definitionOf<T extends object>(value: T, definition: Explicit<ToolInput
   return Object.freeze(value);
 }
 
+export function registeredKind(tool: object) {
+  return definitions.get(tool)?.kind;
+}
+
 const previewSources = new WeakMap<object, object>();
 type PreviewPair = { read: string; action: string; confirmation: boolean };
 
@@ -93,6 +97,8 @@ type Explicit<
     title?: string;
     description: string;
     name?: never;
+    permissions?: never;
+    scopes?: never;
     readonly [bind]?: never;
     needsApproval?: never;
     constraints?: never;
@@ -108,7 +114,6 @@ export function tool<
 >(
   options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
     outputSchema: StandardSchemaV1<Raw, Output>;
-    permissions?: never;
   },
 ): PortableRead<C extends object ? C : object, Output, InputOf<S>>;
 export function tool<
@@ -118,7 +123,7 @@ export function tool<
   Output = FinalOutput<Result>,
   Raw = unknown,
 >(
-  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { permissions?: never },
+  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read>,
 ): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
 export function tool<
   S extends ToolInput | undefined = undefined,
@@ -126,7 +131,7 @@ export function tool<
   C extends object | undefined = undefined,
   Raw = Fields,
 >(
-  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action> & { permissions?: never },
+  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action>,
 ): PortableAction<C extends object ? C : object, InputOf<S>>;
 export function tool<
   S extends ToolInput | undefined = undefined,
@@ -134,9 +139,7 @@ export function tool<
   C extends object | undefined = undefined,
   Raw = Fields,
 >(
-  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & {
-    permissions?: never;
-  },
+  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal>,
 ): ToolOperation<C extends object ? C : object>;
 export function tool(options: object): unknown {
   checkNoPermissions(options);

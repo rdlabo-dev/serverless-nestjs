@@ -161,8 +161,8 @@ class Operations:
                 inspect.signature(handler).bind(**tool["parameters"]["properties"], **_context_args(handler, None))
                 self._previews[name] = handler
                 if visible is not False:
-                    key = "preview_" + name
-                    if key in self._handlers:
+                    key = handler.__name__
+                    if key == name or key in self._handlers:
                         raise ValueError(f"Duplicate tool: {key}")
                     self._preview_reads.add(key)
                     self._enabled[key] = visible

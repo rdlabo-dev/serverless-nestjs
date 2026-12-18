@@ -1,4 +1,4 @@
-import { scopeGrant } from '@agent-inside/core';
+import { scopeGrant, type PortableTools } from '@agent-inside/core';
 import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createWorkersOAuthProvider, workersGrant } from './workers-oauth.js';
 import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
@@ -35,7 +35,7 @@ export interface WorkspaceOptions<C extends object> {
     scopes?: readonly string[];
   };
   /** Return the complete required scopes only for operations safe to disclose to this OAuth client. */
-  stepUp?(context: C, tool: string, granted: readonly string[]): readonly string[] | undefined;
+  stepUp?(context: C, tool: PortableTools[string], granted: readonly string[]): readonly string[] | undefined;
   store: WorkspaceStore;
   authorize(principal: Principal): Promise<{ context: C; scopes: readonly string[]; credentialVersion: string } | null>;
   mcp: {
@@ -52,7 +52,7 @@ export interface WorkspaceOptions<C extends object> {
               preview: import('@agent-inside/core').ToolPreview,
             ) => Promise<string | undefined>);
       },
-      challenge?: (tool: string) => Promise<Response | undefined>,
+      challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>,
     ) => Promise<Response>;
   };
 }
@@ -295,7 +295,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
           const { stepUp } = options;
           const challenge =
             stepUp && !('id' in identity)
-              ? async (tool: string) => {
+              ? async (tool: PortableTools[string]) => {
                   const needed = stepUp(context, tool, identity.scopes);
                   if (
                     !needed?.length ||

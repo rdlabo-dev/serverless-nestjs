@@ -1,4 +1,4 @@
-import { scopeGrant } from '@agent-inside/core';
+import { scopeGrant, tokenIssueScope } from '@agent-inside/core';
 import {
   resolveAccess,
   restrict,
@@ -54,14 +54,13 @@ async function digest(secret: string) {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-const issueScope = 'tokens.issue';
 function validRequest(input: TokenInput) {
   return (
     validId(input.label) &&
     (input.expiresAt === null || (Number.isSafeInteger(input.expiresAt) && input.expiresAt > Date.now())) &&
     validScopes(input.scopes) &&
     input.scopes.length > 0 &&
-    !input.scopes.includes(issueScope)
+    !input.scopes.includes(tokenIssueScope)
   );
 }
 
@@ -157,7 +156,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         !expiresAt ||
         !Number.isSafeInteger(expiresAt) ||
         !validScopes(scopes) ||
-        !scopes.includes(issueScope)
+        !scopes.includes(tokenIssueScope)
       )
         return denied();
       const principal = snapshot(identity.principal);

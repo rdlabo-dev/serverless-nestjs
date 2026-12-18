@@ -428,7 +428,7 @@ export declare function createWorkspaceHandler<C extends object>(options: Omit<W
 export declare const WorkspaceScope: {
     readonly Read: 'workspace.read';
     readonly Write: 'workspace.write';
-    readonly Issue: 'tokens.issue';
+    readonly Issue: "tokens.issue";
 };
 export declare const workspacePolicy: Readonly<{
     tokenDays: 90;
@@ -470,6 +470,7 @@ export interface TokenOptions {
 }
 
 // workspace.d.ts
+import { type PortableTools } from '@agent-inside/core';
 import { type WorkspaceStore } from './approvals.js';
 import { type Restrictions, type Principal } from './policy.js';
 import { WorkspaceScope, type TokenDurations } from './workspace-policy.js';
@@ -483,7 +484,7 @@ export interface WorkspaceOptions<C extends object> {
         choices(context: C, requested: readonly string[]): unknown;
         scopes?: readonly string[];
     };
-    stepUp?(context: C, tool: string, granted: readonly string[]): readonly string[] | undefined;
+    stepUp?(context: C, tool: PortableTools[string], granted: readonly string[]): readonly string[] | undefined;
     store: WorkspaceStore;
     authorize(principal: Principal): Promise<{
         context: C;
@@ -495,7 +496,7 @@ export interface WorkspaceOptions<C extends object> {
         handle: (request: Request, access: {
             context: C;
             consumeApproval: null | ((name: string, input: unknown, preview: import('@agent-inside/core').ToolPreview) => Promise<string | undefined>);
-        }, challenge?: (tool: string) => Promise<Response | undefined>) => Promise<Response>;
+        }, challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>) => Promise<Response>;
     };
 }
 export declare function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>): {

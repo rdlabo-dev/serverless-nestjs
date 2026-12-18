@@ -77,7 +77,7 @@ export interface McpServer<T extends PortableTools> {
   handle(
     request: Request,
     options: McpRequestOptions<T>,
-    challenge?: (name: string) => Promise<Response | undefined>,
+    challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>,
   ): Promise<Response>;
 }
 export interface AuthenticatedMcpServer {

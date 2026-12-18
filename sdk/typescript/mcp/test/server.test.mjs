@@ -1124,9 +1124,9 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
       t,
       {
         async handle(req) {
-          const result = await server.handle(req, ctx, async name => {
-            requests.push(name);
-            if (name === 'update') return new Response('Forbidden', { status: 403 });
+          const result = await server.handle(req, ctx, async operation => {
+            requests.push(operation);
+            if (operation === tools.update) return new Response('Forbidden', { status: 403 });
           });
           statuses.push(result.status);
           return result;
@@ -1143,7 +1143,9 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
     await assert.rejects(call(client, 'private'), /Unknown tool/);
     await assert.rejects(call(client, 'update'));
     assert.equal(statuses.at(-1), 403);
-    assert.deepEqual(requests, ['private', 'update']);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0], tools.private);
+    assert.equal(requests[1], tools.update);
   });
 }
 

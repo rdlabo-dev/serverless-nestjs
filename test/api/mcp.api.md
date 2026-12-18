@@ -93,7 +93,7 @@ export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServi
 export interface McpServer<T extends PortableTools> {
     readonly authorization: 'manual';
     register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;
-    handle(request: Request, options: McpRequestOptions<T>, challenge?: (name: string) => Promise<Response | undefined>): Promise<Response>;
+    handle(request: Request, options: McpRequestOptions<T>, challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>): Promise<Response>;
 }
 export interface AuthenticatedMcpServer {
     readonly authorization: 'bearer';

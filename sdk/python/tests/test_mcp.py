@@ -274,9 +274,9 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             offered = (await self.send("tools/list", {})).json()["result"]["tools"]
             self.assertEqual(
                 {t["name"]: t["annotations"]["readOnlyHint"] for t in offered},
-                {"update": False, "preview_update": True},
+                {"update": False, "preview": True},
             )
-            quote = await self.call("preview_update", args)
+            quote = await self.call("preview", args)
             self.assertEqual(quote["structuredContent"]["summary"], "Change")
             self.assertNotIn("internal", str(quote))
             self.assertIsNone(journal.saved)

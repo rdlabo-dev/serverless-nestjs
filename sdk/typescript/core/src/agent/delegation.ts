@@ -35,16 +35,16 @@ export function asTool<C extends object = object>(
 ): DelegatedTool<C>;
 export function asTool<N extends string, C extends object = object>(
   child: Eligible<N>,
-  options: { action: NoInfer<N>; description: string; enabled?: Availability<C> },
+  options: { description: string; enabled?: Availability<C> },
 ): DelegatedAction<N, C>;
 export function asTool(
   child: object,
-  options: { description: string; action?: string; enabled?: Availability<never> },
+  options: { description: string; enabled?: Availability<never> },
 ): AgentOperation<never> {
   checkNoPermissions(options);
   const delegate = children.get(child);
-  if (!delegate || delegate.action?.name !== options.action)
-    throw new TypeError('Expected a stateless agent with public reads or one named action');
+  if ('action' in options) throw new TypeError('The child owns its action name');
+  if (!delegate) throw new TypeError('Expected a stateless agent with public reads or one named action');
   const { invoke, action } = delegate;
   if (options.enabled !== undefined && typeof options.enabled !== 'boolean' && typeof options.enabled !== 'function')
     throw new TypeError('Invalid enabled');

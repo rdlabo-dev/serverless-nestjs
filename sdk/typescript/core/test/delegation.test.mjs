@@ -100,8 +100,13 @@ test('a read marker cannot disguise a bound write', () => {
     approval: 'not_required',
     execute: () => assert.fail(),
   });
-  const mixed = createAgent({ model: aiSdk(localProvider), tools: { stock: { ...stock, ...update } } });
-  assert.throws(() => asTool(mixed, task), /stateless/);
+  for (const mixed of [
+    { ...stock, ...update },
+    { ...update, ...stock },
+  ]) {
+    const child = createAgent({ model: aiSdk(localProvider), tools: { stock: mixed } });
+    assert.throws(() => asTool(child, task), /stateless/);
+  }
 });
 
 for (const stage of ['classify', 'generate', 'review']) {

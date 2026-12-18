@@ -252,9 +252,9 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             return {"calls": [{"name": name, "args": {"booking": "A", "guests": guests}}]}
 
         model = Model(
-            call("preview_change", 4),
+            call("preview", 4),
             {"text": "19,500円"},
-            call("preview_change", 3),
+            call("preview", 3),
             {"text": "15,500円"},
             call("change", 3),
         )
@@ -535,12 +535,17 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         await agent.resume_thread(thread.id, scope="staff").run("repeat")
         self.assertIn("12", str(model.requests[-1]["history"]))
 
+    def test_public_preview_names_cannot_shadow_registered_tools(self):
+        for tools in ([quote, update], [update, quote]):
+            with self.assertRaisesRegex(ValueError, "Duplicate tool: quote"):
+                Agent(None, tools=tools, contract_version="1")
+
     async def test_preview_only(self):
-        model = Model({"calls": [{"name": "preview_update", "args": {"guests": 4}}]}, {"text": "4 seats"})
+        model = Model({"calls": [{"name": "quote", "args": {"guests": 4}}]}, {"text": "4 seats"})
         agent = Agent(model, tools=[update], contract_version="1")
         ctx = dict(revision="internal", view=True, edit=False, writes=[])
         self.assertEqual((await agent.run("What if four?", context=ctx)).text, "4 seats")
-        self.assertEqual(list(model.requests[0]["tools"]), ["preview_update"])
+        self.assertEqual(list(model.requests[0]["tools"]), ["quote"])
         self.assertNotIn("internal", str(model.requests))
         self.assertEqual(ctx["writes"], [])
 

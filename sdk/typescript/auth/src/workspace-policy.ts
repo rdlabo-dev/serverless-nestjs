@@ -1,9 +1,10 @@
+import { tokenIssueScope } from '@agent-inside/core';
 import { resourceRoutes } from './resource-routes.js';
 
 export const WorkspaceScope = {
   Read: 'workspace.read',
   Write: 'workspace.write',
-  Issue: 'tokens.issue',
+  Issue: tokenIssueScope,
 } as const;
 export const workspacePolicy = Object.freeze({
   tokenDays: 90 as const,
