@@ -57,7 +57,7 @@ operation may be available through its UI, an in-app agent or MCP.
 ## Engineering guidelines
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands, checks and
-[TypeScript and JavaScript function conventions](CONTRIBUTING.md#typescript-and-javascript-functions).
+[function conventions](CONTRIBUTING.md#check-code-style).
 Include the [impact assessment](CONTRIBUTING.md#review-every-pull-request)
 in the PR. Reviewers must verify it against the diff and question avoidable
 work. If neither workflow changes, a one-line reason suffices.

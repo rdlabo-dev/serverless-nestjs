@@ -36,8 +36,8 @@ Rust owns the generated TypeScript ABI, prompts and policies. Check them with
 `sh runtime/npm.sh --check` and `cargo test --manifest-path runtime/Cargo.toml typescript_policy`.
 For the shared runtime job, install `python3 -m pip install ruff==0.17.8` in a virtual
 environment and use `rustup component add rustfmt clippy` with Rust 1.100.1.
-Clippy blocks correctness, suspicious code and performance findings. Review other warnings
-when touching the affected code.
+Clippy blocks correctness, suspicious code, performance and redundant closure
+findings. Review other warnings when touching the affected code.
 
 ### TypeScript and JavaScript functions
 
@@ -62,6 +62,19 @@ const inventory = {
 Preserve lexical bindings such as `this` and `arguments`, contextual typing
 and control-flow narrowing. ESLint checks module-level declarations, inline
 callbacks and object methods. Review named local helpers in context.
+
+### Python and Rust functions
+
+- In Python, use `def` or `async def` for named functions. Keep `lambda` for
+  inline expressions. Ruff checks lambda assignments (E731) and wrappers
+  that only forward arguments (PLW0108).
+- In Rust, use `fn` for shared helpers and prefer a local `fn` for a named
+  block that needs no captures. Use closures for callbacks, short expressions
+  and captured state. Clippy rejects redundant closures around functions and
+  methods.
+
+Pass the callable directly when the arguments and behavior match. Preserve
+deferred lookup in Python and capture or borrowing semantics in Rust.
 
 ## Make a change
 
