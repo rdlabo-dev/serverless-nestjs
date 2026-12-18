@@ -1,4 +1,5 @@
-import { rejectBatch, type StructuredTransport } from './contract.js';
+import { rejectBatch } from './inference.js';
+import type { StructuredTransport } from './contract.js';
 import { failureUsage, providerFailure } from './failure.js';
 
 function object(value: unknown): Record<string, unknown> {

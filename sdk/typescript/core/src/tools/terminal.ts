@@ -1,7 +1,15 @@
+import type {
+  ToolDefinition,
+  ToolDeclaration,
+  ReadTool,
+  ActionProjection,
+  ToolContext,
+  ActionContext,
+} from './declaration.js';
+import { record, encode } from '../utils/json.js';
 import { actionInput, inspectAction, reviewDisplay, type ActionPolicy, type ToolPreview } from './preview.js';
 import policy from './write-policy.js';
 import { wireValue } from '../context/outputs.js';
-import { record } from '../json.js';
 import { fieldNames, parseArguments, type ToolInput, type ArgumentsOf } from './input.js';
 import {
   completedAction,
@@ -20,7 +28,6 @@ import {
   reconcilers,
   writeBoundary,
   RenewApproval,
-  encode,
   Pause,
   resumable,
 } from './confirmation.js';
@@ -28,32 +35,9 @@ import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, toolOutcomes } from './outcomes.js';
 import { snapshotArguments, agentInput, callCalendar } from './arguments.js';
 import { hasUndeclaredFields, lostUnionFields, toolSchema, type SchemaView } from './schema.js';
-import { available, type Availability, checkNoPermissions, type BoundOptions } from './contract.js';
+import { available, type Availability, checkNoPermissions } from './contract.js';
 import { acceptArguments, parsedArguments, lostTargets } from './arguments.js';
 import type { ToolCall } from './call.js';
-
-// A catalog tool defined from an object schema. The definition is provider-neutral:
-// name, description, and parameters as JSON Schema; each protocol adapter
-// serializes it onto its own wire shape. Structurally assignable to TurnTool.
-export interface ToolDefinition<Context, Reply> extends BoundOptions {
-  name: string;
-  description: string;
-  parameters: object;
-  strict: boolean;
-  // Schema check run when the step's verdicts are fixed — a failing call is
-  // recorded 'invalid' before any sibling executes.
-  validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
-  execute: (call: ToolCall, context: Context) => Promise<Reply | undefined>;
-}
-
-// A definition without a handler — declaration only, not executable.
-export interface ToolDeclaration extends BoundOptions {
-  name: string;
-  description: string;
-  parameters: object;
-  strict: boolean;
-  execute?: undefined;
-}
 
 // The optional handler receives validated input; an executable definition is a
 // TurnTool with the same execute(call, context) contract as runTurn, where
@@ -165,22 +149,6 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
     : declaration;
 }
 
-export interface ToolContext<C> {
-  /** Private server services. Never included in a model prompt. */
-  readonly context: C;
-  /** Provider call ID, or a fresh ID for a local invocation. */
-  readonly toolCallId: string;
-  readonly abortSignal?: AbortSignal;
-  /** Optional screen progress channel. Use only display-safe stage and detail values. */
-  readonly progress?: (stage: string, detail?: string) => Promise<void>;
-}
-
-export interface ActionContext<C> extends ToolContext<C> {
-  /** On confirmed writes, pass this key to the business API for idempotency. */
-  readonly idempotencyKey?: string;
-  readonly expectedVersion?: string;
-}
-
 function executionContext(ctx: unknown, id?: string): ToolContext<unknown> {
   const source = ctx && typeof ctx === 'object' ? ctx : {};
   return {
@@ -196,12 +164,6 @@ function executionContext(ctx: unknown, id?: string): ToolContext<unknown> {
 
 // Keep host authorization callbacks off the public invocation object.
 export const readGrants = new WeakMap<ToolContext<unknown>, () => Promise<void>>();
-
-// A read supplies model-visible evidence. It is never a terminal HTTP reply.
-export interface ReadTool extends ToolDeclaration {
-  validate: ToolDefinition<unknown, unknown>['validate'];
-  read(call: ToolCall, context?: unknown): Promise<unknown>;
-}
 
 export function defineRead<S extends ToolInput, Name extends string, Facts>(
   name: Name,
@@ -241,7 +203,6 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
   };
 }
 
-export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promise<Record<string, unknown>>;
 const project = Symbol('public action fields');
 
 export function isOperation(tool: object) {

@@ -1,7 +1,7 @@
+import { encode } from '../utils/json.js';
 import type { ModelSchema } from '../schema.js';
 import { calendarAnchor, type CalendarOptions } from '../tools/calendar.js';
 import { checkNoStartupOptions, type NoStartupOptions } from './settings.js';
-import { encode } from '../tools/confirmation.js';
 import {
   checkLimitPlacement,
   type NoTopLevelLimits,

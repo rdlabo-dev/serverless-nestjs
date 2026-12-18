@@ -1,28 +1,11 @@
+import { FinishReason, type RunResult, type Usage } from './result.js';
 import { usageSummary } from '../usage/cost.js';
-import { projectedResponse, type JsonBody } from '../transport/projection.js';
+import { projectedResponse } from '../transport/projection.js';
 import type { Interrupt } from '../tools/confirmation.js';
 import { agentError, errorMessage, type AgentErrorCode } from '../transport/errors.js';
-import { tokenTotal, type TurnUsage } from '../usage/accounting.js';
-import type { TokenBudget, TurnAccounting } from '../usage/budget.js';
-
-export const FinishReason = Object.freeze({
-  Completed: 'completed',
-  Interrupted: 'interrupted',
-  MaxSteps: 'max_steps',
-  BudgetExceeded: 'budget_exceeded',
-  Cancelled: 'cancelled',
-  Error: 'error',
-} as const);
-export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
-
-export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
-  totalTokens: number | null;
-  entries: readonly import('../usage/records.js').UsageRecord[];
-  /** Null if any call omitted its input count. */
-  inputTokens: number | null;
-  /** Null if any call omitted its output count. */
-  outputTokens: number | null;
-};
+import { tokenTotal } from '../usage/accounting.js';
+import type { TurnUsage } from '../usage/contract.js';
+import type { TurnAccounting } from '../usage/budget.js';
 
 // Settlement retains known counts. A partial total must never be reported as complete.
 export function publicUsage(usage?: TurnUsage): Usage {
@@ -38,42 +21,6 @@ export function publicUsage(usage?: TurnUsage): Usage {
     ...(usage?.budgetStopped && { budgetStopped: true }),
   };
 }
-
-export type Budget = TokenBudget;
-export type Trace = TurnAccounting['trace'];
-
-export interface TurnDetails {
-  /** Original execution ID. Keep server-side for recovery. */
-  runId: string;
-  text: string;
-  threadId: string | null;
-  usage: Usage;
-  budget?: Budget;
-  trace: Trace;
-}
-type PublicResponse = { toResponse(): Response };
-export type Projection<T, B> = { serialize: (output: T) => B & JsonBody<B> };
-type Completed<T> = [T] extends [never]
-  ? PublicResponse
-  : { output: T; toResponse<B>(options: Projection<T, B>): Response };
-
-type Result<Success> = TurnDetails &
-  (
-    | ({ finishReason: 'completed'; errorCode?: never } & Success)
-    | ({
-        finishReason: 'interrupted';
-        threadId: string;
-        interrupt: Interrupt;
-        errorCode?: never;
-      } & PublicResponse)
-    | ({
-        finishReason: Exclude<FinishReason, 'completed' | 'interrupted'>;
-        errorCode: AgentErrorCode;
-      } & PublicResponse)
-  );
-export type RunResult<T = never> = Result<Completed<T>>;
-// A request handler already has a configured public reply projection.
-export type RequestTurn<T> = Result<{ output: T } & PublicResponse>;
 
 export function failureReason(code: AgentErrorCode, maxStepsReached = false) {
   if (code === 'cancelled') return FinishReason.Cancelled;

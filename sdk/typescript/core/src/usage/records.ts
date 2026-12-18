@@ -1,21 +1,5 @@
 import { amount } from './decimal.js';
-import type { Sample } from './sample.js';
-import type { UsageStatus } from '../providers/contract.js';
-
-export interface UsageRecord {
-  readonly id: string;
-  readonly runId: string;
-  readonly source: string;
-  readonly metric: string;
-  readonly quantity: number | null;
-  readonly unit: string;
-  readonly status: UsageStatus;
-  readonly cost?: {
-    readonly currency: 'USD';
-    readonly amount: string;
-    readonly status: 'reported' | 'estimated';
-  };
-}
+import type { Sample, UsageRecord } from './contract.js';
 
 // Each attempt owns one sequence. Reading a snapshot never issues new IDs.
 export class Meter {

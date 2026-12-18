@@ -1,4 +1,4 @@
-import { record } from '../json.js';
+import { record } from '../utils/json.js';
 import { isRead } from '../tools/reads.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { resumable } from '../tools/confirmation.js';
@@ -25,7 +25,6 @@ import { bindAgent, type Runtime } from './conversation.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
 import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
-
 import type { StructuredPreset as Provider } from './structured.js';
 export type { Provider };
 type Approval = ExecutionConfig & { interrupts: true; checkpoints?: false };

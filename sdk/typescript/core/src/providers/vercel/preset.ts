@@ -1,3 +1,4 @@
+import { isNonArrayObject } from '../../utils/json.js';
 import { cachedTokens, FailedDecision } from '../failure.js';
 import { createGateway } from 'ai';
 import type { PresetProvider } from '../ai-sdk/managed.js';
@@ -5,10 +6,6 @@ import type { JevDecision } from '../../routing/jev.js';
 import { reportedCost, tokenCount } from '../../usage/cost.js';
 
 const model = 'typesafe-ai/jev';
-
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
 
 // AI SDK 6 handles generation. Gateway's Decisions API accepts named choices
 // in one batch and bills even refused answers.
@@ -32,21 +29,22 @@ function decisions(apiKey: string): JevDecision {
     }).catch(() => undefined);
     if (!response) return undefined;
     const data: unknown = await response.json().catch(() => undefined);
-    if (!record(data)) return undefined;
-    const usage = record(data.usage) ? data.usage : {};
+    if (!isNonArrayObject(data)) return undefined;
+    const usage = isNonArrayObject(data.usage) ? data.usage : {};
     const inputTokens = tokenCount(usage.input_tokens);
     const outputTokens = tokenCount(usage.output_tokens);
     const tokens =
       tokenCount(usage.total_tokens) ??
       (inputTokens !== undefined && outputTokens !== undefined ? tokenCount(inputTokens + outputTokens) : undefined);
 
-    const gateway = record(data.provider_metadata) ? data.provider_metadata.gateway : undefined;
-    const cost = (record(gateway) ? reportedCost(gateway.cost) : undefined) ?? reportedCost(usage.cost);
+    const gateway = isNonArrayObject(data.provider_metadata) ? data.provider_metadata.gateway : undefined;
+    const cost = (isNonArrayObject(gateway) ? reportedCost(gateway.cost) : undefined) ?? reportedCost(usage.cost);
     if (!response.ok || tokens === undefined) return new FailedDecision({ usage: { ...usage, cost } }, model);
     const answers: Record<string, unknown> = Object.create(null);
     if (Array.isArray(data.answers)) {
       for (const answer of data.answers) {
-        if (!record(answer) || typeof answer.name !== 'string' || !Object.hasOwn(questions, answer.name)) continue;
+        if (!isNonArrayObject(answer) || typeof answer.name !== 'string' || !Object.hasOwn(questions, answer.name))
+          continue;
         // A repeated name is ambiguous even when only one entry is a refusal.
         answers[answer.name] = Object.hasOwn(answers, answer.name) ? undefined : answer;
       }

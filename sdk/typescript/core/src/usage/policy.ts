@@ -1,7 +1,7 @@
 import { amount, within } from './decimal.js';
 import { budgetExceeded } from './budget.js';
 import { settledUSD, usageSummary } from './cost.js';
-import type { TurnUsage } from './accounting.js';
+import type { TurnUsage } from './contract.js';
 import { defaultMaxOutputTokens } from './limits.js';
 
 export interface ApprovalBudget {

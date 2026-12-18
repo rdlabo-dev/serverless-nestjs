@@ -29,10 +29,10 @@ export type {
 } from './agent/contracts.js';
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { summarizeRun } from './usage/summary.js';
-export type { UsageRecord } from './usage/records.js';
-export { FinishReason, type RunResult, type Usage, type Budget } from './agent/turn.js';
+export type { Rates, UsageRecord } from './usage/contract.js';
+export { FinishReason, type RunResult, type Usage, type Budget } from './agent/result.js';
 export type { ReviewMode } from './loop/decisions.js';
-export type { ActionContext, ToolContext } from './tools/terminal.js';
+export type { ActionContext, ToolContext } from './tools/declaration.js';
 export { tool, type AgentTools } from './tools/registry.js';
 export { definePermissions, type PermissionCatalog } from './tools/access.js';
 export type {
@@ -44,7 +44,6 @@ export type {
   ToolOperation,
 } from './tools/registry.js';
 export { scopeGrant } from './access.js';
-export type { Rates } from './usage/accounting.js';
 export type { UsageStatus } from './providers/contract.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';

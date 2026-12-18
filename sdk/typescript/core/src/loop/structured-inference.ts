@@ -1,4 +1,4 @@
-import { modelUsage } from '../providers/contract.js';
+import { modelUsage } from '../providers/inference.js';
 import { jsonBytes } from '../context/outputs.js';
 import { requestFailed } from '../providers/failure.js';
 import { restrictInference, type turnGeneration } from './generation.js';

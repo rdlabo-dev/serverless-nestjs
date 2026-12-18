@@ -4,7 +4,7 @@ import { inputShape, type ModelSchema } from '../schema.js';
 import { bindSchema } from './calendar-schema.js';
 import type { CalendarOptions } from './calendar.js';
 import { calendarInputs, parseArguments, fieldNames, objectShape, type ToolInput } from './input.js';
-import { validateInput } from '../validate.js';
+import { validateInput } from '../utils/validate.js';
 
 export type GuardFields = Readonly<Record<string, ModelSchema>>;
 export type GuardValues<F extends GuardFields> = {

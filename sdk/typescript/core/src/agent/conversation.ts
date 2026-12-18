@@ -37,7 +37,8 @@ import {
   type ThreadOptions,
   type ThreadRunOptions,
 } from './request.js';
-import { finishTurn, type RunResult } from './turn.js';
+import { finishTurn } from './turn.js';
+import type { RunResult } from './result.js';
 import { TurnError } from '../usage/settlement.js';
 import { InvalidGrant } from '../usage/accounting.js';
 import { InvalidAdmission, UnsupportedMedia } from '../usage/limits.js';

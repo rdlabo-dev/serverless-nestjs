@@ -4,7 +4,7 @@ import { Restriction, type Runtime } from './abi.js';
 import policy from './policy.js';
 import type { liveHistory } from '../context/live-history.js';
 import type { usageLedger } from '../usage/accounting.js';
-import { discardedCalls } from '../providers/contract.js';
+import { discardedCalls } from '../providers/inference.js';
 import type { Inference } from './turn.js';
 
 // An explicit cap always includes retries and drafts. The structured

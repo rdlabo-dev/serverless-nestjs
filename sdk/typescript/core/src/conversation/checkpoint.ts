@@ -1,7 +1,8 @@
+import { encode } from '../utils/json.js';
 import { wireValue } from '../context/outputs.js';
 import type { Item } from '../loop/turn.js';
 import { snapshot } from '../context/conversation.js';
-import { encode, resumable } from '../tools/confirmation.js';
+import { resumable } from '../tools/confirmation.js';
 import { isRead, type Fact } from '../tools/reads.js';
 import { signature } from '../tools/arguments.js';
 import type { ToolCall } from '../tools/call.js';

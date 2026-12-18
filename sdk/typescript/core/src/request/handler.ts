@@ -2,7 +2,8 @@ import type { NoRunLimits } from '../usage/invocation.js';
 import { checkDelivery, type Delivery as DeliveryOptions } from '../transport/delivery.js';
 import { checkPlanLimits } from '../usage/invocation.js';
 import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
-import { finishTurn, type RequestTurn } from '../agent/turn.js';
+import { finishTurn } from '../agent/turn.js';
+import type { RequestTurn } from '../agent/result.js';
 import { deliveredReply, acceptsEvents, deliver, type Progress } from '../transport/delivery.js';
 import { responseCode } from '../transport/errors.js';
 import {
@@ -22,7 +23,7 @@ import { resolveReads } from './catalog.js';
 import type { LookupPolicy, BoundRead } from '../tools/scoped-reads.js';
 import { checkBudget } from '../usage/limits.js';
 import { reservedResponseTokens, type ReservationOptions, type TokenAllowance } from '../usage/budget.js';
-import type { Rates } from '../usage/accounting.js';
+import type { Rates } from '../usage/contract.js';
 import { agentError } from '../transport/errors.js';
 import type { Memory } from '../context/compaction.js';
 import { immediate, type ImmediateReply } from './immediate.js';

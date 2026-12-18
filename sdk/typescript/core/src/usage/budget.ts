@@ -9,7 +9,7 @@ import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { agentError } from '../transport/errors.js';
 import { defaultMaxOutputTokens } from './limits.js';
 import { mergeOutcomes, turnOutcomes, type Outcomes } from '../routing/outcomes.js';
-import type { TurnUsage } from './accounting.js';
+import type { TurnUsage } from './contract.js';
 import { checkBudgetStore, memoryBudgetStore, type MonthlyAccount, type BudgetStore } from './budget-store.js';
 
 export function budgetExceeded() {

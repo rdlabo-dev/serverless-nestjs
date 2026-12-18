@@ -3,8 +3,9 @@
 import json
 from urllib.parse import urlsplit
 
-from . import Metered, ProviderFailure, Turn, _wire
-from ._turn import read_summaries
+from ._contracts import Metered, ProviderFailure
+from ._turn import Turn, read_summaries
+from ._utils import _wire
 
 
 def _read_signatures(tools):

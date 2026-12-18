@@ -76,6 +76,25 @@ callbacks and object methods. Review named local helpers in context.
 Pass the callable directly when the arguments and behavior match. Preserve
 deferred lookup in Python and capture or borrowing semantics in Rust.
 
+## Module boundaries
+
+Put shared contracts in a module named for what callers exchange. Keep private
+types and helpers beside the implementation they serve. Import shared types
+from their owner so a type-only consumer never needs the execution module.
+
+- TypeScript separates [tool declarations](sdk/typescript/core/src/tools/declaration.ts)
+  from handlers. Use [utils](sdk/typescript/core/src/utils/) for helpers shared
+  by independent features, with one file per purpose.
+- Python re-exports [public data classes](sdk/python/agent_inside/_contracts.py)
+  from the package root. Shared encoding and callback helpers live in
+  [`_utils.py`](sdk/python/agent_inside/_utils.py).
+- Rust keeps [wire types](runtime/src/protocol.rs) separate from turn state.
+  Keep behavior intrinsic to a type in its `impl`.
+
+Share a helper only when its callers agree on input, errors and side effects.
+For example, provider payloads can contain class instances while stored JSON
+must contain plain data.
+
 ## Make a change
 
 - Start with the [source map](sdk/typescript/core/src/README.md). Keep application permissions and business rules in host tools.

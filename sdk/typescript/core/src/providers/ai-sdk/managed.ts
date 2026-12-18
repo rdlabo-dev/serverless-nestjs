@@ -33,7 +33,7 @@ import type { Tier, RoutingPolicy } from '../../routing/route-model.js';
 import { optionalPrice } from '../../usage/cost.js';
 import { checkReviewMode, decisions, type ReviewMode } from '../../loop/decisions.js';
 import { applyGrant, withSettlement } from '../../usage/settlement.js';
-import type { Rates } from '../../usage/accounting.js';
+import type { Rates } from '../../usage/contract.js';
 
 /** Options for an assistant bound to explicit models and a Jev decision function. */
 export interface ManagedOptions

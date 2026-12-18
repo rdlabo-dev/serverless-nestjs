@@ -1,4 +1,4 @@
-import { isJson, record } from '../json.js';
+import { isJson, record } from '../utils/json.js';
 import type { ThreadState } from '../conversation/thread-state.js';
 import { maxStatements, maxStatementLength } from './retention.js';
 

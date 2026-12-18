@@ -1,5 +1,5 @@
+import { record } from '../utils/json.js';
 import { policy } from '../wasm.js';
-import { record } from '../json.js';
 import { publicOutput } from './registry.js';
 
 type Read = { name: string; parameters: object };

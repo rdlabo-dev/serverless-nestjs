@@ -70,10 +70,8 @@ work. If neither workflow changes, a one-line reason suffices.
 - When equally simple, decide once at the earliest layer that has all the facts and owns the decision. Pass the result downstream. Recheck mutable facts at the point of use.
 - Remove redundant branches when fixing behavior.
 
-Keep implementation-specific types with the functions or classes that use
-them. Give a shared contract its own module when it has independent consumers
-and a clear domain name. Update the [TypeScript source map](sdk/typescript/core/src/README.md)
-when moving responsibilities.
+Follow the [module boundaries](CONTRIBUTING.md#module-boundaries) and update
+the [TypeScript source map](sdk/typescript/core/src/README.md) when moving responsibilities.
 
 ### Agent behavior
 

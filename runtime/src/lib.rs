@@ -18,6 +18,7 @@ mod native;
 mod page;
 mod policy;
 mod prompts;
+mod protocol;
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 mod read_summaries;
 mod routing;
@@ -29,6 +30,7 @@ mod tool;
 mod usage;
 use engine::{Access, Batch, Event, Flow, Recovery, Rejection, Reviewed};
 use policy::{Resolution, Write};
+use protocol::{Journal, Proposal, Receipt, Reply};
 use tool::{Call, Kind, Tool};
 
 use prompts::PROMPTS;
@@ -38,72 +40,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
-
-#[derive(Clone, Copy, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-enum Reply {
-    Answer,
-    Question,
-    Limitation,
-}
-
-impl Reply {
-    fn tool(self) -> &'static str {
-        match self {
-            Self::Question => "ask_user",
-            Self::Limitation => "explain_blocker",
-            Self::Answer => "answer_question",
-        }
-    }
-
-    fn kind(self) -> &'static str {
-        match self {
-            Self::Question => "question",
-            Self::Limitation => "limitation",
-            Self::Answer => "answer",
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-enum Proposal {
-    Calls { calls: Vec<Call> },
-    Answer { text: String, reply: Option<Reply> },
-}
-
-// Usage comes from the host, outside the model-authored proposal.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Receipt {
-    value: Value,
-    tokens: Option<u64>,
-    max_tokens: Option<u64>,
-    grant: Option<Value>,
-    max_parallel_reads: Option<usize>,
-    terminal_instructions: Option<String>,
-    #[serde(default)]
-    charge: Value,
-    #[serde(default)]
-    failure: Value,
-    rejection: Option<String>,
-    steer: Option<String>,
-    result_bytes: Option<Vec<usize>>,
-    journal: Option<Journal>,
-    operation: Option<String>,
-    dialogue: Option<dialogue::Dialogue>,
-}
-
-// Supplied only at start. The host binds the journal to one authorized
-// operation ID. An absent or malformed entry must never imply permission.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Journal {
-    question: String,
-    #[serde(rename = "budgetScope")]
-    budget_scope: Option<String>,
-    saved: Value,
-}
 
 enum Phase {
     Start,

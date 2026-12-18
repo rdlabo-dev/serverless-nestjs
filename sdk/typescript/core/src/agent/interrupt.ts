@@ -1,3 +1,4 @@
+import { encode } from '../utils/json.js';
 import { reviewDisplay, validatePreview } from '../tools/preview.js';
 import { previewMatches } from './preview.js';
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
@@ -19,7 +20,6 @@ import {
   resolveWrite,
   resumable,
   RenewApproval,
-  encode,
   type Pause,
   type ExecutionConfig,
   type InterruptDecision,

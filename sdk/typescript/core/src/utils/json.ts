@@ -1,3 +1,20 @@
+export function isNonArrayObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function canonicalJson(input: unknown) {
+  return JSON.stringify(input, (_, value) =>
+    isNonArrayObject(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map(key => [key, value[key]]),
+        )
+      : value,
+  );
+}
+
+// Storage accepts only plain records, even when a provider accepts class instances.
 export function record(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object') return false;
   const prototype = Object.getPrototypeOf(value);

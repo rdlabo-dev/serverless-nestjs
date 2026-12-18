@@ -1,15 +1,14 @@
 import { delegatedProposals } from '../tools/confirmation.js';
 import { dispatches } from '../agent/delegation.js';
 import { Meter } from '../usage/records.js';
-import { observe } from '../observe.js';
+import { observe } from '../utils/observe.js';
 import { precedingReads } from '../loop/parallel.js';
 import { writeBoundary } from '../tools/confirmation.js';
 import type { Journal } from './checkpoint.js';
-import type { Sample } from '../usage/sample.js';
+import type { Sample } from '../usage/contract.js';
 import type { Tier } from '../routing/route-model.js';
 import { toolOutcomes } from '../tools/outcomes.js';
 import type { ToolCall } from '../tools/call.js';
-
 import type {
   EventBody,
   EventMetadata,

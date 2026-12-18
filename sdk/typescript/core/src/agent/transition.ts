@@ -13,7 +13,8 @@ import { completedAction } from '../tools/receipt.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
 import type { ExecutionServices } from './interrupt.js';
 import type { AuthorizedThread } from './authorization.js';
-import { finishTurn, type RunResult } from './turn.js';
+import { finishTurn } from './turn.js';
+import type { RunResult } from './result.js';
 
 export type RunCommand =
   | ReturnType<typeof import('./input.js').start>

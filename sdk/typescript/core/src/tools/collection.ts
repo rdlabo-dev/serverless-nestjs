@@ -19,7 +19,7 @@ import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
 import { approvalKey } from './confirmation.js';
 import { previewRead, ToolKind } from './define.js';
 import { inspectAction } from './preview.js';
-import type { ToolContext } from './terminal.js';
+import type { ToolContext } from './declaration.js';
 
 export { needsOwner, requiresOwner } from './contract.js';
 

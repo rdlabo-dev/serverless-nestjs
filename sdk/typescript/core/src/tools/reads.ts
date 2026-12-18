@@ -1,6 +1,6 @@
 import prompts from '../loop/prompts.js';
 import { checkBoundTool } from './contract.js';
-import type { ReadTool } from './terminal.js';
+import type { ReadTool } from './declaration.js';
 import { ReplyTool } from './replies.js';
 
 export const lookup = Symbol('authorized lookup');

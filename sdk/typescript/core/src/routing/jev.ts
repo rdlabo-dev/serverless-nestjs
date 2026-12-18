@@ -1,3 +1,4 @@
+import { isNonArrayObject } from '../utils/json.js';
 import type { ChoiceQuestion, JevDecision, Tier } from '../providers/contract.js';
 export type { ChoiceQuestion, DecisionInput, JevDecision } from '../providers/contract.js';
 
@@ -23,19 +24,15 @@ const difficulty: ChoiceQuestion<Tier> = {
   },
 };
 
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
 /** Read a validated choice answer from a `JevDecision` response; missing or invalid keys fall back. */
 export function readChoice<K extends string>(
   answers: unknown,
   key: string,
   definition: { criteria: Partial<Record<K, string>> },
 ) {
-  const answer = record(answers) ? answers[key] : undefined;
+  const answer = isNonArrayObject(answers) ? answers[key] : undefined;
   if (
-    !record(answer) ||
+    !isNonArrayObject(answer) ||
     answer.type !== 'choice' ||
     typeof answer.choice !== 'string' ||
     !Object.hasOwn(definition.criteria, answer.choice)

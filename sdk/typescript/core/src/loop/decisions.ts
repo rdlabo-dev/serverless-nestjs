@@ -1,4 +1,4 @@
-import { modelUsage } from '../providers/contract.js';
+import { modelUsage } from '../providers/inference.js';
 import { reviewParameters } from '../tools/arguments.js';
 import { FailedDecision, failureUsage } from '../providers/failure.js';
 import type { Observation } from '../conversation/observation.js';
@@ -13,8 +13,7 @@ import { measureHandoff, summaryInstructions, summaryParts, maxSummaryLength } f
 import { readChoice } from '../routing/jev.js';
 import type { JevDecision } from '../routing/jev.js';
 import { usageLedger } from '../usage/accounting.js';
-import type { Rates } from '../usage/accounting.js';
-import type { Sample } from '../usage/sample.js';
+import type { Rates, Sample } from '../usage/contract.js';
 
 /** Proposal review policy, independent of classification and constraint routing. */
 export type ReviewMode = 'all' | 'writes' | 'off';

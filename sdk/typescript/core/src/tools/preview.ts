@@ -1,6 +1,6 @@
+import { encode, record } from '../utils/json.js';
 import { available, type Availability } from './contract.js';
-import { encode, record } from '../json.js';
-import type { ToolContext } from './terminal.js';
+import type { ToolContext } from './declaration.js';
 
 type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 type Change =

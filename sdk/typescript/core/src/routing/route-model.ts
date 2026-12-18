@@ -1,6 +1,6 @@
 import { runtime } from '../loop/runtime.js';
 import type { Runtime } from '../loop/abi.js';
-import type { Rates } from '../usage/accounting.js';
+import type { Rates } from '../usage/contract.js';
 import type { Tier } from '../providers/contract.js';
 export type { Tier } from '../providers/contract.js';
 

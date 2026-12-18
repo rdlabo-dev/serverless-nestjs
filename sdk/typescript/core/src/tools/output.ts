@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import { validateInput } from '../validate.js';
+import { validateInput } from '../utils/validate.js';
 
 export type Fields = Record<string, unknown>;
 // An empty stream has no final value unless a schema supplies a default.
@@ -13,7 +13,7 @@ export type OutputPolicy<Output, Raw, Args extends unknown[]> =
     };
 
 export type Projection<Result, Input = Fields> =
-  | { outputSchema?: never; toModelOutput?: import('./terminal.js').ActionProjection<Result> }
+  | { outputSchema?: never; toModelOutput?: import('./declaration.js').ActionProjection<Result> }
   | {
       outputSchema: StandardSchemaV1<Input, Record<string, unknown>>;
       toModelOutput: (result: Result) => NoInfer<Input> | Promise<NoInfer<Input>>;

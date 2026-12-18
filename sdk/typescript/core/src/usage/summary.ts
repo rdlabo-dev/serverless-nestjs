@@ -1,4 +1,4 @@
-import type { RunResult, Usage } from '../agent/turn.js';
+import type { RunResult, Usage } from '../agent/result.js';
 import { tokenTotal } from './accounting.js';
 
 type Counts = Pick<Usage, 'inputTokens' | 'outputTokens'>;

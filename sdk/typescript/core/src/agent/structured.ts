@@ -32,7 +32,7 @@ import type { Tier, RoutingPolicy } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
 import type { TurnTool } from '../loop/turn.js';
 import type { ReservedBudget, TokenGrant } from '../usage/budget.js';
-import type { Rates, TurnUsage } from '../usage/accounting.js';
+import type { Rates, TurnUsage } from '../usage/contract.js';
 
 import { structuredInference } from '../loop/structured-inference.js';
 import type { Declaration, StructuredTransport, StructuredQuery } from '../loop/structured-inference.js';

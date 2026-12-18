@@ -1,4 +1,4 @@
-import { modelUsage } from '../providers/contract.js';
+import { modelUsage } from '../providers/inference.js';
 import type { Declaration, JevDecision, StructuredTransport } from '../providers/contract.js';
 import { needsConfidence } from './questions.js';
 

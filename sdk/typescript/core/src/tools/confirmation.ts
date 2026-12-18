@@ -1,11 +1,8 @@
+import { encode, canonicalJson } from '../utils/json.js';
 import writePolicy from './write-policy.js';
-import { encode } from '../json.js';
-export { encode } from '../json.js';
-import { canonicalJson } from './arguments.js';
 import type { Interrupt } from '../transport/wire.js';
 export type { Interrupt } from '../transport/wire.js';
-import type { ToolContext } from './terminal.js';
-
+import type { ToolContext } from './declaration.js';
 import type { ToolPreview } from './preview.js';
 
 export class RenewApproval extends Error {
