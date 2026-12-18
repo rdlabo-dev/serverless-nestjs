@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pythonRuntime, localPythonSession } from './python-node.js';
 import { inspect, inspectDefinitions } from './src/trace.ts';
-import { demos } from './demos.js';
+import { demoSession, demos } from './demos.js';
 import { infer } from './python-model.js';
 
 const py = await loadPyodide();
@@ -79,15 +79,15 @@ test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', a
     ['shared', 'missing', { sku: 'missing', count: 0 }],
   ]) {
     const { source } = demos[id];
-    const { name, args } = demos[id].parse(question);
+    const call = demos[id].parse(question);
     const session = create(source);
     try {
-      const trace = JSON.parse(await session.ask(question, JSON.stringify(args), name));
+      const trace = JSON.parse(await session.ask(question, JSON.stringify(call)));
       assert.deepEqual(trace.result, result);
       assert.equal(trace.finishReason, 'completed');
-      assert.deepEqual(trace.args, args);
+      assert.deepEqual(trace.args, call.args);
       assert.equal(trace.reviews.length, 2);
-      assert.ok(inspect(trace, 'Reviewer').rows[0][1].includes(name));
+      assert.ok(inspect(trace, 'Reviewer').rows[0][1].includes(call.name));
       assert.ok(trace.events.some(e => e.type === 'tool.completed'));
       if (source === 'tables')
         assert.ok(
@@ -101,10 +101,9 @@ test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', a
 
 test('Python walkthrough keeps history, rejects blue and stops before writing or spending', async () => {
   const session = create('walkthrough');
-  async function ask(question) {
-    const { name, args } = demos.walkthrough.parse(question);
-    return JSON.parse(await session.ask(question, JSON.stringify(args), name));
-  }
+  const { ask } = demoSession(demos.walkthrough, null, async (question, call) =>
+    JSON.parse(await session.ask(question, JSON.stringify(call))),
+  );
   try {
     assert.equal(await ask('Use six'), null);
     const first = await ask('Check red');

@@ -6,7 +6,18 @@ import json
 import math
 from copy import deepcopy
 from types import UnionType
-from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
+from typing import (
+    Callable,
+    Literal,
+    NamedTuple,
+    NotRequired,
+    Required,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    is_typeddict,
+)
 
 from ._turn import Turn
 from ._turn import accepts_arguments as _accepts
@@ -55,7 +66,18 @@ def _schema(hint, parents=(), result=None):
     raise TypeError(f"Unsupported tool parameter: {hint!r}")
 
 
-def _describe(fn, kind, versioned=False):
+class _Handler(NamedTuple):
+    fn: Callable
+    project: Callable | None = None
+    paginate: bool = False
+
+
+def _bind_read(fn):
+    return _Handler(fn, *getattr(fn, "__agent_read__", ()))
+
+
+def _describe(handler, kind, versioned):
+    fn, project, paginate = handler
     hints = get_type_hints(fn)
     fields, required = {}, []
     parameters = dict(inspect.signature(fn).parameters)
@@ -75,8 +97,7 @@ def _describe(fn, kind, versioned=False):
             raise TypeError(f"{fn.__name__}.{name} only supports a nullable None default")
         fields[name] = _schema(hint)
     spec = {"kind": kind, "description": inspect.getdoc(fn) or "", "parameters": _object(fields, required)}
-    if kind == "read" and hasattr(fn, "__agent_read__"):
-        project, paginate = fn.__agent_read__
+    if kind == "read":
         if project is not None:
             hints = get_type_hints(project)
         if paginate:
@@ -176,20 +197,21 @@ class Operations:
         self._enabled = enabled
         self._previews = {}
         self._preview_reads = {}
-        self.handlers = {}
+        self._handlers = {}
         self.specs = {}
         catalog = []
         for kind, functions in (("read", tools), ("action", actions), ("proposal", proposals)):
             for fn in functions:
                 name = fn.__name__
-                if name in self.handlers:
+                if name in self._handlers:
                     raise ValueError(f"Duplicate tool: {name}")
                 versioned = kind == "action" and self.versioned
                 if hasattr(fn, "__agent_projection__") and kind != "action":
                     raise TypeError("Register actions in actions")
                 if hasattr(fn, "__agent_read__") and kind != "read":
                     raise TypeError("Read policies require a read")
-                tool = _describe(fn, kind, versioned)
+                bound = _bind_read(fn) if kind == "read" else _Handler(fn, getattr(fn, "__agent_projection__", None))
+                tool = _describe(bound, kind, versioned)
                 preview = getattr(fn, "__agent_preview__", None)
                 if preview:
                     if not versioned:
@@ -201,10 +223,10 @@ class Operations:
                     self._previews[name] = handler
                     if visible is not False:
                         key = "preview_" + name
-                        if key in self.handlers:
+                        if key in self._handlers:
                             raise ValueError(f"Duplicate tool: {key}")
                         self._preview_reads[key] = visible
-                        self.handlers[key] = handler
+                        self._handlers[key] = _bind_read(handler)
                         self.specs[key] = {
                             "kind": "read",
                             "parameters": tool["parameters"],
@@ -212,13 +234,16 @@ class Operations:
                         }
                         catalog.append({"name": key, "kind": "read", "parameters": tool["parameters"]})
                 self.specs[name] = tool
-                self.handlers[name] = fn
+                self._handlers[name] = bound
                 entry = {"name": name, "kind": kind, "parameters": tool["parameters"]}
                 if versioned:
                     entry.update(contractVersion=contract_version, capabilities={"approval": True, "preview": True})
                 catalog.append(entry)
         self.has_actions = any(item["kind"] == "action" for item in catalog)
         self.catalog = {item["name"]: item for item in catalog}
+
+    def paginated(self, name):
+        return self._handlers[name].paginate
 
     def arguments(self, name, args):
         # Only function parameters have defaults. Omitted TypedDict keys stay absent.
@@ -242,8 +267,7 @@ class Operations:
 
     async def read(self, name, args, context):
         await self.require(name, context)
-        fn = self.handlers[name]
-        project, paginate = getattr(fn, "__agent_read__", (None, False))
+        fn, project, paginate = self._handlers[name]
         if paginate:
             args = args.copy()
             cursor = args.pop("cursor", None)
@@ -294,7 +318,7 @@ class Operations:
         (call,) = request["execute"]
         name = call["name"]
         await self.require(name, context)
-        fn = self.handlers[name]
+        fn = self._handlers[name].fn
         private = _context_args(fn, context)
         if "expectedVersion" in request:
             private["expected_version"] = request["expectedVersion"]
@@ -304,7 +328,7 @@ class Operations:
         return [await self._public_receipt(name, result, context)]
 
     async def _public_receipt(self, name, result, context):
-        project = getattr(self.handlers[name], "__agent_projection__", None)
+        project = self._handlers[name].project
         if project is not None:
             result = await _invoke(project, result, **_context_args(project, context))
             if not isinstance(result, str):

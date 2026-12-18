@@ -73,3 +73,16 @@ test('MCP can show Walkthrough with a live provider without sending requests or 
   await model.getByText('OpenRouter').waitFor();
   assert.equal(await page.locator('.user').count(), 0);
 });
+
+test('the packaged Python worker runs the restaurant demo', async t => {
+  const page = await playground(t);
+  await page.getByLabel('Code language', { exact: true }).click();
+  await page.getByRole('option', { name: 'Python' }).click();
+  await page.getByText('agent.py', { exact: true }).waitFor();
+  await page
+    .getByRole('log')
+    .getByText(/7 pm or 8 pm/)
+    .waitFor({ timeout: 15000 });
+  await page.getByText('5 guests', { exact: true }).click();
+  await page.getByRole('log').getByText('8 pm', { exact: true }).waitFor();
+});

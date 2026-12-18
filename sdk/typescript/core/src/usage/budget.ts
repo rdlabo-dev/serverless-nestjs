@@ -1,4 +1,3 @@
-import type { TraceEntry } from '../conversation/events.js';
 import { settledUSD, usageSummary } from './cost.js';
 import { policy } from '../wasm.js';
 import { amount, within } from './decimal.js';
@@ -13,16 +12,6 @@ import { checkBudgetStore, memoryBudgetStore, type MonthlyAccount, type BudgetSt
 
 export function budgetExceeded() {
   return agentError('budget_exceeded');
-}
-
-/** What every completed turn reports back to the app. */
-export interface TurnAccounting<U = TurnUsage> {
-  /** Ordered trace of routing decisions, tool dispatches and metered calls. */
-  trace: readonly TraceEntry[];
-  /** Whole-turn usage including classification, review and rejected attempts. */
-  usage: U;
-  /** The balance after settlement, when a budget is configured. */
-  budget?: TokenBudget;
 }
 
 export interface TurnBudget extends Omit<ReservedBudget, 'maxOutputTokens'> {

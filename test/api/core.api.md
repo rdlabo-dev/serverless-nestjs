@@ -846,12 +846,12 @@ export type RunOptions<C extends object = object, Name extends string = string> 
 };
 
 // agent/response.d.ts
-import type { Usage } from './result.js';
+import type { TurnAccounting, Usage } from './result.js';
 import { type ToolOperation } from '../tools/registry.js';
 import type { Observer as EventObserver } from '../conversation/events.js';
 import { type ThreadAccess } from '../conversation/thread.js';
 import type { ThreadStore } from '../conversation/thread-store.js';
-import { type TokenAllowance, type TurnAccounting } from '../usage/budget.js';
+import { type TokenAllowance } from '../usage/budget.js';
 import type { Observer } from '../tools/reads.js';
 import { type AssistantStorage } from '../conversation/store.js';
 import type { ConversationStore } from '../conversation/store.js';
@@ -929,18 +929,9 @@ export interface AssistantHandlerOptions<Input, Reply extends object = object> e
 // agent/result.d.ts
 import type { TurnUsage, UsageRecord } from '../usage/contract.js';
 import type { TokenBudget, Interrupt } from '../transport/wire.js';
-import type { TurnAccounting } from '../usage/budget.js';
+import type { FinishReason, TraceEntry } from '../conversation/events.js';
 import type { JsonBody } from '../transport/projection.js';
 import type { AgentErrorCode } from '../transport/errors.js';
-export declare const FinishReason: Readonly<{
-    readonly Completed: 'completed';
-    readonly Interrupted: 'interrupted';
-    readonly MaxSteps: 'max_steps';
-    readonly BudgetExceeded: 'budget_exceeded';
-    readonly Cancelled: 'cancelled';
-    readonly Error: 'error';
-}>;
-export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
     totalTokens: number | null;
     entries: readonly UsageRecord[];
@@ -948,14 +939,15 @@ export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
     outputTokens: number | null;
 };
 export type Budget = TokenBudget;
-export type Trace = TurnAccounting['trace'];
-export interface TurnDetails {
+export interface TurnAccounting<U = TurnUsage> {
+    trace: readonly TraceEntry[];
+    usage: U;
+    budget?: TokenBudget;
+}
+export interface TurnDetails extends TurnAccounting<Usage> {
     runId: string;
     text: string;
     threadId: string | null;
-    usage: Usage;
-    budget?: Budget;
-    trace: Trace;
 }
 type PublicResponse = {
     toResponse(): Response;
@@ -1808,9 +1800,17 @@ export declare function encryptedConversation(options: {
 // conversation/events.d.ts
 import type { Tier } from '../providers/contract.js';
 import type { Sample, UsageRecord } from '../usage/contract.js';
-import type { FinishReason } from '../agent/result.js';
 import type { AgentErrorCode } from '../transport/errors.js';
 import type { ToolStatus } from '../tools/outcomes.js';
+export declare const FinishReason: Readonly<{
+    readonly Completed: 'completed';
+    readonly Interrupted: 'interrupted';
+    readonly MaxSteps: 'max_steps';
+    readonly BudgetExceeded: 'budget_exceeded';
+    readonly Cancelled: 'cancelled';
+    readonly Error: 'error';
+}>;
+export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 export type Step = {
     runId: string;
     stepId: number;
@@ -1965,8 +1965,7 @@ export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
 
 // conversation/thread.d.ts
 import type { Observer, StreamEvent } from './events.js';
-import type { Usage } from '../agent/result.js';
-import type { TurnAccounting } from '../usage/budget.js';
+import type { TurnAccounting, Usage } from '../agent/result.js';
 import { type NoRunLimits } from '../usage/invocation.js';
 interface StructuredOptions extends NoRunLimits {
     auth?: never;
@@ -2018,7 +2017,7 @@ export type { Interrupt } from './transport/wire.js';
 export type { InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
-export type { AgentEvent } from './conversation/events.js';
+export { FinishReason, type AgentEvent } from './conversation/events.js';
 export type { RequestContext, ToolPolicies } from './request/options.js';
 export type { RequestAgent } from './request/handler.js';
 export { createAgent } from './agent/factory.js';
@@ -2028,7 +2027,7 @@ export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, A
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { summarizeRun } from './usage/summary.js';
 export type { Rates, UsageRecord } from './usage/contract.js';
-export { FinishReason, type RunResult, type Usage, type Budget } from './agent/result.js';
+export { type RunResult, type Usage, type Budget } from './agent/result.js';
 export type { ReviewMode } from './loop/decisions.js';
 export type { ActionContext, ToolContext } from './tools/declaration.js';
 export { tool, type AgentTools } from './tools/registry.js';
@@ -3687,17 +3686,11 @@ export interface BudgetStore {
 export declare function memoryBudgetStore(): BudgetStore;
 
 // usage/budget.d.ts
-import type { TraceEntry } from '../conversation/events.js';
 import type { TokenBudget } from '../transport/wire.js';
 import type { NoBudgetLimits, ReservationLimits } from './invocation.js';
 import { type Outcomes } from '../routing/outcomes.js';
 import type { TurnUsage } from './contract.js';
 import { type MonthlyAccount, type BudgetStore } from './budget-store.js';
-export interface TurnAccounting<U = TurnUsage> {
-    trace: readonly TraceEntry[];
-    usage: U;
-    budget?: TokenBudget;
-}
 export interface TurnBudget extends Omit<ReservedBudget, 'maxOutputTokens'> {
     maxTurnTokens: number;
 }

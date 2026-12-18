@@ -12,7 +12,7 @@ export type { Interrupt } from './transport/wire.js';
 export type { InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
-export type { AgentEvent } from './conversation/events.js';
+export { FinishReason, type AgentEvent } from './conversation/events.js';
 export type { RequestContext, ToolPolicies } from './request/options.js';
 export type { RequestAgent } from './request/handler.js';
 export { createAgent } from './agent/factory.js';
@@ -31,7 +31,7 @@ export type {
 export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from './agent/request.js';
 export { summarizeRun } from './usage/summary.js';
 export type { Rates, UsageRecord } from './usage/contract.js';
-export { FinishReason, type RunResult, type Usage, type Budget } from './agent/result.js';
+export { type RunResult, type Usage, type Budget } from './agent/result.js';
 export type { ReviewMode } from './loop/decisions.js';
 export type { ActionContext, ToolContext } from './tools/declaration.js';
 export { tool, type AgentTools } from './tools/registry.js';

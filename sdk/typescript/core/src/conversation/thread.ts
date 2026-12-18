@@ -1,6 +1,6 @@
 import type { Observer, StreamEvent, StreamSignal } from './events.js';
 import { publicUsage } from '../agent/turn.js';
-import type { Usage } from '../agent/result.js';
+import type { TurnAccounting, Usage } from '../agent/result.js';
 import { operationReceipt } from '../tools/receipt.js';
 import { observeRun } from './run.js';
 import type { Observation } from './observation.js';
@@ -8,7 +8,6 @@ import { agentError, type AgentErrorCode } from '../transport/errors.js';
 import type { Conversation } from '../context/conversation.js';
 import { StructuredThreadError } from './thread-error.js';
 export { StructuredThreadError } from './thread-error.js';
-import type { TurnAccounting } from '../usage/budget.js';
 import { BudgetDenied, requestMessage, replyResponse } from '../transport/http.js';
 import { checkPlanLimits, type NoRunLimits } from '../usage/invocation.js';
 

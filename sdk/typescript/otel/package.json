@@ -34,6 +34,7 @@
     "typescript": "7.1.2"
   },
   "scripts": {
+    "prebuild": "node ../../../scripts/clean-dist.mjs",
     "build": "tsc -p tsconfig.build.json",
     "verify": "npm run build && npm run verify:built",
     "verify:built": "node --test test/*.test.mjs",

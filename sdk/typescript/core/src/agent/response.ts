@@ -1,5 +1,5 @@
 import { publicUsage } from './turn.js';
-import type { Usage } from './result.js';
+import type { TurnAccounting, Usage } from './result.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
@@ -17,7 +17,7 @@ import { agentError } from '../transport/errors.js';
 import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';
 import type { ThreadStore } from '../conversation/thread-store.js';
 import { checkBudget } from '../usage/limits.js';
-import { budgetExceeded, tokenAllowance, type TokenAllowance, type TurnAccounting } from '../usage/budget.js';
+import { budgetExceeded, tokenAllowance, type TokenAllowance } from '../usage/budget.js';
 import { observations } from '../tools/reads.js';
 import type { Fact, Observer } from '../tools/reads.js';
 import { accountStore, type AssistantStorage, conversationQueue, prepareDialogue } from '../conversation/store.js';

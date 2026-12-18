@@ -22,7 +22,7 @@ export async function localPythonSession(id, provider) {
   const session = create(demo.source, input => infer(provider, input));
   return {
     async ask(question) {
-      return JSON.parse(await session.ask(question, 'null', ''));
+      return JSON.parse(await session.ask(question));
     },
     close() {
       session.destroy();
