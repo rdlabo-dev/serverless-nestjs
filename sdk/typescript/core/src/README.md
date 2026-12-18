@@ -14,11 +14,17 @@ Start at [createAgent](agent/factory.ts). The [conversation interface](agent/con
 3. [The host](loop/turn.ts) executes commands from the Rust turn driver. [Generation](loop/generation.ts), [review](loop/decisions.ts) and [drafts](loop/draft.ts) share one [Wasm instance](loop/runtime.ts) per turn.
 4. [Usage](usage/) records [observed work](usage/accounting.ts) and [settles reservations](usage/budget.ts). [Conversation storage](conversation/) keeps state across turns. [Transport](transport/) handles HTTP and public errors.
 
+## Shared contracts and helpers
+
+- [Run results](agent/result.ts) describe what callers receive. [Turn completion](agent/turn.ts) constructs the result and projects the public response.
+- [Tool declarations](tools/declaration.ts) define the handler signatures and invocation context. [Provider contracts](providers/contract.ts) define model requests and responses. [Inference helpers](providers/inference.ts) extract usage and retain rejected calls.
+- [JSON helpers](utils/json.ts), [observers](utils/observe.ts) and [schema validation](utils/validate.ts) have no dependency on the agent. Keep the browser history entry self-contained, including its [byte accounting](context/outputs.ts).
+
 ## Where to make a change
 
 - For a business rule, change the application's tool or policy. For tool definitions and catalog entries, see [registration](tools/registry.ts). [Access checks](tools/access.ts) determine visibility and [standalone bindings](tools/binding.ts) connect operations to protocol adapters.
 - For tool execution, follow [validated arguments](tools/arguments.ts) through [terminal handlers](tools/terminal.ts) to [call outcomes](tools/outcomes.ts).
-- For [event and trace shapes](conversation/events.ts), see how [observation](conversation/observation.ts) records a [model sample](usage/sample.ts). For atomic account updates, see [budget storage](usage/budget-store.ts).
+- For [event and trace shapes](conversation/events.ts), see how [observation](conversation/observation.ts) records a [model sample](usage/contract.ts). For atomic account updates, see [budget storage](usage/budget-store.ts).
 - For tool selection within a turn, see [managed tools](providers/ai-sdk/managed-tools.ts) and [structured tools](agent/structured-tools.ts). [Request plans](request/plan.ts) determine which tools are available for a request.
 - For provider formats, see [AI SDK](providers/ai-sdk/), [Cloudflare](providers/cloudflare/), [OpenRouter](providers/openrouter/), [Vercel AI Gateway](providers/vercel/) and [Responses](providers/responses.ts).
 - For public imports, check [package exports](../package.json) and the [entry point tests](../test/entrypoints.test.mjs). Keep behavior specs beside the implementation.

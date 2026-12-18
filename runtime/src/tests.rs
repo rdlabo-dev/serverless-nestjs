@@ -1,5 +1,9 @@
 use super::*;
 
+fn step(turn: &mut Turn, request: Value) -> Value {
+    serde_json::from_str(&turn.step_json(&request.to_string()).unwrap()).unwrap()
+}
+
 fn inventory() -> Turn {
     start(
         5,
@@ -274,13 +278,13 @@ fn untyped_retries_keep_the_sdk_rubric() {
 fn closed_shapes_apply_to_approval_recovery_and_reject_unsupported_catalogs() {
     let line = json!({"type":"object", "additionalProperties":false, "required":["sku"],
         "properties":{"sku":{"type":"string","enum":["red","blue"]},"note":{"type":["string","null"]}}});
-    let catalog = |item: Value| {
+    fn catalog(item: Value) -> String {
         json!([{"name":"reserve","kind":"action","parameters":{
             "type":"object","additionalProperties":false,"required":["lines"],
             "properties":{"lines":{"type":"array","items":item}}
         }}])
         .to_string()
-    };
+    }
     for invalid in [
         json!({"type":"object","properties":{}}),
         json!({"type":"object","properties":{},"additionalProperties":false,"required":["missing"]}),
@@ -396,13 +400,10 @@ fn steering_cannot_reopen_a_terminal_provider_failure() {
 #[test]
 fn pending_approval_resumes_only_the_saved_call_and_rechecks_authority() {
     let action = json!({"name":"reserve","args":{"sku":"red"}});
-    let start_request = |saved: Value| {
+    fn start_request(saved: Value) -> Value {
         json!({"value":null, "journal":{
         "question":"Reserve", "saved":saved}, "operation":"order-1"})
-    };
-    let step = |turn: &mut Turn, request: Value| -> Value {
-        serde_json::from_str(&turn.step_json(&request.to_string()).unwrap()).unwrap()
-    };
+    }
     let mut turn = inventory();
     step(&mut turn, start_request(Value::Null));
     step(&mut turn, json!({"value":{"calls":[action]}}));
@@ -466,16 +467,13 @@ fn pending_approval_resumes_only_the_saved_call_and_rechecks_authority() {
 
 #[test]
 fn budget_scope_binds_pending_and_claimed_operations() {
-    let begin = |saved: Value, scope: Option<&str>| {
+    fn begin(saved: Value, scope: Option<&str>) -> Value {
         let mut journal = json!({"question":"Reserve","saved":saved});
         if let Some(scope) = scope {
             journal["budgetScope"] = json!(scope);
         }
         json!({"value":null, "journal":journal, "operation":"order-1"})
-    };
-    let step = |turn: &mut Turn, receipt: Value| -> Value {
-        serde_json::from_str(&turn.step_json(&receipt.to_string()).unwrap()).unwrap()
-    };
+    }
     let mut turn = inventory();
     step(&mut turn, begin(Value::Null, Some("shop")));
     let call = json!({"name":"reserve","args":{"sku":"red"}});
@@ -703,9 +701,6 @@ fn reservation_contract() {
     };
     let raw = json!({"name":"reserve","args":{"when":"tomorrow"}});
     let call = json!({"name":"reserve","args":{"day":"2026-12-17","guests":3}});
-    let step = |t: &mut Turn, v: Value| -> Value {
-        serde_json::from_str(&t.step_json(&v.to_string()).unwrap()).unwrap()
-    };
     let begin = |saved: Value| json!({"value":null,"operation":"booking-1","journal":{"question":"2 to 3","saved":saved}});
     let propose = |kind: &str| {
         let mut t = start(4, &catalog(kind, "v1")).unwrap();
@@ -842,9 +837,6 @@ fn approval_replay_revalidates_before_claim_and_checks_version_at_commit() {
         "call":call,"previewResult":data["initialPreview"]});
     for case in data["cases"].as_array().unwrap() {
         let mut turn = start(2, &catalog).unwrap();
-        let step = |turn: &mut Turn, receipt: Value| -> Value {
-            serde_json::from_str(&turn.step_json(&receipt.to_string()).unwrap()).unwrap()
-        };
         let request = step(
             &mut turn,
             json!({"value":null,"operation":"op","journal":{"question":"book","saved":pending}}),
@@ -1031,9 +1023,9 @@ fn an_older_argument_rejection_does_not_reclassify_a_later_reply() {
 fn cached_charge_and_reported_cost_fill_the_last_fraction_of_a_budget() {
     let mut turn = start(3, "[]").unwrap();
     let policy = json!({"tokenLimit":100,"reserveTokens":10,"costLimit":0.3,"reserveCost":0.1});
-    let transact = |turn: &Turn, request: Value| -> Value {
+    fn transact(turn: &Turn, request: Value) -> Value {
         serde_json::from_str(&turn.transact(&request.to_string()).unwrap()).unwrap()
-    };
+    }
     let held = transact(&turn, json!({"id":"first","policy":policy}));
     // One ordinary and one cached input cost exactly 0.1 together.
     let rate = json!({"input":75000,"cachedInput":25000,"output":1});

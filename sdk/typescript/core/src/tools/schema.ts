@@ -1,4 +1,4 @@
-import { record } from '../json.js';
+import { record } from '../utils/json.js';
 import { objectShape, type ToolInput } from './input.js';
 
 export type SchemaView = 'input' | 'model';

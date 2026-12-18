@@ -1,4 +1,4 @@
-import { modelUsage } from '../contract.js';
+import { modelUsage } from '../inference.js';
 import { unsupported } from './media.js';
 import { generateText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import { aiSdkUsage, fromAiSdkResult } from './messages.js';

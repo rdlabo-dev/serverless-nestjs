@@ -12,8 +12,9 @@ from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from . import Agent
 from ._mcp_tools import tool_fields
-from ._tools import Operations, _invoke, _wire
+from ._tools import Operations
 from ._turn import Turn, accepts_arguments
+from ._utils import _invoke, _wire
 
 _ACTION_OUTPUT = {
     "type": "object",

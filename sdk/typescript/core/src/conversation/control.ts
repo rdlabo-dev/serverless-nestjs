@@ -1,4 +1,4 @@
-import type { RunResult } from '../agent/turn.js';
+import type { RunResult } from '../agent/result.js';
 import { streamResponse } from '../transport/delivery.js';
 import { streamTurn } from './stream.js';
 import type { StreamSignal } from './events.js';

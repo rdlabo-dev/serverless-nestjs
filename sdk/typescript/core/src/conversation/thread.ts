@@ -1,5 +1,6 @@
 import type { Observer, StreamEvent, StreamSignal } from './events.js';
-import { publicUsage, type Usage } from '../agent/turn.js';
+import { publicUsage } from '../agent/turn.js';
+import type { Usage } from '../agent/result.js';
 import { operationReceipt } from '../tools/receipt.js';
 import { observeRun } from './run.js';
 import type { Observation } from './observation.js';

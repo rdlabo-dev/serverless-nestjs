@@ -4,7 +4,7 @@ import type { Observation } from '../conversation/observation.js';
 import type { ThreadState } from '../conversation/thread-state.js';
 import type { ResolvedRequest } from './request.js';
 import type { RunCommand } from './transition.js';
-import type { RunResult } from './turn.js';
+import type { RunResult } from './result.js';
 
 /** One attempt. Recovery carries the requested ID even on cancellation. Resume resolves it from a matching record. */
 export class RunContext {

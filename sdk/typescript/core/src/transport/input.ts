@@ -1,3 +1,4 @@
+import { record } from '../utils/json.js';
 import { withSignal } from './abort.js';
 import {
   maxAttachmentBytes,
@@ -7,7 +8,6 @@ import {
   type InputPart,
   type MediaInput,
 } from '../agent/input.js';
-import { record } from '../json.js';
 
 export function requestFormat(request: Request) {
   switch (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()) {

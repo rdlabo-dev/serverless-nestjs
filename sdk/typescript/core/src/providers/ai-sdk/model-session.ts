@@ -5,7 +5,8 @@ import { currentPages, pageBudget } from '../../context/page-evidence.js';
 import { lookup, isRead } from '../../tools/reads.js';
 import { compactResult, compressible } from '../../context/live-evidence.js';
 import { type Observation as RunObservation } from '../../conversation/observation.js';
-import { checkBoundTool, type BoundOptions } from '../../tools/contract.js';
+import { checkBoundTool } from '../../tools/contract.js';
+import type { BoundOptions } from '../../tools/declaration.js';
 import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
 import { inferOnce } from './inference.js';
 import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
@@ -24,7 +25,9 @@ import { agentPermissions } from '../../tools/access.js';
 import { delegated, type PortableRead } from '../../tools/registry.js';
 import { needsOwner } from '../../tools/collection.js';
 import { normalizeTools, recordedTools } from './catalog.js';
-import type { Inference, Item, ToolCall, TurnTool } from '../../loop/turn.js';
+import type { Inference } from '../contract.js';
+import type { Item, TurnTool } from '../../loop/turn.js';
+import type { ToolCall } from '../../tools/call.js';
 
 // Internal model state for a single inference step.
 export interface ModelContext {

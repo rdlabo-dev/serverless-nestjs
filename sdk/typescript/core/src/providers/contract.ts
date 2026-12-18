@@ -1,6 +1,13 @@
-import { record } from '../json.js';
 import type { ToolCall } from '../tools/call.js';
-import type { FailureReason } from './failure.js';
+
+export type FailureReason =
+  | 'context_length_exceeded'
+  | 'rate_limit'
+  | 'transient'
+  | 'authentication'
+  | 'invalid_request'
+  | 'invalid_response'
+  | 'unavailable';
 
 export type Tier = 'routine' | 'reasoning' | 'advanced';
 
@@ -13,18 +20,6 @@ export interface ModelUsage {
   outputTokens?: number;
   cost?: number;
   usageStatus?: UsageStatus;
-}
-
-// Copy only accounting fields. Provider payloads can contain private inputs and answers.
-export function modelUsage({
-  tokens,
-  inputTokens,
-  cachedInputTokens,
-  outputTokens,
-  cost,
-  usageStatus,
-}: ModelUsage): ModelUsage {
-  return { tokens, inputTokens, cachedInputTokens, outputTokens, cost, usageStatus };
 }
 
 /** A multiple-choice question with an explicit set of allowed answers. */
@@ -83,23 +78,6 @@ export type Inference = ModelUsage &
         rejection?: 'unavailable' | 'invalid_arguments' | 'multiple_calls';
       }
   );
-
-// Keep rejected calls available for field checks without adding them to history.
-export const discardedCalls = new WeakMap<Inference, readonly ToolCall[]>();
-
-export function rejectBatch(result: Inference, raw: readonly unknown[]) {
-  const calls: ToolCall[] = [];
-  for (const item of raw) {
-    if (!record(item) || typeof item.name !== 'string' || typeof item.arguments !== 'string') continue;
-    try {
-      calls.push({ name: item.name, args: JSON.parse(item.arguments) });
-    } catch {
-      // A malformed sibling must not hide the other proposals.
-    }
-  }
-  discardedCalls.set(result, calls);
-  return result;
-}
 
 export interface Declaration {
   name: string;

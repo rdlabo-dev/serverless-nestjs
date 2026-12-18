@@ -1,6 +1,6 @@
-import type { Tier } from '../routing/route-model.js';
-import type { Sample } from '../usage/sample.js';
-import type { FinishReason } from '../agent/turn.js';
+import type { Tier } from '../providers/contract.js';
+import type { Sample, UsageRecord } from '../usage/contract.js';
+import type { FinishReason } from '../agent/result.js';
 import type { AgentErrorCode } from '../transport/errors.js';
 import type { ToolStatus } from '../tools/outcomes.js';
 
@@ -38,7 +38,7 @@ export type AgentEvent = EventMetadata & EventBody;
 export type EventBody =
   | ProgressEvent
   | Readonly<
-      | { type: 'usage.recorded'; runId: string; entry: import('../usage/records.js').UsageRecord }
+      | { type: 'usage.recorded'; runId: string; entry: UsageRecord }
       | { type: 'tool.rejected'; runId: string; reason: Rejection }
       | { type: 'interrupt.created'; runId: string }
       | {

@@ -7,7 +7,7 @@ import type { AssistantInfer } from './model-session.js';
 import type { ModelMessage } from 'ai';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import type { Inference } from '../../loop/turn.js';
+import type { Inference } from '../contract.js';
 
 beforeEach(() => vi.clearAllMocks());
 

@@ -28,12 +28,12 @@ import { modelAssistant } from './model-session.js';
 import type { AiAssistantOptions } from './model-session.js';
 import { compactionThresholds, type CompactionOptions } from '../../context/compaction.js';
 import { createJevClassifier, jevMessage } from '../../routing/jev.js';
-import type { JevDecision } from '../../routing/jev.js';
-import type { Tier, RoutingPolicy } from '../../routing/route-model.js';
+import type { JevDecision, Tier } from '../contract.js';
+import type { RoutingPolicy } from '../../routing/route-model.js';
 import { optionalPrice } from '../../usage/cost.js';
 import { checkReviewMode, decisions, type ReviewMode } from '../../loop/decisions.js';
 import { applyGrant, withSettlement } from '../../usage/settlement.js';
-import type { Rates } from '../../usage/accounting.js';
+import type { Rates } from '../../usage/contract.js';
 
 /** Options for an assistant bound to explicit models and a Jev decision function. */
 export interface ManagedOptions

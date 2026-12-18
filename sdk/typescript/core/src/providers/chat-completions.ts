@@ -1,15 +1,13 @@
-import { rejectBatch, type StructuredTransport } from './contract.js';
+import { asObject, isNonArrayObject } from '../utils/json.js';
+import { rejectBatch } from './inference.js';
+import type { StructuredTransport } from './contract.js';
 import { failureUsage, providerFailure } from './failure.js';
-
-function object(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
 
 function argumentsOf(value: unknown) {
   if (typeof value !== 'string') throw new Error('Expected JSON arguments');
   const args = JSON.parse(value);
-  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Expected object arguments');
-  return args as Record<string, unknown>;
+  if (!isNonArrayObject(args)) throw new Error('Expected object arguments');
+  return args;
 }
 
 // The direct runtime uses terminal functions even for text replies.
@@ -63,7 +61,7 @@ export function chatCompletions({
         }),
       });
       signal?.throwIfAborted();
-      body = object(await response.json().catch(() => null));
+      body = asObject(await response.json().catch(() => null));
       signal?.throwIfAborted();
       if (!response.ok || body.error) {
         return (
@@ -79,20 +77,20 @@ export function chatCompletions({
       return providerFailure(error) ?? { status: 'unavailable', reason: 'unavailable', ...failureUsage(error) };
     }
     const usage = failureUsage(body);
-    const choice = object(Array.isArray(body.choices) && body.choices.length === 1 && body.choices[0]);
-    const raw = object(choice.message).tool_calls;
+    const choice = asObject(Array.isArray(body.choices) && body.choices.length === 1 && body.choices[0]);
+    const raw = asObject(choice.message).tool_calls;
     if (choice.finish_reason !== 'tool_calls' || !Array.isArray(raw) || !raw.length)
       return { status: 'unavailable', reason: 'invalid_response', ...usage };
     const reject = (rejection: 'multiple_calls' | 'invalid_arguments') =>
       rejectBatch(
         { status: 'calls', ...usage, calls: [], rejection },
-        raw.map(item => object(object(item).function)),
+        raw.map(item => asObject(asObject(item).function)),
       );
     if (raw.length > maxParallelReads) return reject('multiple_calls');
     try {
       const calls = raw.map(item => {
-        const { type, id, function: fn } = object(item);
-        const { name, arguments: args } = object(fn);
+        const { type, id, function: fn } = asObject(item);
+        const { name, arguments: args } = asObject(fn);
         if (
           type !== 'function' ||
           typeof id !== 'string' ||

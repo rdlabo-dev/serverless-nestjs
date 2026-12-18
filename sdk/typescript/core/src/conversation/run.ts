@@ -1,7 +1,8 @@
 import type { Observer, StreamSignal } from './events.js';
 import { usageSummary } from '../usage/cost.js';
 import { Pause } from '../tools/confirmation.js';
-import { failureReason, type FinishReason } from '../agent/turn.js';
+import { failureReason } from '../agent/turn.js';
+import type { FinishReason } from '../agent/result.js';
 import { responseCode, type AgentErrorCode } from '../transport/errors.js';
 import { BudgetDenied } from '../transport/http.js';
 import { StructuredThreadError } from './thread-error.js';

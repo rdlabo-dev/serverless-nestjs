@@ -4,8 +4,8 @@ import { reportedCost, tokenCount } from '../../usage/cost.js';
 import { jsonSchema, tool } from 'ai';
 import type { JSONValue, LanguageModel, ModelMessage, generateText } from 'ai';
 import { invalidCallIds } from '../../loop/turn.js';
-import type { Inference, Item } from '../../loop/turn.js';
-import type { ModelUsage } from '../contract.js';
+import type { Inference, ModelUsage } from '../contract.js';
+import type { Item } from '../../loop/turn.js';
 
 export type GenerationUsage = ModelUsage & { model: string };
 

@@ -36,8 +36,64 @@ Rust owns the generated TypeScript ABI, prompts and policies. Check them with
 `sh runtime/npm.sh --check` and `cargo test --manifest-path runtime/Cargo.toml typescript_policy`.
 For the shared runtime job, install `python3 -m pip install ruff==0.17.8` in a virtual
 environment and use `rustup component add rustfmt clippy` with Rust 1.100.1.
-Clippy blocks correctness, suspicious code and performance findings. Review other warnings
-when touching the affected code.
+Clippy blocks correctness, suspicious code, performance and redundant closure
+findings. Review other warnings when touching the affected code.
+
+### TypeScript and JavaScript functions
+
+- Use function declarations for exports and module-level helpers. Keep an
+  explicitly typed arrow when the variable's type supplies the signature.
+- Use arrows for inline callbacks. For named local helpers, prefer an arrow
+  for an expression body and a declaration for a block body. Line wrapping
+  does not affect the choice.
+- In object literals, use method shorthand for block bodies. An arrow can
+  return an expression directly, as in the example below.
+
+```ts
+let stock = 3;
+const inventory = {
+  available: () => stock > 0,
+  reserve() {
+    if (stock > 0) stock--;
+  },
+};
+```
+
+Preserve lexical bindings such as `this` and `arguments`, contextual typing
+and control-flow narrowing. ESLint checks module-level declarations, inline
+callbacks and object methods. Review named local helpers in context.
+
+### Python and Rust functions
+
+- In Python, use `def` or `async def` for named functions. Keep `lambda` for
+  inline expressions. Ruff checks lambda assignments (E731) and wrappers
+  that only forward arguments (PLW0108).
+- In Rust, use `fn` for shared helpers and prefer a local `fn` for a named
+  block that needs no captures. Use closures for callbacks, short expressions
+  and captured state. Clippy rejects redundant closures around functions and
+  methods.
+
+Pass the callable directly when the arguments and behavior match. Preserve
+deferred lookup in Python and capture or borrowing semantics in Rust.
+
+## Module boundaries
+
+Put shared contracts in a module named for what callers exchange. Keep private
+types and helpers beside the implementation they serve. Import shared types
+from their owner so a type-only consumer never needs the execution module.
+
+- TypeScript separates [tool declarations](sdk/typescript/core/src/tools/declaration.ts)
+  from handlers. Use [utils](sdk/typescript/core/src/utils/) for helpers shared
+  by independent features, with one file per purpose.
+- Python re-exports [public data classes](sdk/python/agent_inside/_contracts.py)
+  from the package root. Shared encoding and callback helpers live in
+  [`_utils.py`](sdk/python/agent_inside/_utils.py).
+- Rust keeps [wire types](runtime/src/protocol.rs) separate from turn state.
+  Keep behavior intrinsic to a type in its `impl`.
+
+Share a helper only when its callers agree on input, errors and side effects.
+For example, provider payloads can contain class instances while stored JSON
+must contain plain data.
 
 ## Make a change
 

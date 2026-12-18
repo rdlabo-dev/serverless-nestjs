@@ -6,7 +6,7 @@ import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.j
 import type { StreamEvent } from '../conversation/events.js';
 import type { NoTopLevelLimits } from '../usage/invocation.js';
 import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from './request.js';
-import type { Projection, RunResult } from './turn.js';
+import type { Projection, RunResult } from './result.js';
 type Identified<T, I> = RunResult<T> & { threadId: I };
 export type RunEvent<T = never, I extends Id = Id> = StreamEvent<Identified<T, I>>;
 export interface StreamedRun<T = never, I extends Id = Id> {

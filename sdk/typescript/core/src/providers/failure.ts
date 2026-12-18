@@ -2,21 +2,13 @@ import { policy as runtimePolicy } from '../wasm.js';
 import type { ModelUsage } from './contract.js';
 import policy from '../loop/policy.js';
 import { tokenCount, reportedCost } from '../usage/cost.js';
-// Normalize machine-readable provider signals only. Free-form messages can
-// contain user text and must never authorize a replay.
-export type FailureReason =
-  | 'context_length_exceeded'
-  | 'rate_limit'
-  | 'transient'
-  | 'authentication'
-  | 'invalid_request'
-  | 'invalid_response'
-  | 'unavailable';
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
+// Normalize machine-readable provider signals only. Free-form messages can
+// contain user text and must never authorize a replay.
 export function providerFailure(error: unknown) {
   const outer = object(error);
   const status = outer.statusCode ?? outer.status;

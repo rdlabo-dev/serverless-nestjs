@@ -2,10 +2,10 @@ import prompts from '../loop/prompts.js';
 import { checkBoundTool } from '../tools/contract.js';
 import { lookupQuestion } from '../routing/questions.js';
 import { jsonBytes } from '../context/outputs.js';
-import type { ChoiceQuestion } from '../routing/jev.js';
+import type { ChoiceQuestion, StructuredQuery } from '../providers/contract.js';
 import { ReplyTool, replyKind, languageInstructions } from '../tools/replies.js';
 import type { TurnTool } from '../loop/turn.js';
-import type { StructuredQuery, StructuredStep } from './structured.js';
+import type { StructuredStep } from './structured.js';
 
 export type DialogueMessage = { role: 'user' | 'assistant'; content: string };
 export interface AnswerStep extends StructuredStep {

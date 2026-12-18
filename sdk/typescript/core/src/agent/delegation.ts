@@ -1,6 +1,6 @@
 import { messageInput } from '../tools/message-input.js';
 import type { Observation } from '../conversation/observation.js';
-import type { RunResult } from './turn.js';
+import type { RunResult } from './result.js';
 import type { InvocationLimits } from '../usage/invocation.js';
 import type { ToolCall } from '../tools/call.js';
 import { toolOutcomes } from '../tools/outcomes.js';

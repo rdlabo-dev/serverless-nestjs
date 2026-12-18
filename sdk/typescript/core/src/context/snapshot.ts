@@ -1,5 +1,5 @@
+import { isJsonRecord } from '../utils/json.js';
 import { wireValue } from './outputs.js';
-import { isJsonRecord } from '../json.js';
 import { readSnapshot, snapshotSchema } from './snapshot-v1.js';
 import type { ThreadState } from '../conversation/thread-state.js';
 import { restore, compact } from './conversation.js';

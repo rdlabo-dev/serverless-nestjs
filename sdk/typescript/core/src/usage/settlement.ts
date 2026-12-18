@@ -1,6 +1,7 @@
 import { toolAdmission } from './policy.js';
 import { InvalidUsage, type usageLedger } from './accounting.js';
-import type { TokenBudget, TokenGrant, TurnAccounting } from './budget.js';
+import type { TokenBudget } from '../transport/wire.js';
+import type { TokenGrant, TurnAccounting } from './budget.js';
 
 type Ledger = ReturnType<typeof usageLedger>;
 

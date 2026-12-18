@@ -1,6 +1,6 @@
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
 import { inputShape } from '../schema.js';
-import { validateInput } from '../validate.js';
+import { validateInput } from '../utils/validate.js';
 import { bindSchema } from './calendar-schema.js';
 import type { CalendarOptions } from './calendar.js';
 

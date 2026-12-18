@@ -5,7 +5,7 @@ import { createToolCatalog, type ToolRegistration } from './permissions.js';
 import { agentPermissions, definePermissions } from './access.js';
 import { bindTools } from './binding.js';
 import { tool, type PortableRead } from './registry.js';
-import type { ToolContext } from './terminal.js';
+import type { ToolContext } from './declaration.js';
 
 type Inventory = { stock: number };
 const inputSchema = z.object({});

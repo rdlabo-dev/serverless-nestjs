@@ -1,6 +1,6 @@
+import { encode, record } from '../utils/json.js';
 import { available, type Availability } from './contract.js';
-import { encode, record } from '../json.js';
-import type { ToolContext } from './terminal.js';
+import type { ToolContext } from './declaration.js';
 
 type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 type Change =
@@ -27,6 +27,7 @@ export type ActionPolicy<I, C> =
 const encoder = new TextEncoder();
 
 type Display = Omit<ToolPreview, 'revision'>;
+export type PreviewReview = (display: Display) => Promise<'continue' | 'stop'>;
 
 // The validated snapshot is already JSON. Only protocol bindings need its schema.
 export function displaySchema() {
@@ -96,10 +97,7 @@ export function validateDisplay(value: unknown): Display {
   return display;
 }
 
-export async function reviewDisplay(
-  preview: ToolPreview,
-  review?: import('./confirmation.js').ExecutionConfig['reviewPreview'],
-) {
+export async function reviewDisplay(preview: ToolPreview, review?: PreviewReview) {
   if (!review) return true;
   const { revision: _, ...display } = preview;
   return (await review(structuredClone(display))) === 'continue';

@@ -26,17 +26,15 @@ import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
 import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
-import type { JevDecision } from '../routing/jev.js';
+import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../providers/contract.js';
 import { routeForTurn } from '../routing/route-model.js';
-import type { Tier, RoutingPolicy } from '../routing/route-model.js';
+import type { RoutingPolicy } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
 import type { TurnTool } from '../loop/turn.js';
 import type { ReservedBudget, TokenGrant } from '../usage/budget.js';
-import type { Rates, TurnUsage } from '../usage/accounting.js';
+import type { Rates, TurnUsage } from '../usage/contract.js';
 
 import { structuredInference } from '../loop/structured-inference.js';
-import type { Declaration, StructuredTransport, StructuredQuery } from '../loop/structured-inference.js';
-export type { StructuredTransport, StructuredQuery } from '../loop/structured-inference.js';
 import { constraintQuestion, turnQuestions } from '../routing/questions.js';
 export interface StructuredStep {
   readonly abortSignal?: AbortSignal;

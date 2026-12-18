@@ -1,4 +1,4 @@
-import { encode, record } from '../../sdk/typescript/core/dist/json.js';
+import { encode, record } from '../../sdk/typescript/core/dist/utils/json.js';
 import { readParameters } from './worker-schema.mjs';
 import { workerAction } from './worker-action.mjs';
 import { resumable } from '../../sdk/typescript/core/dist/tools/confirmation.js';
@@ -13,7 +13,7 @@ import { needsOwner } from '../../sdk/typescript/core/dist/tools/collection.js';
 import { agentPermissions } from '../../sdk/typescript/core/dist/tools/access.js';
 import { toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { checkReads, isRead } from '../../sdk/typescript/core/dist/tools/reads.js';
-import { observe } from '../../sdk/typescript/core/dist/observe.js';
+import { observe } from '../../sdk/typescript/core/dist/utils/observe.js';
 import { invalidCallIds } from '../../sdk/typescript/core/dist/loop/turn.js';
 
 // Keep the Rust diagnostic available alongside the public turn event.

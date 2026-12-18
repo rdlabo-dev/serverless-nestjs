@@ -1,4 +1,5 @@
-import { publicUsage, type Usage } from './turn.js';
+import { publicUsage } from './turn.js';
+import type { Usage } from './result.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
@@ -22,14 +23,15 @@ import type { Fact, Observer } from '../tools/reads.js';
 import { accountStore, type AssistantStorage, conversationQueue, prepareDialogue } from '../conversation/store.js';
 import type { ConversationStore } from '../conversation/store.js';
 import { compactionThresholds, type Memory, type CompactionOptions, type Checkpoint } from '../context/compaction.js';
-import { isOperation, type ReadTool } from '../tools/terminal.js';
+import { isOperation } from '../tools/terminal.js';
+import type { ReadTool } from '../tools/declaration.js';
 import { answerRead, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
 import { isBuiltinReply, replyTools } from '../tools/replies.js';
 import type { TextReply } from '../tools/replies.js';
 import { checkDelivery, acceptsEvents, deliver, type Delivery, type Progress } from '../transport/delivery.js';
 import { requestMessage } from '../transport/http.js';
 import { prepareStructured, structuredRuntime } from './structured.js';
-import type { Tier } from '../routing/route-model.js';
+import type { Tier } from '../providers/contract.js';
 import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
 
 type Context = Observer & { progress?: Progress; context?: object };

@@ -1,4 +1,4 @@
-import { encode } from '../json.js';
+import { encode } from '../utils/json.js';
 
 export type JsonBody<B> = B extends PromiseLike<unknown> | CallableFunction | NewableFunction
   ? never
