@@ -72,7 +72,7 @@ class Playground {
   readonly file = signal<FileName>('tools');
   readonly source = resource({
     params: () => this.demo().source + (this.language() === 'py' ? '.py' : '.js'),
-    loader: async ({ params, abortSignal }) => {
+    async loader({ params, abortSignal }) {
       const response = await fetch('./examples/' + params, { signal: abortSignal });
       if (!response.ok) throw Error('Unable to load this example.');
       return response.text();

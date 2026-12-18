@@ -56,7 +56,8 @@ operation may be available through its UI, an in-app agent or MCP.
 
 ## Engineering guidelines
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands and checks.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands, checks and
+[TypeScript and JavaScript function conventions](CONTRIBUTING.md#typescript-and-javascript-functions).
 Include the [impact assessment](CONTRIBUTING.md#review-every-pull-request)
 in the PR. Reviewers must verify it against the diff and question avoidable
 work. If neither workflow changes, a one-line reason suffices.
@@ -73,12 +74,6 @@ Keep implementation-specific types with the functions or classes that use
 them. Give a shared contract its own module when it has independent consumers
 and a clear domain name. Update the [TypeScript source map](sdk/typescript/core/src/README.md)
 when moving responsibilities.
-
-### TypeScript and JavaScript
-
-- Use function declarations for exported functions and module-level helpers. Prefer them for named local helpers with multi-line bodies.
-- Use arrows for inline callbacks and short local helpers. Use method shorthand for object methods.
-- Keep arrows when they capture lexical `this` or `arguments`, or when TypeScript relies on contextual typing or control-flow narrowing.
 
 ### Agent behavior
 

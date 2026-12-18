@@ -39,6 +39,30 @@ environment and use `rustup component add rustfmt clippy` with Rust 1.100.1.
 Clippy blocks correctness, suspicious code and performance findings. Review other warnings
 when touching the affected code.
 
+### TypeScript and JavaScript functions
+
+- Use function declarations for exports and module-level helpers. Keep an
+  explicitly typed arrow when the variable's type supplies the signature.
+- Use arrows for inline callbacks. For named local helpers, prefer an arrow
+  for an expression body and a declaration for a block body. Line wrapping
+  does not affect the choice.
+- In object literals, use method shorthand for block bodies. An arrow can
+  return an expression directly, as in the example below.
+
+```ts
+let stock = 3;
+const inventory = {
+  available: () => stock > 0,
+  reserve() {
+    if (stock > 0) stock--;
+  },
+};
+```
+
+Preserve lexical bindings such as `this` and `arguments`, contextual typing
+and control-flow narrowing. ESLint checks module-level declarations, inline
+callbacks and object methods. Review named local helpers in context.
+
 ## Make a change
 
 - Start with the [source map](sdk/typescript/core/src/README.md). Keep application permissions and business rules in host tools.
