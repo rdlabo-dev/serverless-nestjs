@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": { "analytics": false },
+  "projects": {
+    "playground": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "tsConfig": "tsconfig.json",
+            "index": "index.html",
+            "outputPath": { "base": "dist", "browser": "" },
+            "baseHref": "./",
+            "styles": ["src/theme.scss", "style.css"],
+            "assets": [
+              { "glob": "{pyodide.mjs,pyodide.asm.mjs,pyodide.asm.wasm,pyodide-lock.json,python_stdlib.zip}", "input": "node_modules/pyodide", "output": "pyodide" },
+              { "glob": "{__init__,_thread,_http}.py", "input": "src/agent_inside", "output": "agent_inside" },
+              { "glob": "*.{js,wasm,py}", "input": "python", "output": "python" },
+              { "glob": "{tables,stock,shared,walkthrough}.{js,py}", "input": ".", "output": "examples" },
+              { "glob": "LICENSE", "input": "node_modules/@fontsource-variable/roboto-flex", "output": "roboto-flex" }
+            ],
+            "optimization": { "styles": { "inlineCritical": false } },
+            "outputHashing": "all"
+          },
+          "configurations": {
+            "development": { "optimization": false, "sourceMap": true }
+          }
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": { "buildTarget": "playground:build:development" }
+        }
+      }
+    }
+  }
+}

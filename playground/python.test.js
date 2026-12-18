@@ -1,0 +1,110 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { pythonRuntime, localPythonSession } from './python-node.js';
+import { inspect, inspectDefinitions } from './src/trace.ts';
+import { infer } from './python-model.js';
+
+const create = await pythonRuntime();
+
+test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', async () => {
+  for (const [source, name, args, result] of [
+    ['tables', 'tables', { guests: 4 }, ['7 pm', '8 pm']],
+    ['stock', 'stock', { sku: 'red' }, { count: 12 }],
+    ['stock', 'stock', { sku: 'blue' }, { count: 8 }],
+    ['shared', 'shortage', { sku: 'blue' }, { sku: 'blue', missing: 12 }],
+    ['shared', 'stock', { sku: 'missing' }, { sku: 'missing', count: 0 }],
+  ]) {
+    const session = create(source);
+    try {
+      const trace = JSON.parse(await session.ask('Lookup', JSON.stringify(args), name));
+      assert.deepEqual(trace.result, result);
+      assert.equal(trace.finishReason, 'completed');
+      assert.deepEqual(trace.args, args);
+      assert.equal(trace.reviews.length, 2);
+      assert.ok(inspect(trace, 'Reviewer').rows[0][1].includes(name));
+      assert.ok(trace.events.some(e => e.type === 'tool.completed'));
+      if (source === 'tables')
+        assert.ok(inspectDefinitions(JSON.parse(session.definitions)).rows.some(r => r[1] === 'string[]'));
+    } finally {
+      session.destroy();
+    }
+  }
+});
+
+test('Python walkthrough keeps history, rejects blue and stops before writing or spending', async () => {
+  const session = create('walkthrough');
+  const ask = async question =>
+    JSON.parse(await session.ask(question, '{"sku":"red"}', question === 'Reserve' ? 'reserve' : 'stock'));
+  try {
+    assert.equal(await ask('Use six'), null);
+    const first = await ask('Check red');
+    assert.deepEqual(
+      first.reviews.map(r => r.decision),
+      ['arguments', 'accept', 'accept'],
+    );
+    assert.equal(first.events.filter(e => e.type === 'tool.completed').length, 1);
+    assert.equal(first.usage.total_tokens, 24);
+    assert.equal(first.events.at(-1).totalTokens, 24);
+    assert.ok(first.events.at(-1).durationMs >= 0);
+    assert.match((await ask('Use six')).answer, /Six bottles/);
+    assert.match((await ask('Cases')).answer, /Two cases/);
+    const reserve = await ask('Reserve');
+    assert.equal(reserve.finishReason, 'confirmation_required');
+    assert.ok(!reserve.events.some(e => e.type === 'tool.completed'));
+    const empty = await ask('Budget');
+    assert.equal(empty.finishReason, 'budget_exceeded');
+    assert.equal(empty.usage.total_tokens, 0);
+  } finally {
+    session.destroy();
+  }
+});
+
+test('Python live bridge uses SDK-selected tools, evidence and review criteria', async () => {
+  let calls = 0,
+    reviews = 0;
+  const provider = {
+    models: { routine: 'fixture' },
+    model: () => ({
+      provider: 'fixture',
+      specificationVersion: 'v3',
+      modelId: 'fixture',
+      supportedUrls: {},
+      async doGenerate({ tools, prompt }) {
+        calls++;
+        assert.equal(tools[0].name, 'stock');
+        const done = calls === 2;
+        if (done) assert.match(JSON.stringify(prompt), /count.*12/);
+        return {
+          content: [
+            done
+              ? { type: 'text', text: 'Twelve.' }
+              : { type: 'tool-call', toolCallId: '1', toolName: 'stock', input: '{"sku":"red"}' },
+          ],
+          finishReason: { unified: done ? 'stop' : 'tool-calls' },
+          warnings: [],
+          usage: { inputTokens: { total: 5 }, outputTokens: { total: 2 } },
+        };
+      },
+    }),
+    async jev({ questions }) {
+      reviews++;
+      assert.ok(questions.review.criteria.accept);
+      return { answers: { review: { type: 'choice', choice: 'accept' } }, tokens: 1 };
+    },
+  };
+  const session = await localPythonSession('inventory', provider);
+  try {
+    assert.equal(calls, 0);
+    const result = await session.ask('在庫を調べてください');
+    assert.equal(result.answer, 'Twelve.');
+    assert.equal(calls, 2);
+    assert.equal(reviews, 2);
+    assert.equal(result.usage.total_tokens, 16);
+  } finally {
+    session.close();
+  }
+  await assert.rejects(
+    infer({ jev: async () => undefined }, JSON.stringify({ rubric: { criteria: {} } })),
+    /Review unavailable/,
+  );
+});

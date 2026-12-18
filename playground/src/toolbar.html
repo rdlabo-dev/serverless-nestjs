@@ -1,0 +1,56 @@
+<header class="flex items-center gap-3 px-[2.6vw] max-[901px]:flex-wrap max-[901px]:gap-2 max-[901px]:p-3">
+  <strong>Agent Inside</strong><span class="max-[1040px]:hidden"><span class="slash">/</span> Playground</span>
+  <mat-select class="language" panelClass="picker-menu" aria-label="Code language"
+    [disabled]="busy()" [value]="language()" (selectionChange)="language.set($event.value)">
+    <mat-option value="ts">TypeScript</mat-option>
+    <mat-option value="py">Python</mat-option>
+  </mat-select>
+  <div class="ml-auto flex min-w-0 gap-2 max-[901px]:order-last max-[901px]:basis-full">
+    <mat-select class="picker" panelClass="picker-menu" aria-label="Demo"
+      [value]="demo()" [disabled]="busy()" (selectionChange)="demo.set($event.value)">
+      <mat-select-trigger>
+        <app-icon name="demo" /> {{ demo() }}
+      </mat-select-trigger>
+      @for (id of options; track id) {
+        <mat-option [value]="id" [disabled]="(id === 'walkthrough' && active() !== 'Mock model')" class="capitalize">{{ id }}</mat-option>
+      }
+    </mat-select>
+    <mat-select class="picker status" panelClass="picker-menu" aria-label="Model" [value]="active()" [disabled]="busy() || demo() === 'walkthrough'"
+      (selectionChange)="$event.source.value = active(); choose($event.value)">
+      <mat-select-trigger>
+        <i class="size-2 shrink-0 rounded-full"></i> {{ active() }}
+      </mat-select-trigger>
+      @for (item of ['Mock model', 'OpenRouter', 'Vercel', 'ChatGPT']; track item) {
+        <mat-option [value]="item">{{ item }}</mat-option>
+      }
+    </mat-select>
+  </div>
+  <button class="icon max-[901px]:ml-auto" aria-label="Dark mode" [attr.aria-pressed]="dark()"
+    [title]="dark() ? 'Switch to light mode' : 'Switch to dark mode'" (click)="toggle()">
+    <app-icon [name]="dark() ? 'sun' : 'moon'" />
+  </button>
+  <a class="icon" href="https://github.com/rdlabo-dev/agent-inside" target="_blank" rel="noopener" aria-label="GitHub repository">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .8a11.5 11.5 0 0 0-3.64 22.4c.57.1.78-.25.78-.56v-2.16c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.75 2.68 1.24 3.33.95.1-.74.4-1.24.73-1.52-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.09-.12-.29-.51-1.46.12-3.05 0 0 .96-.31 3.16 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.84 1.18 3.09 0 4.41-2.68 5.38-5.24 5.67.41.36.78 1.06.78 2.14v3.16c0 .32.21.67.79.56A11.5 11.5 0 0 0 12 .8"/></svg>
+  </a>
+</header>
+
+<dialog #dialog class="key-dialog" (cancel)="connecting() ? $event.preventDefault() : true" (close)="secret().reset('')">
+  <h2>{{ selection() === 'Vercel' ? 'Vercel AI Gateway' : selection() }}</h2>
+  @if (selection() === 'ChatGPT') {
+    @if (local) {
+      <p>Use your ChatGPT plan for routing, review and replies. Signing in starts a new conversation.</p>
+      <form method="post" action="/auth/start"><button type="submit">Continue with ChatGPT</button></form>
+    } @else {
+      <p>ChatGPT plan access requires the local Playground. Run <code>npm run chatgpt</code> in the playground directory after setup.</p>
+      <a href="https://developers.openai.com/siwc/token-sharing-open-source" target="_blank" rel="noopener">OpenAI sign-in requirements ↗</a>
+    }
+  }
+  <form [hidden]="selection() === 'ChatGPT'" (submit)="$event.preventDefault(); useKey()" autocomplete="off">
+    <p>Sending a message shares this conversation, tool schemas and results with {{ selection() }}. Each turn can make several paid requests.</p>
+    <label>API key<input [formField]="secret" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a temporary key" /></label>
+    <p>In memory only. Select Mock model or reload to disconnect. Use a key with a spending limit.</p>
+    <button type="submit" [disabled]="connecting() || secret().invalid()">Use {{ selection() }}</button>
+  </form>
+  <p role="alert">{{ error() }}</p>
+  <button type="button" [disabled]="connecting()" (click)="dialog.close()">Cancel</button>
+</dialog>
