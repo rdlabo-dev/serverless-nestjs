@@ -11,6 +11,8 @@ export type ToolStatus =
   | 'cancelled'
   | 'max_steps'
   | 'budget_exceeded';
+// Propagate a lossy parse through the same clarification path as undeclared keys.
+export const lostTargets = new WeakSet<ToolCall>();
 export const toolOutcomes = new WeakMap<
   ToolCall,
   {

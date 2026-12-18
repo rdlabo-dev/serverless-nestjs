@@ -24,7 +24,7 @@ def budget_scope(budget):
 
 def _matches_pending(checkpoint, record):
     key = approval_id({**record, "state": "pending"})
-    return key in (checkpoint["pending"], checkpoint.get("next_pending"))
+    return key in (checkpoint.get("pending"), checkpoint.get("next_pending"))
 
 
 class _RecoveryJournal:
@@ -42,6 +42,8 @@ class _RecoveryJournal:
         from . import _invoke
 
         saved = await _invoke(self._journal.load)
+        if not self._checkpoint.get("pending") and (saved is None or not self._checkpoint.get("next_pending")):
+            return saved
         if not saved or not _matches_pending(self._checkpoint, saved):
             raise ValueError("Pending operation changed")
         self._checkpoint["pending"] = approval_id({**saved, "state": "pending"})
@@ -51,10 +53,10 @@ class _RecoveryJournal:
     async def pending(self, record):
         from . import _invoke
 
-        # Either store may fail while replacing a preview. Pin both exact
-        # identities before the journal changes, then settle on its next load.
+        # Pin the candidate before the first write or a replacement.
+        # Until the journal commits, its previous state may also be absent.
         key = approval_id(record)
-        if key != self._checkpoint["pending"]:
+        if key != self._checkpoint.get("pending"):
             self._checkpoint["next_pending"] = key
             await self._save()
         return await _invoke(self._journal.pending, record)
@@ -167,7 +169,7 @@ class Thread:
                         budget_scope=budget_scope(options.get("budget")),
                     )
                     await self._save(row)
-                elif self._checkpoint.get("pending"):
+                if options.get("journal") is not None:
                     options["journal"] = _RecoveryJournal(options["journal"], self._checkpoint, lambda: self._save(row))
             messages = [question]
             if options.get("steering") is not None:
@@ -225,7 +227,8 @@ class Thread:
                 record = await _invoke(journal.load)
                 # A previous attempt may have committed the cancellation but
                 # failed to save the thread. Accept only that exact cancellation.
-                if not checkpoint.get("pending"):
+                matches = record is not None and _matches_pending(checkpoint, record)
+                if not checkpoint.get("pending") and not matches:
                     # Only the host can prove absence and reserve the ID in one transaction.
                     cancelled = dict(operation=operation, question=checkpoint["question"], state="cancelled")
                     if checkpoint.get("budget_scope"):
@@ -239,10 +242,9 @@ class Thread:
                 # if the owner can no longer execute the action. The journal must
                 # still check ownership and compare the record atomically.
                 elif (
-                    not record
+                    not matches
                     or record.get("state") not in ("pending", "cancelled")
                     or record.get("operation") != operation
-                    or not _matches_pending(checkpoint, record)
                     or (record["state"] == "pending" and not await _cancel_record(journal, record))
                 ):
                     return False

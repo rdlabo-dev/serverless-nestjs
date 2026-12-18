@@ -196,6 +196,7 @@ export function threadMethods<R extends object | string>(
               return replyResponse(typeof reply === 'string' ? { reply } : reply, result);
             } catch (error) {
               if (error instanceof BudgetDenied || error instanceof StructuredThreadError) return error.response;
+              if (request.signal.aborted && error === request.signal.reason) return agentError('cancelled');
               throw error;
             }
           },

@@ -67,7 +67,7 @@ export function modelSchema(input: object, strict?: boolean) {
 
 // Check field ownership before Standard Schema can strip a conflicting target.
 // Leave scalar validation, defaults and transforms to the application's validator.
-export function hasUndeclaredFields(root: object, input: unknown): boolean {
+export function hasUndeclaredFields(root: object, input: unknown, unions?: Set<object>): boolean {
   function containsFields(value: unknown): boolean {
     return Array.isArray(value) ? value.some(containsFields) : record(value) && Object.keys(value).length > 0;
   }
@@ -89,6 +89,7 @@ export function hasUndeclaredFields(root: object, input: unknown): boolean {
     for (const key of ['anyOf', 'oneOf']) {
       const variants = schema[key];
       if (!Array.isArray(variants)) continue;
+      if (typeof selectors.get(schema) !== 'string') unions?.add(value);
       const candidates = variants.filter(branch => matchesContainer(branch, value, selectors.get(schema)));
       // A branch that strips a key is unsafe even if another branch accepts it.
       // A container mismatch matters only if no branch can own the supplied shape.
@@ -124,6 +125,21 @@ export function hasUndeclaredFields(root: object, input: unknown): boolean {
     });
   }
   return check(root, input);
+}
+
+// A fallback or coercion can select a different branch than the JSON shape
+// suggests. Compare the actual parse once, only protecting fields inside unions.
+export function lostUnionFields(unions: Set<object>, input: unknown, output: unknown): boolean {
+  function visit(before: unknown, after: unknown, protect: boolean): boolean {
+    if (!record(before) && !Array.isArray(before)) return false;
+    const guarded = protect || unions.has(before);
+    return Object.entries(before).some(([key, item]) => {
+      const present = after !== null && typeof after === 'object' && Object.hasOwn(after, key);
+      if (guarded && !present) return true;
+      return visit(item, present ? (after as Record<string, unknown>)[key] : undefined, guarded);
+    });
+  }
+  return unions.size > 0 && visit(input, output, false);
 }
 
 // Ordinary Zod unions can replace literals and synthesize missing fields.

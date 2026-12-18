@@ -66,7 +66,9 @@ From an authenticated application route, use
 `await thread.discard(run_id, context=shop, operation=key, journal=journal)`
 for a checkpointed request. The conversation owner can withdraw that exact
 pending request even after losing permission to execute it or after the
-action contract changes. This never authorizes execution.
+action contract changes. This also works if the first pending record was
+saved but its acknowledgement was lost. The thread saves a comparison
+key before the journal write. This never authorizes execution.
 
 For a standalone chat or MCP operation, the current permission and contract
 checks still apply. Pass the exact host-held record to

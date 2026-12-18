@@ -263,7 +263,10 @@ before Zod can strip them, including fields on nested objects and array
 items. Use `z.discriminatedUnion()` with a literal or enum tag for overlapping
 object variants. In a regular `z.union()`, a validator can coerce or replace
 even a literal value. A call is rejected if a candidate branch could discard
-a supplied field. Use
+a supplied field. For untagged unions, the parsed result must also retain
+the supplied fields. For example, a fallback cannot turn
+`[{ booking: "K8" }]` into `["current"]`. Move intentional field renames
+inside the handler when using these unions. Use
 `z.looseObject()` or `.catchall()` for intentionally open objects.
 
 If an action or proposal includes an undeclared field, the agent can ask

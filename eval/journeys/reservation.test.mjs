@@ -60,6 +60,43 @@ for (const channel of ['sdk', 'workers']) {
     assert.deepEqual(reads, [{ booking: 'H8', guests: 3, generation: 2 }]);
   });
 
+  for (const review of ['all', 'off'])
+    for (const [name, scalar] of [
+      ['fallback', z.string().catch('current')],
+      ['coercion', z.coerce.string()],
+    ]) {
+      test(channel + ' preserves the booking through array union ' + name + ' (' + review + ')', async () => {
+        const writes = [];
+        const update = tool({
+          kind: 'action',
+          approval: 'not_required',
+          description: 'Change booking',
+          inputSchema: z.object({ change: z.union([z.array(scalar), z.array(z.object({ booking: z.string() }))]) }),
+          execute(args) {
+            writes.push(args);
+            return { ok: true };
+          },
+        });
+        let generation = 0;
+        const agent = createAgent({
+          ...connect(input => {
+            generation++;
+            if (generation === 1) return { name: 'update', args: { change: [{ booking: 'K8' }] } };
+            if (generation === 2 && input.tools?.some(t => (t.function?.name ?? t.name) === 'update'))
+              return { name: 'update', args: { change: ['current'] } };
+            return channel === 'workers'
+              ? { name: 'ask_user', args: { message: 'Which booking?', options: [], clarification: 'none' } }
+              : { text: 'Which booking?' };
+          }),
+          tools: { update },
+          review,
+        });
+        const result = await agent.run('Change K8');
+        assert.deepEqual(writes, []);
+        assert.equal(result.text, 'Which booking?');
+      });
+    }
+
   const attempts = [
     ['all', true],
     ['off', true],
