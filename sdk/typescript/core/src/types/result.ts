@@ -1,18 +1,8 @@
-import type { TurnUsage, UsageRecord } from '../usage/contract.js';
-import type { TokenBudget, Interrupt } from '../transport/wire.js';
-import type { TurnAccounting } from '../usage/budget.js';
+import type { TurnUsage, UsageRecord } from './usage.js';
+import type { TokenBudget, Interrupt } from './wire.js';
+import type { FinishReason, TraceEntry } from './events.js';
 import type { JsonBody } from '../transport/projection.js';
 import type { AgentErrorCode } from '../transport/errors.js';
-
-export const FinishReason = Object.freeze({
-  Completed: 'completed',
-  Interrupted: 'interrupted',
-  MaxSteps: 'max_steps',
-  BudgetExceeded: 'budget_exceeded',
-  Cancelled: 'cancelled',
-  Error: 'error',
-} as const);
-export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 
 export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
   totalTokens: number | null;
@@ -24,16 +14,22 @@ export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
 };
 
 export type Budget = TokenBudget;
-export type Trace = TurnAccounting['trace'];
 
-export interface TurnDetails {
+/** What every completed turn reports back to the app. */
+export interface TurnAccounting<U = TurnUsage> {
+  /** Ordered trace of routing decisions, tool dispatches and metered calls. */
+  trace: readonly TraceEntry[];
+  /** Whole-turn usage including classification, review and rejected attempts. */
+  usage: U;
+  /** The balance after settlement, when a budget is configured. */
+  budget?: TokenBudget;
+}
+
+export interface TurnDetails extends TurnAccounting<Usage> {
   /** Original execution ID. Keep server-side for recovery. */
   runId: string;
   text: string;
   threadId: string | null;
-  usage: Usage;
-  budget?: Budget;
-  trace: Trace;
 }
 type PublicResponse = { toResponse(): Response };
 export type Projection<T, B> = { serialize: (output: T) => B & JsonBody<B> };

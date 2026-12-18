@@ -190,17 +190,18 @@ fn reject_mixed_or_duplicate_batches_before_review() {
         ]"#,
         )
         .unwrap();
+        turn.set_limits(None, Some(2)).unwrap();
         turn.advance(Value::Null).unwrap();
         let batch = json!({"calls":[{"name":"stock","args":{"sku":"red","qty":2}},
                                     {"name":name,"args":{"qty":2,"sku":"red"}}]});
-        let next = turn.advance(batch);
-        if name == "reserve" {
-            assert!(next.is_err());
+        let retry = turn.advance(batch).unwrap();
+        let reason = if name == "reserve" {
+            "multiple_calls"
         } else {
-            let retry = next.unwrap();
-            assert_eq!(retry["rejection"], "duplicate_call");
-            assert!(retry.get("generate").is_some());
-        }
+            "duplicate_call"
+        };
+        assert_eq!(retry["rejection"], reason);
+        assert!(retry.get("generate").is_some());
     }
 }
 
@@ -528,7 +529,8 @@ fn configured_limits_are_applied_before_the_first_request() {
     for limits in [
         r#"{"maxSteps":4294967296}"#,
         r#"{"maxSteps":1,"maxTokens":9007199254740992}"#,
-        r#"{"maxSteps":1,"maxParallelReads":3}"#,
+        r#"{"maxSteps":1,"maxParallelReads":0}"#,
+        r#"{"maxSteps":1,"maxParallelReads":9007199254740992}"#,
     ] {
         assert_eq!(Turn::configured(limits, "[]").err(), Some("invalid_limit"));
     }
@@ -537,7 +539,7 @@ fn configured_limits_are_applied_before_the_first_request() {
 #[test]
 fn a_start_receipt_cannot_expand_the_configured_read_limit() {
     let catalog = r#"[{"name":"stock","kind":"read","fields":{"sku":"string"}}]"#;
-    let mut turn = Turn::configured(r#"{"maxSteps":3,"maxParallelReads":1}"#, catalog).unwrap();
+    let mut turn = Turn::configured(r#"{"maxSteps":3}"#, catalog).unwrap();
     let request = turn
         .step_json(r#"{"value":null,"maxParallelReads":2}"#)
         .unwrap();
@@ -570,6 +572,7 @@ fn classification_needs_a_generation_and_token_capacity() {
 #[test]
 fn completed_reads_reject_the_entire_batch_until_steering() {
     let mut turn = inventory();
+    turn.set_limits(None, Some(2)).unwrap();
     let red = json!({"name":"stock","args":{"sku":"red"}});
     let blue = json!({"name":"stock","args":{"sku":"blue"}});
     turn.advance(Value::Null).unwrap();
@@ -1055,4 +1058,36 @@ fn cached_charge_and_reported_cost_fill_the_last_fraction_of_a_budget() {
         json!({"id":"extra","policy":policy,"account":last["account"]}),
     );
     assert_eq!(extra["granted"], false);
+}
+
+#[test]
+fn three_reads_require_explicit_capacity() {
+    let catalog = r#"[{"name":"stock","kind":"read","fields":{"sku":"string"}}]"#;
+    let mut turn = Turn::configured(r#"{"maxSteps":3,"maxParallelReads":3}"#, catalog).unwrap();
+    assert_eq!(
+        turn.advance(Value::Null).unwrap()["generate"]["maxParallelReads"],
+        3
+    );
+    let calls = ["red", "blue", "white"].map(|sku| json!({"name":"stock","args":{"sku":sku}}));
+    let next = turn.advance(json!({"calls":calls})).unwrap();
+    assert!(next.get("review").is_some(), "{next}");
+}
+
+#[test]
+fn default_and_explicit_step_caps_close_rejected_turns_identically() {
+    for (config, count) in [
+        (r#"{}"#, 5),
+        (r#"{"maxSteps":2}"#, 2),
+        (r#"{"maxSteps":0}"#, 0),
+    ] {
+        let mut turn = Turn::configured(config, "[]").unwrap();
+        let mut next = step(&mut turn, json!({"value":null}));
+        for _ in 0..count {
+            assert!(next.get("generate").is_some());
+            next = step(&mut turn, json!({"value":null,"rejection":"invalid_call"}));
+        }
+        assert_eq!(next["stop"], "max_steps");
+        assert_eq!(next["errorCode"], "exhausted");
+        assert!(turn.step_json(r#"{"value":null}"#).is_err());
+    }
 }

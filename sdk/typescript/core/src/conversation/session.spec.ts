@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type AssistantOptions, openSession } from './session.js';
-import type { Inference } from '../providers/contract.js';
-import type { TurnTool } from '../loop/turn.js';
+import type { Inference } from '../types/provider.js';
+import type { TurnTool } from '../types/turn.js';
 
 interface Ctx {
   flag: boolean;

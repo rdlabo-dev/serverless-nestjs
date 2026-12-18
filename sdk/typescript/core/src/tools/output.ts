@@ -13,7 +13,7 @@ export type OutputPolicy<Output, Raw, Args extends unknown[]> =
     };
 
 export type Projection<Result, Input = Fields> =
-  | { outputSchema?: never; toModelOutput?: import('./declaration.js').ActionProjection<Result> }
+  | { outputSchema?: never; toModelOutput?: import('../types/tool.js').ActionProjection<Result> }
   | {
       outputSchema: StandardSchemaV1<Input, Record<string, unknown>>;
       toModelOutput: (result: Result) => NoInfer<Input> | Promise<NoInfer<Input>>;

@@ -34,7 +34,7 @@ the result for `Agent(..., tools=...)` or the [MCP server](mcp.md).
 ## Agent.run
 
 ```python
-result = await agent.run(question, context=None, output=None, max_steps=5, routing=None, max_tokens=None,
+result = await agent.run(question, context=None, output=None, max_steps=None, routing=None, max_tokens=None,
                          journal=None, prior=(), max_parallel_reads=None,
                          steering=None, operation=None, budget=None,
                          on_event=None, run_id=None)
@@ -52,6 +52,19 @@ Pass a question as text. All other arguments are keyword-only.
 | `operation`, `journal` | Reuse the same operation ID and journal to [recover a lost response](../../runtime/README.md#recover-a-lost-write-response). |
 | `budget` | Reserve and settle charges against an [application account](../../runtime/README.md#reserve-and-settle-a-private-test-account). |
 | `on_event`, `run_id` | Observe progress and correlate events. A run ID identifies an invocation. Use `operation` for write recovery. |
+
+A turn defaults to five generation attempts, including drafts, corrections
+and transport retries. Set `max_steps=0` to skip model calls. A saved
+approval can still resume. The maximum is `2**32 - 1`.
+
+## Parallel reads
+
+A model step allows one read by default. If you relied on the previous
+two-read default, pass `max_parallel_reads=2` to `agent.run()`. Use a
+positive integer up to `2**53 - 1` and choose a limit your services can
+handle. Only independent reads can run together. The runtime checks the
+entire batch before dispatch. An oversized batch consumes a step and
+executes nothing.
 
 ## Structured answers
 

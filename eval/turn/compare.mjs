@@ -121,14 +121,16 @@ for (const result of [
   });
 }
 
-// A malformed second call must not send the first one to review.
+// A malformed third call must not send the first one to review.
 withTurn(2, [stock], step => {
-  step(null);
-  const calls = ['red', 42].map(sku => ({ name: 'stock', args: { sku } }));
+  step(null, { maxParallelReads: 3 });
+  const calls = ['red', 'blue', 42].map(sku => ({ name: 'stock', args: { sku } }));
   const retry = step({ calls });
   assert.equal(retry.rejection, 'invalid_call');
   assert.ok(retry.generate);
-  assert.equal(step({ calls }).stop, 'exhausted');
+  const end = step({ calls });
+  assert.equal(end.stop, 'max_steps');
+  assert.equal(end.errorCode, 'exhausted');
 });
 
 const cases = reference.map(row => row.scenario);

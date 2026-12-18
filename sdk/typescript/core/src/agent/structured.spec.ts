@@ -1,8 +1,8 @@
 import { it, expect, vi } from 'vitest';
 import { structuredRuntime, estimateStructuredTokens } from './structured.js';
 import { planCompaction, resumeMemory } from '../context/index.js';
-import type { StructuredStep } from './structured.js';
-import type { StructuredTransport, JevDecision } from '../providers/contract.js';
+import type { StructuredStep } from '../types/structured-plan.js';
+import type { StructuredTransport, JevDecision } from '../types/provider.js';
 
 async function draftTurn({
   maxTurnTokens,
@@ -120,8 +120,8 @@ it('reserves for the configured step limit and only includes compaction when a b
   const first = { input: ['Confirm'], tools: [] };
   const options = { maxOutputTokens: 100 };
   const estimate = estimateStructuredTokens(first, options);
-  expect(estimate).toBe(2 * estimateStructuredTokens(first, { ...options, maxSteps: 1 }));
+  expect(estimate).toBe(5 * estimateStructuredTokens(first, { ...options, maxSteps: 1 }));
   const memory = { batch: { through: '1', turns: ['older'] } };
   expect(estimateStructuredTokens(first, { ...options, memory })).toBeGreaterThan(estimate);
-  expect(() => estimateStructuredTokens(first, { ...options, maxSteps: 0 })).toThrow(RangeError);
+  expect(estimateStructuredTokens(first, { ...options, maxSteps: 0, memory })).toBe(0);
 });

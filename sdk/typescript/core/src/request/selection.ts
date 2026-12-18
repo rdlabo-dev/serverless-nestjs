@@ -1,5 +1,5 @@
 import { agentError } from '../transport/errors.js';
-import type { RequestContext } from './options.js';
+import type { RequestContext } from '../types/request.js';
 
 /** Load evidence only with authorized services. Never include the loader in the plan. */
 export async function resolveSelection<C extends object>(

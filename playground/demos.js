@@ -4,6 +4,32 @@ import { tools as restaurant } from './tables.js';
 import { tools as inventory } from './stock.js';
 import { partySize } from './guests.js';
 
+const checkStock = { wrongSku: 'blue' };
+const walkthroughSteps = {
+  'Check red': checkStock,
+  'Use six': { needsStock: true, response: 'Six bottles would remain.' },
+  Cases: { reasoning: true, response: 'Two cases of six cover the order.' },
+  Reserve: { name: 'reserve' },
+  Budget: { exhausted: true },
+};
+
+export function demoSession(demo, provider, run) {
+  if (provider && demo === demos.walkthrough) throw Error('Scripted walkthrough only');
+  let stockAnswer;
+  return {
+    /** @returns {Promise<import('./src/trace').Trace | null>} */
+    async ask(question) {
+      if (provider) return run(question, {});
+      const call = demo.parse(question);
+      if (!call || (call.needsStock && !stockAnswer)) return null;
+      const trace = await run(question, call.needsStock ? { ...call, stockAnswer } : call);
+      if (call.name === 'stock' && trace.result?.count !== undefined && trace.finishReason === 'completed')
+        stockAnswer = trace.answer;
+      return trace;
+    },
+  };
+}
+
 export const demos = {
   restaurant: {
     tools: restaurant,
@@ -70,11 +96,12 @@ export const demos = {
     placeholder: 'Choose a step above…',
     prompt: 'Start with Check red to see the Reviewer correct a wrong SKU.',
     hint: 'Start with Check red, then choose Use six, Cases, Reserve or Budget.',
-    suggestions: ['Check red', 'Use six', 'Cases', 'Reserve', 'Budget'],
+    suggestions: Object.keys(walkthroughSteps),
     icon: 'wine',
     parse(text) {
-      if (!this.suggestions.includes(text) && text !== this.question) return null;
-      return { name: text === 'Reserve' ? 'reserve' : 'stock', args: { sku: 'red' } };
+      const step =
+        text === this.question ? checkStock : Object.hasOwn(walkthroughSteps, text) && walkthroughSteps[text];
+      return step ? { name: 'stock', args: { sku: 'red' }, ...step } : null;
     },
     answer(_, result) {
       return result.count + ' red bottles in stock.';

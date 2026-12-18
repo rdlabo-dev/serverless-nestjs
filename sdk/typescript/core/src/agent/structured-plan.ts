@@ -2,66 +2,9 @@ import prompts from '../loop/prompts.js';
 import { checkBoundTool } from '../tools/contract.js';
 import { lookupQuestion } from '../routing/questions.js';
 import { jsonBytes } from '../context/outputs.js';
-import type { ChoiceQuestion, StructuredQuery } from '../providers/contract.js';
+import type { ChoiceQuestion } from '../types/provider.js';
 import { ReplyTool, replyKind, languageInstructions } from '../tools/replies.js';
-import type { TurnTool } from '../loop/turn.js';
-import type { StructuredStep } from './structured.js';
-
-export type DialogueMessage = { role: 'user' | 'assistant'; content: string };
-export interface AnswerStep extends StructuredStep {
-  // Generate prose from an already completed read. Only the draft is retried.
-  answer(
-    this: void,
-    instructions: string,
-    facts: object,
-    options?: { includeQuestion?: boolean },
-  ): Promise<string | undefined>;
-}
-
-type Tool<Context, Reply> = StructuredQuery['tools'][number] &
-  TurnTool<Context & AnswerStep, Reply> & { presentation?: boolean };
-interface Selection<Context, Reply> {
-  /** Tools offered for this selection. */
-  tools: readonly Tool<Context, Reply>[];
-  /** Force a call to this tool when the selection is active. */
-  required?: string;
-  /** Step instructions for this selection; falls back to the plan's. */
-  instructions?: string;
-  /** Correction appended to the step instructions on retry. */
-  retryInstructions?: string;
-  /** Model-visible facts sent with this selection. */
-  data?: object;
-}
-
-export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply> {
-  // Complete dialogue including the latest user message. Defaults to the question.
-  dialogue?: readonly DialogueMessage[];
-  // Only declare authorized, side-effect-free lookups here. A rejected
-  // proposal may be reconsidered within this set, never across all tools.
-  directReads?: {
-    tools: readonly Tool<Context, Reply>[];
-    // Topic reads are eligible for repair only within their active selection.
-    grouped?: readonly Tool<Context, Reply>[];
-    lookupKey?: string;
-    guidance?: string;
-    instructions?(name: string): string;
-  };
-  // The default tools remain the fail-closed selection for missing or
-  // invalid classifications. Each known value selects its own capabilities.
-  branches?: Record<
-    string,
-    {
-      instructions: string;
-      choices: Record<string, Selection<Context, Reply> & { description: string }>;
-    }
-  >;
-  /** Per-branch tool selections chosen when every `when` key matches the classification. */
-  routes?: readonly (Selection<Context, Reply> & { when: Record<string, string> })[];
-  /** Progress callback for the interpret and answer stages. */
-  onProgress?(stage: 'interpret' | 'answer'): Promise<void>;
-  /** Character limit for evidence drafts and automatically created text replies. @default 1200 */
-  maxAnswerLength?: number;
-}
+import type { StructuredPlan, StructuredStep, Selection, AnswerStep } from '../types/structured-plan.js';
 
 function system(content: string) {
   return { role: 'system' as const, content };

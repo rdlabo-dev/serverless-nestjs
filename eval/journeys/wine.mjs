@@ -66,8 +66,8 @@ function start(model, tools, variant) {
   if (variant === 'C') return createAgent({ model, tools }).startThread();
   const catalog = toolEntries(tools).map(entry => entry.operation);
   const { settings } = textPlan({}, catalog);
-  const { instructions, tools: operations, directReads, defaultSteps } = settings;
-  const replies = { maxSteps: defaultSteps };
+  const { instructions, tools: operations, directReads } = settings;
+  const replies = {};
   if (variant === 'A') {
     // Current explicit plan. A guide is available to generation, but is
     // never an authoritative first-read shortcut in this configuration.

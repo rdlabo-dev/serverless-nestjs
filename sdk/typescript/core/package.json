@@ -132,6 +132,7 @@
   "scripts": {
     "test": "npm run build && npm run test:built",
     "test:built": "node --test test/*.test.mjs",
+    "prebuild": "node ../../../scripts/clean-dist.mjs",
     "build": "tsc -p tsconfig.build.json && node build-wasm.mjs",
     "typecheck": "tsc --noEmit",
     "prepack": "npm run build",

@@ -1,6 +1,6 @@
 import { automaticClassification } from '../routing/model-decisions.js';
 import { reviewHistory } from '../conversation/control.js';
-import { checkPlanLimits } from '../usage/invocation.js';
+import { checkPlanLimits, stepLimit } from '../usage/invocation.js';
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import type { OutputContract } from './output.js';
 import { Observation } from '../conversation/observation.js';
@@ -14,40 +14,27 @@ import {
 } from './admission.js';
 import { liveHistory, inputLimits, type ModelInputBytes } from '../context/live-history.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../usage/limits.js';
-import { turnLimits } from '../loop/generation.js';
 import { outputLimit } from '../context/page-evidence.js';
-import type { ThreadProgress } from '../conversation/events.js';
+import type { ThreadProgress } from '../types/events.js';
 import { structuredTools } from './structured-tools.js';
 import { draftComposer } from '../loop/draft.js';
 import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
 import { preparePlan } from './structured-plan.js';
-import type { StructuredPlan, AnswerStep, DialogueMessage } from './structured-plan.js';
+import type { StructuredPlan, StructuredStep, AnswerStep, DialogueMessage } from '../types/structured-plan.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
 import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
-import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../providers/contract.js';
+import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../types/provider.js';
 import { routeForTurn } from '../routing/route-model.js';
 import type { RoutingPolicy } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
-import type { TurnTool } from '../loop/turn.js';
+import type { TurnTool } from '../types/turn.js';
 import type { ReservedBudget, TokenGrant } from '../usage/budget.js';
-import type { Rates, TurnUsage } from '../usage/contract.js';
+import type { Rates, TurnUsage } from '../types/usage.js';
 
 import { structuredInference } from '../loop/structured-inference.js';
 import { constraintQuestion, turnQuestions } from '../routing/questions.js';
-export interface StructuredStep {
-  readonly abortSignal?: AbortSignal;
-  // A nested draft is never dispatched as an action. Only the draft can
-  // be regenerated; the tool that supplied its facts is not replayed.
-  compose<T>(
-    this: void,
-    input: unknown[],
-    tool: Declaration,
-    parse: (args: unknown) => T | undefined,
-  ): Promise<T | undefined>;
-}
-
 interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized, PlanLimits {
   /** Model id per tier. */
   models: Record<Tier, string>;
@@ -109,8 +96,10 @@ export function estimateStructuredTokens(
 ) {
   const { maxOutputTokens, memory } = options;
   if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1) throw new RangeError('Invalid output limit');
+  const steps = stepLimit(options.maxSteps);
+  if (!steps) return 0;
   const bytes = new TextEncoder().encode(JSON.stringify([first, memory])).byteLength;
-  const allowance = 2 * turnLimits('structured', options.maxSteps).steps * (bytes + 1024 + maxOutputTokens);
+  const allowance = 2 * steps * (bytes + 1024 + maxOutputTokens);
   return allowance + (memory?.batch ? 16384 : 0);
 }
 
@@ -210,7 +199,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
   if (config.prepare && config.budget) throw new TypeError('Use tools and routes with budget instead of prepare');
   if (!config.prepare && config.settle) throw new TypeError('Return settle from budget.reserve when using tools');
   const constraint = constraintQuestion(config.constraints);
-  const { steps: maxSteps, generations } = turnLimits('structured', config.maxSteps, invocation?.maxSteps);
+  const maxSteps = stepLimit(config.maxSteps, invocation?.maxSteps);
   const limits = prepared?.limits ?? inputLimits(config.modelInputBytes);
   const outputBytes = prepared?.outputBytes ?? outputLimit(config.maxToolOutputBytes);
   return {
@@ -242,7 +231,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
       const options = config.prepare ? config : { ...config, ...plan! };
       let settle: TokenGrant['settle'] | undefined = config.settle;
       let grant: TokenGrant | undefined;
-      if (plan && config.budget && !signal?.aborted && ledger.canStart()) {
+      if (maxSteps && plan && config.budget && !signal?.aborted && ledger.canStart()) {
         const { budget } = config;
         // Estimate before classification, using the largest offered route.
         const estimate = Math.max(
@@ -285,7 +274,10 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           if (signal?.aborted) observation.failure = 'cancelled';
           else if (ledger.total().budgetStopped) observation.failure = 'budget_exceeded';
           else if (progress.stopped === 'unavailable') return unavailable();
-          else observation.failure = 'exhausted';
+          else {
+            observation.failure = 'exhausted';
+            observation.maxStepsReached = progress.core.remaining() === 0;
+          }
           return options.exhausted(ledger.total().budgetStopped ? 'budget' : undefined);
         }
         function aborted() {
@@ -293,7 +285,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           return options.aborted ? options.aborted() : exhausted();
         }
         if (signal?.aborted) return aborted();
-        if (!ledger.canStart()) return exhausted();
+        if (!maxSteps || !ledger.canStart()) return exhausted();
         await options.progress?.();
         checkpoint = await advance(options.memory, signal, inference.summarize);
         if (signal?.aborted) return aborted();
@@ -333,9 +325,8 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           return options.constraints[chosen]!.reply;
         }
         const live = liveHistory();
-        // Default: two proposals plus one draft. Explicit limits include retries.
         const generation = createGeneration({
-          steps: generations,
+          steps: maxSteps,
           maxRetries: invocation?.maxRetries,
           live,
           limits,
@@ -379,10 +370,8 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           signal,
         });
         return runTurn<Context & AnswerStep, Reply, ReturnType<typeof selection.query>>({
-          // The final draft slot may instead carry a reviewed clarification.
-          // It cannot authorize another read or action. Explicit limits still win.
           ...progress.binding,
-          maxSteps: plan ? generations : maxSteps,
+          maxSteps,
           signal,
           control: observation.control,
           onRejected: observation?.rejected,
@@ -393,7 +382,6 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
             if (control?.begin()) {
               progress.redirect();
             }
-            progress.core.proposal(maxSteps, progress.clarifyingRejectedCall);
             return draft.started ? { tools: [], input: [], required: undefined } : selection.query(step);
           },
           async infer(query, step) {
@@ -425,10 +413,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           },
           unavailable: () =>
             draft.started || progress.stopped || ledger.total().budgetStopped ? exhausted() : unavailable(),
-          exhausted() {
-            observation.maxStepsReached = generation.remaining === 0;
-            return exhausted();
-          },
+          exhausted,
           aborted,
           answer: exhausted,
         });

@@ -538,7 +538,7 @@ test('reply plans reject request settings on literals and class instances alike'
   }
 });
 
-test('only visible reads extend the default reply generation budget', async () => {
+test('read visibility does not change the default generation budget', async () => {
   const stock = tool({
     kind: ToolKind.Read,
     description: 'Stock',
@@ -546,7 +546,7 @@ test('only visible reads extend the default reply generation budget', async () =
     execute: assert.fail,
   });
   for (const [visible, maxSteps, expected] of [
-    [false, undefined, 2],
+    [false, undefined, 5],
     [true, undefined, 5],
     [true, 1, 1],
     [false, 3, 3],

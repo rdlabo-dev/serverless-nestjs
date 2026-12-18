@@ -6,4 +6,4 @@ export {
   type AuthenticatedMcpServerOptions,
   type McpServerOptions,
   type McpRequestOptions,
-} from './contracts.js';
+} from './types/server.js';

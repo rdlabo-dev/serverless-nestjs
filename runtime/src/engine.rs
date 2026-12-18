@@ -83,11 +83,13 @@ pub enum Batch {
     Parallel,
 }
 
-pub fn batch(over_limit: bool, reads_only: bool) -> Batch {
-    match (over_limit, reads_only) {
-        (true, _) => Batch::MultipleCalls,
-        (_, false) => Batch::InvalidBatch,
-        _ => Batch::Parallel,
+pub fn batch(count: u64, limit: u64, reads_only: impl FnOnce() -> bool) -> Batch {
+    if count > limit {
+        Batch::MultipleCalls
+    } else if reads_only() {
+        Batch::Parallel
+    } else {
+        Batch::InvalidBatch
     }
 }
 

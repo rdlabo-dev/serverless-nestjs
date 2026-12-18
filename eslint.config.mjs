@@ -8,7 +8,6 @@ const unused = { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSib
 // func-style also targets local helpers, where expression arrows are useful.
 const moduleVariable =
   ':matches(Program, ExportNamedDeclaration) > VariableDeclaration > VariableDeclarator:not([id.typeAnnotation])';
-const lexicalReference = ':has(ThisExpression, Identifier[name="arguments"])';
 
 export default defineConfig(
   { linterOptions: { noInlineConfig: true } },
@@ -49,7 +48,7 @@ export default defineConfig(
         {
           selector:
             `:matches(ExportDefaultDeclaration, ${moduleVariable}) > ` +
-            `:matches(ArrowFunctionExpression, FunctionExpression):not(${lexicalReference})`,
+            ':matches(ArrowFunctionExpression, FunctionExpression)',
           message: 'Use a function declaration for module-level helpers and exports.',
         },
       ],

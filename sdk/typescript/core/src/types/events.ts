@@ -1,8 +1,17 @@
-import type { Tier } from '../providers/contract.js';
-import type { Sample, UsageRecord } from '../usage/contract.js';
-import type { FinishReason } from '../agent/result.js';
+import type { Tier } from './provider.js';
+import type { Sample, UsageRecord } from './usage.js';
 import type { AgentErrorCode } from '../transport/errors.js';
 import type { ToolStatus } from '../tools/outcomes.js';
+
+export const FinishReason = Object.freeze({
+  Completed: 'completed',
+  Interrupted: 'interrupted',
+  MaxSteps: 'max_steps',
+  BudgetExceeded: 'budget_exceeded',
+  Cancelled: 'cancelled',
+  Error: 'error',
+} as const);
+export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 
 export type Step = { runId: string; stepId: number; startedAt: number; parentStepId?: number };
 type Timing = Step & { durationMs: number };

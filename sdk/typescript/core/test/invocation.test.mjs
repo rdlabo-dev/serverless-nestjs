@@ -43,8 +43,8 @@ function setup(kind, options = {}) {
               output: [
                 {
                   type: 'function_call',
-                  name: 'answer_question',
-                  arguments: JSON.stringify({ message: answer() }),
+                  name: options.read ? 'stock' : 'answer_question',
+                  arguments: JSON.stringify(options.read ? {} : { message: answer() }),
                 },
               ],
               usage: { total_tokens: 5 },
@@ -80,6 +80,16 @@ function setup(kind, options = {}) {
 }
 
 for (const kind of ['workers', 'sdk']) {
+  test(kind + ' shares the default and zero generation budgets', async () => {
+    for (const maxSteps of [undefined, 0, 2]) {
+      const { provider, requests } = setup(kind, { failures: 10 });
+      const agent = createAgent({ provider, limits: { maxRetries: 9, maxSteps } });
+      const turn = await agent.run('hi');
+      assert.equal(requests.length, maxSteps ?? 5);
+      if (maxSteps === 0) assert.equal(turn.finishReason, 'max_steps');
+    }
+  });
+
   test(kind + ' applies independent generation ceilings without mutating shared settings', async () => {
     const { provider, requests } = setup(kind);
     const limits = { maxOutputTokens: 88 };
@@ -147,6 +157,17 @@ for (const kind of ['workers', 'sdk']) {
     }
   });
 }
+test('a retry that spends the last generation on a read stops at max_steps', async () => {
+  const { provider, requests } = setup('workers', { failures: 1, read: true });
+  let reads = 0;
+  const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => ++reads });
+  const turn = await createAgent({ provider, tools: { stock }, limits: { maxSteps: 2 } }).run('Stock?');
+  assert.equal(requests.length, 2);
+  assert.equal(reads, 1);
+  assert.equal(turn.finishReason, 'max_steps');
+  assert.equal(turn.errorCode, 'exhausted');
+});
+
 test('Workers cannot widen the provider ceiling through an invocation', async () => {
   const { provider, requests } = setup('workers');
   await createAgent({ provider }).run('hi', { limits: { maxOutputTokens: 250 } });

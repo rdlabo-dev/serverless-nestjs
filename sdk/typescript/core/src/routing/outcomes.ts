@@ -1,4 +1,4 @@
-import type { TurnUsage } from '../usage/contract.js';
+import type { TurnUsage } from '../types/usage.js';
 
 /** Per-model usage and reviewer decisions, grouped by task difficulty. */
 export interface ModelStats {

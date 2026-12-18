@@ -1,5 +1,5 @@
 import { policy } from '../wasm.js';
-import type { TurnUsage } from './contract.js';
+import type { TurnUsage } from '../types/usage.js';
 import { amount } from './decimal.js';
 
 // Some gateways serialize USD as a decimal string. Never coerce missing

@@ -44,10 +44,13 @@ async def replay(case):
     agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=approve)
     result = await agent.run(
         case["question"],
-        max_steps=case.get("maxSteps", 5),
+        max_parallel_reads=2,
+        max_steps=case.get("maxSteps"),
         routing=Metered(None, **next(charges)),
         max_tokens=case.get("maxTokens"),
     )
+    if result.finish_reason == "max_steps":
+        assert result.error_code == "exhausted"
     outcome = {"complete": result.text} if result.finish_reason == "completed" else {"stop": result.finish_reason}
     return dict(
         approvals=approvals,

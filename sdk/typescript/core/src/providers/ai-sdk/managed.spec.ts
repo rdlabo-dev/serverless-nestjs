@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { defineProvider } from '../../provider.js';
 import { createAgent as createDirectAgent, memoryBudgetStore, reservedTokens } from '../../index.js';
 import { openRouterJev, openRouterProvider } from '../openrouter/decisions.js';
-import type { JevDecision } from '../contract.js';
+import type { JevDecision } from '../../types/provider.js';
 
 // Exercise the managed runtime directly with scripted tier and decision fixtures.
 type Settings<C extends object> = Config<AssistantOptions, C, string, ManagedEntry<C>>;

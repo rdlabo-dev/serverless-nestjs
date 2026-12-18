@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { tool as portable } from '../tools/registry.js';
 import { tool as sdkTool } from 'ai';
-import type { ToolContext } from '../tools/declaration.js';
+import type { ToolContext } from '../types/tool.js';
 import { Evidence } from '../tools/evidence.js';
 import { bindTools } from '../tools/binding.js';
 import { guardReads } from '../tools/registry.js';

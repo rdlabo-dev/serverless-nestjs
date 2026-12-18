@@ -1,3 +1,5 @@
+import { stepLimit } from '../../usage/invocation.js';
+import type { AssistantTool, ModelContext } from '../../types/ai-sdk.js';
 import { reviewHistory } from '../../conversation/control.js';
 import { turnProgress } from '../../loop/progress.js';
 import { attach } from './media.js';
@@ -6,7 +8,6 @@ import { lookup, isRead } from '../../tools/reads.js';
 import { compactResult, compressible } from '../../context/live-evidence.js';
 import { type Observation as RunObservation } from '../../conversation/observation.js';
 import { checkBoundTool } from '../../tools/contract.js';
-import type { BoundOptions } from '../../tools/declaration.js';
 import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
 import { inferOnce } from './inference.js';
 import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
@@ -22,41 +23,12 @@ import { openSession } from '../../conversation/session.js';
 import type { AssistantOptions, Session } from '../../conversation/session.js';
 import { registerTools, type AssistantTools } from './registry.js';
 import { agentPermissions } from '../../tools/access.js';
-import { delegated, type PortableRead } from '../../tools/registry.js';
+import { delegated } from '../../tools/registry.js';
 import { needsOwner } from '../../tools/collection.js';
 import { normalizeTools, recordedTools } from './catalog.js';
-import type { Inference } from '../contract.js';
-import type { Item, TurnTool } from '../../loop/turn.js';
-import type { ToolCall } from '../../tools/call.js';
-
-// Internal model state for a single inference step.
-export interface ModelContext {
-  context?: object;
-  messages: ModelMessage[];
-  abortSignal?: AbortSignal;
-}
-
-// Bound session operation. Entries without execution are offer-only.
-export interface AssistantTool extends BoundOptions {
-  name: string;
-  description: string;
-  parameters: object;
-  strict?: boolean;
-  validate?(call: ToolCall): boolean | Promise<boolean>;
-  execute?(call: ToolCall, context: ModelContext): Promise<unknown>;
-  // Project the raw result into the facts future inference needs — what the
-  // reply actually presented. Without it the whole result is retained.
-  retain?(result: unknown): unknown;
-  // App-only data kept on the entry — never rendered into model input.
-  references?(result: unknown): unknown;
-}
-
-// Session history projections for a public read.
-export interface AssistantToolSpec extends BoundOptions {
-  tool: PortableRead<object, unknown, false>;
-  retain?(result: unknown): unknown;
-  references?(result: unknown): unknown;
-}
+import type { Inference } from '../../types/provider.js';
+import type { Item, TurnTool } from '../../types/turn.js';
+import type { ToolCall } from '../../types/tool.js';
 
 // The one inference call, replaceable to bring a custom transport
 // (streaming, a provider SDK, a proxy). Receives everything generateText
@@ -166,7 +138,7 @@ export function modelAssistant<T extends object>(
     start(): number;
     project(first: number, bytes: number, recalled?: Set<number>): ModelMessage[];
   },
-  media?: import('../../agent/input.js').MediaInput,
+  media?: import('../../types/input.js').MediaInput,
 ) {
   if ('budget' in options) throw new TypeError('Use contextBytes for conversation history');
   if (options.recall && options.contextBytes === undefined) throw new Error('recall requires a conversation budget');
@@ -259,7 +231,7 @@ export function modelAssistant<T extends object>(
             text,
             {
               ...boundary.binding,
-              maxSteps: sendOptions?.maxSteps ?? options.maxSteps ?? 3,
+              maxSteps: stepLimit(options.maxSteps, sendOptions?.maxSteps),
               control: observation?.control,
               onRejected: observation?.rejected,
               calendar: observation?.calendar,

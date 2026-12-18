@@ -1,4 +1,4 @@
-import type { AnswerStep } from '../agent/structured-plan.js';
+import type { AnswerStep } from '../types/structured-plan.js';
 
 /** How to turn gathered facts into a reviewed draft reply. */
 interface Draft<R> {

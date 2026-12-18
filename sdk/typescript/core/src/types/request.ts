@@ -1,4 +1,4 @@
-import type { AuthorizedTurn } from './handler.js';
+import type { AuthorizedTurn } from '../request/handler.js';
 import type { ToolPolicy } from '../tools/catalog.js';
 
 // There is no implicit path from private tool services to public model input.

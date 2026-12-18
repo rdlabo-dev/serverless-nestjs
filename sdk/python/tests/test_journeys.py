@@ -607,6 +607,12 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             return {"items": context, "supplierCost": 999}
 
         agent = Agent(None, tools=[inventory])
+        from agent_inside._mcp_tools import tool_fields
+
+        # A subsequent registration of the same function cannot change this agent's schema or projection.
+        read()(inventory)
+        fields = tool_fields(agent._operations, "inventory")
+        self.assertIn("nextCursor", fields["outputSchema"]["anyOf"][-1]["properties"])
         items = ["🍷"] * 1500
         first = await agent._operations.read("inventory", {}, items)
         cursor = first["nextCursor"]

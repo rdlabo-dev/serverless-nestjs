@@ -1,3 +1,13 @@
+import policy from '../loop/policy.js';
+
+export function stepLimit(configured?: number, requested?: number) {
+  for (const value of [configured, requested]) {
+    if (value !== undefined && (!Number.isInteger(value) || value < 0 || value > policy.maxSteps))
+      throw new RangeError('Invalid invocation limit: maxSteps');
+  }
+  return configured === undefined ? (requested ?? policy.defaultSteps) : Math.min(configured, requested ?? configured);
+}
+
 /** Ceilings for a single run. An in-flight call can cross the admission threshold. */
 export interface InvocationLimits {
   /** Maximum independent lookups per model step. Defaults to one. */
@@ -11,7 +21,7 @@ export interface InvocationLimits {
 
 const minima = {
   maxParallelReads: 1,
-  maxSteps: 1,
+  maxSteps: 0,
   maxRetries: 0,
   maxTokens: 0,
   maxOutputTokens: 1,
@@ -57,7 +67,8 @@ export function validateLimits(limits?: InvocationLimits): InvocationLimits | un
   for (const key of keys) {
     const value = limits[key];
     if (value === undefined) continue;
-    if (!Number.isSafeInteger(value) || value < minima[key] || (key === 'timeoutMs' && value > 2_147_483_647))
+    if (key === 'maxSteps') stepLimit(value);
+    else if (!Number.isSafeInteger(value) || value < minima[key] || (key === 'timeoutMs' && value > 2_147_483_647))
       throw new RangeError('Invalid invocation limit: ' + key);
     snapshot[key] = value;
   }

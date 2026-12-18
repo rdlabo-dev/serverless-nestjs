@@ -1,7 +1,7 @@
 import { checkPlanLimits, type NoRunLimits } from '../usage/invocation.js';
 import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
 import type { Checkpoint } from '../context/compaction.js';
-import type { TurnAccounting } from '../usage/budget.js';
+import type { TurnAccounting } from '../types/result.js';
 import { streamError } from './errors.js';
 import { replyResponse } from './http.js';
 

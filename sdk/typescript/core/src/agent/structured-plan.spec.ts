@@ -2,8 +2,8 @@ import { expect, it, vi } from 'vitest';
 import { structuredRuntime } from './structured.js';
 import { replyTools } from '../structured.js';
 import { defineTerminalTool } from '../tools/terminal.js';
-import type { AnswerStep } from './structured-plan.js';
-import type { JevDecision, StructuredTransport } from '../providers/contract.js';
+import type { AnswerStep } from '../types/structured-plan.js';
+import type { JevDecision, StructuredTransport } from '../types/provider.js';
 import { renderDialogue } from '../context/index.js';
 import { z } from 'zod';
 
@@ -124,7 +124,7 @@ it('never dispatches the original read again when the only drafts are invalid', 
   }).ask('stock?');
   expect(result.reply).toBe('exhausted');
   expect(read).toHaveBeenCalledOnce();
-  expect(transport).toHaveBeenCalledTimes(3);
+  expect(transport).toHaveBeenCalledTimes(5);
 });
 it('uses the default tools for an unknown classification and adds retry instructions once', async () => {
   const transport = vi
@@ -308,6 +308,7 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } });
   const assistant = structuredRuntime<string | { message: string }>({
     ...common,
+    maxSteps: 2,
     tools: [fallback, ask],
     directReads: { tools: [stock] },
     transport,
@@ -588,7 +589,9 @@ it('compares rejected calls after trimming, defaults and stripping unknown field
     .fn(jev)
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } });
-  const result = await structuredRuntime({ ...common, tools: [stock], transport, jev: decide }).ask('red stock?');
+  const result = await structuredRuntime({ ...common, maxSteps: 2, tools: [stock], transport, jev: decide }).ask(
+    'red stock?',
+  );
   expect(result.reply).toBe('exhausted');
   expect(decide.mock.calls[1]![0].state.proposal).toEqual({
     calls: [{ name: 'stock', args: { sku: 'white', day: 1 } }],

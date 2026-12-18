@@ -1,9 +1,10 @@
+import policy from './policy.js';
 import { modelUsage } from '../providers/inference.js';
 import { jsonBytes } from '../context/outputs.js';
 import { requestFailed } from '../providers/failure.js';
 import { restrictInference, type turnGeneration } from './generation.js';
 import type { usageLedger } from '../usage/accounting.js';
-import type { StructuredQuery, StructuredTransport } from '../providers/contract.js';
+import type { StructuredQuery, StructuredTransport } from '../types/provider.js';
 
 // Both compaction and generation are billable even if the result is
 // rejected or the caller cancels while the provider is working.
@@ -14,7 +15,7 @@ export function structuredInference(
   limits: ReadonlyMap<string, number>,
   signal?: AbortSignal,
   maxOutputTokens?: number,
-  maxParallelReads = 1,
+  maxParallelReads: number = policy.defaultParallelReads,
 ) {
   async function invoke(stage: 'compact' | 'generate', ...args: Parameters<StructuredTransport>) {
     let result: Awaited<ReturnType<StructuredTransport>>;

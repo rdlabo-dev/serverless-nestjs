@@ -2,7 +2,7 @@ import type { ActionPolicy } from './preview.js';
 import { checkNoPermissions } from './contract.js';
 import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
-import type { ActionContext, ActionProjection, ToolContext } from './declaration.js';
+import type { ActionContext, ActionProjection, ToolContext } from '../types/tool.js';
 import { defineAction, defineProposal, defineRead } from './terminal.js';
 
 import { actionInput } from './preview.js';

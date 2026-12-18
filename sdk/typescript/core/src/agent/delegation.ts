@@ -1,8 +1,8 @@
 import { messageInput } from '../tools/message-input.js';
-import type { Observation } from '../conversation/observation.js';
-import type { RunResult } from './result.js';
+import { dispatches, type Observation } from '../conversation/observation.js';
+import type { RunResult } from '../types/result.js';
 import type { InvocationLimits } from '../usage/invocation.js';
-import type { ToolCall } from '../tools/call.js';
+import type { ToolCall } from '../types/tool.js';
 import { toolOutcomes } from '../tools/outcomes.js';
 import { Pause, delegatedActions, resumable, reconcilers } from '../tools/confirmation.js';
 import { delegated, bind, type AgentOperation } from '../tools/registry.js';
@@ -12,11 +12,11 @@ import type { SchemaView } from '../tools/schema.js';
 
 declare const eligible: unique symbol;
 type Eligible<A extends string = never> = { readonly [eligible]: [A] extends [never] ? true : A };
-export type ActionAgent<N extends string> = import('./contracts.js').Agent<object, N> & Eligible<N>;
+export type ActionAgent<N extends string> = import('../types/agent.js').Agent<object, N> & Eligible<N>;
 export type DelegatedAction<N extends string, P extends boolean> = AgentOperation<object, P> & {
   readonly [delegated]: { action: N };
 };
-export type ReadAgent<N extends string> = import('./contracts.js').Agent<object, N> & Eligible;
+export type ReadAgent<N extends string> = import('../types/agent.js').Agent<object, N> & Eligible;
 export { delegated };
 export type DelegatedTool = AgentOperation<object, false> & { readonly [delegated]: true };
 type Invoke = (
@@ -26,7 +26,6 @@ type Invoke = (
   limits?: InvocationLimits,
 ) => Promise<RunResult>;
 export const children = new WeakMap<object, { invoke: Invoke; action?: { name: string } }>();
-export const dispatches = new WeakMap<ToolCall, { parent: Observation; signal: AbortSignal }>();
 
 /** Expose a history-free, public, read-only agent to another agent. */
 export function asTool(child: Eligible, options: { description: string }): DelegatedTool;

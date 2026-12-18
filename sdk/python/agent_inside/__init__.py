@@ -9,16 +9,16 @@ from ._contracts import Metered as Metered
 from ._contracts import ProviderFailure as ProviderFailure
 from ._contracts import Result as Result
 from ._contracts import Usage as Usage
-from ._thread import Thread
+from ._schema import _matches, _portable, _schema
+from ._thread import Thread, _cancel_record
 from ._thread import approval_id as _approval_id
 from ._thread import budget_scope as _budget_scope
 from ._tools import Operations as _Operations
-from ._tools import _cancel_record, _matches, _portable, _schema
 from ._tools import action as action
 from ._tools import authorized_tools as authorized_tools
 from ._tools import read as read
 from ._turn import Turn
-from ._utils import _invoke, _wire
+from ._utils import _invoke, _optional_keyword, _wire
 
 
 def _unpack(result):
@@ -155,7 +155,7 @@ class Agent:
         *,
         context=None,
         output=None,
-        max_steps=5,
+        max_steps=None,
         routing=None,
         max_tokens=None,
         journal=None,
@@ -217,7 +217,7 @@ class Agent:
 
             return await _invoke(budget.update, change)
 
-        if budget is not None and saved is None:
+        if budget is not None and saved is None and max_steps != 0:
             key = str(uuid.uuid4())
             reservation = await update(policy=budget.policy)
             if not reservation["granted"]:
@@ -289,7 +289,11 @@ class Agent:
 
         def finish(reason):
             failure = receipt.get("failure") if reason == "unavailable" else None
-            code = None if reason in ("completed", "confirmation_required", "proposal") else reason
+            code = (
+                None
+                if reason in ("completed", "confirmation_required", "proposal")
+                else request.get("errorCode", reason)
+            )
             if failure:
                 code = Turn.failure_reason(_wire(failure)) or reason
             summary = request["usage"]
@@ -369,8 +373,10 @@ class Agent:
                     system += "\nThe last answer failed validation. Correct the JSON response."
                 if schema:
                     system += "\nReturn the final answer as JSON matching this schema: " + _wire(schema)
+                generate = self._model.generate
                 response, usage = await infer(
-                    self._model.generate,
+                    generate,
+                    **_optional_keyword(generate, "max_parallel_reads", data["maxParallelReads"]),
                     tools=deepcopy(offered),
                     system=system,
                     history=_visible(history, view["generation"]),

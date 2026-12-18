@@ -1,9 +1,9 @@
 import { bindGuard, type GuardFields, type ReadGuard } from '../tools/guard.js';
-import type { ToolPolicies } from './options.js';
+import type { ToolPolicies } from '../types/request.js';
 import { portableRead } from '../tools/registry.js';
 import { checkNoPermissions } from '../tools/contract.js';
 import { defineTerminalTool } from '../tools/terminal.js';
-import type { ToolContext } from '../tools/declaration.js';
+import type { ToolContext } from '../types/tool.js';
 import { bindInput } from '../tools/input.js';
 import type { CalendarOptions } from '../tools/calendar.js';
 import { bindReads, type ScopedRead, type BoundRead } from '../tools/scoped-reads.js';

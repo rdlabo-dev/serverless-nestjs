@@ -6,7 +6,7 @@ import { tool } from '../tools/registry.js';
 import { expect, it, vi } from 'vitest';
 import { createStructuredAgent, type ResponsePlan } from './response.js';
 import type { StructuredProvider } from '../structured.js';
-import type { StructuredTransport, JevDecision } from '../providers/contract.js';
+import type { StructuredTransport, JevDecision } from '../types/provider.js';
 
 function send<Reply extends object>(plan: ResponsePlan<Reply>, options: Omit<Delivery, 'signal'> = {}) {
   const request = new Request('https://example.test', {
@@ -281,7 +281,7 @@ it('keeps explicit tool lists closed and rejects invented reply fields', async (
     },
   });
   expect((await restricted.run('hi')).reply).toMatchObject({ status: 422 });
-  expect(seen).toEqual([[], []]);
+  expect(seen).toEqual([[], [], [], [], []]);
 });
 
 it('turns a single read into a reviewed reply, never returns the evidence or repeats a completed lookup', async () => {

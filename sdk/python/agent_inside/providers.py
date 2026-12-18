@@ -142,7 +142,7 @@ class _Chat:
         self._model = model
         self._reviewer = reviewer
 
-    async def _request(self, model, messages, tools, criteria=None):
+    async def _request(self, model, messages, tools, criteria=None, *, parallel=False):
         payload = {"model": model, "messages": messages}
         if tools:
             payload["tools"] = [
@@ -156,9 +156,9 @@ class _Chat:
                 }
                 for name, spec in tools.items()
             ]
+            payload["parallel_tool_calls"] = parallel
         if criteria is not None:
             payload["tool_choice"] = {"type": "function", "function": {"name": "decide"}}
-            payload["parallel_tool_calls"] = False
         response = await _post(self._url, self._key, payload, self._client)
         if isinstance(response, ProviderFailure):
             return response
@@ -180,14 +180,16 @@ class _Chat:
             value = ProviderFailure(reason="invalid_response")
         return _meter(value, body.get("usage"))
 
-    async def generate(self, question, *, tools, history, tier, system):
+    async def generate(self, question, *, tools, history, tier, system, max_parallel_reads=None):
         messages = [{"role": "system", "content": system}]
         prior, evidence = _context(history)
         messages.extend(prior)
         messages.append({"role": "user", "content": question})
         if evidence:
             messages.append({"role": "user", "content": _wire({"evidence": evidence})})
-        return await self._request(self._model, messages, tools)
+        return await self._request(
+            self._model, messages, tools, parallel=max_parallel_reads is not None and max_parallel_reads > 1
+        )
 
     async def review(self, question, proposal, *, tools, history, rubric):
         criteria = rubric["criteria"]

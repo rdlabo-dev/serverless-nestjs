@@ -18,7 +18,32 @@ Public
 
 ```ts
 
-// contracts.d.ts
+// index.d.ts
+export { createMcpServer } from './server.js';
+export { type McpServer, type McpAuth, type AuthenticatedMcpServer, type AuthenticatedMcpServerOptions, type McpServerOptions, type McpRequestOptions, } from './types/server.js';
+
+// server.d.ts
+import { type PortableTools } from '@agent-inside/core';
+import type { AuthenticatedMcpServer, AuthenticatedMcpServerOptions, McpRequestOptions, McpServer, McpServerOptions, ProtectedTools, ServerOptions } from './types/server.js';
+type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
+    auth?: never;
+    tools?: never;
+    catalog: {
+        tools: T;
+        access: (context: C, approve?: Approval) => McpRequestOptions<T>;
+    };
+};
+type Challenge = (tool: string) => Promise<Response | undefined>;
+type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
+type CatalogServer<C> = {
+    readonly authorization: 'catalog';
+    handle: (request: Request, context: C, approve?: Approval, challenge?: Challenge) => Promise<Response>;
+};
+export declare function createMcpServer<T extends PortableTools, C extends object>(options: CatalogOptions<T, C>): CatalogServer<C>;
+export declare function createMcpServer<T extends ProtectedTools>(options: AuthenticatedMcpServerOptions<T>): AuthenticatedMcpServer;
+export declare function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
+
+// types/server.d.ts
 import type { CalendarOptions, PortableTools, ToolOperation, ToolPreview, ToolServices } from '@agent-inside/core';
 type Icon = {
     src: string;
@@ -101,29 +126,4 @@ export interface AuthenticatedMcpServer {
     readonly authorization: 'bearer';
     handle(request: Request): Promise<Response>;
 }
-
-// index.d.ts
-export { createMcpServer } from './server.js';
-export { type McpServer, type McpAuth, type AuthenticatedMcpServer, type AuthenticatedMcpServerOptions, type McpServerOptions, type McpRequestOptions, } from './contracts.js';
-
-// server.d.ts
-import { type PortableTools } from '@agent-inside/core';
-import type { AuthenticatedMcpServer, AuthenticatedMcpServerOptions, McpRequestOptions, McpServer, McpServerOptions, ProtectedTools, ServerOptions } from './contracts.js';
-type CatalogOptions<T extends PortableTools, C extends object> = Omit<ServerOptions<T>, 'tools'> & {
-    auth?: never;
-    tools?: never;
-    catalog: {
-        tools: T;
-        access: (context: C, approve?: Approval) => McpRequestOptions<T>;
-    };
-};
-type Challenge = (tool: string) => Promise<Response | undefined>;
-type Approval = (name: string, input: unknown, description: string) => Promise<string | undefined>;
-type CatalogServer<C> = {
-    readonly authorization: 'catalog';
-    handle: (request: Request, context: C, approve?: Approval, challenge?: Challenge) => Promise<Response>;
-};
-export declare function createMcpServer<T extends PortableTools, C extends object>(options: CatalogOptions<T, C>): CatalogServer<C>;
-export declare function createMcpServer<T extends ProtectedTools>(options: AuthenticatedMcpServerOptions<T>): AuthenticatedMcpServer;
-export declare function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
 ```

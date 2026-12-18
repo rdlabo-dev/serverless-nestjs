@@ -1,10 +1,10 @@
 import { policy } from '../wasm.js';
 import { amount, price } from './decimal.js';
 import { Observation } from '../conversation/observation.js';
-import type { TraceEntry } from '../conversation/events.js';
+import type { TraceEntry } from '../types/events.js';
 import { usageSummary, reportedCost, tokenCount } from './cost.js';
-import type { Tier } from '../providers/contract.js';
-import type { Sample, Rates, TurnUsage } from './contract.js';
+import type { Tier } from '../types/provider.js';
+import type { Sample, Rates, TurnUsage } from '../types/usage.js';
 
 export function tokenTotal(
   calls: readonly { inputTokens?: number | null; outputTokens?: number | null }[],

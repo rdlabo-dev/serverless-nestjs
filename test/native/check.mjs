@@ -1,3 +1,4 @@
+import policy from '../../sdk/typescript/core/dist/loop/policy.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -28,7 +29,7 @@ for (const { scenario } of reference) {
     receipts.push(receipt);
     expected.push(JSON.parse(reply));
   });
-  check(scenario.maxSteps ?? 5, receipts, expected);
+  check(scenario.maxSteps ?? policy.defaultSteps, receipts, expected);
 }
 
 // A stopped process leaves the acquired claim behind. Replay it in a new

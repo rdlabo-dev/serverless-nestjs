@@ -1,6 +1,6 @@
 import { hasMultipleReadsWithPublicOutput } from '../tools/read-summaries.js';
 import { jevMessage } from './jev.js';
-import type { ChoiceQuestion } from '../providers/contract.js';
+import type { ChoiceQuestion } from '../types/provider.js';
 import type { createJevClassifier } from './jev.js';
 
 export const routingConfidence = { read: 0.8, constraint: 0.9 };

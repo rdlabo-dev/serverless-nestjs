@@ -5,20 +5,15 @@ import policy from './policy.js';
 import type { liveHistory } from '../context/live-history.js';
 import type { usageLedger } from '../usage/accounting.js';
 import { discardedCalls } from '../providers/inference.js';
-import type { Inference } from '../providers/contract.js';
-
-// An explicit cap always includes retries and drafts. The structured
-// default leaves one additional generation for composing a terminal reply.
-export const defaultReadSteps = 5;
-export function turnLimits(mode: 'managed' | 'structured', configured?: number, requested?: number) {
-  const maxSteps = requested === undefined ? configured : Math.min(configured ?? Infinity, requested);
-  const steps = maxSteps ?? (mode === 'managed' ? 4 : 2);
-  if (!Number.isSafeInteger(steps) || steps < 1) throw new RangeError('Expected a positive step limit');
-  return { steps, generations: maxSteps ?? (mode === 'structured' ? steps + 1 : steps) };
-}
+import type { Inference } from '../types/provider.js';
 
 // The turn loop checks read-only eligibility before dispatch.
-export function restrictInference(core: Runtime, result: Inference, allowed: readonly string[], maximum = 1) {
+export function restrictInference(
+  core: Runtime,
+  result: Inference,
+  allowed: readonly string[],
+  maximum: number = policy.defaultParallelReads,
+) {
   if (result.status === 'unavailable') return result;
   const calls = result.status === 'calls' ? result.calls : [];
   const restriction = core.restrict(

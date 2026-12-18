@@ -5,7 +5,7 @@ import type {
   ActionProjection,
   ToolContext,
   ActionContext,
-} from './declaration.js';
+} from '../types/tool.js';
 import { record, encode } from '../utils/json.js';
 import { actionInput, inspectAction, reviewDisplay, type ActionPolicy, type ToolPreview } from './preview.js';
 import policy from './write-policy.js';
@@ -37,7 +37,7 @@ import { snapshotArguments, agentInput, callCalendar } from './arguments.js';
 import { hasUndeclaredFields, lostUnionFields, toolSchema, type SchemaView } from './schema.js';
 import { available, type Availability, checkNoPermissions } from './contract.js';
 import { acceptArguments, parsedArguments, lostTargets } from './arguments.js';
-import type { ToolCall } from './call.js';
+import type { ToolCall } from '../types/tool.js';
 
 // The optional handler receives validated input; an executable definition is a
 // TurnTool with the same execute(call, context) contract as runTurn, where
@@ -294,7 +294,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const receipt = options.consume;
       if (delegated && (!options.preview || receipt)) return;
       const { requirement, preview } = await inspectAction(options, args, request);
-      const reviewPreview = (ctx as { [review]?: import('./confirmation.js').ExecutionConfig['reviewPreview'] })?.[
+      const reviewPreview = (ctx as { [review]?: import('../types/approval.js').ExecutionConfig['reviewPreview'] })?.[
         review
       ];
       async function reviewTarget(target: ToolPreview) {

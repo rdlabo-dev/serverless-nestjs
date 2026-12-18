@@ -63,7 +63,9 @@ Both methods can be synchronous or asynchronous. Your adapter calls the
 model and converts its response into Python values.
 
 - `generate(question, *, tools, history, tier, system)` receives the offered
-  tools keyed by name. Map `tier` to your model and pass the instructions,
+  tools keyed by name. Declare an optional keyword-only `max_parallel_reads`
+  parameter to receive the runtime limit. The built-in Chat Completions
+  adapter requests serial calls when the limit is one. Map `tier` to your model and pass the instructions,
   conversation and tools to it. Return a proposal such as
   `{"calls": [{"name": "stock", "args": {"sku": "red"}}]}` or
   `{"text": "12 red bottles"}`. The runtime executes accepted calls and

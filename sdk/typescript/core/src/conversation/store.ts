@@ -8,7 +8,7 @@ import { prepareConversation, snapshot, pastEvidence } from '../context/conversa
 import type { Conversation } from '../context/conversation.js';
 import { fitMemory, memoryReserveBytes } from '../context/compaction.js';
 import type { Checkpoint, CompactionOptions } from '../context/compaction.js';
-import type { DialogueMessage } from '../agent/structured-plan.js';
+import type { DialogueMessage } from '../types/structured-plan.js';
 
 export interface ConversationStore {
   load(): Promise<Conversation | undefined>;
@@ -71,8 +71,8 @@ export function prepareDialogue(
 
 /** Store an ordered request separately from thread history. Expire it by expiresAt. */
 export interface ArtifactStore {
-  put(key: string, parts: readonly import('../agent/input.js').InputPart[], expiresAt: number): Promise<void>;
-  get(key: string): Promise<readonly import('../agent/input.js').InputPart[] | undefined>;
+  put(key: string, parts: readonly import('../types/input.js').InputPart[], expiresAt: number): Promise<void>;
+  get(key: string): Promise<readonly import('../types/input.js').InputPart[] | undefined>;
 }
 
 // A shared account persists review outcomes with its usage. A separate

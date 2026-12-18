@@ -33,14 +33,14 @@ these options. Derive the account and ceilings on the server.
 | `maxRetries` | Recovery attempts across retryable generation failures, default one. Zero disables transport recovery. Review corrections still count against steps. |
 | `timeoutMs` | Cooperative deadline starting before queueing. The first deadline or caller cancellation wins. |
 
-To compare providers, set the same explicit `maxSteps`. Default generation
-allowances vary by execution path. A workflow that reads two sources and
+All providers default to five generation attempts. Set `maxSteps: 0` to
+skip model calls. The maximum is 4,294,967,295. A workflow that reads two sources and
 then writes an answer needs at least three generation attempts if each
 read is proposed separately. A correction can consume another attempt.
 Parallel reads can execute concurrently after individual reviews. Those
 reviews run sequentially and also consume tokens.
 
-Steps, output caps and timeouts are positive safe integers. Timeouts must
+Output caps and timeouts are positive safe integers. Timeouts must
 fit a signed 32-bit timer. See [parallel reads](execution.md) for the positive integer `maxParallelReads`. Other limits allow zero. Use `limits.maxSteps` and `limits.maxTokens` at startup or per request. Misplaced limits are rejected before inference. A limit never
 increases a smaller reservation. Cancellation cannot roll back a write.
 The runtime waits for outstanding work and settlement, even when a handler

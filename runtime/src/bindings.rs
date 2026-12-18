@@ -31,6 +31,9 @@ impl Turn {
             Ok(mut request) => {
                 if matches!(self.phase, Phase::End) {
                     request["usage"] = self.usage.summary();
+                    if request["stop"] == "max_steps" {
+                        request["errorCode"] = json!("exhausted");
+                    }
                 }
                 if self.steerable() {
                     request["steerable"] = json!(true);
@@ -104,13 +107,7 @@ impl Turn {
     }
     #[wasm_bindgen(js_name = configured)]
     pub fn configured_js(limits: &str, definitions: &str) -> Result<Self, String> {
-        let turn = Self::configured(limits, definitions)?;
-        // Workers requires at least one generation. Python also permits
-        // zero generations, e.g. when recovering a claimed operation.
-        if turn.flow.remaining == 0 {
-            return Err("invalid_limit".into());
-        }
-        Ok(turn)
+        Self::configured(limits, definitions).map_err(String::from)
     }
 
     #[wasm_bindgen(constructor)]

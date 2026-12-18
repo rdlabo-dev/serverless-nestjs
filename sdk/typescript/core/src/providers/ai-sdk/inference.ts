@@ -1,3 +1,4 @@
+import policy from '../../loop/policy.js';
 import { modelUsage } from '../inference.js';
 import { unsupported } from './media.js';
 import { generateText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
@@ -53,7 +54,7 @@ export function sdkInference(options: {
       (model.provider === 'openai.responses' || model.provider === 'openai.chat') &&
       replaySafe &&
       Object.keys(advertised).length > 0 &&
-      (ledger.observation.maxParallelReads ?? 1) === 1;
+      (ledger.observation.maxParallelReads ?? policy.defaultParallelReads) === 1;
     return generation.run({ model: modelId, messages, system: instructions, replaySafe }, async () => {
       const result = await generateText({
         model,

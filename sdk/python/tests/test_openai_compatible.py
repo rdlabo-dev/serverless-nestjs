@@ -49,6 +49,21 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
         self.post = mock.start()
         self.addCleanup(mock.stop)
 
+    async def test_parallel_hint_tracks_the_turn_limit(self):
+        def stock(sku: str):
+            return 1
+
+        for limit in (None, 3):
+            self.post.side_effect = [
+                reply({"content": "done"}, "stop"),
+                reply({"tool_calls": [call("decide", '{"choice":"accept"}')]}),
+            ]
+            await Agent(self.provider, tools=[stock]).run("stock", max_steps=1, max_parallel_reads=limit)
+            generation, review = [r.args[2] for r in self.post.call_args_list]
+            self.assertEqual(generation["parallel_tool_calls"], limit == 3)
+            self.assertFalse(review["parallel_tool_calls"])
+            self.post.reset_mock()
+
     async def test_reviewed_stock(self):
         def stock(sku: str) -> int:
             """Count stock for a product."""

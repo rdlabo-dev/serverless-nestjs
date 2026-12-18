@@ -1,6 +1,6 @@
 import { record } from '../utils/json.js';
-import type { ToolCall } from '../tools/call.js';
-import type { Inference, ModelUsage } from './contract.js';
+import type { ToolCall } from '../types/tool.js';
+import type { Inference, ModelUsage } from '../types/provider.js';
 
 // Copy only accounting fields. Provider payloads can contain private inputs and answers.
 export function modelUsage({

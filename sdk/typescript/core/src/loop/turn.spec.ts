@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineTerminalTool } from '../tools/terminal.js';
 import { runTurn } from './turn.js';
-import type { Item } from './turn.js';
+import type { Item } from '../types/turn.js';
 
 it('only executes an offered tool with valid arguments and charges every inference', async () => {
   const read = vi.fn(async ({ day }: { day: string }) => day);
@@ -71,7 +71,7 @@ it('feeds a non-terminal result back and continues the turn', async () => {
   expect(steps[1]).toContain('"result":{"count":42}');
 });
 
-it('rejects maxSteps < 1', async () => {
+it('stops without inference at zero steps', async () => {
   await expect(
     runTurn({
       maxSteps: 0,
@@ -83,7 +83,7 @@ it('rejects maxSteps < 1', async () => {
       exhausted: () => 'clarify',
       unavailable: () => 'offline',
     }),
-  ).rejects.toThrow('at least one step');
+  ).resolves.toBe('clarify');
 });
 
 describe('trajectory completeness', () => {

@@ -4,7 +4,7 @@ import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import { dispatchCall } from './arguments.js';
 import { toolOutcomes } from './outcomes.js';
 import { actionStart, consumeApproval, modelOutput } from './terminal.js';
-import type { ToolContext } from './declaration.js';
+import type { ToolContext } from '../types/tool.js';
 import { available, descriptionOf } from './contract.js';
 import { ToolKind } from './define.js';
 import { availabilityOf, declaredPermissions, permits, required, type PermissionSource } from './access.js';

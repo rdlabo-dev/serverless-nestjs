@@ -5,8 +5,8 @@ import { InvalidAdmission } from '../usage/limits.js';
 import { agentError, type AgentErrorCode } from './errors.js';
 import type { Checkpoint } from '../context/compaction.js';
 import type { Conversation } from '../context/conversation.js';
-import type { TurnAccounting } from '../usage/budget.js';
-import type { ResponseMetadata } from './wire.js';
+import type { TurnAccounting } from '../types/result.js';
+import type { ResponseMetadata } from '../types/wire.js';
 
 // Only publish token counts. Samples, pricing and conversation state stay server-side.
 export function replyResponse(

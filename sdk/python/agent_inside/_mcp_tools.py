@@ -4,7 +4,7 @@
 def tool_fields(operations, key):
     spec = operations.specs[key]
     output = spec.get("outputSchema")
-    if output and getattr(operations.handlers[key], "__agent_read__", (None, False))[1]:
+    if output and operations.paginated(key):
         output = {
             "anyOf": [
                 *output.get("anyOf", [output]),

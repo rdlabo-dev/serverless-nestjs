@@ -1,5 +1,7 @@
+use crate::engine::{Access, Kind};
+use crate::protocol::Call;
 use crate::schema::Schema;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -11,7 +13,6 @@ enum KindDef {
     Proposal,
     Action,
 }
-pub use crate::engine::Kind;
 
 // Unlike Option<T> on its own, only omission selects the default. Explicit
 // null must pass the same type or schema checks as any other supplied value.
@@ -141,15 +142,6 @@ impl Tool {
     }
 }
 
-#[derive(Deserialize, Serialize, PartialEq, Clone)]
-#[serde(deny_unknown_fields)]
-pub struct Call {
-    pub name: String,
-    pub args: Value,
-}
-
-use crate::engine::Access;
-
 impl Access {
     pub fn offered<'a>(
         &'a self,
@@ -170,7 +162,7 @@ impl Access {
         (selection.replies, required.filter(|_| selection.named))
     }
 
-    // A batch is either a single call or two reads. Retain its
+    // A batch is either a single call or a group of reads. Retain its
     // validated kind through review so approval never needs a second lookup.
     // An unavailable capability closes the turn. An argument mismatch can
     // be corrected, but invalidates every call in the same batch.
@@ -187,11 +179,12 @@ impl Access {
                 .ok_or("unavailable tool")?;
             Ok(tool.accepts(&call.args).then_some(tool.kind))
         };
-        match calls {
-            [one] => check(one),
-            [first, second] => Ok(check(first)?.and(check(second)?)),
-            _ => Err("invalid batch"),
+        let (first, rest) = calls.split_first().ok_or("invalid batch")?;
+        let mut kind = check(first)?;
+        for call in rest {
+            kind = kind.and(check(call)?);
         }
+        Ok(kind)
     }
 }
 

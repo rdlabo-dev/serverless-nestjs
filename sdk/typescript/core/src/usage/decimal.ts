@@ -1,5 +1,5 @@
 import { policy } from '../wasm.js';
-import type { Rates, Sample } from './contract.js';
+import type { Rates, Sample } from '../types/usage.js';
 
 const decoder = new TextDecoder();
 

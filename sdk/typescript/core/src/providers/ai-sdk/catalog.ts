@@ -3,8 +3,8 @@ import { isOperation } from '../../tools/terminal.js';
 import { isRead, answerRead } from '../../tools/reads.js';
 import type { ToolSet } from 'ai';
 import { offerOnly } from './messages.js';
-import type { Item, TurnTool } from '../../loop/turn.js';
-import type { AssistantTool, ModelContext } from './model-session.js';
+import type { Item, TurnTool } from '../../types/turn.js';
+import type { AssistantTool, ModelContext } from '../../types/ai-sdk.js';
 
 // Pair each recorded call with its outcome — the retained projection of the
 // result is what future inference sees; references are kept on the entry

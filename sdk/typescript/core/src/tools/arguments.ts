@@ -1,5 +1,5 @@
 import { canonicalJson, record } from '../utils/json.js';
-import type { ToolCall } from './call.js';
+import type { ToolCall } from '../types/tool.js';
 
 // Propagate a lossy parse through the same clarification path as undeclared keys.
 export const lostTargets = new WeakSet<ToolCall>();

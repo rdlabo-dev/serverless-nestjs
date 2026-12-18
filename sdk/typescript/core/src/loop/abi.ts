@@ -96,7 +96,6 @@ export interface Runtime {
   budget(limit: number, retries: number): void;
   compose(): void;
   composing(): 0 | 1;
-  proposal(limit: number, clarification: boolean): void;
   raw_attempt(success: boolean): number;
   answer_scope(accepted: boolean, evidence: boolean): void;
   next(aborted: boolean): Command;

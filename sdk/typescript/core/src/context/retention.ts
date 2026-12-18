@@ -1,6 +1,6 @@
 import type { Memory, CompactionOptions } from './compaction.js';
 import { readChoice } from '../routing/jev.js';
-import type { ChoiceQuestion } from '../providers/contract.js';
+import type { ChoiceQuestion } from '../types/provider.js';
 
 // Only server-packed exchanges have trusted speaker boundaries. Arbitrary transcript
 // projections must never be reinterpreted as user statements by inspecting their JSON.

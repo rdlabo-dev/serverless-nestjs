@@ -202,10 +202,11 @@ or nonrecursive `TypedDict` with optional `NotRequired` keys. A parameter
 annotated `T | None` accepts null but remains required unless its default
 is `None`. Type hints and docstrings supply the provider schema. Rust checks
 the entire batch against the same shape before review. Invalid JSON argument
-shapes consume a generation and can be corrected. Nonportable native values,
-unavailable tools and mixed write batches still raise errors.
-Set `max_parallel_reads=1` on a Python run to require serial reads. The
-Python default remains two and the Workers default is one. Rust enforces
+shapes consume a generation and can be corrected. A batch mixing reads and writes is rejected as a whole and can be
+corrected within the same step budget. Nonportable native values and
+unavailable tools still raise errors.
+Python and Workers default to one read per step. Set `max_parallel_reads=2`
+in Python or `maxParallelReads: 2` in Workers to allow pairs. Rust enforces
 the limit even when a provider returns a larger batch. Each rejected
 batch consumes a generation without review or dispatch.
 This covers the closed objects in the probe. Standard Schema transforms and

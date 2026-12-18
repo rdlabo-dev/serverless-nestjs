@@ -28,10 +28,10 @@ mod snapshot;
 mod tiers;
 mod tool;
 mod usage;
-use engine::{Access, Batch, Event, Flow, Recovery, Rejection, Reviewed};
+use engine::{Access, Batch, Event, Flow, Kind, Recovery, Rejection, Reviewed};
 use policy::{Resolution, Write};
-use protocol::{Journal, Proposal, Receipt, Reply};
-use tool::{Call, Kind, Tool};
+use protocol::{Call, Journal, Proposal, Receipt, Reply};
+use tool::Tool;
 
 use prompts::PROMPTS;
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
@@ -63,7 +63,7 @@ pub struct Turn {
     events: Option<events::Events>,
     interrupted_stage: Option<&'static str>,
     flow: Flow<Call>,
-    max_parallel_reads: usize,
+    max_parallel_reads: Option<u64>,
     terminal_instructions: Option<String>,
     usage: usage::Usage,
     journaled: bool,
@@ -97,14 +97,24 @@ impl Turn {
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         struct Limits {
-            max_steps: u32,
+            max_steps: Option<u32>,
             max_tokens: Option<u64>,
-            max_parallel_reads: Option<usize>,
+            max_parallel_reads: Option<u64>,
         }
         let limits: Limits = serde_json::from_str(limits).map_err(|_| "invalid_limit")?;
-        let mut turn = start(limits.max_steps, definitions)?;
-        turn.set_limits(limits.max_tokens, limits.max_parallel_reads)
-            .map_err(|_| "invalid_limit")?;
+        let mut turn = start(
+            limits.max_steps.unwrap_or(policy::DEFAULT_STEPS),
+            definitions,
+        )?;
+        turn.set_limits(
+            limits.max_tokens,
+            Some(
+                limits
+                    .max_parallel_reads
+                    .unwrap_or(limits::DEFAULT_PARALLEL_READS),
+            ),
+        )
+        .map_err(|_| "invalid_limit")?;
         Ok(turn)
     }
 
@@ -112,11 +122,7 @@ impl Turn {
         matches!(self.phase, Phase::Start) && self.flow.remaining > 0 && !self.usage.exhausted()
     }
 
-    fn set_limits(
-        &mut self,
-        tokens: Option<u64>,
-        reads: Option<usize>,
-    ) -> Result<(), &'static str> {
+    fn set_limits(&mut self, tokens: Option<u64>, reads: Option<u64>) -> Result<(), &'static str> {
         if let Some(limit) = tokens {
             if !matches!(self.phase, Phase::Start) {
                 return Err("invalid token limit");
@@ -124,12 +130,18 @@ impl Turn {
             self.usage.limit(limit)?;
         }
         if let Some(limit) = reads {
-            if !matches!(self.phase, Phase::Start) || !(1..=2).contains(&limit) {
+            if !matches!(self.phase, Phase::Start) || !(1..=limits::MAX).contains(&limit) {
                 return Err("invalid parallel read limit");
             }
-            self.max_parallel_reads = self.max_parallel_reads.min(limit);
+            self.max_parallel_reads =
+                Some(self.max_parallel_reads.map_or(limit, |cap| cap.min(limit)));
         }
         Ok(())
+    }
+
+    fn read_limit(&self) -> u64 {
+        self.max_parallel_reads
+            .unwrap_or(limits::DEFAULT_PARALLEL_READS)
     }
 
     fn selected(&self) -> Option<&str> {
@@ -146,6 +158,7 @@ impl Turn {
             self.correction = Some("blocked".into());
         }
         if !self.flow.admit(retry) {
+            self.phase = Phase::End;
             return json!({"stop":"max_steps"});
         }
         self.phase = Phase::Generate;
@@ -171,7 +184,7 @@ impl Turn {
             _ => None,
         };
         json!({"generate":{"view":self.snapshots.view(),"system":system, "tier":self.tiers[0], "evidence":evidence, "tools":tools,
-            "maxParallelReads":self.max_parallel_reads, "replies":replies, "required":required, "rejectedArguments":rejected}})
+            "maxParallelReads":self.read_limit(), "replies":replies, "required":required, "rejectedArguments":rejected}})
     }
 
     fn promote(&mut self) {
@@ -263,12 +276,7 @@ impl Turn {
     // A rejected proposal spends a generation, not a transport retry.
     // Preserve the current tool restrictions and any completed reads.
     fn reject(&mut self, reason: &str) -> Value {
-        let mut request = if self.flow.remaining == 0 {
-            self.phase = Phase::End;
-            json!({"stop":"exhausted"})
-        } else {
-            self.regenerate()
-        };
+        let mut request = self.regenerate();
         request["rejection"] = json!(reason);
         request
     }
@@ -315,16 +323,22 @@ impl Turn {
             return self.repair(&json!("clarify"), None);
         }
         if calls.len() > 1 {
-            let over = calls.len() > self.max_parallel_reads;
-            let reads = !over
-                && calls.iter().all(|call| {
+            match engine::batch(calls.len() as u64, self.read_limit(), || {
+                calls.iter().all(|call| {
                     self.catalog
                         .iter()
                         .any(|tool| tool.name == call.name && tool.kind == Kind::Read)
-                });
-            match engine::batch(over, reads) {
+                })
+            }) {
                 Batch::MultipleCalls => return Ok(self.reject("multiple_calls")),
-                Batch::InvalidBatch => return Err("invalid batch"),
+                Batch::InvalidBatch => {
+                    // Unavailable tools still close the turn. A mixed proposal
+                    // of offered tools can be corrected without dispatch.
+                    self.flow
+                        .scope
+                        .validate(&self.catalog, self.selected(), &calls)?;
+                    return Ok(self.reject("multiple_calls"));
+                }
                 Batch::Parallel => {}
             }
         }
@@ -715,7 +729,7 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
         events: None,
         interrupted_stage: None,
         flow: Flow::new(remaining.into(), 1),
-        max_parallel_reads: 2,
+        max_parallel_reads: None,
         terminal_instructions: None,
         usage: usage::Usage::new(),
         journaled: false,

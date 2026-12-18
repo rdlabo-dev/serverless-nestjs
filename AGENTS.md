@@ -62,6 +62,7 @@ Include the [impact assessment](CONTRIBUTING.md#review-every-pull-request)
 in the PR. Reviewers must verify it against the diff and question avoidable
 work. If neither workflow changes, a one-line reason suffices.
 
+- **One fact, one owner.** Define each fact once and derive its other representations. A change should not require editing parallel lists, copied rules or display strings.
 - Keep a turn easy to follow from the user request to the result. A contributor should be able to find where a tool is authorized, executed and stopped without tracing a second implementation.
 - Keep Core and its public API small. Add a concept, export or tuning option only for a concrete need the existing API cannot meet. Explain the gap.
 - Reuse existing abstractions. Remove obsolete paths. Avoid designing for hypothetical integrations.

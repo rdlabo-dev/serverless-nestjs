@@ -1,5 +1,5 @@
 import { publicUsage } from './turn.js';
-import type { Usage } from './result.js';
+import type { TurnAccounting, Usage } from '../types/result.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
@@ -7,31 +7,30 @@ import { required, toolAvailability } from '../tools/access.js';
 import { delegated, toolEntries, type ToolOperation } from '../tools/registry.js';
 import type { bindOperation } from '../tools/define.js';
 import { recentWindow, type Conversation } from '../context/conversation.js';
-import { defaultReadSteps } from '../loop/generation.js';
 import { observeRun } from '../conversation/run.js';
-import type { Observer as EventObserver } from '../conversation/events.js';
+import type { Observer as EventObserver } from '../types/events.js';
 import { rethrowCause } from '../usage/settlement.js';
-import type { ThreadExecution } from './conversation.js';
+import type { ThreadExecution } from '../types/runtime.js';
 import { checkNoRequest, snapshotPlan } from './admission.js';
 import { agentError } from '../transport/errors.js';
 import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';
 import type { ThreadStore } from '../conversation/thread-store.js';
 import { checkBudget } from '../usage/limits.js';
-import { budgetExceeded, tokenAllowance, type TokenAllowance, type TurnAccounting } from '../usage/budget.js';
+import { budgetExceeded, tokenAllowance, type TokenAllowance } from '../usage/budget.js';
 import { observations } from '../tools/reads.js';
 import type { Fact, Observer } from '../tools/reads.js';
 import { accountStore, type AssistantStorage, conversationQueue, prepareDialogue } from '../conversation/store.js';
 import type { ConversationStore } from '../conversation/store.js';
 import { compactionThresholds, type Memory, type CompactionOptions, type Checkpoint } from '../context/compaction.js';
 import { isOperation } from '../tools/terminal.js';
-import type { ReadTool } from '../tools/declaration.js';
+import type { ReadTool } from '../types/tool.js';
 import { answerRead, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
 import { isBuiltinReply, replyTools } from '../tools/replies.js';
 import type { TextReply } from '../tools/replies.js';
 import { checkDelivery, acceptsEvents, deliver, type Delivery, type Progress } from '../transport/delivery.js';
 import { requestMessage } from '../transport/http.js';
 import { prepareStructured, structuredRuntime } from './structured.js';
-import type { Tier } from '../providers/contract.js';
+import type { Tier } from '../types/provider.js';
 import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
 
 type Context = Observer & { progress?: Progress; context?: object };
@@ -169,7 +168,7 @@ export function textPlan(
   plan: TextPlan,
   catalog: readonly ReturnType<typeof bindOperation>[],
 ): {
-  settings: ResponsePlan<TextReply> & { defaultSteps?: number };
+  settings: ResponsePlan<TextReply>;
   store?: ConversationStore;
 } {
   if (
@@ -220,7 +219,6 @@ export function textPlan(
       ...rest,
       memory: memory && !('load' in memory) ? memory : undefined,
       ...(reads.length && {
-        defaultSteps: defaultReadSteps,
         instructions: [plan.instructions, evidenceInstructions].filter(Boolean).join(' '),
         directReads: { tools: lookups },
       }),
@@ -231,7 +229,7 @@ export function textPlan(
 }
 
 export function responseRunner<Reply extends object>(
-  settings: ResponsePlan<Reply> & { defaultSteps?: number },
+  settings: ResponsePlan<Reply>,
   store?: ConversationStore,
   reviewer?: StructuredPreset,
   availableTools?: (context?: object, allowed?: readonly string[]) => readonly string[],
@@ -266,9 +264,6 @@ export function responseRunner<Reply extends object>(
       ...base,
       tools: allowed ? base.tools.filter(t => isBuiltinReply(t) || allowed.includes(t.name)) : base.tools,
       directReads,
-      maxSteps:
-        base.maxSteps ??
-        (request.limits?.maxSteps === undefined && directReads?.tools.length ? settings.defaultSteps : undefined),
       invocationLimits: request.limits,
       outputContract: request.output,
       instructions: request.output

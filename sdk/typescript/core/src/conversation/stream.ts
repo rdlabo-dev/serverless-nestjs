@@ -1,4 +1,4 @@
-import type { EventMetadata, StreamEvent, StreamSignal } from './events.js';
+import type { EventMetadata, StreamEvent, StreamSignal } from '../types/events.js';
 
 // Consumption is optional. Work starts immediately, in submission order.
 export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Promise<T>) {

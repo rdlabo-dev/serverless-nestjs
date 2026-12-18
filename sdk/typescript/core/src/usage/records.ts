@@ -1,5 +1,5 @@
 import { amount } from './decimal.js';
-import type { Sample, UsageRecord } from './contract.js';
+import type { Sample, UsageRecord } from '../types/usage.js';
 
 // Each attempt owns one sequence. Reading a snapshot never issues new IDs.
 export class Meter {

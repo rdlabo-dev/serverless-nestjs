@@ -1,6 +1,6 @@
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { demos } from './demos.js';
+import { demoSession, demos } from './demos.js';
 
 export async function connect(kind, key) {
   if (!key.trim()) throw Error('Missing key');
@@ -8,6 +8,22 @@ export async function connect(kind, key) {
     return (await import('@agent-inside/core/openrouter')).openRouter(key.trim(), { pricing: false });
   if (kind === 'Vercel') return (await import('@agent-inside/core/vercel')).vercelGateway(key.trim());
   throw Error('Unknown provider');
+}
+
+function hasReply(prompt, answer) {
+  return prompt.some(
+    message =>
+      message.role === 'assistant' &&
+      message.content.some(part => {
+        if (part.type !== 'text') return false;
+        if (part.text === answer) return true;
+        try {
+          return JSON.parse(part.text)?.reply === answer;
+        } catch {
+          return false;
+        }
+      }),
+  );
 }
 
 function scripted(demo, current) {
@@ -20,11 +36,11 @@ function scripted(demo, current) {
         return {
           tokens: 1,
           answers: {
-            difficulty: choice(turn.direct && turn.question === 'Cases' ? 'reasoning' : 'routine'),
-            read: choice(turn.direct || turn.name === 'reserve' ? 'other' : turn.name),
+            difficulty: choice(turn.reasoning ? 'reasoning' : 'routine'),
+            read: choice(turn.response || turn.name === 'reserve' ? 'other' : turn.name),
           },
         };
-      const wrong = turn.correct && state.proposal.calls?.[0]?.args.sku === 'blue';
+      const wrong = turn.wrongSku && state.proposal.calls?.[0]?.args.sku === turn.wrongSku;
       return { tokens: 1, answers: { review: choice(wrong ? 'arguments' : 'accept') } };
     },
     model(modelId) {
@@ -36,13 +52,11 @@ function scripted(demo, current) {
         async doGenerate({ prompt }) {
           const turn = current();
           const done = prompt.at(-1).role === 'tool';
-          let text;
-          if (turn.direct && turn.question === 'Use six') {
-            if (!JSON.stringify(prompt).includes('12 red bottles in stock.')) throw Error('Missing history');
-            text = 'Six bottles would remain.';
-          } else if (turn.direct && turn.question === 'Cases') text = 'Two cases of six cover the order.';
-          else if (done && turn.trace.result !== 'rejected') text = demo.answer(turn.args, turn.trace.result);
-          const input = turn.correct && !turn.attempt++ ? { sku: 'blue' } : turn.args;
+          if (turn.needsStock && !hasReply(prompt, turn.stockAnswer)) throw Error('Missing history');
+          const text =
+            turn.response ??
+            (done && turn.trace.result !== 'rejected' ? demo.answer(turn.args, turn.trace.result) : undefined);
+          const input = turn.wrongSku && !turn.attempt++ ? { sku: turn.wrongSku } : turn.args;
           const part = text
             ? { type: 'text', text }
             : {
@@ -110,10 +124,7 @@ export const limits = { maxSteps: 5, maxRetries: 0, maxTokens: 12000, maxOutputT
 
 export function createSession(id, provider) {
   const demo = demos[id];
-  const guide = id === 'walkthrough';
-  if (guide && provider) throw Error('Scripted walkthrough only');
-  let turn,
-    hasStock = false;
+  let turn;
   const current = () => turn;
   const model = aiSdk(observe(provider ?? scripted(demo, current), current));
   function onEvent(event) {
@@ -127,36 +138,22 @@ export function createSession(id, provider) {
   const thread = demo.auth
     ? createAgent({ ...options, auth: demo.auth }).startThread({ principal: 'alice' })
     : createAgent(options).startThread();
-  return {
-    /** @returns {Promise<import('./src/trace').Trace | null>} */
-    async ask(question) {
-      const call = provider ? null : demo.parse(question);
-      if (!provider && !call) return null;
-      if (guide && question === 'Use six' && !hasStock) return null;
-      const trace = { model: [], reviews: [], events: [] };
-      turn = {
-        trace,
-        ...call,
-        question,
-        attempt: 0,
-        direct: guide && ['Cases', 'Use six'].includes(question),
-        correct: guide && ['Check red', demo.question].includes(question),
-      };
-      const exhausted = guide && question === 'Budget';
-      const reply = exhausted
-        ? await createAgent({ ...options, budget: { limitTokens: 10, usedTokens: 10 } }).run('Check stock.')
-        : await thread.run(question);
-      const status = reply.toResponse().status;
-      if (turn.correct && reply.finishReason === 'completed') hasStock = true;
-      const answer =
-        exhausted && status === 429
-          ? 'Budget exhausted. HTTP 429 before classification.'
-          : reply.finishReason === 'completed' || !provider
-            ? reply.text
-            : 'Run failed. Check your key, provider access and usage limits.';
-      return { ...trace, answer, status, finishReason: reply.finishReason, usage: reply.usage };
-    },
-  };
+  return demoSession(demo, provider, async (question, call) => {
+    const trace = { model: [], reviews: [], events: [] };
+    turn = { trace, ...call, attempt: 0 };
+    const { exhausted } = call;
+    const reply = exhausted
+      ? await createAgent({ ...options, budget: { limitTokens: 10, usedTokens: 10 } }).run('Check stock.')
+      : await thread.run(question);
+    const status = reply.toResponse().status;
+    const answer =
+      exhausted && status === 429
+        ? 'Budget exhausted. HTTP 429 before classification.'
+        : reply.finishReason === 'completed' || !provider
+          ? reply.text
+          : 'Run failed. Check your key, provider access and usage limits.';
+    return { ...trace, answer, status, finishReason: reply.finishReason, usage: reply.usage };
+  });
 }
 
 export function run(id, question) {

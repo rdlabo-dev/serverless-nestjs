@@ -35,7 +35,7 @@ globalThis.onmessage = async ({ data }) => {
       session = data.live ? create(data.source, infer) : create(data.source);
       thread = data.thread;
     }
-    const result = await session.ask(data.question, data.args, data.name);
+    const result = await session.ask(data.question, data.call);
     globalThis.postMessage({ result: JSON.parse(result) });
   } catch {
     globalThis.postMessage({ error: true });
