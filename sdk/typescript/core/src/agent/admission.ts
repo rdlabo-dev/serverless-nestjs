@@ -1,5 +1,3 @@
-import { checkPlanLimits } from '../usage/invocation.js';
-
 // Include non-enumerable and inherited settings without evaluating accessors.
 export function checkKeys(options: object, keys: readonly string[], target: string) {
   if (!options || typeof options !== 'object' || Array.isArray(options))
@@ -40,52 +38,3 @@ export function snapshotOptions<T extends object>(options: T, keys: readonly str
 // must fail before a getter, tool factory or model sees the request.
 const accessKeys = ['auth', 'principal', 'permissions', 'allowedTools', 'scope'] as const;
 export type HostAuthorized = { [K in (typeof accessKeys)[number]]?: never };
-export function checkHostAccess(options: object) {
-  for (const key of accessKeys)
-    if (key in options)
-      throw new TypeError('Unsupported access option: ' + key + '. Authorize operations in the host.');
-}
-
-export function snapshotPlan<T extends object>(options: T) {
-  checkHostAccess(options);
-  checkPlanLimits(options, true);
-  const keys = [
-    'onEvent',
-    'provider',
-    'models',
-    'tools',
-    'storage',
-    'budget',
-    'maxTurnTokens',
-    'maxSteps',
-    'modelInputBytes',
-    'maxToolOutputBytes',
-    'memory',
-    'threads',
-    'compaction',
-    'recentCount',
-    'instructions',
-    'message',
-    'context',
-    'review',
-    'visibleTurnIds',
-    'maxAnswerLength',
-    'modelHistory',
-    'rates',
-    'hasPriorContext',
-    'required',
-    'directReads',
-    'dialogue',
-    'retryInstructions',
-    'data',
-    'onProgress',
-    'unavailable',
-    'exhausted',
-    'aborted',
-    'invocationLimits',
-    'outputContract',
-  ];
-  checkNoRequest(options);
-  checkKeys(options, keys, 'reply');
-  return snapshotOptions(options, keys);
-}

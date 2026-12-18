@@ -331,7 +331,7 @@ test('direct recovery retains the aggregate output cap and clears stale approval
   const grant = { limits: { maxToolOutputBytes: 128 } };
   const agent = register(direct(log), tools, store);
   const thread = agent.resumeThread(crypto.randomUUID(), { scope });
-  const state = { access: JSON.stringify([null, ['stock']]), history: { messages: [] }, recent: [] };
+  const state = { access: JSON.stringify(['stock']), history: { messages: [] }, recent: [] };
   const load = store.load;
   store.load = async key => (await load(key)) ?? JSON.stringify({ schemaVersion: 1, state });
   state.interrupt = {
@@ -340,7 +340,7 @@ test('direct recovery retains the aggregate output cap and clears stale approval
     interruptId: 'old',
     name: 'reserve',
     version: '1',
-    resourceVersion: '1',
+    previewJson: '1',
     summary: 'old',
     input: '{}',
     args: '{}',

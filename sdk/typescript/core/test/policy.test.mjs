@@ -175,21 +175,6 @@ for (const limit of [1, 2]) {
     const first = await thread.run('Reserve', { budget });
     assert.equal(first.finishReason, 'interrupted');
     const decision = { approved: true, interruptId: first.interrupt.interruptId };
-    // An earlier release stored just the revision in resourceVersion. A
-    // foreign worker must leave both the record and dispatch balance alone.
-    const row = [...storage.conversations.rows.values()][0];
-    const current = row.interrupt;
-    row.interrupt = { ...current, resourceVersion: 'one' };
-    delete row.interrupt.previewVersion;
-    const original = structuredClone(row);
-    const foreign = await agent().resumeThread(thread.id, { scope }).resume(decision, { budget });
-    assert.equal(foreign.errorCode, 'thread_conflict');
-    assert.deepEqual([...storage.conversations.rows.values()], [original]);
-    assert.equal(writes, 0);
-    assert.equal(current.previewVersion, 1);
-    // Support preview snapshots written before the explicit marker.
-    if (limit === 2) delete current.previewVersion;
-    row.interrupt = current;
     for (const replacement of [undefined, createBudget({ scope: 'other', limits: [tokens] })]) {
       const wrong = await agent().resumeThread(thread.id, { scope }).resume(decision, { budget: replacement });
       assert.equal(wrong.errorCode, 'thread_conflict');

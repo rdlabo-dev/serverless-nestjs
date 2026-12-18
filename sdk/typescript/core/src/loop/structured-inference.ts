@@ -17,17 +17,17 @@ export function structuredInference(
   maxOutputTokens?: number,
   maxParallelReads: number = policy.defaultParallelReads,
 ) {
-  async function invoke(stage: 'compact' | 'generate', ...args: Parameters<StructuredTransport>) {
+  async function invoke(stage: 'compact' | 'generate', query: Parameters<StructuredTransport>[0]) {
     let result: Awaited<ReturnType<StructuredTransport>>;
     try {
-      const [query, selected] = args;
-      result = await transport(
-        { ...query, ...(signal && { signal }), ...(maxOutputTokens !== undefined && { maxOutputTokens }) },
-        selected,
-      );
+      result = await transport({
+        ...query,
+        ...(signal && { signal }),
+        ...(maxOutputTokens !== undefined && { maxOutputTokens }),
+      });
     } catch (error) {
       result = requestFailed(error, usage =>
-        ledger.add({ stage, model: args[0].model, ...usage }, signal?.aborted ? 'cancelled' : 'failed'),
+        ledger.add({ stage, model: query.model, ...usage }, signal?.aborted ? 'cancelled' : 'failed'),
       );
     }
     ledger.add(
@@ -37,7 +37,7 @@ export function structuredInference(
         ...(result.status === 'unavailable' && result.reason && { failure: result.reason }),
         ...(result.status === 'unavailable' &&
           result.retryAfterMs !== undefined && { retryAfterMs: result.retryAfterMs }),
-        model: args[0].model,
+        model: query.model,
       },
       signal?.aborted ? 'cancelled' : result.status === 'unavailable' ? 'failed' : undefined,
     );
@@ -84,18 +84,15 @@ export function structuredInference(
     return call.args.summary;
   }
   function generator(modelForAttempt: (attempt: number) => string, generation: ReturnType<typeof turnGeneration>) {
-    return async function generate(
-      query: StructuredQuery,
-      step: number,
-      selected?: Parameters<StructuredTransport>[1],
-    ) {
+    return async function generate(query: StructuredQuery, step: number) {
       const model = modelForAttempt(step);
       const result = await generation.run({ model, messages: query.input }, () =>
-        invoke(
-          'generate',
-          { ...query, input: query.input.slice(), model, ...(maxParallelReads > 1 && { maxParallelReads }) },
-          selected,
-        ),
+        invoke('generate', {
+          ...query,
+          input: query.input.slice(),
+          model,
+          ...(maxParallelReads > 1 && { maxParallelReads }),
+        }),
       );
 
       const allowed = query.tools.map(tool => tool.name);

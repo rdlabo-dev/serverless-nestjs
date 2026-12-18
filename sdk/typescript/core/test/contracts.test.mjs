@@ -456,18 +456,16 @@ test('rejects retired screen admission on plain objects and prototypes', () => {
     assert.throws(() => createScreen({ model: workers(), tools: {}, request }), /request/);
 });
 
-test('structured entry points never drop inherited limits or accept misplaced grants', async () => {
-  const { createStructuredAgent } = await import('../dist/agent/response.js');
-  const options = Object.assign(Object.create({ budget: { limitTokens: 0 } }), { provider: workers() });
-  assert.equal((await createStructuredAgent(options).run('red')).reply.status, 429);
-  assert.throws(() => createStructuredAgent(Object.create({ ...options, allow: () => false })), TypeError);
-  const assistant = createStructuredAgent({ provider: workers() });
+test('direct threads honor inherited budgets and reject misplaced grants', async () => {
+  const assistant = createScreen({ model: workers() });
   const thread = assistant.startThread();
-  assert.throws(() => assistant.thread({ scope: ['a'], context: {} }), TypeError);
-  for (const option of [{ allowedTools: [] }, { budget: { limitTokens: 0 } }, { permissions: [] }]) {
-    assert.throws(() => assistant.thread({ scope: ['a'], ...option }), TypeError);
-    assert.throws(() => thread.run('red', option), TypeError);
-    assert.throws(() => thread.runStreamed('red', option), TypeError);
+  const options = Object.create({ budget: { limitTokens: 0 } });
+  assert.equal((await thread.run('red', options)).toResponse().status, 429);
+  for (const option of [{ context: {} }, { budget: { limitTokens: 0 } }, { allowedTools: [] }, { permissions: [] }])
+    assert.throws(() => assistant.startThread({ scope: ['a'], ...option }), TypeError);
+  for (const option of [{ allowedTools: [] }, { permissions: [] }]) {
+    await assert.rejects(thread.run('red', option), TypeError);
+    await assert.rejects(thread.runStreamed('red', option).result, TypeError);
   }
 });
 
@@ -939,8 +937,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     assert.deepEqual(writes, [{ args: { sku: 'red' }, key: decision.interruptId, version: 'v1' }]);
   });
   for (const phase of ['pending', 'claimed']) {
-    test(name + ' protects ' + phase + ' commands from another API sharing the same store', async () => {
-      const { createStructuredAgent } = await import('../dist/agent/response.js');
+    test(name + ' protects ' + phase + ' commands from another agent sharing the same store', async () => {
       const { thread, conversations } = interruptFixture();
       await thread.run('reserve');
       const command = conversations.rows.values().next().value.interrupt;
@@ -949,14 +946,11 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
         conversations.rows.values().next().value.interrupt = { name, version, interruptId, state: phase };
       }
       const expected = structuredClone(conversations.rows.values().next().value.interrupt);
-      const other = createStructuredAgent({ provider: workers(), threads: conversations }).thread({
-        scope: ['tenant', 'owner'],
-        id: thread.id,
-      });
-      await assert.rejects(other.run('overwrite'), asyncError => asyncError.response.status === 404);
-      const same = createStructuredAgent({
-        provider: workers(),
-        threads: conversations,
+      const owner = { scope: ['tenant', 'owner'] };
+      const other = createScreen({ model: workers() }).threads({ conversations }).resumeThread(thread.id, owner);
+      assert.equal((await other.run('overwrite')).errorCode, 'thread_not_found');
+      const same = createScreen({
+        model: workers(),
         tools: {
           reserve: tool({
             kind: ToolKind.Read,
@@ -965,8 +959,10 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
             execute: assert.fail,
           }),
         },
-      }).thread({ scope: ['tenant', 'owner'], id: thread.id });
-      await assert.rejects(same.run('overwrite'), asyncError => asyncError.response.status === 409);
+      })
+        .threads({ conversations })
+        .resumeThread(thread.id, owner);
+      assert.equal((await same.run('overwrite')).errorCode, 'thread_conflict');
       assert.deepEqual(conversations.rows.values().next().value.interrupt, expected);
     });
   }

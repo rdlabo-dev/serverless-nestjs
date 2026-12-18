@@ -343,10 +343,11 @@ it('toModelMessages mixes provider-executed and local results in one step', () =
   ]);
 });
 
-it('runs an AI SDK model through the public assistant and feeds back validated output', async () => {
+it('runs an AI SDK model through the model session and feeds back validated output', async () => {
   const { MockLanguageModelV3 } = await import('ai/test');
   const { z } = await import('zod');
-  const { createModelAssistant } = await import('./model-session.js');
+  const { registerTools } = await import('./registry.js');
+  const { modelAssistant } = await import('./model-session.js');
   const { tool } = await import('../../tools/registry.js');
   const usage: number[] = [];
   const model = new MockLanguageModelV3({
@@ -365,16 +366,16 @@ it('runs an AI SDK model through the public assistant and feeds back validated o
       };
     },
   });
-  const session = createModelAssistant({
+  const session = modelAssistant({
     model,
-    tools: {
+    tools: registerTools({
       lookup: tool({
         kind: ToolKind.Read,
         description: 'lookup',
         inputSchema: z.strictObject({}),
         execute: async () => 7,
       }),
-    },
+    }).catalog,
     onUsage: tokens => usage.push(tokens),
   }).open();
   expect(await session.send('read')).toBe('done');

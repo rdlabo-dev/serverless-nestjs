@@ -381,15 +381,16 @@ test('registration settings cannot silently disappear on threads or runs', async
 
 test('incomplete persistent adapters fail before a request', () => {
   const { provider } = setup('sdk');
-  for (const key of ['conversations', 'usage', 'modelHistory'])
-    assert.throws(() => createAgent({ provider, storage: { [key]: {} } }), new RegExp(key));
+  const agent = register({ model: aiSdk(provider) });
+  for (const key of ['conversations', 'artifacts', 'usage', 'modelHistory'])
+    assert.throws(() => agent.threads({ [key]: {} }), new RegExp(key));
 });
 
 for (const kind of ['sdk', 'workers'])
   test(kind + ' checks model and run adapter contracts', async () => {
     const { provider } = setup(kind);
     const model = kind === 'sdk' ? aiSdk(provider) : provider;
-    for (const obsolete of ['limits', 'budget', 'onEvent', 'instructions']) {
+    for (const obsolete of ['limits', 'budget', 'onEvent', 'instructions', 'prepare']) {
       assert.throws(() => register({ model, [obsolete]: undefined }), new RegExp(obsolete));
     }
     const agent = register({ model });

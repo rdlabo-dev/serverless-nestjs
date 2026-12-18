@@ -180,11 +180,7 @@
                   "type": "string",
                   "minLength": 1
                 },
-                "previewVersion": {
-                  "type": "number",
-                  "const": 1
-                },
-                "resourceVersion": {
+                "previewJson": {
                   "type": "string",
                   "minLength": 1
                 },
@@ -204,7 +200,7 @@
                 "state",
                 "summary",
                 "expiresAt",
-                "resourceVersion",
+                "previewJson",
                 "input",
                 "args"
               ],

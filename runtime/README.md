@@ -376,7 +376,7 @@ terminal tools, checked against the corresponding Core definitions.
 The comparison checks approval inputs and the tool outcome. Core renders
 a denied write as a completed explanation. The private hosts surface
 `confirmation_required` with no text. Returned evidence is checked separately. The Node probe also compares complete
-retry sequences directly with Core's `routeModel`.
+retry sequences directly with Core's `routeForTurn`.
 The Rust hosts replay the SDK's individual synthetic usage reports and compare
 token totals and USD cost with Core. The probe receives raw token counts,
 reported costs and rates, with estimates withheld. Workers has its own fixed reference

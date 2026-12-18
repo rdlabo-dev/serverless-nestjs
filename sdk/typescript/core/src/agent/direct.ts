@@ -50,7 +50,7 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
     return definition;
   });
   const names = catalog.map(tool => tool.name).sort();
-  const { settings } = textPlan({ ...plan, provider, models: resolveModels(provider, models) }, catalog);
+  const settings = textPlan({ ...plan, provider, models: resolveModels(provider, models) }, catalog);
 
   const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings);
   const typedTools = [...jsonReplies(), ...settings.tools.filter(tool => !replyKind(tool))];
@@ -65,7 +65,7 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
       const {
         result: { reply, usage, trace, budget, maxStepsReached, denied },
         next,
-      } = await runWithState(question, state, signal, thread, true, thread?.output ? typedTools : undefined);
+      } = await runWithState(question, state, signal, thread, thread?.output ? typedTools : undefined);
       if (denied) throw new BudgetDenied(reply);
       const accounting = {
         usage,

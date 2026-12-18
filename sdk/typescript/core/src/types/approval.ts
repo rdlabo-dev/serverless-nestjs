@@ -25,8 +25,7 @@ export interface Pending extends Interrupt {
   version: string;
   budgetScope?: string;
   tokenScope?: string;
-  previewVersion?: 1;
-  resourceVersion: string;
+  previewJson: string;
   input: string;
   args: string;
 }

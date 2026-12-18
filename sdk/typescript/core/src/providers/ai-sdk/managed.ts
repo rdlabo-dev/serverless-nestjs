@@ -9,7 +9,6 @@ import { checkAdmission, turnTokenLimit } from '../../usage/limits.js';
 import { stepLimit } from '../../usage/invocation.js';
 import type { ModelHistory } from '../../routing/outcomes.js';
 import { repairs } from '../../loop/repair.js';
-export type { ConversationStore } from '../../conversation/store.js';
 import { languageInstructions } from '../../tools/replies.js';
 import { isRead, evidenceInstructions } from '../../tools/reads.js';
 import { lookupQuestion, routingConfidence } from '../../routing/questions.js';

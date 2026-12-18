@@ -5,13 +5,13 @@ To follow a question from the app to a tool and back, start with the
 
 Start at [createAgent](agent/create.ts). The [conversation interface](agent/conversation.ts) binds run and runStreamed to shared thread storage for both text transports. AI SDK connections use the [managed assistant](providers/ai-sdk/managed.ts). A [direct preset](agent/direct.ts) binds the same operations to the [response plan](agent/response.ts).
 
-[Authorization](agent/authorization.ts) loads trusted context and [selects enabled tools](tools/access.ts) before reading a thread. [Tool definitions](tools/registry.ts) associate explicit previews with their actions. [Thread storage](conversation/thread-store.ts) partitions and serializes work by owner. [Thread state](conversation/thread-state.ts) defines persisted checkpoints and receipts. [Stream delivery](conversation/stream.ts) is shared by text and [structured threads](conversation/thread.ts). The billing key stays independent of permission changes.
+[Authorization](agent/authorization.ts) loads trusted context and [selects enabled tools](tools/access.ts) before reading a thread. [Tool definitions](tools/registry.ts) associate explicit previews with their actions. [Thread storage](conversation/thread-store.ts) partitions and serializes work by owner. [Thread state](conversation/thread-state.ts) defines persisted checkpoints and receipts. [Stream delivery](conversation/stream.ts) publishes events from the same run for both transports. The billing key stays independent of permission changes.
 
 ## Follow one turn
 
 1. [Routing](routing/) asks [Jev](routing/jev.ts) about difficulty and [selects a model](routing/route-model.ts).
 2. [Context](context/) restores [older summaries](context/compaction.ts) separately from [recent turns](context/history.ts) and [fits each request](context/live-history.ts).
-3. [The host](loop/turn.ts) executes commands from the Rust turn driver. [Generation](loop/generation.ts), [review](loop/decisions.ts) and [drafts](loop/draft.ts) share one [Wasm instance](loop/runtime.ts) per turn.
+3. [The host](loop/turn.ts) executes commands from the Rust turn driver. [Generation](loop/generation.ts) and [review](loop/decisions.ts) share one [Wasm instance](loop/runtime.ts) per turn.
 4. [Usage](usage/) records [observed work](usage/accounting.ts) and [settles reservations](usage/budget.ts). [Conversation storage](conversation/) keeps state across turns. [Transport](transport/) handles HTTP and public errors.
 
 ## Shared contracts and helpers

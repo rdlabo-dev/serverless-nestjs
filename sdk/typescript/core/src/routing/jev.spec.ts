@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { createJevClassifier } from './jev.js';
 import { openRouterJev } from '../providers/openrouter/decisions.js';
-import { routeModel } from './route-model.js';
+import { runtime } from '../loop/runtime.js';
+import { routeForTurn } from './route-model.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const intent = {
@@ -23,7 +24,7 @@ it('sends one OpenRouter Decisions request and accounts for both token counters'
     questions: { intent },
     criteria: { routine: 'Inventory lookup' },
   });
-  const route = await routeModel({ models, classify }, 'stock?', { hasPriorContext: true });
+  const route = await routeForTurn(runtime().core, { models, classify }, 'stock?', { hasPriorContext: true });
   expect(route).toMatchObject({ tier: 'routine', tokens: 9, metadata: { intent: 'stock' } });
   expect(create).toHaveBeenCalledTimes(1);
   expect(create).toHaveBeenCalledWith({
@@ -47,7 +48,9 @@ it('keeps usage and valid choices when another answer is malformed', async () =>
   };
   const classify = createJevClassifier(async () => ({ answers, tokens: 17 }), { questions: { intent } });
   expect(await classify('read', false)).toMatchObject({ tokens: 17, metadata: { intent: 'stock' } });
-  expect((await routeModel({ models, classify }, 'read', { hasPriorContext: false })).tier).toBe('reasoning');
+  expect((await routeForTurn(runtime().core, { models, classify }, 'read', { hasPriorContext: false })).tier).toBe(
+    'reasoning',
+  );
   answers.difficulty.confidence = 1;
   answers.intent.choice = 'constructor';
   const next = await classify('read', false);
@@ -58,9 +61,13 @@ it('keeps usage and valid choices when another answer is malformed', async () =>
 it('distinguishes skipped and unavailable classifications', async () => {
   const decide = vi.fn(async () => undefined);
   const classify = createJevClassifier(decide);
-  expect((await routeModel({ models, classify }, '', { hasPriorContext: false })).tier).toBe('routine');
+  expect((await routeForTurn(runtime().core, { models, classify }, '', { hasPriorContext: false })).tier).toBe(
+    'routine',
+  );
   expect(decide).not.toHaveBeenCalled();
-  expect((await routeModel({ models, classify }, 'read', { hasPriorContext: false })).tier).toBe('reasoning');
+  expect((await routeForTurn(runtime().core, { models, classify }, 'read', { hasPriorContext: false })).tier).toBe(
+    'reasoning',
+  );
 });
 
 it('does not force a tool on an uncertain decision or change the chosen model', async () => {

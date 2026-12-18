@@ -3,8 +3,7 @@ import { defineTerminalTool } from '../dist/tools/terminal.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, memoryBudgetStore, tool, ToolKind } from '@agent-inside/core';
-import { createStructuredAgent } from '../dist/agent/response.js';
+import { createAgent, memoryBudgetStore, memoryThreadStore, tool, ToolKind } from '@agent-inside/core';
 import { reservedResponseTokens, ReplyTool } from '@agent-inside/core/structured';
 import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
 
@@ -63,29 +62,12 @@ test('validated constraints stop the handler, never run for malformed input and 
 });
 
 test('shared storage restores threads and review counts separately from server-only traces', async () => {
-  const rows = new Map();
+  const storage = { conversations: memoryThreadStore() };
   const usage = memoryBudgetStore();
-  const storage = {
-    conversations: {
-      async load(id) {
-        return rows.get(id);
-      },
-      async save(id, state) {
-        rows.set(id, state);
-      },
-    },
-    usage,
-  };
-  function make() {
-    return createStructuredAgent({
-      storage,
-      provider: provider(),
-      models,
-      budget: { scope: 'a', limitTokens: 500 },
-    });
-  }
-  const thread = make().startThread();
-  const first = await thread.run('secret');
+  const budget = { store: usage, limitTokens: 500 };
+  const scope = ['a'];
+  const model = { ...provider(), models };
+  const first = await createAgent({ model }).threads(storage).run('secret', { scope, budget });
   assert.deepEqual(
     first.trace.map(row => row.stage),
     ['classify', 'route', 'generate', 'review', 'tool'],
@@ -94,18 +76,20 @@ test('shared storage restores threads and review counts separately from server-o
   assert.equal(first.trace[1].confidence, 1);
   assert.equal(first.trace[2].verdict, 'accept');
   assert.ok(!JSON.stringify(first.trace).includes('secret'));
-  const resumed = make().resumeThread(thread.id);
-  const response = await resumed.handle(
-    new Request('https://app.test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: 'again' }),
-    }),
-  );
+  const response = await createAgent({ model })
+    .threads(storage)
+    .handle(
+      new Request('https://app.test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'again' }),
+      }),
+      { scope, budget, threadId: first.threadId },
+    );
   const wire = await response.json();
   assert.equal(wire.meta.budget.usedTokens, 14);
   assert.ok(!('trace' in wire));
-  const stats = await usage.update(JSON.stringify(['a']), account => account.outcomes);
+  const stats = await usage.update(JSON.stringify([JSON.stringify(scope)]), account => account.outcomes);
   assert.equal(stats[JSON.stringify(['routine', 'small'])].accepted, 2);
 });
 
@@ -131,7 +115,7 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
       },
     },
   });
-  const turn = await createStructuredAgent({ budget, provider: provider(), models }).run('hi');
+  const turn = await createAgent({ model: { ...provider(), models } }).run('hi', { budget });
   assert.equal(turn.trace[1].selected, 'routine');
   assert.equal(turn.trace[2].model, 'small');
   assert.equal(turn.budget.usedTokens, 10);
@@ -151,33 +135,6 @@ function envelope(data, meta = {}) {
   };
 }
 
-test('SSE progress treats a stage starting with a brace as text and preserves the final reply', async () => {
-  const stages = [];
-  const client = createAgentClient({
-    endpoint: 'https://example.test',
-    replySchema: z.object({ message: z.string() }),
-    fetch: () =>
-      createStructuredAgent({
-        provider: provider(),
-        models,
-        tools: [
-          {
-            name: ReplyTool.Answer,
-            description: 'Answer',
-            parameters: {},
-            async execute(_, { progress }) {
-              await progress('{Searching}');
-              return { message: 'done' };
-            },
-          },
-        ],
-      }).handle(new Request('https://example.test', { method: 'POST' }), { message: 'stock?', stream: true }),
-  });
-  const result = await client.send('stock?', { onProgress: stage => stages.push(stage) });
-  assert.ok(stages.includes('{Searching}'));
-  assert.equal(result.data.message, 'done');
-});
-
 test('a progress event requires a JSON stage and an optional string detail', () => {
   for (const data of ['interpret', '{}', '{"stage":1}', '{"stage":"lookup","detail":false}']) {
     const decoder = createReplyDecoder();
@@ -188,7 +145,7 @@ test('a progress event requires a JSON stage and an optional string detail', () 
 test('the fetch client handles UTF-8 fragments, progress, budget and server JSON errors', async () => {
   const events = [];
   const data = new TextEncoder().encode(
-    'event: progress\ndata: {"stage":"interpret"}\n\nevent: reply\ndata: {"data":{"message":"Done ✓"},"meta":{"threadId":null,"usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}}\n\n',
+    'event: progress\ndata: {"stage":"{Searching}"}\n\nevent: reply\ndata: {"data":{"message":"Done ✓"},"meta":{"threadId":null,"usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}}\n\n',
   );
   const client = createAgentClient({
     replySchema: z.object({ message: z.string() }),
@@ -210,7 +167,7 @@ test('the fetch client handles UTF-8 fragments, progress, budget and server JSON
   const reply = await client.send('hello', { onProgress: stage => events.push(stage) });
   assert.equal(reply.data.message, 'Done ✓');
   assert.equal(reply.meta.budget.remainingTokens, 4);
-  assert.deepEqual(events, ['interpret']);
+  assert.deepEqual(events, ['{Searching}']);
   const unavailable = createAgentClient({
     endpoint: '/',
     fetch: async () => Response.json({ code: 'budget_busy', message: 'busy' }, { status: 429 }),
@@ -260,13 +217,13 @@ test('cached input affects the estimate while reported charges take precedence',
   const sample = { inputTokens: 4, cachedInputTokens: 3, outputTokens: 1 };
   for (const cost of [undefined, 0, 0.4]) {
     const p = provider();
-    const turn = await createStructuredAgent({
-      provider: {
+    const turn = await createAgent({
+      model: {
         transport: async () => ({ ...sample, ...(await p.transport()), cost }),
         jev: async input => ({ ...(await p.jev(input)), ...sample, tokens: 5, model: 'small', cost }),
+        models,
+        rates: { small: { input: 10, cachedInput: 1, output: 20 } },
       },
-      models,
-      rates: { small: { input: 10, cachedInput: 1, output: 20 } },
     }).run('example');
     assert.deepEqual(
       turn.usage.calls.map(s => s.stage),
@@ -304,9 +261,10 @@ test('cancellation during a guard stops subsequent guards and execution', async 
   assert.deepEqual(calls, ['check']);
 });
 
-test('a numeric budget, including zero, cannot silently disable structured accounting', () => {
+test('a numeric budget, including zero, cannot silently disable structured accounting', async () => {
+  const agent = createAgent({ model: { ...provider(), models } });
   for (const budget of [0, 50000]) {
-    assert.throws(() => createStructuredAgent({ provider: provider(), models, budget }), /limitTokens/);
+    await assert.rejects(agent.run('hello', { budget }), /limitTokens/);
   }
 });
 

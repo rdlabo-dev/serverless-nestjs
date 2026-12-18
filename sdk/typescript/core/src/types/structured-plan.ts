@@ -1,31 +1,12 @@
-import type { StructuredQuery, Declaration } from './provider.js';
+import type { StructuredQuery } from './provider.js';
 import type { TurnTool } from './turn.js';
 
 export interface StructuredStep {
   readonly abortSignal?: AbortSignal;
-  // A nested draft is never dispatched as an action. Only the draft can
-  // be regenerated; the tool that supplied its facts is not replayed.
-  compose<T>(
-    this: void,
-    input: unknown[],
-    tool: Declaration,
-    parse: (args: unknown) => T | undefined,
-  ): Promise<T | undefined>;
 }
 
 export type DialogueMessage = { role: 'user' | 'assistant'; content: string };
-export interface AnswerStep extends StructuredStep {
-  // Generate prose from an already completed read. Only the draft is retried.
-  answer(
-    this: void,
-    instructions: string,
-    facts: object,
-    options?: { includeQuestion?: boolean },
-  ): Promise<string | undefined>;
-}
-
-type Tool<Context, Reply> = StructuredQuery['tools'][number] &
-  TurnTool<Context & AnswerStep, Reply> & { presentation?: boolean };
+type Tool<Context, Reply> = StructuredQuery['tools'][number] & TurnTool<Context & StructuredStep, Reply>;
 export interface StructuredPlan<Context, Reply> {
   /** Tools offered for this selection. */
   tools: readonly Tool<Context, Reply>[];
@@ -44,8 +25,4 @@ export interface StructuredPlan<Context, Reply> {
   directReads?: {
     tools: readonly Tool<Context, Reply>[];
   };
-  /** Progress callback for the interpret and answer stages. */
-  onProgress?(stage: 'interpret' | 'answer'): Promise<void>;
-  /** Character limit for evidence drafts and automatically created text replies. @default 1200 */
-  maxAnswerLength?: number;
 }

@@ -70,7 +70,6 @@ binding! {
     enum Restriction {Allow,Empty,Multiple,Unavailable}
     enum Reason {None,Multiple,Unavailable,Invalid}
     enum Outcome {Accept,Retry,Arguments,Lookup,Clarify,Blocked,Unavailable,Exhausted}
-    enum Draft {Generate,Parse,Review,Accept,Stop}
     enum Reservation {Granted,Limit,Busy}
     fn complete_tokens(known: f64, missing: bool) -> f64;
     fn token_sum(total: f64, next: f64) -> f64;
@@ -92,8 +91,6 @@ binding! {
     fn route_next() -> u32;
     fn start(limit: f64) -> ();
     fn budget(limit: f64, retries: f64) -> ();
-    fn compose() -> ();
-    fn composing() -> bool;
     fn raw_attempt(success: bool) -> u32;
     fn answer_scope(accepted: bool, evidence: bool) -> ();
     fn next(aborted: bool) -> Command;
@@ -137,8 +134,4 @@ binding! {
     fn retain_field(boolean: bool, number: bool, text: bool, utf16: usize) -> bool;
     fn keep_summary(original: usize, summary: usize, fields: usize) -> bool;
     fn observed(key: u32) -> ();
-    fn draft(left: f64, aborted: bool) -> Draft;
-    fn drafted(aborted: bool, unavailable: bool, count: usize, valid: bool) -> Draft;
-    fn parsed(aborted: bool, valid: bool) -> Draft;
-    fn assessed(aborted: bool, accepted: bool) -> Draft;
 }

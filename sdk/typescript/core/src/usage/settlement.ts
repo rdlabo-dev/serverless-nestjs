@@ -56,8 +56,3 @@ export async function withSettlement<T>(
   }
   return { value: outcome.value, budget };
 }
-
-// Lower-level structured handlers receive the original exception for their own error mapping.
-export function rethrowCause(error: unknown): never {
-  throw error instanceof TurnError ? error.cause : error;
-}

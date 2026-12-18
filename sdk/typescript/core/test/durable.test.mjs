@@ -60,7 +60,7 @@ for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'sav
     const first = await thread.run('reserve', options);
     const state = [...store.rows.values()][0];
     if (resolution === 'expired') state.interrupt.expiresAt = 0;
-    if (resolution === 'invalidated') state.interrupt.resourceVersion = 'changed';
+    if (resolution === 'invalidated') state.interrupt.previewJson = 'changed';
     if (resolution === 'save failed')
       store.save = async () => {
         throw Error('offline');

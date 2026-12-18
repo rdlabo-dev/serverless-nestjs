@@ -1,5 +1,6 @@
 import { ToolKind } from '../../tools/define.js';
-import { createModelAssistant } from './model-session.js';
+import { registerTools } from './registry.js';
+import { modelAssistant } from './model-session.js';
 import { APICallError } from 'ai';
 import { tool } from '../../index.js';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -12,14 +13,13 @@ import type { Inference } from '../../types/provider.js';
 beforeEach(() => vi.clearAllMocks());
 
 const search = vi.fn(async ({ q }: { q: string }) => `found:${q}`);
-const tools = {
-  searchWines: tool({
-    kind: ToolKind.Read,
-    description: 'Wine lookup',
-    inputSchema: z.strictObject({ q: z.string() }),
-    execute: search,
-  }),
-};
+const searchTool = tool({
+  kind: ToolKind.Read,
+  description: 'Wine lookup',
+  inputSchema: z.strictObject({ q: z.string() }),
+  execute: search,
+});
+const { catalog: tools } = registerTools({ searchWines: searchTool });
 
 // The embedded-app flow: configure model + tools once, open a session, send
 // utterances — the loop, feedback and history are the assistant's concern.
@@ -35,7 +35,7 @@ it('runs the whole loop from a plain utterance', async () => {
         }
       : { status: 'answer', tokens: 20, answer: 'I found three matches.' };
   });
-  const assistant = createModelAssistant<{ role?: string }>({ tools, infer });
+  const assistant = modelAssistant<{ role?: string }>({ tools, infer });
   const session = assistant.open();
 
   const reply = await session.send('Find red wines from Burgundy');
@@ -86,7 +86,7 @@ it('keeps previous tool results model-legible across sessions', async () => {
       ? { status: 'calls', tokens: 1, calls: [{ name: 'searchWines', id: 'c1', args: { q: 'Red' } }] }
       : { status: 'answer', tokens: 1, answer: 'I found two wines.' };
   });
-  const assistant = createModelAssistant<{ role?: string; tools?: unknown[] }>({ tools, infer });
+  const assistant = modelAssistant<{ role?: string; tools?: unknown[] }>({ tools, infer });
   const first = assistant.open();
   await first.send('Find red wines from Burgundy');
 
@@ -117,7 +117,7 @@ it('restores history across opens and keeps replying', async () => {
     tokens: 1,
     answer: 'ok',
   }));
-  const assistant = createModelAssistant<{ role?: string }>({ tools, infer });
+  const assistant = modelAssistant<{ role?: string }>({ tools, infer });
   const first = assistant.open();
   await first.send('Hello');
   const restored = assistant.open(first.state());
@@ -143,7 +143,7 @@ it('serializes sends, accumulates usage, and applies the defaults', async () => 
     tokens: 3,
     answer: 'done',
   }));
-  const assistant = createModelAssistant<{ role?: string }>({ infer, onUsage: usage });
+  const assistant = modelAssistant<{ role?: string }>({ tools: [], infer, onUsage: usage });
   const session = assistant.open();
 
   await Promise.all([session.send('a'), session.send('b')]);
@@ -158,7 +158,8 @@ it('serializes sends, accumulates usage, and applies the defaults', async () => 
 });
 
 it('reports unavailable and exhaustion through the configurable fallbacks', async () => {
-  const assistant = createModelAssistant<{ role?: string }>({
+  const assistant = modelAssistant<{ role?: string }>({
+    tools: [],
     infer: async () => ({ status: 'unavailable', tokens: 1 }),
     unavailable: () => 'offline',
     exhausted: () => 'stuck',
@@ -175,7 +176,7 @@ it('does not loop a tool the model cannot satisfy', async () => {
       { name: 'searchWines', id: 'c2', args: { q: 1 } },
     ],
   }));
-  const assistant = createModelAssistant<{ role?: string }>({
+  const assistant = modelAssistant<{ role?: string }>({
     tools,
     infer,
     maxSteps: 2,
@@ -212,7 +213,7 @@ it('marks every call invalid on a multi-call response by default', async () => {
         }
       : { status: 'answer', tokens: 1, answer: 'once' },
   );
-  const assistant = createModelAssistant<{ role?: string }>({ tools, infer });
+  const assistant = modelAssistant<{ role?: string }>({ tools, infer });
   const session = assistant.open();
 
   expect(await session.send('x')).toBe('once');
@@ -228,7 +229,7 @@ it('packs the conversation under the configured budget', async () => {
     seen.push(messages);
     return { status: 'answer', tokens: 1, answer: 'ok' };
   });
-  const assistant = createModelAssistant<{ role?: string }>({ infer, contextBytes: 200 });
+  const assistant = modelAssistant<{ role?: string }>({ tools: [], infer, contextBytes: 200 });
   const session = assistant.open();
 
   await session.send('Fill the history with a long first message.'.repeat(10));
@@ -288,8 +289,8 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
       calls: [{ name: 'searchWines', id: 's1', args: { q: 'Burgundy' } }],
     };
   });
-  const assistant = createModelAssistant<{ role?: string }>({
-    tools: {
+  const assistant = modelAssistant<{ role?: string }>({
+    tools: registerTools({
       // Only the presented pair is retained for inference; internal SKUs
       // are app-only references.
       searchWines: {
@@ -298,7 +299,7 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
         references: result => (result as typeof wines).map(({ internalSku }) => internalSku),
       },
       getWineDetails,
-    },
+    }).catalog,
     infer,
   });
   const session = assistant.open();
@@ -327,7 +328,7 @@ it('resolves "the second one" from retained facts without leaking the rest', asy
 
 it('executes bound session operations', async () => {
   const run = vi.fn(async (call: { args: unknown }) => `hit:${JSON.stringify(call.args)}`);
-  const assistant = createModelAssistant<{ role?: string }>({
+  const assistant = modelAssistant<{ role?: string }>({
     tools: [
       {
         name: 'lookup',
@@ -351,7 +352,7 @@ it('routes once per send and escalates failed steps only', async () => {
   const usage = vi.fn();
   const classify = vi.fn(async () => ({ choice: 'routine' as const, confidence: 1, tokens: 4 }));
   const seen: unknown[] = [];
-  const session = createModelAssistant({
+  const session = modelAssistant({
     routing: { models: { routine: 'small', reasoning: 'medium', advanced: 'large' }, classify },
     tools,
     onUsage: usage,
@@ -375,7 +376,8 @@ it('routes once per send and escalates failed steps only', async () => {
 it('recalls related snapshots together without modifying stored history', async () => {
   const seen: string[][] = [];
   for (const budget of [500, 105]) {
-    const session = createModelAssistant<{ role: string; key: string }>({
+    const session = modelAssistant<{ role: string; key: string }>({
+      tools: [],
       contextBytes: budget,
       recall: {
         activeBudget: 1,
@@ -408,7 +410,7 @@ it('recalls related snapshots together without modifying stored history', async 
 
 it('never restores duplicate provider calls as successful evidence', async () => {
   const prompts: ModelMessage[][] = [];
-  const assistant = createModelAssistant<{ role?: string }>({
+  const assistant = modelAssistant<{ role?: string }>({
     tools,
     contextBytes: 4096,
     async infer({ messages }) {
@@ -439,13 +441,13 @@ it('never restores duplicate provider calls as successful evidence', async () =>
 });
 
 it('keeps reused IDs distinct when retention omits the first result', async () => {
-  const assistant = createModelAssistant<{ role?: string }>({
-    tools: {
+  const assistant = modelAssistant<{ role?: string }>({
+    tools: registerTools({
       searchWines: {
-        tool: tools.searchWines,
+        tool: searchTool,
         retain: value => (value === 'found:first' ? undefined : value),
       },
-    },
+    }).catalog,
     infer: async ({ step }) =>
       step < 2
         ? {
@@ -469,7 +471,7 @@ it('standalone model sessions only cap tool output when explicitly requested', a
   for (const cap of [undefined, 16384]) {
     search.mockResolvedValueOnce(value);
     let prompt = '';
-    const assistant = createModelAssistant({
+    const assistant = modelAssistant({
       tools,
       maxToolOutputBytes: cap,
       async infer({ step, messages }) {
@@ -503,7 +505,7 @@ it('allows a raw read to validate into native arguments without requiring a JSON
       read,
     },
   ];
-  const assistant = createModelAssistant({
+  const assistant = modelAssistant({
     tools: catalog,
     infer: async ({ step }) =>
       step
@@ -525,7 +527,7 @@ it('prevents hidden SDK retries after a retryable model failure', async () => {
   });
   const doGenerate = vi.fn().mockRejectedValue(failure);
   const model = new MockLanguageModelV3({ doGenerate });
-  const session = createModelAssistant({ model, tools }).open();
+  const session = modelAssistant({ model, tools }).open();
   await expect(session.send('Find a wine')).rejects.toBe(failure);
   expect(doGenerate).toHaveBeenCalledOnce();
   expect(search).not.toHaveBeenCalled();
@@ -535,8 +537,8 @@ it('keeps rejected drafts in the trace without presenting them as delivered answ
   const drafts = ['unseen-first', 'unseen-second', 'Current booking: 3'];
   const prompts: ModelMessage[][] = [];
   const reviews: ModelMessage[][] = [];
-  const session = createModelAssistant({
-    tools: {},
+  const session = modelAssistant({
+    tools: [],
     maxSteps: 3,
     async infer({ messages, step }) {
       prompts.push(messages);

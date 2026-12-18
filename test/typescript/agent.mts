@@ -172,6 +172,10 @@ const plain = {
 const owner = { scope: ['shop'] as const };
 // @ts-expect-error No approval configured.
 createAgent(plain).startThread().resume(decision);
+// @ts-expect-error Checkpoints require a tool catalog.
+createAgent({ model: provider }).threads(storage, checkpoints);
+// @ts-expect-error Read-only catalogs cannot require approval.
+createAgent(plain).threads(storage, { ...checkpoints, requireApproval: true });
 const manual = createAgent(plain).threads(storage, checkpoints).startThread(owner);
 manual.recover('r');
 manual.discard('r');

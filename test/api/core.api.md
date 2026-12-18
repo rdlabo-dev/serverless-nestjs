@@ -178,7 +178,6 @@ Public
 - ToolDeclaration
 - ToolDefinition
 - createReservationStore
-- encryptedConversation
 - mergeOutcomes
 - modelHistory
 - reservedResponseTokens
@@ -261,14 +260,6 @@ export declare function scopeGrant(input: {
 };
 
 // agent/admission.d.ts
-declare const admissionKeys: readonly [
-    'allow',
-    'schema',
-    'transcript'
-];
-export type WithoutRequest = {
-    [K in (typeof admissionKeys)[number]]?: never;
-};
 declare const accessKeys: readonly [
     'auth',
     'principal',
@@ -330,13 +321,14 @@ type Action<O> = Extract<Entries<O>[keyof Entries<O>], {
 }>;
 type Threads<O> = {
     threads(storage: ThreadStorage): ScopedAgent<ThreadContext<O>, undefined>;
-    threads<const E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & (E extends {
-        checkpoints: true;
-    } ? Entries<O> extends Record<string, DirectEntry<never>> ? unknown : never : [
+    threads<const E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & (keyof Entries<O> extends never ? never : Entries<O> extends Record<string, DirectEntry<never>> ? unknown : never) & ([
         Action<O>
     ] extends [
         never
-    ] ? never : unknown)): ScopedAgent<ThreadContext<O>, [
+    ] ? {
+        checkpoints: true;
+        requireApproval?: false;
+    } : unknown)): ScopedAgent<ThreadContext<O>, [
         Action<O>
     ] extends [
         never
@@ -367,6 +359,18 @@ export declare const modelSettings: readonly [
     'modelHistory'
 ];
 export type ModelFacts = Pick<TextPlan, (typeof modelSettings)[number]>;
+
+// agent/output.d.ts
+import { type ModelSchema } from '../schema.js';
+export type OutputContract = ReturnType<typeof outputContract>;
+export declare function outputContract(schema: ModelSchema): {
+    instructions: string;
+    validate(candidate: unknown): Promise<boolean>;
+    result(text: string): {
+        text: string;
+        data: unknown;
+    } | undefined;
+};
 
 // agent/request.d.ts
 import type { ModelSchema } from '../schema.js';
@@ -430,90 +434,46 @@ export type RunOptions<C extends object = object> = ExecutionOptions<C> & OwnerO
 };
 
 // agent/response.d.ts
-import { type ToolOperation } from '../tools/registry.js';
-import type { Observer as EventObserver } from '../types/events.js';
-import type { ThreadStore } from '../conversation/thread-store.js';
-import { type TokenAllowance } from '../usage/budget.js';
 import type { Observer } from '../tools/reads.js';
-import { type AssistantStorage } from '../conversation/store.js';
-import type { ConversationStore } from '../conversation/store.js';
-import { type Memory, type CompactionOptions, type Checkpoint } from '../context/compaction.js';
-import type { ReadTool } from '../types/tool.js';
 import type { TextReply } from '../tools/replies.js';
-import { type Delivery, type Progress } from '../transport/delivery.js';
-import type { ConnectedPlan, StructuredProvider, StructuredPreset } from './structured.js';
+import type { ConnectedPlan, StructuredProvider } from './structured.js';
 type Context = Observer & {
-    progress?: Progress;
     context?: object;
 };
-type BoundPlan<Reply extends object> = Omit<ConnectedPlan<Reply | Response, Context>, 'context' | 'onProgress' | 'unavailable' | 'aborted' | 'exhausted'> & {
-    threads?: ThreadStore;
-    exhausted?(reason?: 'budget'): Reply | Response;
-    unavailable?(): Reply | Response;
-};
-export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'> & {
-    recentCount?: number;
-    onEvent?: EventObserver;
-    storage?: AssistantStorage;
-    compaction?: CompactionOptions;
-    budget?: BoundPlan<Reply>['budget'] | TokenAllowance;
-};
-export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'directReads' | 'memory'> & {
-    tools?: readonly ReadTool[] | Record<string, ToolOperation<object>>;
-    memory?: Memory | ConversationStore;
-    required?: never;
-    routes?: never;
-    branches?: never;
-    directReads?: never;
-};
+type BoundPlan = Omit<ConnectedPlan<TextReply | Response, Context>, 'context' | 'unavailable' | 'aborted' | 'exhausted'>;
+export type TextPlan = Pick<BoundPlan, 'provider' | 'models' | 'modelInputBytes' | 'rates' | 'modelHistory'>;
 
 // agent/structured.d.ts
-import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
-import { type HostAuthorized, type WithoutRequest } from './admission.js';
+import type { InvocationLimits } from '../usage/invocation.js';
+import type { OutputContract } from './output.js';
 import { type ModelInputBytes } from '../context/live-history.js';
 import type { ModelHistory } from '../routing/outcomes.js';
-import type { StructuredPlan, StructuredStep, DialogueMessage } from '../types/structured-plan.js';
+import type { StructuredPlan } from '../types/structured-plan.js';
 import type { Memory } from '../context/compaction.js';
 import { type ReviewMode } from '../loop/decisions.js';
-import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../types/provider.js';
-import type { TurnTool } from '../types/turn.js';
+import type { JevDecision, Tier, StructuredTransport, StructuredQuery } from '../types/provider.js';
 import type { ReservedBudget } from '../usage/budget.js';
-import type { Rates, TurnUsage } from '../types/usage.js';
-interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized, PlanLimits {
+import type { Rates } from '../types/usage.js';
+export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Context, Reply> & (Record<never, never> extends Context ? {
+    context?: Context;
+} : {
+    context: Context;
+}) & {
+    provider: StructuredProvider;
     models: Record<Tier, string>;
-    jev: JevDecision;
-    transport: StructuredTransport;
+    invocationLimits?: InvocationLimits;
+    outputContract?: OutputContract;
     rates?: Rates;
     modelHistory?: ModelHistory;
     memory?: Memory;
     visibleTurnIds?: ReadonlySet<string>;
-    dialogue?: readonly DialogueMessage[];
     hasPriorContext?: boolean;
-    maxToolOutputBytes?: number;
     modelInputBytes?: ModelInputBytes;
-    maxSteps?: number;
-    maxTurnTokens?: number;
     review?: ReviewMode;
-    budget?: never;
-    prepare(attempt: number, metadata: Record<string, string | undefined>): Omit<StructuredQuery, 'tools'> & {
-        tools: readonly (Declaration & TurnTool<Context & StructuredStep, Reply>)[];
-    };
-    context: Context;
-    selected?(name: string): Promise<void>;
-    progress?(): Promise<void>;
+    budget?: ReservedBudget<Reply>;
     unavailable(): Reply;
     exhausted(reason?: 'budget'): Reply;
     aborted?(): Reply;
-    settle?(usage: TurnUsage): Promise<void>;
-}
-type PlanBase<Reply, Context extends object> = Omit<Options<Reply, Context>, 'prepare' | 'progress' | 'selected' | 'settle' | 'context' | 'budget' | 'jev' | 'transport'> & (Record<never, never> extends Context ? {
-    context?: Context;
-} : {
-    context: Context;
-}) & StructuredPlan<Context, Reply> & {
-    prepare?: never;
-    settle?: never;
-    budget?: ReservedBudget<Reply>;
 };
 type Connection = {
     jev: JevDecision;
@@ -527,11 +487,6 @@ export type StructuredProvider = (Connection | StructuredFactory) & {
 };
 export type StructuredPreset = StructuredProvider & {
     models: Record<Tier, string>;
-};
-export type ConnectedPlan<Reply, Context extends object> = PlanBase<Reply, Context> & {
-    provider: StructuredProvider;
-    jev?: never;
-    transport?: never;
 };
 
 // ai-sdk.d.ts
@@ -691,26 +646,6 @@ export declare function fitPending(turns: NonNullable<Memory['pending']>, budget
 export declare function resumeMemory(memory: Memory | undefined, checkpoint?: Checkpoint | undefined, visible?: ReadonlySet<string>): Memory;
 export declare function memoryReserveBytes(memory?: Memory): number;
 export declare function fitMemory(memory: Memory, visible: ReadonlySet<string>, remaining: number): Memory | undefined;
-
-// context/conversation.d.ts
-import type { Checkpoint, CompactionOptions } from './compaction.js';
-import { type PackedTurns } from './history.js';
-export interface Observation {
-    role?: string;
-    tools?: {
-        name: string;
-        args: unknown;
-        result?: unknown;
-        error?: string;
-    }[];
-    references?: unknown[];
-}
-export interface Conversation {
-    history: PackedTurns<Observation>;
-    recent: string[];
-    pending?: string[];
-    checkpoint?: Checkpoint;
-}
 
 // context/dialogue.d.ts
 import type { PackedTurns } from './history.js';
@@ -1157,25 +1092,8 @@ export declare function openTranscript<Row extends TranscriptRow>(rows: readonly
     compaction?: TranscriptThresholds;
 }): Transcript;
 
-// conversation/encrypted-store.d.ts
-import type { ConversationStore } from './store.js';
-export declare function encryptedConversation(options: {
-    scope: string;
-    expiresAt?: number;
-    key: CryptoKey;
-    load(): Promise<Uint8Array | undefined>;
-    save(bytes: Uint8Array): Promise<void>;
-}): ConversationStore;
-
 // conversation/store.d.ts
-import { type BudgetStore } from '../usage/budget-store.js';
-import type { ModelHistory } from '../routing/outcomes.js';
 import type { ThreadStore } from './thread-store.js';
-import type { Conversation } from '../context/conversation.js';
-export interface ConversationStore {
-    load(): Promise<Conversation | undefined>;
-    save(state: Conversation): Promise<void>;
-}
 export interface ArtifactStore {
     put(key: string, parts: readonly import('../types/input.js').InputPart[], expiresAt: number): Promise<void>;
     get(key: string): Promise<readonly import('../types/input.js').InputPart[] | undefined>;
@@ -1183,8 +1101,6 @@ export interface ArtifactStore {
 export interface AssistantStorage {
     artifacts?: ArtifactStore;
     conversations?: ThreadStore;
-    usage?: BudgetStore;
-    modelHistory?: ModelHistory;
 }
 
 // conversation/thread-store.d.ts
@@ -1474,7 +1390,6 @@ export type { ToolDefinition, ToolDeclaration, ReadTool, ToolCall } from './type
 export { ReplyTool } from './tools/replies.js';
 export { reservedResponseTokens } from './usage/budget.js';
 export type { TokenReport } from './types/wire.js';
-export { encryptedConversation } from './conversation/encrypted-store.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
 
@@ -1875,18 +1790,6 @@ declare const _default: {
         readonly pending: "approve";
     };
 };
-
-// transport/delivery.d.ts
-import { type NoRunLimits } from '../usage/invocation.js';
-import { type HostAuthorized } from '../agent/admission.js';
-export type Progress = (stage: string, detail?: string) => Promise<void>;
-export interface Delivery extends HostAuthorized, NoRunLimits {
-    budget?: never;
-    signal?: AbortSignal;
-    stream?: boolean;
-    defer?(completion: Promise<void>): void;
-    errorStatus?(error: unknown): number;
-}
 
 // transport/errors.d.ts
 export declare const AgentErrorCode: Readonly<{
@@ -2311,24 +2214,16 @@ type Result<Success> = TurnDetails & (({
 export type RunResult<T = never> = Result<Completed<T>>;
 
 // types/structured-plan.d.ts
-import type { StructuredQuery, Declaration } from './provider.js';
+import type { StructuredQuery } from './provider.js';
 import type { TurnTool } from './turn.js';
 export interface StructuredStep {
     readonly abortSignal?: AbortSignal;
-    compose<T>(this: void, input: unknown[], tool: Declaration, parse: (args: unknown) => T | undefined): Promise<T | undefined>;
 }
 export type DialogueMessage = {
     role: 'user' | 'assistant';
     content: string;
 };
-export interface AnswerStep extends StructuredStep {
-    answer(this: void, instructions: string, facts: object, options?: {
-        includeQuestion?: boolean;
-    }): Promise<string | undefined>;
-}
-type Tool<Context, Reply> = StructuredQuery['tools'][number] & TurnTool<Context & AnswerStep, Reply> & {
-    presentation?: boolean;
-};
+type Tool<Context, Reply> = StructuredQuery['tools'][number] & TurnTool<Context & StructuredStep, Reply>;
 export interface StructuredPlan<Context, Reply> {
     tools: readonly Tool<Context, Reply>[];
     required?: string;
@@ -2339,8 +2234,6 @@ export interface StructuredPlan<Context, Reply> {
     directReads?: {
         tools: readonly Tool<Context, Reply>[];
     };
-    onProgress?(stage: 'interpret' | 'answer'): Promise<void>;
-    maxAnswerLength?: number;
 }
 
 // types/tool.d.ts
@@ -2653,10 +2546,6 @@ export type NoBudgetLimits = NoInvocationLimits & {
     limits?: never;
 };
 export type ReservationLimits = Omit<NoBudgetLimits, 'maxOutputTokens'>;
-export type NoRunLimits = NoTopLevelLimits & {
-    limits?: never;
-};
-export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps' | 'maxToolOutputBytes'>;
 
 // usage/policy.d.ts
 import type { TurnUsage } from '../types/usage.js';

@@ -206,8 +206,7 @@ export function executionFor(
           version,
           ...(policy && { budgetScope: policy.scope }),
           ...(!journal && tokenScope !== undefined && { tokenScope }),
-          previewVersion: 1,
-          resourceVersion: encode(confirmation),
+          previewJson: encode(confirmation),
           name,
           input,
           args,
@@ -304,13 +303,10 @@ export function executionFor(
       }
       if (state.execution && (!matchesCheckpoint(checkpoints, state.execution, budgetScope) || state.execution.write))
         return fail('thread_conflict');
-      // Earlier approvals stored an opaque revision here. Detect those
-      // before admission so the original worker can still resume the turn.
       let preview;
       try {
-        preview = validatePreview(JSON.parse(command.resourceVersion));
+        preview = validatePreview(JSON.parse(command.previewJson));
       } catch {
-        if (command.previewVersion === undefined) return fail('thread_conflict');
         await save('invalidated');
         return fail('forbidden');
       }
@@ -375,8 +371,7 @@ export function executionFor(
             interrupt: {
               ...command,
               ...interrupt,
-              previewVersion: 1,
-              resourceVersion: encode(error.preview),
+              previewJson: encode(error.preview),
             },
           });
           return finishTurn(

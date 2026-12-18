@@ -50,13 +50,6 @@ export enum Outcome {
   Unavailable,
   Exhausted,
 }
-export enum Draft {
-  Generate,
-  Parse,
-  Review,
-  Accept,
-  Stop,
-}
 export enum Reservation {
   Granted,
   Limit,
@@ -91,8 +84,6 @@ export interface Runtime {
   route_next(): number;
   start(limit: number): void;
   budget(limit: number, retries: number): void;
-  compose(): void;
-  composing(): 0 | 1;
   raw_attempt(success: boolean): number;
   answer_scope(accepted: boolean, evidence: boolean): void;
   next(aborted: boolean): Command;
@@ -136,8 +127,4 @@ export interface Runtime {
   retain_field(boolean: boolean, number: boolean, text: boolean, utf16: number): 0 | 1;
   keep_summary(original: number, summary: number, fields: number): 0 | 1;
   observed(key: number): void;
-  draft(left: number, aborted: boolean): Draft;
-  drafted(aborted: boolean, unavailable: boolean, count: number, valid: boolean): Draft;
-  parsed(aborted: boolean, valid: boolean): Draft;
-  assessed(aborted: boolean, accepted: boolean): Draft;
 }

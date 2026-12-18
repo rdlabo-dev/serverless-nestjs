@@ -1,21 +1,8 @@
-import { checkPlanLimits, type NoRunLimits } from '../usage/invocation.js';
-import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
-import type { Checkpoint } from '../context/compaction.js';
-import type { TurnAccounting } from '../types/result.js';
 import { streamError } from './errors.js';
-import { replyResponse } from './http.js';
 
-export type Progress = (stage: string, detail?: string) => Promise<void>;
-export function checkDelivery(options: object) {
-  checkHostAccess(options);
-  checkPlanLimits(options);
-  if ('threadId' in options || 'id' in options) throw new TypeError('Use a thread to resume a conversation');
-  if ('budget' in options) throw new TypeError('Supply budget on the plan');
-}
-export interface Delivery extends HostAuthorized, NoRunLimits {
-  budget?: never;
+type Progress = (stage: string, detail?: string) => Promise<void>;
+interface Delivery {
   signal?: AbortSignal;
-  stream?: boolean;
   defer?(completion: Promise<void>): void;
   errorStatus?(error: unknown): number;
 }
@@ -40,34 +27,9 @@ export function acceptsEvents(request: Request) {
   return !json || events.q > json.q || (events.q === json.q && events.index < json.index);
 }
 
-export function deliveredReply(
-  result: { reply: object; checkpoint?: Checkpoint } & TurnAccounting,
-  privateMemory = false,
-): Response {
-  const { reply } = result;
-  if (reply instanceof Response) return reply;
-  return replyResponse(reply, result, privateMemory ? undefined : result.checkpoint);
-}
-
-export async function deliver(
-  run: (
-    signal?: AbortSignal,
-    progress?: Progress,
-  ) => Promise<{ reply: object; checkpoint?: Checkpoint } & TurnAccounting>,
-  delivery: Delivery,
-  privateMemory: boolean,
-) {
-  async function complete(signal?: AbortSignal, progress?: Progress) {
-    const result = await run(signal, progress);
-    return deliveredReply(result, privateMemory);
-  }
-  if (!delivery.stream) return complete(delivery.signal);
-  return streamResponse(complete, delivery);
-}
-
 export async function streamResponse(
   complete: (signal: AbortSignal, progress: Progress) => Promise<Response>,
-  delivery: Pick<Delivery, 'signal' | 'defer' | 'errorStatus'> = {},
+  delivery: Delivery = {},
 ) {
   const abort = new AbortController();
   const signal = delivery.signal ? AbortSignal.any([delivery.signal, abort.signal]) : abort.signal;

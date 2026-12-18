@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { monthlyBudget, memoryBudgetStore } from '@agent-inside/core';
-import { createStructuredAgent } from '../dist/agent/response.js';
-import { modelHistory, encryptedConversation, ReplyTool } from '@agent-inside/core/structured';
-import { defineRead, defineAction, defineProposal } from '../dist/tools/terminal.js';
+import { createAgent, tool, monthlyBudget, memoryBudgetStore } from '@agent-inside/core';
+import { modelHistory, ReplyTool } from '@agent-inside/core/structured';
+import { defineAction, defineProposal } from '../dist/tools/terminal.js';
 
 function choice(choice) {
   return { choice, type: 'choice', confidence: 1 };
@@ -14,6 +13,7 @@ const schema = z.strictObject({ day: z.number().int() });
 function fixture(steps, verdicts = [], read = 'other') {
   const queries = [];
   const provider = {
+    models,
     jev: async ({ questions }) => ({
       tokens: 1,
       cost: 0.001,
@@ -39,34 +39,25 @@ test('composes multiple read results, keeps evidence private and recalls it on t
     answer('seven'),
     answer('previously seven'),
   ]);
-  let state;
-  const memory = {
-    load: async () => state,
-    async save(next) {
-      state = next;
+  const thread = createAgent({
+    model: provider,
+    tools: {
+      stock: tool({ kind: 'read', description: 'Inventory', inputSchema: schema, execute: () => ({ bottles: 3 }) }),
+      sales: tool({ kind: 'read', description: 'Sales', inputSchema: schema, execute: () => ({ sold: 4 }) }),
     },
-  };
-  const assistant = createStructuredAgent({
-    provider,
-    models,
-    memory,
-    tools: [
-      defineRead('stock', 'Inventory', schema, () => ({ bottles: 3 })),
-      defineRead('sales', 'Sales', schema, () => ({ sold: 4 })),
-    ],
-  });
-  const first = await assistant.run('stock and sales?');
-  assert.deepEqual(first.reply, { message: 'seven' });
+  }).startThread();
+  const first = await thread.run('stock and sales?');
+  assert.equal(first.text, 'seven');
   assert.deepEqual(
     queries.map(q => q.model),
     ['small', 'small', 'small'],
   );
-  assert.equal(state.history.observations[0].tools.length, 2);
   const combined = JSON.stringify(queries[2].input);
   assert.ok(combined.includes('sold') && combined.includes('bottles'));
-  const prior = await assistant.run('what was the basis?');
-  assert.deepEqual(prior.reply, { message: 'previously seven' });
-  assert.ok(JSON.stringify(queries[3].input).includes('pastObservations'));
+  const prior = await thread.run('what was the basis?');
+  assert.equal(prior.text, 'previously seven');
+  const history = JSON.stringify(queries[3].input);
+  assert.ok(history.includes('pastObservations') && history.includes('sold') && history.includes('bottles'));
 });
 
 test('a bad argument stays on the same read, a missing detail asks without executing', async () => {
@@ -80,12 +71,14 @@ test('a bad argument stays on the same read, a missing detail asks without execu
     'stock',
   );
   const unexpected = () => assert.fail('no read before acceptance');
-  const assistant = createStructuredAgent({
-    provider,
-    models,
-    tools: [defineRead('stock', 'Stock', schema, unexpected), defineRead('sales', 'Sales', schema, unexpected)],
+  const assistant = createAgent({
+    model: provider,
+    tools: {
+      stock: tool({ kind: 'read', description: 'Stock', inputSchema: schema, execute: unexpected }),
+      sales: tool({ kind: 'read', description: 'Sales', inputSchema: schema, execute: unexpected }),
+    },
   });
-  assert.equal((await assistant.run('stock?')).reply.message, 'Which day?');
+  assert.equal((await assistant.run('stock?')).text, 'Which day?');
   assert.deepEqual(
     queries.map(q => q.model),
     ['small', 'small', 'small'],
@@ -159,14 +152,8 @@ test('metering records rejected attempts and escalations without overriding pric
   const budget = monthlyBudget({ monthlyTokens: 200, maxTurnTokens: 50 });
   for (let i = 0; i < 11; i++) {
     const { provider, queries } = fixture([answer('bad'), answer('ok')], ['retry', 'accept']);
-    const assistant = createStructuredAgent({
-      provider,
-      models,
-      modelHistory: history,
-      rates: prices,
-      budget,
-    });
-    await assistant.run('hello');
+    const assistant = createAgent({ model: { ...provider, modelHistory: history, rates: prices } });
+    await assistant.run('hello', { budget });
     assert.deepEqual(
       queries.map(q => q.model),
       ['small', 'middle'],
@@ -185,7 +172,8 @@ test('an exception releases a reservation after charging completed steps', async
   const { provider } = fixture([]);
   const budget = monthlyBudget({ monthlyTokens: 100, maxTurnTokens: 60 });
   const events = [];
-  await assert.rejects(createStructuredAgent({ models, provider, budget, onEvent: e => events.push(e) }).run('fail'));
+  const result = await createAgent({ model: provider }).run('fail', { budget, onEvent: e => events.push(e) });
+  assert.equal(result.errorCode, 'internal_error');
   assert.equal(events.at(-1).type, 'run.completed');
   assert.equal(events.at(-1).totalTokens, null);
   const { outcomes, ...balance } = await budget.snapshot();
@@ -193,30 +181,6 @@ test('an exception releases a reservation after charging completed steps', async
   assert.equal((await budget.reserve(1)).reply.status, 429);
   assert.equal(outcomes['["routine","small"]'].attempts, 0);
 });
-test('encrypted memory binds ciphertext to its scope and serializes separate assistants sharing the store', async () => {
-  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  let bytes;
-  function store(scope) {
-    return encryptedConversation({
-      scope,
-      key,
-      load: async () => bytes,
-      async save(value) {
-        bytes = value;
-      },
-    });
-  }
-  const memory = store('one');
-  const ask = (text, reply) =>
-    createStructuredAgent({ models, memory, provider: fixture([answer(reply)]).provider }).run(text);
-  await Promise.all([ask('first', 'a'), ask('second', 'b')]);
-  assert.deepEqual((await memory.load()).recent, ['first', 'a', 'second', 'b']);
-  assert.ok(!new TextDecoder().decode(bytes).includes('first'));
-  await assert.rejects(store('two').load());
-  bytes[bytes.length - 1] ^= 1;
-  await assert.rejects(memory.load());
-});
-
 test('a missing fact can trigger a second read without offering actions or repeating the first', async () => {
   const { queries, provider } = fixture(
     [['stock', { day: 0 }], answer('guess'), ['sales', { day: 0 }], answer('verified')],
@@ -224,19 +188,23 @@ test('a missing fact can trigger a second read without offering actions or repea
     'stock',
   );
   let stockReads = 0;
-  const result = await createStructuredAgent({
-    models,
-    provider,
-    tools: [
-      defineRead('stock', 'Stock', schema, () => {
-        stockReads++;
-        return 8;
+  const result = await createAgent({
+    model: provider,
+    tools: {
+      stock: tool({
+        kind: 'read',
+        description: 'Stock',
+        inputSchema: schema,
+        execute() {
+          stockReads++;
+          return 8;
+        },
       }),
-      defineRead('sales', 'Sales', schema, () => 3),
-    ],
+      sales: tool({ kind: 'read', description: 'Sales', inputSchema: schema, execute: () => 3 }),
+    },
   }).run('available?');
   assert.equal(stockReads, 1);
-  assert.equal(result.reply.message, 'verified');
+  assert.equal(result.text, 'verified');
   assert.deepEqual(
     queries[2].tools.map(t => t.name),
     ['stock', 'sales'],
@@ -468,39 +436,6 @@ test('expired reservations release tokens and USD, late usage settles once in th
   assert.equal((await a.reserve(1)).reply.status, 429);
 });
 
-test('encrypted exchanges expire together and reject partial or delayed records', async t => {
-  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  let bytes;
-  const expiresAt = Date.now() + 30000;
-  const store = encryptedConversation({
-    scope: 'a',
-    key,
-    expiresAt,
-    load: async () => bytes,
-    async save(b) {
-      bytes = b;
-    },
-  });
-  const messages = ['red', '12'];
-  const state = {
-    history: {
-      messages,
-      observations: [{ turn: 1, tools: [{ name: 'stock', args: { sku: 'red' }, result: 12 }] }],
-    },
-    recent: messages,
-  };
-  await store.save(state);
-  const full = bytes;
-  bytes = full.slice(0, -3);
-  await assert.rejects(store.load());
-  bytes = full;
-  assert.deepEqual(await store.load(), state);
-  await assert.rejects(store.save({ ...state, history: { messages: ['red'] } }));
-  t.mock.method(Date, 'now', () => expiresAt);
-  assert.equal(await store.load(), undefined);
-  await assert.rejects(store.save(state));
-});
-
 test('dollar reservations admit exact decimal boundaries across pending and settled work', async () => {
   const store = memoryBudgetStore();
   const account = reserveUSD => monthlyBudget({ monthlyUSD: 0.3, maxTurnTokens: 10, reserveUSD, store });
@@ -574,19 +509,23 @@ test('a successful replacement read ends the read-only repair', async () => {
     'stock',
   );
   const executed = [];
-  const agent = createStructuredAgent({
-    provider,
-    models,
-    tools: [
-      defineRead('stock', 'Stock', schema, () => executed.push('stock')),
-      defineRead('sales', 'Sales', schema, () => {
-        executed.push('sales');
-        return 7;
+  const agent = createAgent({
+    model: provider,
+    tools: {
+      stock: tool({ kind: 'read', description: 'Stock', inputSchema: schema, execute: () => executed.push('stock') }),
+      sales: tool({
+        kind: 'read',
+        description: 'Sales',
+        inputSchema: schema,
+        execute() {
+          executed.push('sales');
+          return 7;
+        },
       }),
-    ],
+    },
   });
   const result = await agent.run('How many sold?');
   assert.deepEqual(executed, ['sales']);
   assert.ok(queries[2].tools.some(tool => tool.name === ReplyTool.Answer));
-  assert.deepEqual(result.reply, { message: 'Seven sold' });
+  assert.equal(result.text, 'Seven sold');
 });

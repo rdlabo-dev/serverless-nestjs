@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeGrant, ToolKind } from '@agent-inside/core';
 import { createAgent } from './runtime-fixture.mjs';
-import { tool } from '@agent-inside/core';
+import { createAgent as createPublicAgent, tool } from '@agent-inside/core';
 import { previewOf } from '@agent-inside/core/tools';
 import { bindTools } from '@agent-inside/core/tools';
 import { defineAction } from '../dist/tools/terminal.js';
@@ -158,80 +158,45 @@ test('low-level builders never discard permission declarations', () => {
 });
 
 test('reject misplaced auth, including inherited configuration', async () => {
-  const { createStructuredAgent } = await import('../dist/agent/response.js');
   const auth = {};
-  {
-    const create = createStructuredAgent;
-    for (const access of [{ auth }, { principal }, { scope: ['private'] }, { allowedTools: [] }, { permissions: [] }]) {
-      const config = { ...access };
-      assert.throws(() => create(config), /Unsupported access/);
-      assert.throws(() => create(Object.create(config)), /Unsupported access/);
-    }
+  const model = { models: { routine: 's', reasoning: 'm', advanced: 'l' }, jev: assert.fail, transport: assert.fail };
+  for (const access of [{ auth }, { principal }, { scope: ['private'] }, { allowedTools: [] }, { permissions: [] }]) {
+    assert.throws(() => createPublicAgent({ model, ...access }), /Unsupported agent/);
+    assert.throws(() => createPublicAgent(Object.assign(Object.create(access), { model })), /Unsupported agent/);
   }
-  const agent = createAgent({ provider });
+  const agent = createPublicAgent({ model });
   const misplaced = { scope: ['tenant'], auth };
   assert.throws(() => agent.startThread(misplaced), /auth/);
   await assert.rejects(agent.run('red', misplaced), /auth/);
   await assert.rejects(agent.startThread().runStreamed('red', { auth }).result, /auth/);
 });
 
-test('delivery options cannot silently supply access to structured requests', async () => {
-  const { createStructuredAgent } = await import('../dist/agent/response.js');
-
-  const request = new Request('https://example.test', { method: 'POST', body: '{}' });
+test('delivery options cannot silently supply access to direct requests', async () => {
   const models = { routine: 's', reasoning: 'm', advanced: 'l' };
-  assert.throws(() => createStructuredAgent({ provider: { models } }), /jev and transport/);
-  const structured = createStructuredAgent({
-    provider: { models, jev: assert.fail, transport: assert.fail },
-  });
-  const access = { message: 'red', auth: {}, allowedTools: [] };
+  const agent = createPublicAgent({ model: { models, jev: assert.fail, transport: assert.fail } });
+  const access = { auth: {}, allowedTools: [] };
   for (const delivery of [access, Object.create(access), Object.defineProperty({}, 'auth', { value: {} })]) {
-    assert.throws(() => structured.handle(request, delivery), /Unsupported access/);
+    const request = new Request('https://example.test', { method: 'POST', body: '{}' });
+    await assert.rejects(agent.handle(request, delivery), /auth/);
   }
 });
 
-test('structured plans reject unsupported ceilings before inference', async () => {
-  const { createStructuredAgent } = await import('../dist/agent/response.js');
-  let calls = 0;
-  const provider = {
-    models: { routine: 'a', reasoning: 'b', advanced: 'c' },
-    jev() {
-      calls++;
-    },
-    transport() {
-      calls++;
-    },
-  };
-
-  for (const ceiling of [
-    { limits: { maxTokens: 0 } },
-    { budget: { limitTokens: 100, maxTokens: 0 } },
-    { maxTokens: 0 },
-  ]) {
-    const plan = { provider, tools: [], ...ceiling };
-    assert.throws(() => createStructuredAgent(plan), /limit/i);
-  }
-  assert.equal(calls, 0);
-});
-
-test('structured threads and HTTP delivery cannot silently drop ceilings', async () => {
-  const { createStructuredAgent } = await import('../dist/agent/response.js');
-
-  const provider = {
+test('direct models reject misplaced limits before inference', async () => {
+  const model = {
     models: { routine: 'a', reasoning: 'b', advanced: 'c' },
     jev: assert.fail,
     transport: assert.fail,
   };
-  const agent = createStructuredAgent({ provider });
-  const thread = agent.startThread();
-  assert.throws(() => agent.run('red', { signal: {} }), /AbortSignal/);
-  for (const bad of [{ limits: { maxTokens: 0 } }, { maxTurnTokens: 0 }, { budget: { limitTokens: 0 } }]) {
-    assert.throws(() => agent.run('red', bad), /limit|budget/);
-    assert.throws(() => agent.thread({ scope: ['x'], ...bad }), /limit|budget/i);
-    assert.throws(() => thread.run('red', bad), /limit|budget/i);
-    assert.throws(() => thread.runStreamed('red', bad), /limit|budget/i);
-    assert.throws(() => agent.handle(new Request('https://example.test'), bad), /limit|budget/i);
+  const agent = createPublicAgent({ model });
+  for (const settings of [{ limits: { maxTokens: 0 } }, { budget: { limitTokens: 0 } }, { maxTokens: 0 }]) {
+    assert.throws(() => createPublicAgent({ model, ...settings }), /Unsupported agent/);
+    assert.throws(() => agent.startThread({ scope: ['x'], ...settings }), /limit|budget/i);
   }
+  const thread = agent.startThread();
+  const invalid = { maxTurnTokens: 0 };
+  await assert.rejects(thread.run('red', invalid), /limits/);
+  await assert.rejects(thread.runStreamed('red', invalid).result, /limits/);
+  await assert.rejects(agent.handle(new Request('https://example.test'), invalid), /limits/);
 });
 
 test('structured definitions reject unsupported paging on registration', () => {

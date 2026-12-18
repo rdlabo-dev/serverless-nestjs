@@ -3,7 +3,7 @@
 use crate::engine::{self, *};
 use crate::limits::{self, count};
 use crate::signals::SIGNALS;
-use crate::{Command, Draft, Outcome, Reason, Reservation, Restriction, Verdict};
+use crate::{Command, Outcome, Reason, Reservation, Restriction, Verdict};
 
 pub struct State {
     replaced: Vec<u32>,
@@ -15,7 +15,6 @@ pub struct State {
     route: crate::tiers::Route,
     steps: u64,
     limit: u64,
-    composing: bool,
     cursor: usize,
     parallel: bool,
     single_violation: bool,
@@ -124,7 +123,6 @@ impl State {
             route: Default::default(),
             steps: 0,
             limit: 0,
-            composing: false,
             cursor: 0,
             parallel: false,
             single_violation: false,
@@ -205,13 +203,6 @@ impl State {
     }
     pub fn budget(&mut self, limit: f64, retries: f64) {
         self.flow = Flow::new(limit as u64, retries as u64);
-    }
-    pub fn compose(&mut self) {
-        self.composing = true;
-        self.flow.scope = Access::Answer;
-    }
-    pub fn composing(&mut self) -> bool {
-        self.composing
     }
     pub fn raw_attempt(&mut self, success: bool) -> u32 {
         if self.steps > 1 && !success {
@@ -569,46 +560,6 @@ impl State {
     }
     pub fn observed(&mut self, key: u32) {
         self.flow.observe([key]);
-    }
-    pub fn draft(&mut self, left: f64, aborted: bool) -> Draft {
-        if !aborted && self.can_generate(left, true, false) {
-            Draft::Generate
-        } else {
-            Draft::Stop
-        }
-    }
-    pub fn drafted(
-        &mut self,
-        aborted: bool,
-        unavailable: bool,
-        count: usize,
-        valid: bool,
-    ) -> Draft {
-        if aborted || unavailable {
-            Draft::Stop
-        } else if count == 1 && valid {
-            Draft::Parse
-        } else {
-            Draft::Generate
-        }
-    }
-    pub fn parsed(&mut self, aborted: bool, valid: bool) -> Draft {
-        if aborted {
-            Draft::Stop
-        } else if valid {
-            Draft::Review
-        } else {
-            Draft::Generate
-        }
-    }
-    pub fn assessed(&mut self, aborted: bool, accepted: bool) -> Draft {
-        if aborted {
-            Draft::Stop
-        } else if accepted {
-            Draft::Accept
-        } else {
-            Draft::Generate
-        }
     }
 }
 

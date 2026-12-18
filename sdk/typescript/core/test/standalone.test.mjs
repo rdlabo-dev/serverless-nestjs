@@ -3,14 +3,15 @@ import test from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
 import { tool } from '@agent-inside/core';
-import { createModelAssistant } from '../dist/providers/ai-sdk/model-session.js';
+import { registerTools } from '../dist/providers/ai-sdk/registry.js';
+import { modelAssistant } from '../dist/providers/ai-sdk/model-session.js';
 
 function stockAssistant(model, onUsage) {
-  return createModelAssistant({
+  return modelAssistant({
     model,
     onUsage,
     contextBytes: 8192,
-    tools: {
+    tools: registerTools({
       stock: {
         tool: tool({
           kind: 'read',
@@ -21,7 +22,7 @@ function stockAssistant(model, onUsage) {
         retain: ({ sku, count }) => ({ sku, count }),
         references: ({ internalId }) => internalId,
       },
-    },
+    }).catalog,
   });
 }
 

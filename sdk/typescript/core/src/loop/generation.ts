@@ -39,8 +39,7 @@ export function restrictInference(
   return rejected;
 }
 
-// A single generation policy for managed turns, structured proposals and
-// evidence drafts. Adapters retain their protocol and usage extraction.
+// Managed and structured turns share a generation policy.
 export function turnGeneration(options: {
   core: Runtime;
   steps: number;

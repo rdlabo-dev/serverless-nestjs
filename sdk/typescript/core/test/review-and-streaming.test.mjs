@@ -6,7 +6,6 @@ import { createAgent, tool } from '@agent-inside/core';
 import { createAgent as createAiSdkAgent } from './runtime-fixture.mjs';
 import { defineProvider } from '@agent-inside/core/provider';
 import { createAgentClient } from '@agent-inside/core/client';
-import { createStructuredAgent } from '../dist/agent/response.js';
 import { decisions } from '../dist/loop/decisions.js';
 import { lockedStore } from './action-fixture.mjs';
 
@@ -43,7 +42,6 @@ test('invalid review mode throws TypeError on construction', () => {
     onGenerate: async () => ({ status: 'calls', calls: [], tokens: 1 }),
   });
   const sdk = new MockLanguageModelV3();
-  const invalid = /review must be 'all', 'writes', or 'off'/;
   assert.throws(() => createAgent({ model, review: 'off' }), /review/);
   assert.throws(
     () =>
@@ -54,13 +52,12 @@ test('invalid review mode throws TypeError on construction', () => {
       }),
     /review/,
   );
-  assert.throws(() => createStructuredAgent({ provider: model, review: 'never' }), invalid);
   const options = Object.create({
     get review() {
       return false;
     },
   });
-  assert.throws(() => createStructuredAgent(Object.assign(options, { provider: model })), invalid);
+  assert.throws(() => createAgent(Object.assign(options, { model })), /review/);
 });
 
 test('reviews reads, answers and writes by default', async () => {

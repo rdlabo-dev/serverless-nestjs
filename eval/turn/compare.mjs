@@ -10,7 +10,7 @@ import { Miniflare } from 'miniflare';
 import { packTurns } from '../../sdk/typescript/core/dist/context/history.js';
 import { runtime as turnRuntime } from '../../sdk/typescript/core/dist/loop/runtime.js';
 import { compactResult } from '../../sdk/typescript/core/dist/context/live-evidence.js';
-import { routeModel } from '../../sdk/typescript/core/dist/routing/route-model.js';
+import { routeForTurn } from '../../sdk/typescript/core/dist/routing/route-model.js';
 
 const report = 'dist/parity.json';
 rmSync(report, { force: true });
@@ -69,7 +69,7 @@ for (const policy of [
   { rates: { ...rates, routine: { ...rates.routine, successRate: 0 } } },
 ]) {
   const classify = 'classification' in policy ? async () => policy.classification : undefined;
-  const route = await routeModel({ models, classify, ...policy }, 'stock', policy);
+  const route = await routeForTurn(turnRuntime().core, { models, classify, ...policy }, 'stock', policy);
   withTurn(4, [], step => {
     let request = step(policy);
     for (let i = 0; i < 4; i++) {

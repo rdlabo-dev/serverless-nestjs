@@ -7,8 +7,6 @@ import { currentPages, pageBudget } from '../../context/page-evidence.js';
 import { lookup, isRead } from '../../tools/reads.js';
 import { compactResult, compressible } from '../../context/live-evidence.js';
 import { type Observation as RunObservation } from '../../conversation/observation.js';
-import { checkBoundTool } from '../../tools/contract.js';
-import { checkKeys, checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
 import { inferOnce } from './inference.js';
 import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
 import { toModelMessages } from './messages.js';
@@ -21,7 +19,6 @@ import type { RoutingPolicy } from '../../routing/route-model.js';
 import { packTurns, unpackTurns } from '../../context/history.js';
 import { openSession } from '../../conversation/session.js';
 import type { AssistantOptions, Session } from '../../conversation/session.js';
-import { registerTools, type AssistantTools } from './registry.js';
 import { normalizeTools, recordedTools } from './catalog.js';
 import type { Inference } from '../../types/provider.js';
 import type { Item, TurnTool } from '../../types/turn.js';
@@ -43,14 +40,15 @@ export type AssistantInfer = (input: {
 // High-level assistant config: the session policies of the core
 // Execution defaults for a model-bound assistant.
 // Replies are plain strings — use the core API for typed replies.
-export interface AiAssistantOptions<T extends object> extends WithoutRequest, AssistantOptions<T, string> {
+export interface AiAssistantOptions<T extends object> extends AssistantOptions<T, string> {
   /** Fixed model when `routing` is absent. A custom `infer` can run without a model. */
   model?: LanguageModel;
   /** Per-call model selection (tier, escalation signal); `model` is the default. */
   routing?: RoutingPolicy<LanguageModel>;
   /** Bounds and retrieval policy for the packed context the model sees. */
   recall?: Pick<ContextPolicy<Entry<T>, Entry<T>>, 'activeBudget' | 'searchable' | 'subjects' | 'locale'>;
-  tools?: AssistantTools | readonly AssistantTool[];
+  tools: readonly AssistantTool[];
+  hosted?: ToolSet;
   /** Private server data supplied only to tool execution. */
   context?: object;
   /** System guidance prepended to every step. */
@@ -98,62 +96,8 @@ export interface AssistantSession<T extends object> {
   send(text?: string, options?: { signal?: AbortSignal; maxSteps?: number }): Promise<string>;
 }
 
-// The assistant an app embeds: model, tools and step limits are configured
-// once; a session restored from `state` answers each send. The conversation
-// is rendered as user/assistant messages — entries created by the default
-// reply encoder carry {role:'assistant', tools:[...]} context; the turn's
-// tool calls and their results ride along so the next utterance can still
-// resolve the entities a reply presented ("the second one"), including
-// after a state() round-trip. Custom encoders may set context.role and any
-// additional context the same way — non-role context is serialized into the
-// message content, so keep it model-legible.
-export function createModelAssistant<T extends object>(options: AiAssistantOptions<T>) {
-  checkNoRequest(options);
-  if ('sdkTools' in options || 'hosted' in options) throw new TypeError('Register tools with tool()');
-  checkKeys(
-    options,
-    [
-      'model',
-      'routing',
-      'recall',
-      'tools',
-      'context',
-      'system',
-      'maxSteps',
-      'dispatch',
-      'signal',
-      'contextBytes',
-      'maxToolOutputBytes',
-      'infer',
-      'review',
-      'onUsage',
-      'onTool',
-      'unavailable',
-      'exhausted',
-      'aborted',
-      'answer',
-      'encode',
-      'pack',
-    ],
-    'model session',
-  );
-  const { tools, ...settings } = options;
-  if (Array.isArray(tools)) {
-    for (const entry of tools) {
-      checkBoundTool(entry);
-      if (!entry.name || !entry.parameters || 'inputSchema' in entry || (isRead(entry) && entry.execute))
-        throw new TypeError('Expected a named tool definition');
-    }
-    return modelAssistant<T>({ ...settings, tools });
-  }
-  const entries = { ...tools } as AssistantTools;
-
-  const { catalog, hosted } = registerTools(entries);
-  return modelAssistant<T>({ ...settings, tools: catalog, hosted });
-}
-
 export function modelAssistant<T extends object>(
-  options: Omit<AiAssistantOptions<T>, 'tools'> & { tools: readonly AssistantTool[]; hosted?: ToolSet },
+  options: AiAssistantOptions<T>,
   progress?: ReturnType<typeof turnProgress>,
   observation?: RunObservation,
   dialogue?: {
@@ -350,7 +294,7 @@ export function modelAssistant<T extends object>(
                   return options.infer(input);
                 }
                 if (model === undefined) {
-                  throw new Error('createModelAssistant requires model or infer');
+                  throw new Error('Expected a model or inference function');
                 }
                 return inferOnce({ ...input, model });
               },

@@ -91,7 +91,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
    and permissions. Keep old clients on the old route or disable approvals
    for them until they can show all material effects.
 2. Update storage readers before new writers. They must understand
-   `previewVersion: 1` and the budget scope of pending operations and claims.
+   the full preview in `previewJson` and the budget scope of pending operations and claims.
    Follow [the cutover](#cut-over-persisted-operations) before changing tools.
 3. Upgrade the npm packages together. Auth now needs the matching Core peer.
    OpenTelemetry keeps its existing API. Check any custom
@@ -115,7 +115,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 | `approvedAction(...).approve` | Spread the helper into a Core action. The helper consumes a trusted, single-use host receipt. Its low-level method is now named `consume`. |
 | Implicit kind or handler-free write | Use `ToolKind.Read`, `ToolKind.Action` or `ToolKind.Proposal` from `@agent-inside/core`. Proposals have no handler and never execute. |
 | `ServerTool`, SDK `ToolExecutionOptions` | Infer the registered tool type. Use `ToolContext<Services>` for reads, policy and preview, and `ActionContext<Services>` for writes. |
-| `toolContext(options)`, `experimental_context`, `toolProgress(options)` | Use `options.context` and `await options.progress?.(stage, detail)`. Forward `options.abortSignal`. Use `options.toolCallId` for tracing. |
+| `toolContext(options)`, `experimental_context`, `toolProgress(options)` | Use `options.context`, forward `options.abortSignal` and trace `options.toolCallId`. Use `runStreamed()` for stage and tool events. Only a custom `bindTools()` caller can supply `options.progress`. |
 | SDK `messages` | Pass only the trusted facts the operation needs through application context. |
 | `toAiSdkTools()` | Give the map directly to the agent. For a custom protocol adapter use `bindTools` from the tools subpath. |
 | `needsApproval`, `approve()`, `Confirmation` | Choose an explicit `approval` policy and implement `preview` returning `ToolPreview`. Collect the person's decision in the host. |

@@ -27,8 +27,7 @@ export async function loadAuthorized(
   const key: StateKey = mode
     ? {
         owner: JSON.stringify({ lock, durable: true }),
-        // Keep the stored access tuple compatible with existing scoped checkpoints.
-        access: JSON.stringify([null, activeNames]),
+        access: JSON.stringify(activeNames),
       }
     : history;
   let state = await store?.load(typeof key === 'string' ? key : key.owner);

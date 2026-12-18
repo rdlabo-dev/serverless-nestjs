@@ -4,7 +4,7 @@ import { readSnapshot, snapshotSchema } from './snapshot-v1.js';
 import type { ThreadState } from '../conversation/thread-state.js';
 import { restore, compact } from './conversation.js';
 
-export function validateSnapshot(value: unknown): ThreadState {
+function validateSnapshot(value: unknown): ThreadState {
   const state = readSnapshot(value);
   const { history, checkpoint, interrupt: i, execution: e } = state;
   const length = history.messages.length;

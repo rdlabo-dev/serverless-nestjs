@@ -60,6 +60,44 @@ test('direct preset runs a declared read and resumes with its own history and ac
   await assistant.resumeThread(thread.id).run('Again?');
   assert.match(JSON.stringify(requests.at(-2).body.input), /How many red bottles/);
 });
+for (const maxSteps of [2, 3]) {
+  test('a rejected answer reuses the read and settles once with ' + maxSteps + ' steps', async () => {
+    const { provider, requests } = workers(
+      [['stock', { sku: 'red' }], ['answer_question', { message: '8 bottles' }], answer],
+      ['accept', 'retry', 'accept'],
+    );
+    let reads = 0;
+    const lookup = tool({
+      ...stock,
+      kind: ToolKind.Read,
+      execute() {
+        reads++;
+        return { count: 12 };
+      },
+    });
+    const charges = [];
+    const turn = await createAgent({ model: provider, tools: { stock: lookup } }).run('How many red bottles?', {
+      limits: { maxSteps },
+      budget: {
+        maxOutputTokens: 100,
+        async reserve() {
+          return {
+            async settle(usage) {
+              charges.push(usage.totalTokens);
+            },
+          };
+        },
+      },
+    });
+    assert.equal(turn.finishReason, maxSteps === 2 ? 'max_steps' : 'completed');
+    if (maxSteps === 3) assert.equal(turn.text, '12 bottles');
+    assert.equal(reads, 1);
+    assert.deepEqual(charges, [2 + maxSteps * 5]);
+    const generations = requests.filter(({ body }) => !body.questions);
+    assert.equal(generations.length, maxSteps);
+    for (const { body } of generations.slice(1)) assert.match(JSON.stringify(body.input), /count/);
+  });
+}
 test('direct review receives the current question once and retains identical history and evidence', async () => {
   const question = 'How many red bottles?';
   const { provider, requests } = workers([answer, ['stock', { sku: 'red' }], answer]);
@@ -504,11 +542,10 @@ test('one agent offers only enabled tools for each run', async () => {
 });
 
 test('structured turns hide disabled reads and proposals before classification and generation', async () => {
-  const { createStructuredAgent } = await import('../dist/agent/response.js');
   let open = false;
   const { provider, requests } = workers([['private_draft', { sku: 'red' }], answer, answer]);
-  const agent = createStructuredAgent({
-    provider,
+  const agent = createAgent({
+    model: provider,
     tools: {
       private_stock: tool({ ...stock, kind: 'read', enabled: () => open, execute: assert.fail }),
       private_draft: tool({ ...stock, kind: 'proposal', enabled: false }),
@@ -516,7 +553,7 @@ test('structured turns hide disabled reads and proposals before classification a
   });
   const result = await agent.run('hello');
   assert.doesNotMatch(JSON.stringify(requests), /private_stock|private_draft|Check stock/);
-  assert.equal(result.reply.message, '12 bottles');
+  assert.equal(result.text, '12 bottles');
   requests.length = 0;
   open = true;
   await agent.run('again');
@@ -525,15 +562,14 @@ test('structured turns hide disabled reads and proposals before classification a
 });
 
 test('structured threads isolate prior replies when enabled changes', async () => {
-  const { createStructuredAgent } = await import('../dist/agent/response.js');
   const { provider, requests } = workers([answer]);
-  const agent = createStructuredAgent({
-    provider,
+  const agent = createAgent({
+    model: provider,
     tools: { stock: tool({ ...stock, kind: 'read', enabled: ctx => ctx.member, execute: () => 12 }) },
   });
   const thread = agent.startThread();
   await thread.run('hello', { context: { member: true } });
   const before = requests.length;
-  await assert.rejects(thread.run('again', { context: { member: false } }), error => error.response?.status === 404);
+  assert.equal((await thread.run('again', { context: { member: false } })).errorCode, 'thread_not_found');
   assert.equal(requests.length, before);
 });

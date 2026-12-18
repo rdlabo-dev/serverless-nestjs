@@ -51,13 +51,12 @@ type Threads<O> = {
     storage: LockedStorage,
     execution: E &
       ExactKeys<E, ExecutionConfig> &
-      (E extends { checkpoints: true }
-        ? Entries<O> extends Record<string, DirectEntry<never>>
+      (keyof Entries<O> extends never
+        ? never
+        : Entries<O> extends Record<string, DirectEntry<never>>
           ? unknown
-          : never
-        : [Action<O>] extends [never]
-          ? never
-          : unknown),
+          : never) &
+      ([Action<O>] extends [never] ? { checkpoints: true; requireApproval?: false } : unknown),
   ): ScopedAgent<ThreadContext<O>, [Action<O>] extends [never] ? E : E & { interrupts: true }>;
 };
 export type AgentOf<O> = Agent<ThreadContext<O>> & Threads<O>;

@@ -1,4 +1,3 @@
-import { runtime } from '../loop/runtime.js';
 import type { Runtime } from '../loop/abi.js';
 import type { Rates } from '../types/usage.js';
 import type { Tier } from '../types/provider.js';
@@ -50,14 +49,6 @@ function number(value: unknown) {
 }
 
 /** Pick a model from the tier catalog using classification and configured prices. */
-export async function routeModel<Model, Metadata>(
-  policy: RoutingPolicy<Model, Metadata>,
-  question: string,
-  context: { hasPriorContext: boolean; needsReasoning?: boolean },
-) {
-  return routeForTurn(runtime().core, policy, question, context);
-}
-
 export async function routeForTurn<Model, Metadata>(
   core: Runtime,
   policy: RoutingPolicy<Model, Metadata>,

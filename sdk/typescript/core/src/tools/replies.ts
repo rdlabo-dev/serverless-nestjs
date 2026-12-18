@@ -36,19 +36,13 @@ function clarify(message: string, options: unknown, kind: TextReply['clarificati
 }
 
 // A name alone never grants the privileges of a terminal reply.
-const replies = new WeakMap<object, 'answer' | 'question' | 'limitation' | 'operation'>();
-export function registerPresentation(tool: object) {
-  replies.set(tool, 'operation');
-}
-
+const replies = new WeakMap<object, 'answer' | 'question' | 'limitation'>();
 export function isBuiltinReply(tool: object) {
   return replies.has(tool);
 }
 
 export function replyKind(tool: object) {
-  // Presentation proposals carry text but are never eligible for a reply-only repair.
-  const kind = replies.get(tool);
-  return kind === 'operation' ? undefined : kind;
+  return replies.get(tool);
 }
 
 // The output schema validates the decoded JSON. A text limit on its envelope

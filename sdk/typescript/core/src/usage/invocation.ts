@@ -48,17 +48,6 @@ export function checkLimitPlacement(options: object, location: 'budget' | 'reser
   } else if ('maxTurnTokens' in options) throw new TypeError('Use limits.maxTokens');
 }
 
-export type NoRunLimits = NoTopLevelLimits & { limits?: never };
-export type PlanLimits = Omit<NoBudgetLimits, 'maxSteps' | 'maxToolOutputBytes'>;
-export function checkPlanLimits(plan: object, structured = false) {
-  if ('limits' in plan) throw new TypeError('Invocation limits require createAgent');
-  for (const key of keys) {
-    if (key === 'maxToolOutputBytes' || (structured && key === 'maxSteps')) continue;
-    if (key in plan) throw new TypeError('Unsupported limit: ' + key);
-  }
-  if (!structured && 'maxTurnTokens' in plan) throw new TypeError('Unsupported limit: maxTurnTokens');
-}
-
 export function validateLimits(limits?: InvocationLimits): InvocationLimits | undefined {
   if (limits === undefined) return;
   if (!limits || typeof limits !== 'object' || Array.isArray(limits)) throw new TypeError('Expected a limits object');
