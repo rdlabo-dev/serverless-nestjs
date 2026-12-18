@@ -43,6 +43,7 @@
     "eslint": "10.17.0",
     "globals": "17.15.0",
     "prettier": "3.10.3",
+    "typescript": "5.9.3",
     "typescript-eslint": "8.76.0",
     "zod": "4.6.7"
   }

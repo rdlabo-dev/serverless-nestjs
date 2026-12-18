@@ -25,7 +25,14 @@ export function chatCompletions({
   reviewer?: string;
 }) {
   const url = new URL(baseURL);
-  if (!['http:', 'https:'].includes(url.protocol) || url.search || url.hash || !apiKey.trim() || !reviewer.trim())
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.search ||
+    url.hash ||
+    !apiKey.trim() ||
+    !model.trim() ||
+    !reviewer.trim()
+  )
     throw new TypeError('Expected a Chat Completions base URL, API key and model');
   url.pathname = url.pathname.replace(/\/+$/, '') + '/chat/completions';
 

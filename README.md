@@ -58,6 +58,18 @@ console.log(result.text);
 
 ### Python
 
+Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64.
+
+If you plan to serve this tool over MCP too, install both extras in one step
+and skip the individual installs below.
+
+```sh
+# From the repository root with Rust installed
+python -m pip install './sdk/python[chat,mcp]'
+```
+
+For chat alone:
+
 ```sh
 # From the repository root with Rust installed
 python -m pip install './sdk/python[chat]'

@@ -6,8 +6,18 @@ availability for four guests. Select **5 guests**, then compare **Run 1** and
 and the available times narrow from 7 pm and 8 pm to 8 pm.
 
 **Mock model** runs the selected SDK with scripted replies and simulated
-token counts. Changing the language or demo starts a new thread.
-**MCP** previews schemas generated at build time. It never connects to a server.
+token counts. Changing the language or demo starts a new thread. Walkthrough
+always uses Mock model and stops before writing. Your previous connection
+resumes when you leave Walkthrough.
+
+Switch from **Chat** to **MCP** to compare the same source with the public
+inputs and outputs. **Server setup** shows how the server receives the tools.
+Choose **Tool source** to return. The lower panel shows the TypeScript
+`tools/list` result array captured at build time or a static preview of Python
+read tools. Browsing definitions makes no model or tool calls.
+
+Return to **Chat** to resume your conversation and draft. If you changed
+the demo or language in MCP, the new mock thread runs its first lookup now.
 
 ## Use a live model
 

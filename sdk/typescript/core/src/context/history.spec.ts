@@ -235,3 +235,35 @@ it('retains an observation-bearing request priced at its real envelope size', ()
     observations: [{ tag: 'x', turn: 0 }],
   });
 });
+
+it('budgets exact UTF-8 bytes when shifted observation turn indexes cross 2-digit and 3-digit boundaries', () => {
+  const history: Entry<{ tag: string }>[] = [];
+  for (let i = 0; i < 60; i++) {
+    history.push('user ' + i);
+    history.push({ text: 'reply ' + i, context: { tag: 'obs-' + i } });
+  }
+  const full = {
+    messages: history.map(entry => (typeof entry === 'string' ? entry : entry.text)),
+    observations: history.flatMap((entry, turn) => (typeof entry === 'string' ? [] : [{ ...entry.context, turn }])),
+  };
+  const exactBudget = new TextEncoder().encode(JSON.stringify(full)).length;
+  const packed = packTurns(history, exactBudget, policy);
+  expect(packed).toEqual(full);
+  const tighter = packTurns(history, exactBudget - 1, policy);
+  expect(tighter.messages.length).toBe(history.length - 2);
+  expect(new TextEncoder().encode(JSON.stringify(tighter)).length).toBeLessThanOrEqual(exactBudget - 1);
+  expect(tighter.observations?.length).toBe(59);
+});
+
+it('keeps recent evidence when shifting its turn changes the serialized context', () => {
+  const context = {
+    toJSON(this: { turn: number }) {
+      return { turn: this.turn, tag: this.turn === 3 ? 'x'.repeat(200) : 'ok' };
+    },
+  };
+  const history = ['user 1', 'reply', 'user 2', { text: 'answer', context }];
+  expect(JSON.parse(JSON.stringify(packTurns(history, 110, policy)))).toEqual({
+    messages: ['user 2', 'answer'],
+    observations: [{ turn: 1, tag: 'ok' }],
+  });
+});

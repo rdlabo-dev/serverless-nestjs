@@ -11,7 +11,9 @@ and choose **Python** with **Mock model**. No API key is needed.
 
 In **Shared**, compare **Stock red** (12 bottles) and **Shortage red**
 (8 more needed to reach 20). Both reads use the same simulated staff
-permission. **MCP** previews tool definitions without connecting to a server.
+permission. Switch from **Chat** to **MCP** to compare the same tools
+with their public inputs and outputs. Select **Server setup** to see how the server
+receives them. Python previews read definitions without making an MCP request. Return to **Chat** before continuing.
 
 ## Inspect a correction
 
@@ -28,9 +30,19 @@ typed function can query your inventory database.
 
 ## Inspect a recovery
 
-Consider a reservation that commits just before the connection drops.
+Run `python -I examples/python/recovery.py` from the repository root after
+[installing the SDK](README.md). The [SQLite example](../../examples/python/recovery.py)
+simulates a lost response after a reservation commits.
 After restart, look up the original operation ID in the journal. Reject
 a different request with the same ID. For the original request, return
 the saved receipt without calling the model or reserving again.
 
 See [confirmation and recovery](confirmation.md) for the approval and journal flow.
+
+## Run locally
+
+Run these commands from the repository root with the SDK installed.
+
+- [Share one function between chat and an MCP client](../../examples/python/shared.py) with `python -I examples/python/shared.py` after installing the [MCP extra](mcp.md).
+- [Reopen a durable thread](../../examples/python/thread.py) with `python -I examples/python/thread.py`.
+- [Compare JSON and SSE](../../examples/python/screen.py) with `python -I examples/python/screen.py` after `python -m pip install starlette httpx2`.

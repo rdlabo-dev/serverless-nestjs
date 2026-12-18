@@ -13,7 +13,9 @@ In **Inventory**, compare **Red** (12), **Blue** (8) and **Rosé** (0).
 
 In **Shared**, compare **Stock red** (12 bottles) and **Shortage red**
 (8 more needed to reach 20). Both reads use the same simulated staff
-permission. **MCP** previews tool definitions without connecting to a server.
+permission. Switch from **Chat** to **MCP** to compare the same tools
+with their public inputs and outputs. Select **Server setup** to see how the server
+receives them. The JSON comes from `tools/list` at build time. Return to **Chat** before continuing.
 
 ## Inspect a correction
 
@@ -40,3 +42,11 @@ For a booking change in your app, verify each boundary before allowing writes.
 Keep MCP read-only for this workflow. To allow confirmed writes through
 MCP, the [host must collect and consume its own approval](../../sdk/typescript/mcp/README.md#host-approval).
 The chat decision belongs to the original thread.
+
+## Run locally
+
+Run `npm ci` in the repository root first.
+
+- [List and call the inventory tool with an MCP client](../../examples/typescript/mcp.mjs) using `npm run example:mcp`.
+- [Compare chat and MCP permissions](../../examples/typescript/shared.mjs) using `npm run example:shared`.
+- [Connect a NestJS app](../../examples/typescript/serverless-nestjs/README.md#inventory-demo) or [use Hono on Workers](providers/cloudflare.md#use-the-handler-with-hono).

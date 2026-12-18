@@ -4,6 +4,10 @@ Ask “A table for four tonight?” and let your model call a Python
 function to find out. Its type hints describe the input. Its docstring
 tells the model when to call it.
 
+[Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/)
+with **Python** and **Mock model**. Select **5 guests** to see the available times
+narrow to 8 pm. No installation or API key is needed.
+
 ## Ask about a table
 
 Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64.

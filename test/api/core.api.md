@@ -316,11 +316,11 @@ export interface WithoutRequest {
     onToolError?: never;
 }
 declare const accessKeys: readonly [
-    "auth",
-    "principal",
-    "permissions",
-    "allowedTools",
-    "scope"
+    'auth',
+    'principal',
+    'permissions',
+    'allowedTools',
+    'scope'
 ];
 export type HostAuthorized = {
     [K in (typeof accessKeys)[number]]?: never;
@@ -925,20 +925,20 @@ export interface AssistantHandlerOptions<Input, Reply extends object = object> e
 // agent/settings.d.ts
 import type { NoTopLevelLimits } from '../usage/invocation.js';
 export declare const sharedSettings: readonly [
-    "instructions",
-    "recentCount",
-    "threads",
-    "storage",
-    "budget",
-    "rates",
-    "compaction",
-    "maxSteps",
-    "modelHistory",
-    "reasoningSignal",
-    "maxTurnTokens",
-    "modelInputBytes",
-    "maxToolOutputBytes",
-    "review"
+    'instructions',
+    'recentCount',
+    'threads',
+    'storage',
+    'budget',
+    'rates',
+    'compaction',
+    'maxSteps',
+    'modelHistory',
+    'reasoningSignal',
+    'maxTurnTokens',
+    'modelInputBytes',
+    'maxToolOutputBytes',
+    'review'
 ];
 export declare const registrationKeys: readonly [
     "instructions",
@@ -1110,12 +1110,12 @@ import { type AgentErrorCode } from '../transport/errors.js';
 import { type TurnUsage, type TraceEntry } from '../usage/accounting.js';
 import type { TokenBudget, TurnAccounting } from '../usage/budget.js';
 export declare const FinishReason: Readonly<{
-    readonly Completed: "completed";
-    readonly Interrupted: "interrupted";
-    readonly MaxSteps: "max_steps";
-    readonly BudgetExceeded: "budget_exceeded";
-    readonly Cancelled: "cancelled";
-    readonly Error: "error";
+    readonly Completed: 'completed';
+    readonly Interrupted: 'interrupted';
+    readonly MaxSteps: 'max_steps';
+    readonly BudgetExceeded: 'budget_exceeded';
+    readonly Cancelled: 'cancelled';
+    readonly Error: 'error';
 }>;
 export type FinishReason = (typeof FinishReason)[keyof typeof FinishReason];
 export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
@@ -1236,7 +1236,7 @@ interface Page<Row> {
     nextCursor?: string | null;
 }
 export declare function createTranscriptArchive<Row extends TranscriptRow>(nextCursor?: string | null, incomplete?: boolean): {
-    status(): "complete" | "pending" | "incomplete";
+    status(): 'complete' | 'pending' | 'incomplete';
     retryable(): boolean;
     extend(load: (before: string) => Promise<Page<Row>>): Promise<void>;
     history(head: readonly Row[]): Row[];
@@ -1306,11 +1306,11 @@ export declare function measureHandoff(memory: Memory, candidate: Checkpoint, mo
     afterTokens: number;
     accepted: boolean;
 } | {
+    beforeTokens?: undefined;
+    afterTokens?: undefined;
     beforeBytes: number;
     afterBytes: number;
     accepted: boolean;
-    beforeTokens?: undefined;
-    afterTokens?: undefined;
 };
 export declare function fitPending(turns: NonNullable<Memory['pending']>, budget: number): {
     pending: {
@@ -1349,7 +1349,7 @@ export declare function renderDialogue<T extends object>(history: PackedTurns<T>
     role: 'user' | 'assistant';
     content: string | object;
 } | undefined): {
-    role: "user" | "assistant";
+    role: "assistant" | "user";
     content: string;
 }[];
 
@@ -1393,13 +1393,13 @@ export declare function taggedDialogue(tags: Format): {
         observations?: readonly T[];
     }) => {
         turns: ({
-            role: "assistant";
-            content: string;
             turn: number;
+            role: 'assistant';
+            content: string;
         } | {
-            role: "user";
-            content: string;
             turn: number;
+            role: 'user';
+            content: string;
         })[];
         userTexts: readonly string[];
         latest: string;
@@ -1414,10 +1414,10 @@ export declare function taggedDialogue(tags: Format): {
         replyAt: (turn?: number | null) => Omit<T, "turn"> | undefined;
     };
     parse: (text: string) => {
-        role: "assistant";
+        role: 'assistant';
         content: string;
     } | {
-        role: "user";
+        role: 'user';
         content: string;
     } | undefined;
 };
@@ -1439,6 +1439,44 @@ export declare function transcriptFormat<Facts extends object, Metadata extends 
     archiveLabel?(row: FactFields<Facts>): string | undefined;
     searchable?(row: Facts & TranscriptMessage): string;
 }): {
+    isEvent: (text: string) => boolean;
+    isUser: (text: string) => boolean;
+    isReply: (text: string) => boolean;
+    previous: (messages: readonly string[]) => number;
+    inspect: <T extends {
+        turn: number;
+    }>({ messages, observations, }: {
+        messages: readonly string[];
+        observations?: readonly T[];
+    }) => {
+        turns: ({
+            turn: number;
+            role: 'assistant';
+            content: string;
+        } | {
+            turn: number;
+            role: 'user';
+            content: string;
+        })[];
+        userTexts: readonly string[];
+        latest: string;
+        previousTurn: number;
+        previousReply: Omit<T, "turn"> | undefined;
+        prior: string;
+        events: {
+            turn: number;
+            event: string;
+        }[];
+        replies: Map<number, Omit<T, "turn">>;
+        replyAt: (turn?: number | null) => Omit<T, "turn"> | undefined;
+    };
+    parse: (text: string) => {
+        role: 'assistant';
+        content: string;
+    } | {
+        role: 'user';
+        content: string;
+    } | undefined;
     shareEvents: boolean;
     memory: (rows: readonly (Facts & TranscriptMessage)[], date: DateLabel, canCompact?: boolean) => import("./transcript.js").Transcript;
     restore: <T extends Facts & TranscriptMessage>(rows: readonly T[], question: string, date: DateLabel, include?: (question: T) => boolean) => {
@@ -1454,7 +1492,7 @@ export declare function transcriptFormat<Facts extends object, Metadata extends 
     }>;
     openTurn: <T extends Facts & TranscriptMessage>(rows: readonly T[], question: string, config: {
         date: DateLabel;
-        saved?: Pick<TranscriptMessage, "id" | "time">;
+        saved?: Pick<TranscriptMessage, 'id' | 'time'>;
         scope?: string;
         previous?: {
             scope?: string;
@@ -1495,25 +1533,20 @@ export declare function transcriptFormat<Facts extends object, Metadata extends 
     dialogue: (input: PackedTurns<Partial<FactFields<Facts>> & {
         origin?: Origin & Metadata;
     }>, evidence?: (turn: number) => object | undefined) => {
-        role: "user" | "assistant";
+        role: 'user' | 'assistant';
         content: string;
     }[];
     read: (input: PackedTurns<Partial<FactFields<Facts>> & {
         origin?: Origin & Metadata;
     }>) => {
-        history: {
-            role: "user" | "assistant";
-            content: string;
-        }[];
-        mentionedSubjects: string[];
         turns: ({
-            role: "assistant";
-            content: string;
             turn: number;
+            role: 'assistant';
+            content: string;
         } | {
-            role: "user";
-            content: string;
             turn: number;
+            role: 'user';
+            content: string;
         })[];
         userTexts: readonly string[];
         latest: string;
@@ -1538,45 +1571,12 @@ export declare function transcriptFormat<Facts extends object, Metadata extends 
         } & Omit<Partial<FactFields<Facts>> & {
             origin?: Origin & Metadata;
         }, "turn">, "turn"> | undefined;
-    };
-    isEvent: (text: string) => boolean;
-    isUser: (text: string) => boolean;
-    isReply: (text: string) => boolean;
-    previous: (messages: readonly string[]) => number;
-    inspect: <T extends {
-        turn: number;
-    }>({ messages, observations, }: {
-        messages: readonly string[];
-        observations?: readonly T[];
-    }) => {
-        turns: ({
-            role: "assistant";
+        history: {
+            role: 'user' | 'assistant';
             content: string;
-            turn: number;
-        } | {
-            role: "user";
-            content: string;
-            turn: number;
-        })[];
-        userTexts: readonly string[];
-        latest: string;
-        previousTurn: number;
-        previousReply: Omit<T, "turn"> | undefined;
-        prior: string;
-        events: {
-            turn: number;
-            event: string;
         }[];
-        replies: Map<number, Omit<T, "turn">>;
-        replyAt: (turn?: number | null) => Omit<T, "turn"> | undefined;
+        mentionedSubjects: string[];
     };
-    parse: (text: string) => {
-        role: "assistant";
-        content: string;
-    } | {
-        role: "user";
-        content: string;
-    } | undefined;
 };
 export declare function visibleTurnIds(request: {
     observations?: readonly {
@@ -1739,8 +1739,8 @@ export declare function choiceSelections<const F extends z.ZodRawShape>(fields: 
     -readonly [P in keyof T]: T[P];
 } : never, z.core.$strict>>;
 export declare function screenStep({ maxLength, maxFields, maxValueLength }?: {
-    maxLength?: number | undefined;
     maxFields?: number | undefined;
+    maxLength?: number | undefined;
     maxValueLength?: number | undefined;
 }): z.ZodObject<{
     message: z.ZodString;
@@ -2434,7 +2434,7 @@ export declare function openRouterJev(decisions: {
     }>;
 }, model?: string): JevDecision;
 export declare function openRouterProvider(model: (id: string) => import('ai').LanguageModel, decisions: Parameters<typeof openRouterJev>[0], jevModel?: string): {
-    model: (id: string) => import("ai").LanguageModel;
+    model: (id: string) => import('ai').LanguageModel;
     jev: import("../contract.js").DecisionProvider;
     models: {
         routine: string;
@@ -2705,10 +2705,10 @@ export declare function createJevClassifier(decide: JevDecision, options?: {
     instructions?: string;
     criteria?: Partial<Record<Tier, string>>;
 }): (question: string, hasPriorContext: boolean) => Promise<{
+    choice?: "advanced" | "reasoning" | "routine" | undefined;
+    confidence?: number | undefined;
     metadata: Record<string, string | undefined>;
     tokens: number;
-    choice?: "advanced" | "routine" | "reasoning" | undefined;
-    confidence?: number | undefined;
 } | undefined>;
 
 // routing/outcomes.d.ts
@@ -3003,19 +3003,6 @@ type Definition<S extends ToolInput, Name extends string> = {
     constraints?: never;
 };
 export declare function bindOperation<S extends ToolInput, Name extends string, Result>(options: Definition<S, Name> & Operation<S, Result>, io?: SchemaView): {
-    presentation: true;
-    execute: (call: import("./call.js").ToolCall, ctx: unknown) => Promise<{
-        status: "proposed";
-        proposal: {
-            name: Name;
-            args: ArgumentsOf<S>;
-        };
-    } | undefined>;
-    name: Name;
-    description: string;
-    parameters: object;
-    strict: boolean;
-    validate: (call: import("./call.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     needsApproval?: never;
     permissions?: never;
     kind?: never;
@@ -3024,23 +3011,23 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     approval?: never;
     preview?: never;
     constraints?: never;
-} | {
+    name: Name;
+    description: string;
+    parameters: object;
+    strict: boolean;
+    validate: (call: import("./call.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
     confirmation: true;
     execute(call: import("./call.js").ToolCall, ctx: unknown): Promise<{
-        status: "completed";
-        result: Awaited<Result>;
-    } | {
-        status: "confirmation_required";
+        status: 'confirmation_required';
         proposal: {
             name: Name;
             args: ArgumentsOf<S>;
         };
+    } | {
+        status: 'completed';
+        result: Awaited<Result>;
     } | undefined>;
-    name: Name;
-    description: string;
-    parameters: object;
-    strict: boolean;
-    validate: (call: import("./call.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
+} | {
     needsApproval?: never;
     permissions?: never;
     kind?: never;
@@ -3049,6 +3036,19 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     approval?: never;
     preview?: never;
     constraints?: never;
+    name: Name;
+    description: string;
+    parameters: object;
+    strict: boolean;
+    validate: (call: import("./call.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
+    presentation: true;
+    execute: (call: import("./call.js").ToolCall, ctx: unknown) => Promise<{
+        status: 'proposed';
+        proposal: {
+            name: Name;
+            args: ArgumentsOf<S>;
+        };
+    } | undefined>;
 } | (import("./terminal.js").ReadTool & {
     name: Name;
 });
@@ -3189,7 +3189,7 @@ export type Observer = {
 
 // tools/receipt.d.ts
 export declare function approvedAction<T extends object, R, I extends object = object>(consume: (input: T, invocation: I) => Promise<string | undefined>, run: (input: T, key: string, invocation: I) => Promise<R>): {
-    approval: "not_required";
+    approval: 'not_required';
     consume(input: T, invocation: I): Promise<boolean>;
     execute(input: T, invocation: I): Promise<R>;
 };
@@ -3333,11 +3333,11 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     enabled: (context: C) => boolean;
     outputSchema: Record<string, unknown> | undefined;
     permits: (granted?: readonly string[]) => boolean;
-    execute(args: unknown, options: Omit<ToolContext<C>, "toolCallId"> & {
+    execute(args: unknown, options: Omit<ToolContext<C>, 'toolCallId'> & {
         calendar?: CalendarOptions;
         permissions?: readonly string[];
         reauthorize?: () => Promise<void>;
-        consumeApproval?: (name: string, input: unknown, preview: import("./preview.js").ToolPreview) => Promise<string | undefined>;
+        consumeApproval?: (name: string, input: unknown, preview: import('./preview.js').ToolPreview) => Promise<string | undefined>;
         onInvalidArguments?: (fields: string[]) => void;
         onActionStart?: () => void;
     }): Promise<unknown>;
@@ -3368,9 +3368,9 @@ export type ChatRead<C extends object, R> = PortableRead<C, ReadResult<R>> | Dra
 
 // tools/replies.d.ts
 export declare const ReplyTool: Readonly<{
-    readonly Answer: "answer_question";
-    readonly Ask: "ask_user";
-    readonly Blocker: "explain_blocker";
+    readonly Answer: 'answer_question';
+    readonly Ask: 'ask_user';
+    readonly Blocker: 'explain_blocker';
 }>;
 export type ReplyTool = (typeof ReplyTool)[keyof typeof ReplyTool];
 export interface TextReply {
@@ -3392,9 +3392,9 @@ declare function buildReplies<R extends object>(options: ReplyOptions, format: (
     tools: ((import("./terminal.js").ToolDefinition<unknown, R> & {
         name: "answer_question";
     }) | (import("./terminal.js").ToolDefinition<unknown, R> & {
-        name: "explain_blocker";
-    }) | (import("./terminal.js").ToolDefinition<unknown, R> & {
         name: "ask_user";
+    }) | (import("./terminal.js").ToolDefinition<unknown, R> & {
+        name: "explain_blocker";
     }))[];
     ask: import("./terminal.js").ToolDefinition<unknown, R> & {
         name: "ask_user";
@@ -3469,11 +3469,6 @@ export declare function screenTools(controls: readonly {
     maxValueLength?: number;
     descriptions?: Partial<Record<ReplyTool, string>>;
 }): {
-    tools: (ToolDefinition<unknown, object> & {
-        presentation?: boolean;
-    })[];
-    maxAnswerLength: number;
-    controls: (string | number | undefined)[][];
     ask: ToolDefinition<unknown, object> & {
         name: "ask_user";
     };
@@ -3483,6 +3478,11 @@ export declare function screenTools(controls: readonly {
     blocker: ToolDefinition<unknown, object> & {
         name: "explain_blocker";
     };
+    tools: (ToolDefinition<unknown, object> & {
+        presentation?: boolean;
+    })[];
+    maxAnswerLength: number;
+    controls: (string | number | undefined)[][];
 };
 
 // tools/terminal.d.ts
@@ -3560,19 +3560,19 @@ export interface Delivery extends HostAuthorized, NoRunLimits {
 
 // transport/errors.d.ts
 export declare const AgentErrorCode: Readonly<{
-    readonly InvalidRequest: "invalid_request";
-    readonly Forbidden: "forbidden";
-    readonly MethodNotAllowed: "method_not_allowed";
-    readonly UnsupportedMediaType: "unsupported_media_type";
-    readonly ThreadNotFound: "thread_not_found";
-    readonly ThreadConflict: "thread_conflict";
-    readonly Exhausted: "exhausted";
-    readonly BudgetExceeded: "budget_exceeded";
-    readonly BudgetBusy: "budget_busy";
-    readonly RateLimited: "rate_limited";
-    readonly Unavailable: "unavailable";
-    readonly Cancelled: "cancelled";
-    readonly Internal: "internal_error";
+    readonly InvalidRequest: 'invalid_request';
+    readonly Forbidden: 'forbidden';
+    readonly MethodNotAllowed: 'method_not_allowed';
+    readonly UnsupportedMediaType: 'unsupported_media_type';
+    readonly ThreadNotFound: 'thread_not_found';
+    readonly ThreadConflict: 'thread_conflict';
+    readonly Exhausted: 'exhausted';
+    readonly BudgetExceeded: 'budget_exceeded';
+    readonly BudgetBusy: 'budget_busy';
+    readonly RateLimited: 'rate_limited';
+    readonly Unavailable: 'unavailable';
+    readonly Cancelled: 'cancelled';
+    readonly Internal: 'internal_error';
 }>;
 export type AgentErrorCode = (typeof AgentErrorCode)[keyof typeof AgentErrorCode];
 export declare function errorMessage(code: AgentErrorCode): string;
@@ -3763,9 +3763,9 @@ export declare function tokenAllowance(options: TokenAllowance): {
     reserve(requested: number): Promise<{
         reply: Response;
     } | {
-        settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
         grantedTokens: number;
         reply?: undefined;
+        settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
     }>;
 };
 interface MonthlyOptions extends HoldOptions, ReservationLimits {
@@ -3785,9 +3785,9 @@ export declare function monthlyBudget(options: MonthlyOptions): {
     reserve(requested: number): Promise<{
         reply: Response;
     } | {
-        settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
         grantedTokens: number;
         reply?: undefined;
+        settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
     }>;
 };
 export type ReservationOptions<Scope> = ReservationLimits & {
@@ -3817,8 +3817,8 @@ export declare function reservedTurnTokens<Scope>(options: ReservationOptions<Sc
         reply: Response;
         settle?: undefined;
     } | {
-        settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
         reply?: undefined;
+        settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
     }>;
 };
 export declare function reservedResponseTokens<Scope>(options: ReservationOptions<Scope> & {
@@ -3830,8 +3830,8 @@ export declare function reservedResponseTokens<Scope>(options: ReservationOption
         reply: Response;
         settle?: undefined;
     } | {
-        settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
         reply?: undefined;
+        settle: (usage: TurnUsage) => Promise<TokenBudget | undefined>;
     }>;
 };
 
@@ -3889,18 +3889,18 @@ export declare function createBudget(options: {
     holdTtlMs?: number;
     now?: () => Date;
 }): {
-    approval: ApprovalBudget;
     maxTurnTokens: number;
     maxOutputTokens: number;
     reserve(requested: number): Promise<{
         reply: Response;
     } | {
-        admitTool: (name: string) => boolean;
+        reply?: undefined;
         grantedTokens: number;
         settle: (usage: TurnUsage) => Promise<void>;
         release: () => Promise<void>;
-        reply?: undefined;
+        admitTool: (name: string) => boolean;
     }>;
+    approval: ApprovalBudget;
 };
 
 // usage/records.d.ts
@@ -3928,6 +3928,11 @@ export interface TokenHold {
     createdAt?: number;
     expiresAt: number;
 }
+type Unreserved<S extends 'limit' | 'busy'> = {
+    readonly status: S;
+    id?: undefined;
+    readonly outcomes?: undefined;
+};
 interface Account {
     tokens: number;
     reservations: TokenHold[];
@@ -3942,20 +3947,12 @@ interface Storage<Scope> {
     update<T>(scope: Scope, period: string, change: (account: Account, late?: LateSettlements) => Promise<T>): Promise<T>;
 }
 export declare function createReservationStore<Scope>({ update, holdTtlMs }: Storage<Scope>): {
-    reserve(scope: Scope, period: string, tokens: number, limit: number, priority?: "foreground" | "background"): Promise<{
-        readonly status: "limit";
-        id?: undefined;
-        readonly outcomes?: undefined;
-    } | {
-        readonly status: "busy";
-        id?: undefined;
-        readonly outcomes?: undefined;
-    } | {
-        readonly status: "reserved";
+    reserve(scope: Scope, period: string, tokens: number, limit: number, priority?: 'foreground' | 'background'): Promise<Unreserved<"busy"> | Unreserved<"limit"> | {
+        readonly status: 'reserved';
         readonly id: string;
         readonly outcomes?: undefined;
     } | {
-        readonly status: "reserved";
+        readonly status: 'reserved';
         readonly id: string;
         readonly outcomes: Outcomes;
     }>;

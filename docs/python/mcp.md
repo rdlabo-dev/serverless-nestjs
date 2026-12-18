@@ -5,10 +5,11 @@ as in-app chat. The assistant supplies the model. The server uses the
 [official Python SDK](https://github.com/modelcontextprotocol/python-sdk)
 for stateless Streamable HTTP. For updates, [offer a versioned action](#offer-a-change). The app controls [approval and commit](confirmation.md).
 
-Install the MCP extra from the repository root with Rust installed.
+Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64.
 Include `chat` if you also use the built-in Chat Completions provider.
 
 ```sh
+# From the repository root with Rust installed
 python -m pip install './sdk/python[mcp]'
 ```
 

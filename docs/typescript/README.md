@@ -2,6 +2,10 @@
 
 Ask for a table for four, then change the party size without repeating the question.
 
+[Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/)
+with **TypeScript** and **Mock model**. Select **5 guests** to see the available times
+narrow to 8 pm. No installation or API key is needed.
+
 ## Ask about a table
 
 ```sh

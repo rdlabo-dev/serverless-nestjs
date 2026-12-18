@@ -24,7 +24,7 @@ test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', a
       assert.ok(inspect(trace, 'Reviewer').rows[0][1].includes(name));
       assert.ok(trace.events.some(e => e.type === 'tool.completed'));
       if (source === 'tables')
-        assert.ok(inspectDefinitions(JSON.parse(session.definitions)).rows.some(r => r[1] === 'string[]'));
+        assert.ok(inspectDefinitions(JSON.parse(session.definitions)).tools.some(tool => tool.output === 'string[]'));
     } finally {
       session.destroy();
     }

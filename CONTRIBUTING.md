@@ -2,6 +2,8 @@
 
 Start at the repository root with Node.js 22 (22.19.0 or later) and npm. The workspaces share one lockfile. Use `npm run build` after changing runtime code to refresh the examples.
 
+SDK workspaces compile with TypeScript 7.1.2. The root keeps TypeScript 5.9.3 for tooling that uses the JavaScript compiler API and to check that existing consumers can still use the published declarations. Run the npm scripts to select the intended compiler.
+
 ```sh
 npm ci
 npm run example
@@ -70,6 +72,8 @@ npm ci
 npm test
 npm start
 ```
+
+After `npm run build` in `playground/`, run `node --test views.test.js` with Chrome installed to check view switching offline.
 
 On first use, Python loads Pyodide and the shared Rust WebAssembly runtime
 (about 14 MB before compression). A worker runs the SDK from this checkout. To regenerate

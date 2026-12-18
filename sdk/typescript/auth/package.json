@@ -51,7 +51,7 @@
     "@cloudflare/workers-types": "^4.20260501.0",
     "esbuild": "0.28.2",
     "miniflare": "5.20261208.1",
-    "typescript": "5.9.3"
+    "typescript": "7.1.2"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
