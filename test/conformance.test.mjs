@@ -2,14 +2,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import {
-  createBudget,
-  memoryBudgetStore,
-  createToolCatalog,
-  definePermissions,
-  ToolKind,
-  tool,
-} from '@agent-inside/core';
+import { createBudget, memoryBudgetStore, createToolCatalog, ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -37,17 +30,17 @@ function answers(q) {
 }
 for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
   test(channel + ' stock v1 input and execution contract', async t => {
-    const permissions = definePermissions({ Read: 'inventory.read', Issue: 'tokens.issue' });
-    const auth = localAuth(permissions, async () => ({
+    const auth = localAuth(async () => ({
       context: {},
-      permissions: ['inventory.read', 'tokens.issue'],
+      scopes: ['inventory.read', 'tokens.issue'],
       accessVersion: '1',
     }));
     const calls = [];
     const tools = createToolCatalog({
       stock: {
-        permissions: ['inventory.read'],
+        scopes: ['inventory.read'],
         tool: tool({
+          enabled: true,
           kind: ToolKind.Read,
           description: 'Stock',
           inputSchema: z.strictObject({
@@ -232,6 +225,7 @@ for (const channel of ['sdk', 'workers'])
           lookups = [];
         const storage = { conversations: lockedStore() };
         const action = tool({
+          enabled: true,
           kind: 'action',
           description: 'Update reservation',
           inputSchema: z.strictObject({ reservationId: z.string(), guests: z.number().int() }),
@@ -314,6 +308,7 @@ for (const channel of ['sdk', 'workers'])
         let writeCount = 0;
         let receivedVersion, receivedInput;
         const action = tool({
+          enabled: true,
           kind: 'action',
           description: 'Update reservation',
           inputSchema: z.strictObject({ reservationId: z.string(), guests: z.number().int() }),
@@ -388,6 +383,7 @@ for (const mode of ['stop', 'continue', 'stricter', 'cancel']) {
       model: aiSdk(actionSdk([], approval.input, approval.tool)),
       tools: {
         [approval.tool]: tool({
+          enabled: true,
           kind: 'action',
           description: 'Update reservation',
           inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),
@@ -436,6 +432,7 @@ for (const mode of ['stop', 'conflict', 'failed_refresh']) {
       model: aiSdk(actionSdk([], approval.input, approval.tool)),
       tools: {
         [approval.tool]: tool({
+          enabled: true,
           kind: 'action',
           description: 'Update reservation',
           inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),

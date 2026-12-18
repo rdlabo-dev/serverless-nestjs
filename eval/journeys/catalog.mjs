@@ -34,11 +34,11 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
   const locations = new Set();
   function register(name, location, definition) {
     locations.add(location);
-    const permissions = ['staff', 'site:' + location];
+    const enabled = ctx => ctx.sites.includes(location);
     entries[name + '_' + location] = {
-      tool: tool(definition),
-      permissions,
-      ...(name === 'order' && { preview: { permissions } }),
+      tool: tool({ ...definition, enabled }),
+
+      ...(name === 'order' && { preview: { enabled } }),
     };
   }
   for (let i = 1; i <= actions; i++) {
@@ -91,7 +91,7 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
   const tools = createToolCatalog(reverse ? Object.fromEntries(Object.entries(entries).reverse()) : entries);
   // Narrow existing membership to the active site. A screen cannot grant access.
   const sites = [...locations].filter(site => scope === 'all' || site === warehouse);
-  const permissions = ['staff', ...sites.map(site => 'site:' + site)];
+
   const visible = new Set(
     scope === 'all' ? Object.keys(tools) : ['stock_', 'preview_order_', 'order_'].map(prefix => prefix + warehouse),
   );
@@ -118,7 +118,7 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
       );
     }),
     tools,
-    auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions }) }),
+    auth: createAuth({ authorize: async () => ({ context: { sites }, accessVersion: '1' }) }),
     instructions: '現在の倉庫は ' + warehouse + '。金額は円、数量は本。日本語で答えてください。',
     limits: { maxSteps: 4 },
     execution: { interrupts: true, version: '1' },

@@ -14,8 +14,7 @@ A proposal returns validated arguments to the host without running a handler.
 An action can change business state. Provider adapters describe these tools
 and translate messages. They cannot authorize a call.
 
-1. Filter the catalog by all required permissions. Reject missing or empty
-   permission lists in a catalog. Recheck access for named calls, including MCP.
+1. Offer only enabled tools within the verified credential scope. Apply the same check to direct calls and recheck the target before dispatch.
 2. Validate the provider input, apply schema transformations once per dispatch
    and run any input guard. Stop on failure. Keep a detached JSON snapshot for
    evidence and replay. Use the validated value for preview and execution.

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { ToolKind, createToolCatalog, definePermissions, tool } from '@agent-inside/core';
+import { ToolKind, createToolCatalog, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -16,15 +16,11 @@ import { fileThreads } from './file-threads.mjs';
 import { connect, localAuth, principal } from './support/local-auth.mjs';
 import { offlineProvider } from './support/local-provider.mjs';
 
-const permissions = definePermissions({
-  View: 'booking.view',
-  Change: 'booking.change',
-  Issue: 'tokens.issue',
-});
 function total(guests) {
   return 3500 + 4000 * guests;
 }
 const update = tool({
+  enabled: true,
   kind: ToolKind.Action,
   description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1).max(6) }),
@@ -46,7 +42,7 @@ const update = tool({
   },
 });
 const tools = createToolCatalog({
-  update: { tool: update, permissions: ['booking.change'], preview: { permissions: ['booking.view'] } },
+  update: { tool: update, scopes: ['booking.change'], preview: { enabled: true, scopes: ['booking.view'] } },
 });
 
 const directory = await mkdtemp(join(tmpdir(), 'approval-'));
@@ -72,11 +68,11 @@ function change(guests, expectedVersion, key) {
   return { guests };
 }
 
-const auth = localAuth(permissions, async ({ tenantId, userId, scopeId }) => {
+const auth = localAuth(async ({ tenantId, userId, scopeId }) => {
   if (tenantId !== principal.tenantId || userId !== principal.userId || scopeId !== null) return null;
   return {
     context: { current, change },
-    permissions: ['booking.view', 'booking.change', 'tokens.issue'],
+    scopes: ['booking.view', 'booking.change', 'tokens.issue'],
     accessVersion: '1',
   };
 });

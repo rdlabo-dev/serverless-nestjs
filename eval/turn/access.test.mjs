@@ -1,26 +1,26 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
+import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { connect, localAuth } from '../../examples/typescript/support/local-auth.mjs';
-import { initSync, visible_tools } from './dist/turn_probe.js';
+import { initSync } from './dist/turn_probe.js';
 
 initSync({ module: readFileSync(new URL('./dist/turn_probe_bg.wasm', import.meta.url)) });
 
 test('a scoped MCP token never gains extra operations or retains revoked access', async t => {
-  const permissions = definePermissions({ read: 'read', detail: 'detail', issue: 'tokens.issue' });
   let current = ['read', 'detail', 'tokens.issue'];
-  const auth = localAuth(permissions, async () => ({
+  const auth = localAuth(async () => ({
     context: {},
-    permissions: current,
+    scopes: current,
     credentialVersion: 'login',
     accessVersion: current.join(','),
   }));
   let dispatched = 0;
   const read = tool({
+    enabled: true,
     kind: ToolKind.Read,
     description: 'Stock',
     inputSchema: z.strictObject({}),
@@ -30,17 +30,19 @@ test('a scoped MCP token never gains extra operations or retains revoked access'
     },
   });
   const tools = createToolCatalog({
-    stock: { tool: read, permissions: ['read'] },
-    details: { tool: read, permissions: ['read', 'detail'] },
+    stock: { tool: read, scopes: ['read'] },
+    details: { tool: read, scopes: ['read', 'detail'] },
   });
-  const catalog = bindTools(tools, { auth }).map(({ name, permissions }) => ({ name, permissions }));
+  const catalog = bindTools(tools).map(({ name, scopes }) => ({ name, scopes }));
   const server = createMcpServer({ name: 'inventory', version: '1', tools, auth });
   for (const scopes of [['read'], ['detail'], ['read', 'detail']]) {
     const client = await connect(server, auth, scopes);
     t.after(() => client.close());
     for (const grants of [['read', 'detail'], ['read'], ['detail'], ['unrelated']]) {
       current = [...grants, 'tokens.issue'];
-      const names = JSON.parse(visible_tools(JSON.stringify({ catalog, scopes, current })));
+      const names = catalog
+        .filter(t => t.scopes.every(s => scopes.includes(s) && current.includes(s)))
+        .map(t => t.name);
       assert.deepEqual(
         names,
         (await client.listTools()).tools.map(tool => tool.name),
@@ -59,43 +61,6 @@ test('a scoped MCP token never gains extra operations or retains revoked access'
     }
     current = ['read', 'detail', 'tokens.issue'];
   }
-});
-
-test('invalid grants and positional arrays cannot authorize a tool', () => {
-  const catalog = [{ name: 'stock', permissions: ['read'] }];
-  const scopes = ['read'],
-    current = ['read'];
-  for (const malformed of [
-    [catalog, scopes, current],
-    { catalog: [['stock', ['read']]], scopes, current },
-    { catalog, scopes, current: ['read', 1] },
-    { catalog, scopes: ['read', ''], current },
-    { catalog, scopes, current, allowedTools: ['stock'] },
-  ])
-    assert.equal(visible_tools(JSON.stringify(malformed)), '[]');
-});
-
-test('a protected endpoint checks required token scopes separately from tool membership', () => {
-  const input = {
-    catalog: [{ name: 'stock', permissions: ['read'] }],
-    scopes: ['read', 'endpoint'],
-    current: ['read'],
-    required: ['endpoint'],
-  };
-  const list = changes => JSON.parse(visible_tools(JSON.stringify({ ...input, ...changes })));
-  assert.deepEqual(list({}), ['stock']);
-  assert.deepEqual(list({ scopes: ['read'] }), []);
-  assert.deepEqual(list({ current: ['endpoint'] }), []);
-});
-
-test('manual names can select only unprotected operations', () => {
-  const catalog = [{ name: 'stock' }, { name: 'detail' }];
-  const allowedTools = ['stock'];
-  assert.deepEqual(JSON.parse(visible_tools(JSON.stringify({ catalog, allowedTools }))), ['stock']);
-  assert.equal(
-    visible_tools(JSON.stringify({ catalog: [{ name: 'stock', permissions: ['read'] }], allowedTools })),
-    '[]',
-  );
 });
 
 test('delegation stays within the parent lifetime, token, membership and current parent scopes', async () => {
@@ -129,7 +94,7 @@ test('delegation stays within the parent lifetime, token, membership and current
   ]) {
     const data = { ...base, ...changes };
     const tokens = personalTokens({ activeScopes: async () => data.active, storage: { async put() {} } }, 'local', {
-      authorize: async () => ({ context: {}, accessVersion: 'v', permissions: data.current }),
+      authorize: async () => ({ context: {}, accessVersion: 'v', scopes: data.current }),
     });
     const response = await tokens.delegate(
       new Request('https://example.invalid', {

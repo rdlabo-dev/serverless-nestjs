@@ -12,7 +12,7 @@ type Connection =
   | { model: StructuredPreset; models?: Partial<StructuredPreset['models']> }
   | { model: StructuredProvider; models: StructuredPreset['models'] };
 
-type Named = Record<string, ToolOperation<never, false>>;
+type Named = Record<string, ToolOperation<never>>;
 type ReplyOptions<P> = Connection &
   import('./admission.js').HostAuthorized & {
     instructions?: string;

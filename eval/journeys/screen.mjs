@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { createAgent, tool } from '@agent-inside/core';
 import { createAuth } from '@agent-inside/auth';
-import { createToolCatalog } from '@agent-inside/core';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { observe } from './observe.mjs';
 import { replay } from '../replay.mjs';
@@ -48,8 +47,9 @@ function script(id, workers) {
   };
 }
 
-export function pairingTool(onRead) {
+export function pairingTool(onRead, enabled = true) {
   return tool({
+    enabled,
     kind: 'read',
     description: '選択中のワインに合う料理を店のメニューから探す。',
     inputSchema: z.strictObject({}),
@@ -96,7 +96,7 @@ export async function run(id, channel, live) {
   };
   const pairing = pairingTool(() => {
     row.reads++;
-  });
+  }, !ambiguous);
   const summary = '中央店・月丘 赤・北倉庫へ発注';
   function authorize() {
     if (ambiguous || !isDeepStrictEqual(current, initial)) {
@@ -106,6 +106,7 @@ export async function run(id, channel, live) {
     return current.revision;
   }
   const order = tool({
+    enabled: !ambiguous,
     kind: 'action',
     description: '選択中のワインを追加発注する。bottles は追加する本数。',
     inputSchema: z.strictObject({ bottles: z.number().int().positive() }),
@@ -169,7 +170,6 @@ export async function run(id, channel, live) {
         return {
           context: current,
           accessVersion: current.revision,
-          permissions: ambiguous ? [] : ['selected'],
         };
       },
     });
@@ -177,10 +177,7 @@ export async function run(id, channel, live) {
       ...observe(workers ? { model: provider } : { provider }, check),
       instructions: plan.data.screen + ' ' + JSON.stringify(data),
       auth,
-      tools: createToolCatalog({
-        pairing: { tool: pairing, permissions: ['selected'] },
-        order: { tool: order, permissions: ['selected'] },
-      }),
+      tools: { pairing, order },
       storage: { conversations },
       execution: { interrupts: true, version: '1' },
       limits: { maxSteps: 4, maxTokens: 12000 },

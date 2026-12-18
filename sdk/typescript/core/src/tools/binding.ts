@@ -7,12 +7,12 @@ import { actionStart, consumeApproval, modelOutput } from './terminal.js';
 import type { ToolContext } from '../types/tool.js';
 import { available, descriptionOf } from './contract.js';
 import { ToolKind } from './define.js';
-import { availabilityOf, declaredPermissions, permits, required, type PermissionSource } from './access.js';
+import { availabilityOf, scopes } from './access.js';
 import { publicOutput, toolEntries, type PortableTools, type ToolOperation, type ToolServices } from './registry.js';
 
 // A protocol adapter can expose the same definitions without loading the agent.
 // Every invocation parses arguments and uses the same action disclosure policy.
-type BindingOptions = { auth?: PermissionSource | undefined };
+type BindingOptions = { authenticated?: boolean };
 
 export function bindTools<T extends PortableTools>(
   tools: T,
@@ -23,17 +23,18 @@ export function bindTools<C extends object>(
   options?: BindingOptions,
 ): ReturnType<typeof bindCatalog<C>>;
 export function bindTools(tools: PortableTools, options?: BindingOptions) {
-  return bindCatalog(tools, options?.auth);
+  return bindCatalog(tools, options?.authenticated);
 }
 
-function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, auth?: PermissionSource) {
+function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, authenticated?: boolean) {
   // Protocol clients supply input before defaults and transforms. Model catalogs also enforce provider constraints.
   return toolEntries(tools, 'input').map(({ operation, entry }) => {
     if (!operation) throw new TypeError('Use a portable tool with an explicit ToolKind');
     const { name, description, parameters } = operation;
-    const needed = entry[required];
+
     const enabled = (context: C) => available(availabilityOf(entry), context);
-    if (auth) declaredPermissions(name, needed, auth);
+    if (authenticated && availabilityOf(entry) === undefined)
+      throw new TypeError('Declare enabled on authenticated tool: ' + name);
     const kind =
       'read' in operation ? ToolKind.Read : 'confirmation' in operation ? ToolKind.Action : ToolKind.Proposal;
     return {
@@ -43,15 +44,15 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       description,
       parameters,
       describe: descriptionOf(operation),
-      permissions: needed,
+      scopes: entry[scopes],
       enabled,
       outputSchema: entry[publicOutput]?.(),
-      permits: (granted?: readonly string[]) => permits(needed, granted),
+
       async execute(
         args: unknown,
         options: Omit<ToolContext<C>, 'toolCallId'> & {
           calendar?: CalendarOptions;
-          permissions?: readonly string[];
+
           reauthorize?: () => Promise<void>;
           /** Trusted hosts atomically consume an exact approval and return its business key. */
           consumeApproval?: (
@@ -64,7 +65,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
           onActionStart?: () => void;
         },
       ) {
-        if (!permits(needed, options.permissions)) throw new TypeError('Missing tool permission');
+        if ('permissions' in options) throw new TypeError('Use enabled on the tool');
         if (!enabled(options.context)) throw new Error('Tool disabled');
         const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
         let dispatchedKey: string | undefined;

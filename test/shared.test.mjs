@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
+import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { connect, localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
-import { Permission, permissions, tools } from '../examples/typescript/support/staff-tools.mjs';
+import { Scope, tools } from '../examples/typescript/support/staff-tools.mjs';
 import { inventoryScreen, history } from '../examples/typescript/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
@@ -42,23 +42,23 @@ test('a second permissioned read works offline without changing the model or MCP
 });
 
 async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
-  const permissions = definePermissions({ Write: 'stock.write', Issue: 'tokens.issue' });
   const writes = [],
     log = [];
   let active = true;
-  const auth = localAuth(permissions, async owner => {
+  const auth = localAuth(async owner => {
     assert.deepEqual(owner, principal);
     return {
-      context: { shop: owner.tenantId },
-      permissions: active ? ['stock.write', 'tokens.issue'] : [],
+      context: { shop: owner.tenantId, active },
+      scopes: active ? ['stock.write', 'tokens.issue'] : [],
       credentialVersion: 'membership',
       accessVersion: active ? '1' : '2',
     };
   });
   const tools = createToolCatalog({
     reserve: {
-      permissions: ['stock.write'],
+      scopes: ['stock.write'],
       tool: tool({
+        enabled: ctx => ctx.active,
         kind: ToolKind.Action,
         description: 'Reserve stock',
         inputSchema: z.strictObject({ sku: skuSchema }),
@@ -155,9 +155,9 @@ for (const cancel of [false, true])
     for await (const _event of run.events) break;
     const { interrupt } = await run.result;
     assert.ok(controller.signal.aborted);
-    const access = { context: { shop: 'shop' }, permissions: ['stock.write'] };
+    const access = { context: { shop: 'shop', active: true } };
     const args = { sku: 'red' };
-    await assert.rejects(operation.execute(args, { ...access, permissions: [] }), /permission/);
+    await assert.rejects(operation.execute(args, { context: { ...access.context, active: false } }), /disabled/);
     assert.equal(await operation.execute({ sku: 1 }, access), undefined);
     assert.deepEqual(await operation.execute(args, access), { status: 'confirmation_required' });
     assert.equal((await client.callTool({ name: 'reserve', arguments: { sku: 1 } })).isError, true);
@@ -185,11 +185,11 @@ test('approval cannot rebuild the order from a changed selection', async t => {
   assert.equal(log.length, calls);
 });
 
-test('a tool outside the configured vocabulary fails at registration on both paths', () => {
-  const auth = localAuth(definePermissions({ Read: 'inventory.read' }), async () => null);
+test('an authenticated tool without enabled fails at registration on both paths', () => {
+  const auth = localAuth(async () => null);
   const tools = createToolCatalog({
     stock: {
-      permissions: ['other'],
+      scopes: ['other'],
       tool: tool({
         kind: ToolKind.Read,
         description: 'Stock',
@@ -199,9 +199,9 @@ test('a tool outside the configured vocabulary fails at registration on both pat
     },
   });
   assert.equal([tools, tools].map(bindTools).length, 2);
-  assert.throws(() => bindTools(tools, { auth }), /Unknown permission/);
-  assert.throws(() => createAgent({ model: aiSdk(actionSdk([])), tools, auth }), /Unknown permission/);
-  assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /Unknown permission/);
+  assert.throws(() => bindTools(tools, { authenticated: true }), /enabled/);
+  assert.throws(() => createAgent({ model: aiSdk(actionSdk([])), tools, auth }), /enabled/);
+  assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /enabled/);
 });
 
 test('async validation runs once per dispatch and again on the saved input at approval', async t => {
@@ -257,12 +257,12 @@ test('the screen example checks access before exposing a read and projects only 
   const screen = inventoryScreen(provider, () => access);
   const input = { message: 'How many red bottles?' };
   assert.equal((await screen.plan(input)).status, 403);
-  access = { context: {}, permissions: [] };
+  access = { context: { canReadInventory: false } };
   assert.equal(
     (await screen.plan(input)).tools.some(t => t.name === 'stock'),
     false,
   );
-  access.permissions.push('inventory.read');
+  access.context.canReadInventory = true;
   assert.equal(
     (await screen.plan(input)).tools.some(t => t.name === 'stock'),
     true,
@@ -318,8 +318,8 @@ test('screen and MCP share the same read and honor permission removal on the nex
   let allowed = true;
   function access() {
     return {
-      context: { inventory },
-      permissions: allowed ? [Permission.Read, Permission.Issue] : [Permission.Issue],
+      context: { inventory, canReadInventory: allowed },
+      scopes: allowed ? [Scope.Read, Scope.Issue] : [Scope.Issue],
       accessVersion: allowed ? '1' : '2',
       credentialVersion: 'member',
     };
@@ -336,9 +336,9 @@ test('screen and MCP share the same read and honor permission removal on the nex
   assert.deepEqual(reads, ['red']);
   assert.deepEqual((await response.json()).data, { message: 'red: 12 bottles', action: null, fields: [] });
 
-  const auth = localAuth(permissions, async () => access());
+  const auth = localAuth(async () => access());
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
-  const client = await connect(mcp, auth, [Permission.Read]);
+  const client = await connect(mcp, auth, [Scope.Read]);
   t.after(() => client.close());
   const call = () => client.callTool({ name: 'stock', arguments: { sku: 'red' } });
   assert.deepEqual((await call()).structuredContent, { sku: 'red', count: 12 });
@@ -356,27 +356,28 @@ test('screen and MCP share the same read and honor permission removal on the nex
 
 test('MCP advertises the date inputs it can resolve in the configured time zone', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T15:05Z') });
-  const auth = localAuth(permissions, async () => ({
+  const auth = localAuth(async () => ({
     context: {},
-    permissions: [Permission.Read, Permission.Issue],
+    scopes: [Scope.Read, Scope.Issue],
     accessVersion: '1',
   }));
   const stock = tool({
+    enabled: true,
     kind: ToolKind.Read,
     description: 'Read stock',
     inputSchema: z.strictObject({ date: z.iso.date() }),
     execute: ({ date }) => ({ date }),
   });
-  const tools = createToolCatalog({ stock: { tool: stock, permissions: [Permission.Read] } });
+  const tools = createToolCatalog({ stock: { tool: stock, scopes: [Scope.Read] } });
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth, timeZone: 'Asia/Tokyo' });
-  const client = await connect(mcp, auth, [Permission.Read]);
+  const client = await connect(mcp, auth, [Scope.Read]);
   t.after(() => client.close());
   assert.match(JSON.stringify((await client.listTools()).tools[0].inputSchema), /tomorrow/);
   const result = await client.callTool({ name: 'stock', arguments: { date: 'today' } });
   assert.deepEqual(result.structuredContent, { date: '2027-01-01' });
 });
 
-test('the shared playground retains permissions when starting a new thread', () => {
+test('the shared playground retains scopes when starting a new thread', () => {
   const output = execFileSync(process.execPath, ['examples/typescript/playground.mjs', '--shared', 'shortage'], {
     cwd: new URL('../', import.meta.url),
     encoding: 'utf8',

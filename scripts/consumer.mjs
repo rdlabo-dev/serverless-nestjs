@@ -71,7 +71,6 @@ function checkToolContract(cwd, sdk) {
     let writes = 0;
     export const catalog = createToolCatalog({
       reserve: {
-        permissions: ['write'],
         tool: tool({
           kind: ToolKind.Action, description: 'Reserve', inputSchema,
           approval: 'not_required',
@@ -83,7 +82,7 @@ function checkToolContract(cwd, sdk) {
         }),
       },
     });
-    await bindTools(catalog)[0].execute({ sku: 'red' }, { context: {}, permissions: ['write'] });
+    await bindTools(catalog)[0].execute({ sku: 'red' }, { context: {} });
     if (writes !== 1) throw Error('Expected one write');
   `;
   writeFileSync(

@@ -2,7 +2,6 @@
 
 import turn_wasm as wasm
 
-visible_tools = wasm.visible_tools
 page_result = wasm.page_result
 
 

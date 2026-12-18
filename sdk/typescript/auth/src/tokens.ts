@@ -54,14 +54,14 @@ async function digest(secret: string) {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-const issuePermission = 'tokens.issue';
+const issueScope = 'tokens.issue';
 function validRequest(input: TokenInput) {
   return (
     validId(input.label) &&
     (input.expiresAt === null || (Number.isSafeInteger(input.expiresAt) && input.expiresAt > Date.now())) &&
     validScopes(input.scopes) &&
     input.scopes.length > 0 &&
-    !input.scopes.includes(issuePermission)
+    !input.scopes.includes(issueScope)
   );
 }
 
@@ -106,11 +106,8 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       };
       if (!validRequest(input)) throw new TypeError('Invalid personal token');
       const access = await session(policy, input.principal).authorize();
-      if (
-        !access ||
-        !scopeGrant({ current: access.permissions, scopes: access.permissions, requested: input.scopes }).canIssue
-      )
-        throw new TypeError('Invalid token permissions');
+      if (!access || !scopeGrant({ current: access.scopes, scopes: access.scopes, requested: input.scopes }).canIssue)
+        throw new TypeError('Invalid token scopes');
       if (!validSelection(policy.restrictions, access.context, restriction, input.scopes))
         throw new TypeError('Invalid token restriction');
       return mint(input, access.credentialVersion);
@@ -160,7 +157,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         !expiresAt ||
         !Number.isSafeInteger(expiresAt) ||
         !validScopes(scopes) ||
-        !scopes.includes(issuePermission)
+        !scopes.includes(issueScope)
       )
         return denied();
       const principal = snapshot(identity.principal);
@@ -189,7 +186,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
       const activeScopes = await options.activeScopes(parent);
       if (!validScopes(activeScopes)) return denied();
       const grant = scopeGrant({
-        current: access.permissions,
+        current: access.scopes,
         scopes,
         requested: input.scopes,
         delegation: {
@@ -200,7 +197,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         },
       });
       if (!grant.canDelegate) return denied();
-      const parentScopes = grant.permissions;
+      const parentScopes = grant.scopes;
       if (
         !restrict(policy.restrictions, access.context, identity.restriction, parentScopes) ||
         !validSelection(policy.restrictions, access.context, restriction, input.scopes)

@@ -128,20 +128,19 @@ export function registerRequest(input: object) {
       if (prepared instanceof Response || immediate in prepared) return prepared;
       const admitted = await admitTurn(prepared, budget);
       if (admitted instanceof Response) return admitted;
-      const { turn, context, permissions, calendar, facts, selectedRecord } = admitted;
+      const { turn, context, calendar, facts, selectedRecord } = admitted;
       const anchor = calendarAnchor(calendar, timeZone);
       if (calendar || timeZone !== undefined) {
         turn.sharedData = { today: anchor.today, timeZone: anchor.timeZone, ...turn.sharedData };
       }
-      const reads = context === null ? [] : await bind(context, permissions, anchor);
+      const reads = context === null ? [] : await bind(context, anchor);
       const cards = presentation?.call(options, input, context);
       if (cards) {
         for (const name of Object.keys(cards)) {
           if (Object.hasOwn(tools, name)) throw new TypeError('Duplicate presentation tool: ' + name);
         }
         const render = prepareReads({ tools: cards, reply });
-        for (const card of await render({}, undefined, anchor))
-          reads.push({ ...card, presentation: true, read: false });
+        for (const card of await render({}, anchor)) reads.push({ ...card, presentation: true, read: false });
       }
       return {
         ...turn,

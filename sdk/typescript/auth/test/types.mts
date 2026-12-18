@@ -1,15 +1,15 @@
 import { createMcpServer } from '@agent-inside/mcp';
 import { createWorkersOAuthProvider } from '@agent-inside/auth/cloudflare';
-import { createToolCatalog, tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
+import { createToolCatalog, tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
-const permissions = definePermissions({ InventoryRead: 'inventory.read' });
+
 const stock = tool({
   kind: ToolKind.Read,
   description: 'stock',
   inputSchema: z.object({}),
   execute: (_, { context }: ToolContext<{ tenant: string }>) => context.tenant,
 });
-const tools = createToolCatalog({ stock: { tool: stock, permissions: ['inventory.read'] } });
+const tools = createToolCatalog({ stock: { tool: stock, scopes: ['inventory.read'] } });
 const mcp = createMcpServer({ name: 'demo', version: '1', tools });
 const config = {
   mcp,
@@ -25,7 +25,7 @@ const config = {
 async function authorize({ tenantId }: import('@agent-inside/auth').Principal) {
   return {
     context: { tenant: tenantId },
-    permissions: ['inventory.read'],
+    scopes: ['inventory.read'],
     accessVersion: '1',
   };
 }
@@ -33,27 +33,7 @@ createWorkersOAuthProvider({ ...config, authorize });
 createWorkersOAuthProvider({
   ...config,
   // @ts-expect-error The service context must satisfy every registered tool.
-  authorize: async () => ({ context: {}, permissions: ['inventory.read'], accessVersion: '1' }),
-});
-
-createWorkersOAuthProvider({
-  ...config,
-  permissions,
-  authorize: async () => ({
-    context: { tenant: 'shop' },
-    permissions: ['inventory.read'],
-    accessVersion: '1',
-  }),
-});
-createWorkersOAuthProvider({
-  ...config,
-  permissions,
-  // @ts-expect-error A grant cannot widen the permission vocabulary.
-  authorize: async () => ({
-    context: { tenant: 'shop' },
-    permissions: ['inventory.raed'],
-    accessVersion: '1',
-  }),
+  authorize: async () => ({ context: {}, scopes: ['inventory.read'], accessVersion: '1' }),
 });
 
 import { createAuth, type TokenStore, type OAuthVerifier } from '@agent-inside/auth';
@@ -80,7 +60,6 @@ import { createWorkersWorkspace, type WorkspaceStore } from '@agent-inside/auth/
 type Member = { userId: string; roles: string[] };
 const entries = {} as const;
 const memberCatalog = createToolCatalog<typeof entries, Member>(entries, {
-  visible: () => true,
   async authorize() {},
 });
 const memberServer = createMcpServer({ name: 'team', version: '1', catalog: memberCatalog });
@@ -92,7 +71,7 @@ const workspaceConfig = {
   store: workspaceStore,
   mcp: memberServer,
 };
-const memberAccess = { permissions: ['workspace.read'], credentialVersion: 'v1', context: { userId: '1' } };
+const memberAccess = { scopes: ['workspace.read'], credentialVersion: 'v1', context: { userId: '1' } };
 createWorkersWorkspace({
   ...workspaceConfig,
   authorize: async () => ({ ...memberAccess, context: { ...memberAccess.context, roles: [] } }),

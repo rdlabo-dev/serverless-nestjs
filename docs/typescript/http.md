@@ -117,8 +117,8 @@ return `X-Thread-Id`. An approval prompt carries `data.text` and `meta.interrupt
 
 For the [shared authorization policy](../../sdk/typescript/auth/README.md), supply a verified
 `principal` instead of manual context, scope or tool names. The server resolves
-permissions after acquiring the thread lock. It partitions stored history by
-principal, access version, permissions and available tools. Use a new access
+available tools after acquiring the thread lock. It partitions stored history by
+principal, membership version, access version and available tools. Use a new access
 version after revoking and restoring membership. The lock key is stable across
 versions. A per-run budget defaults to the same tenant and user across scopes.
 

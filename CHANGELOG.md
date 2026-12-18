@@ -25,6 +25,13 @@
 - Test custom thread and budget stores with `@agent-inside/core/testing`.
   The examples cover approval and storage, with smoke checks for Bun and Deno.
 
+- **Breaking tool access change.** Replace permission lists and visibility
+  callbacks with `enabled` on each tool. For authenticated TypeScript agents,
+  return the application context and change `accessVersion` when access changes.
+  Start new authenticated conversations after upgrading. OAuth scopes still
+  restrict delegated access. In Python, pass the selected tools directly
+  instead of using `authorized_tools`.
+
 ### Tool inputs and runtime fixes
 
 - Closed model inputs reject undeclared fields before parsing, including
@@ -61,7 +68,7 @@
   providers. See the [NestJS migration guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/tool-migration.md#nestjs).
 
 - Python can now serve typed reads over MCP Streamable HTTP with the optional
-  `mcp` extra. Use `authorized_tools` to share permission requirements with chat.
+  `mcp` extra. Select the tools for each request and share them with chat.
   For writes, expose [versioned actions](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/python/mcp.md#offer-a-change)
   with a host-issued operation ID and journal. Keep approval in the app.
 

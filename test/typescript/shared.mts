@@ -9,16 +9,16 @@ import {
 } from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
 import { replyTools } from '@agent-inside/core/structured';
-import { createToolCatalog, definePermissions, ToolKind } from '@agent-inside/core';
+import { createToolCatalog, ToolKind } from '@agent-inside/core';
 import { guardReads } from '@agent-inside/core/tools';
 import { createMcpServer, type AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
 import { z } from 'zod';
 
 declare const storage: TokenStore;
-const permissions = definePermissions({ Read: 'inventory.read' });
+
 export const tools = createToolCatalog({
   inventory: {
-    permissions: ['inventory.read'],
+    scopes: ['inventory.read'],
     tool: tool({
       kind: ToolKind.Read,
       description: 'Look up stock',
@@ -30,11 +30,11 @@ export const tools = createToolCatalog({
 async function authorize() {
   return {
     context: { count: 12 },
-    permissions: ['inventory.read'] as const,
+    scopes: ['inventory.read'] as const,
     accessVersion: '1',
   };
 }
-const auth = createAuth({ permissions, authorize, resource: 'https://example.com/mcp', storage });
+const auth = createAuth({ authorize, resource: 'https://example.com/mcp', storage });
 const options = { name: 'inventory', version: '1', tools, auth } satisfies AuthenticatedMcpServerOptions<typeof tools>;
 export const mcp = createMcpServer(options);
 
@@ -55,7 +55,6 @@ void tools.local;
 tools.inventory satisfies ChatRead<Context, Reply>;
 createMcpServer({ name: 'inventory', version: '1', tools: { inventory: stock.source } }).handle(
   new Request('https://example.com'),
-  // @ts-expect-error Formatting does not remove the underlying permission requirement.
   { context: { count: 1 }, allowedTools: ['inventory'] },
 );
 
@@ -104,7 +103,7 @@ bindTools(delegated);
 // @ts-expect-error MCP cannot register a delegated read even inside a mixed catalog.
 createMcpServer({ name: 'wine', version: '1', tools: { ...tools, ...delegated } });
 const actionTools = {
-  reserve: asTool(writer, { description: 'Reserve', action: 'reserve', permissions: ['inventory.read'] }),
+  reserve: asTool(writer, { description: 'Reserve', action: 'reserve', enabled: true }),
 };
 // @ts-expect-error Authentication does not supply a parent run.
 createMcpServer({ name: 'wine', version: '1', tools: actionTools, auth });

@@ -70,7 +70,6 @@ export function bindAgent(
     budget?: unknown;
     auth?: AgentAuth<unknown, object>;
     availableTools?: ReturnType<typeof import('../tools/access.js').toolAvailability>;
-    select: (permissions: readonly string[], context: object) => string[];
   },
 ) {
   const store = stateStore(options.storage?.conversations ?? memoryThreadStore());
@@ -78,7 +77,7 @@ export function bindAgent(
   const titles = new Map(runtime.catalog.flatMap(t => (t.title ? [[t.name, t.title] as const] : [])));
 
   function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
-    const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.select);
+    const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.availableTools);
     if (options.requiresScope && !scope)
       throw new TypeError('Supply a trusted scope or authenticated principal for this conversation');
     if (id !== null) threadKey(id, scope);
@@ -91,7 +90,7 @@ export function bindAgent(
       parent?: RunContext['observation'],
     ): Promise<RunResult> {
       if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
-        throw new TypeError('The authorization policy owns permissions and context');
+        throw new TypeError('The authorization policy owns tool selection and context');
       if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');
       if (options.execution?.checkpoints && settings.output !== undefined)
         throw new InvalidAdmission('Durable execution requires a text turn');
@@ -161,7 +160,7 @@ export function bindAgent(
         observation.reviewPreview = parent?.reviewPreview ?? options.execution?.reviewPreview;
         const session = await loadAuthorized(lock ? store : undefined, lock ?? run.runId, authorize, request);
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
-        if (options.availableTools)
+        if (!authorize && options.availableTools)
           session.allowedTools = options.availableTools(session.context, session.allowedTools);
         const { key, context, allowedTools } = session;
         if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
@@ -303,7 +302,7 @@ export function bindAgent(
         )
       )
         throw new TypeError('Invalid discard options');
-      if (authorize && 'allowedTools' in settings) throw new TypeError('The authorization policy owns permissions');
+      if (authorize && 'allowedTools' in settings) throw new TypeError('The authorization policy owns tool selection');
       const request = resolve(settings, billingScope);
       const { allowedTools, signal } = request;
       const lock = threadKey(id, scope, allowedTools);

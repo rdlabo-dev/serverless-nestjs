@@ -170,8 +170,8 @@ test('adapter fields preserve closed model inputs and the original MCP view', as
 });
 
 test('catalog registration rejects policies that would be discarded when binding tools', () => {
-  const host = { visible: () => true, async authorize() {} };
-  const read = tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => 1 });
+  const host = { async authorize() {} };
+  const read = tool({ enabled: true, kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => 1 });
   for (const key of [
     'approve',
     'approval',
@@ -183,16 +183,17 @@ test('catalog registration rejects policies that would be discarded when binding
     'prepare',
     'execute',
   ]) {
-    const entry = { tool: read, permissions: ['view'], [key]: assert.fail };
+    const entry = { tool: read, [key]: assert.fail };
     assert.throws(() => createToolCatalog({ stock: entry }, host), TypeError, key);
   }
   assert.throws(() => createToolCatalog({ ...host, register: [] }), TypeError);
 });
 
 test('catalogs require a callable handler and retain it across fresh authorization checks', async () => {
-  const host = { visible: () => true, async authorize() {} };
+  const host = { async authorize() {} };
   let calls = 0;
   const action = {
+    enabled: true,
     kind: 'action',
     description: 'Write',
     inputSchema: z.object({}),
@@ -207,7 +208,7 @@ test('catalogs require a callable handler and retain it across fresh authorizati
       () =>
         createToolCatalog(
           {
-            write: { tool: tool({ ...action, execute }), permissions: ['write'] },
+            write: { tool: tool({ enabled: true, ...action, execute }) },
           },
           host,
         ),
@@ -215,7 +216,7 @@ test('catalogs require a callable handler and retain it across fresh authorizati
     );
   }
   const write = tool(action);
-  const catalog = createToolCatalog({ write: { tool: write, permissions: ['write'] } }, host);
+  const catalog = createToolCatalog({ write: { tool: write } }, host);
   action.execute = assert.fail;
   const [operation] = bindTools(catalog.tools);
   const result = await operation.execute(
@@ -229,6 +230,7 @@ test('catalogs require a callable handler and retain it across fresh authorizati
 
 test('a host receipt cannot override a tool denial', async () => {
   const reserve = tool({
+    enabled: true,
     kind: 'action',
     description: 'Reserve',
     inputSchema: z.object({}),
@@ -237,9 +239,8 @@ test('a host receipt cannot override a tool denial', async () => {
     execute: assert.fail,
   });
   const catalog = createToolCatalog(
-    { reserve: { tool: reserve, permissions: ['write'] } },
+    { reserve: { tool: reserve } },
     {
-      visible: () => true,
       async authorize() {},
     },
   );
@@ -257,6 +258,7 @@ test('a changing kind cannot turn an action into a read after registration check
   let kinds = 0,
     writes = 0;
   const reserve = tool({
+    enabled: true,
     description: 'Reserve',
     inputSchema: z.object({}),
     get kind() {
@@ -268,9 +270,8 @@ test('a changing kind cannot turn an action into a read after registration check
     },
   });
   const catalog = createToolCatalog(
-    { reserve: { tool: reserve, permissions: ['write'] } },
+    { reserve: { tool: reserve } },
     {
-      visible: () => true,
       async authorize() {},
     },
   );
@@ -287,6 +288,7 @@ test('a changing kind cannot turn an action into a read after registration check
 test('catalog pagination uses the value validated at registration', () => {
   let flags = 0;
   const stock = tool({
+    enabled: true,
     kind: 'read',
     description: 'Stock',
     inputSchema: z.object({}),
@@ -296,9 +298,8 @@ test('catalog pagination uses the value validated at registration', () => {
     execute: async () => [],
   });
   const catalog = createToolCatalog(
-    { stock: { tool: stock, permissions: ['read'] } },
+    { stock: { tool: stock } },
     {
-      visible: () => true,
       async authorize() {},
     },
   );
@@ -310,6 +311,7 @@ test('catalog pagination uses the value validated at registration', () => {
 test('shared definitions isolate concurrent credentials and authorize again after approval', async () => {
   const writes = [];
   const reserve = tool({
+    enabled: ctx => ctx.visible,
     description: 'Reserve',
     kind: 'action',
     inputSchema: z.strictObject({ count: z.int().positive() }),
@@ -320,9 +322,8 @@ test('shared definitions isolate concurrent credentials and authorize again afte
     },
   });
   const catalog = createToolCatalog(
-    { reserve: { tool: reserve, permissions: ['write'] } },
+    { reserve: { tool: reserve } },
     {
-      visible: (_, ctx) => ctx.visible,
       async authorize(_, input, ctx) {
         assert.equal(ctx.canWrite, true);
       },
@@ -350,9 +351,10 @@ test('shared definitions isolate concurrent credentials and authorize again afte
   assert.equal(await run('invalid', -1), undefined);
   assert.deepEqual(await Promise.all([run('A', 1), run('B', 2)]), [{ status: 'completed' }, { status: 'completed' }]);
   assert.deepEqual(
-    catalog.rules.map(rule => rule.permissions),
-    [['write']],
+    catalog.rules.map(r => r.name),
+    ['reserve'],
   );
+
   assert.deepEqual(writes.sort(), [
     ['A', 1, 'A-receipt'],
     ['B', 2, 'B-receipt'],
@@ -385,6 +387,7 @@ test('receipts are single-use and cannot cross invocations or altered inputs', a
 test('target checks precede approval and cannot reuse stale data after consumption', async () => {
   const actions = [];
   const move = tool({
+    enabled: true,
     kind: 'action',
     description: 'Transfer',
     inputSchema: z.object({}),
@@ -394,9 +397,8 @@ test('target checks precede approval and cannot reuse stale data after consumpti
     },
   });
   const catalog = createToolCatalog(
-    { move: { tool: move, permissions: ['move'] } },
+    { move: { tool: move } },
     {
-      visible: () => true,
       async authorize(_, input, ctx) {
         actions.push('check');
         if (!ctx.valid) throw new Error('Target unavailable');
@@ -427,6 +429,7 @@ test('target checks precede approval and cannot reuse stale data after consumpti
 test('host reads share validation, scope and live authorization with protocol calls', async () => {
   const events = [];
   const read = tool({
+    enabled: ctx => ctx.visible,
     kind: 'read',
     description: 'Stock',
     inputSchema: z.strictObject({ sku: z.string().trim().min(1) }),
@@ -436,9 +439,8 @@ test('host reads share validation, scope and live authorization with protocol ca
     },
   });
   const catalog = createToolCatalog(
-    { stock: { tool: read, permissions: ['see'] } },
+    { stock: { tool: read } },
     {
-      visible: (_, ctx) => ctx.visible,
       async scope(_, run) {
         events.push('scope');
         return run();
@@ -458,7 +460,7 @@ test('host reads share validation, scope and live authorization with protocol ca
   await assert.rejects(catalog.read({ ...read }, input, ctx), /registered/);
   await assert.rejects(catalog.read(read, { sku: '' }, ctx), /arguments/);
   await assert.rejects(catalog.read(read, input, ctx, AbortSignal.abort()));
-  await assert.rejects(catalog.read(read, input, { ...ctx, visible: false }), /permitted/);
+  await assert.rejects(catalog.read(read, input, { ...ctx, visible: false }), /permitted|disabled/);
   await assert.rejects(catalog.read(read, input, { ...ctx, allowed: false }), /denied/);
   assert.equal(events.filter(e => e === 'execute').length, 2);
 });
@@ -467,15 +469,15 @@ test('catalog chat binds history to the tenant, user and membership before loadi
   const { createAgent } = await import('./runtime-fixture.mjs');
   const { localProvider } = await import('../../../../examples/typescript/support/local-provider.mjs');
   const stock = tool({
+    enabled: true,
     kind: 'read',
     description: 'Stock',
     inputSchema: z.object({ sku: z.string() }),
     execute: async ({ sku }) => ({ sku, count: 12 }),
   });
   const catalog = createToolCatalog(
-    { stock: { tool: stock, permissions: ['stock'] } },
+    { stock: { tool: stock } },
     {
-      visible: () => true,
       async authorize() {},
     },
   );
@@ -511,7 +513,6 @@ test('a catalog still requires an owner when all registrations are disabled', as
   const empty = createToolCatalog(
     {},
     {
-      visible: () => true,
       async authorize() {},
     },
   );
@@ -526,6 +527,7 @@ test('paged reads authorize each request and trusted composition keeps the origi
   let allowed = true;
   let value = { rows: ['€'.repeat(360000)] };
   const definition = {
+    enabled: true,
     kind: 'read',
     paginate: true,
     description: 'Read report',
@@ -536,14 +538,13 @@ test('paged reads authorize each request and trusted composition keeps the origi
     },
   };
   const options = {
-    visible: () => true,
     async authorize(_, input) {
       assert.deepEqual(input, { id: 1 });
       if (!allowed) throw new Error('Denied');
     },
   };
   const read = tool(definition);
-  const catalog = createToolCatalog({ report: { tool: read, permissions: ['read'] } }, options);
+  const catalog = createToolCatalog({ report: { tool: read } }, options);
   const [operation] = bindTools(catalog.tools);
   const fetch = cursor => operation.execute({ id: 1, cursor }, catalog.access({}));
   assert.deepEqual(await catalog.read(read, { id: 1 }, {}), value);
@@ -568,16 +569,12 @@ test('paged reads authorize each request and trusted composition keeps the origi
     restarted: true,
   });
   assert.throws(
-    () =>
-      tool({
-        ...definition,
-        inputSchema: definition.inputSchema.extend({ cursor: z.string() }),
-      }),
+    () => tool({ enabled: true, ...definition, inputSchema: definition.inputSchema.extend({ cursor: z.string() }) }),
     /native cursor/,
   );
   const atLeastOne = z.strictObject({ title: z.string().optional() }).refine(v => Object.values(v).some(Boolean));
   for (const inputSchema of [atLeastOne, z.looseObject({})]) {
-    assert.throws(() => tool({ ...definition, inputSchema }), /explicit paging/);
+    assert.throws(() => tool({ enabled: true, ...definition, inputSchema }), /explicit paging/);
   }
 });
 
@@ -597,8 +594,8 @@ test('permissioned portable reads page after validation and recheck access', asy
   let transforms = 0;
   const { stock } = createToolCatalog({
     stock: {
-      permissions: ['read'],
       tool: tool({
+        enabled: ctx => ctx.allowed,
         kind: 'read',
         paginate: true,
         description: 'Stock',
@@ -617,26 +614,23 @@ test('permissioned portable reads page after validation and recheck access', asy
   });
   const [read] = bindTools(guardReads({ fields: { shop: z.string() }, check() {} }, { stock }));
   const input = { sku: ' red ', shop: 'a' };
-  const access = { context: {}, permissions: ['read'] };
+  const access = { context: { allowed: true } };
   const first = await read.execute(input, access);
   assert.ok(first.nextCursor);
   const next = { ...input, cursor: first.nextCursor };
-  await assert.rejects(read.execute(next, { context: {}, permissions: [] }), /permission/);
+  await assert.rejects(read.execute(next, { context: { allowed: false } }), /disabled/);
   assert.equal((await read.execute(next, access)).nextCursor, null);
   assert.deepEqual(received, [{ sku: 'red' }, { sku: 'red' }]);
   assert.equal(transforms, 2);
   for (const kind of ['action', 'proposal'])
     assert.throws(
-      () => tool({ kind, paginate: true, ...(kind === 'action' && { approval: 'not_required' }) }),
+      () => tool({ enabled: true, kind, paginate: true, ...(kind === 'action' && { approval: 'not_required' }) }),
       /Only reads/,
     );
 });
 
 test('paging preserves rejection of incompatible policies on both registration paths', () => {
-  for (const register of [
-    tool,
-    opts => createToolCatalog({ stock: { tool: tool(opts), permissions: ['read'] } }).stock,
-  ]) {
+  for (const register of [tool, opts => createToolCatalog({ stock: { tool: tool(opts) } }).stock]) {
     const read = { kind: 'read', paginate: true, description: 'Stock', inputSchema: z.object({}) };
     assert.throws(() => register(read), /execute/);
     for (const key of [
@@ -678,15 +672,14 @@ test('a boolean authorization result cannot admit a read or consume a write appr
     inputSchema: z.object({}),
     execute: async () => calls.push('execute'),
   };
-  const read = tool({ ...base, kind: 'read' });
-  const reserve = tool({ ...base, kind: 'action', approval: 'not_required' });
+  const read = tool({ enabled: true, ...base, kind: 'read' });
+  const reserve = tool({ enabled: true, ...base, kind: 'action', approval: 'not_required' });
   const catalog = createToolCatalog(
     {
-      stock: { tool: read, permissions: ['read'] },
-      reserve: { tool: reserve, permissions: ['write'] },
+      stock: { tool: read },
+      reserve: { tool: reserve },
     },
     {
-      visible: () => true,
       authorize: async () => false,
     },
   );
@@ -726,13 +719,17 @@ test('throwing and rejecting observers cannot consume an approval without dispat
   const writes = [];
   const action = { kind: 'action', inputSchema: z.object({}), description: 'Order' };
   const [direct] = bindTools({
-    order: tool({ ...action, approval: 'not_required', execute: () => writes.push('direct') }),
+    order: tool({ enabled: true, ...action, approval: 'not_required', execute: () => writes.push('direct') }),
   });
-  const order = tool({ ...action, approval: 'not_required', execute: async () => writes.push('catalog') });
+  const order = tool({
+    enabled: true,
+    ...action,
+    approval: 'not_required',
+    execute: async () => writes.push('catalog'),
+  });
   const catalog = createToolCatalog(
-    { order: { tool: order, permissions: ['write'] } },
+    { order: { tool: order } },
     {
-      visible: () => true,
       async authorize() {},
     },
   );
@@ -771,12 +768,11 @@ test('a transformed class cannot lose its identity and spend a receipt during cl
     inputSchema: z.strictObject({ count: z.number().transform(() => new Quantity()) }),
   };
   const consume = async () => String(++consumed);
-  const [direct] = bindTools({ order: tool({ ...config, ...approvedAction(consume, async () => 1) }) });
-  const order = tool({ ...config, approval: 'not_required', execute: async () => 1 });
+  const [direct] = bindTools({ order: tool({ enabled: true, ...config, ...approvedAction(consume, async () => 1) }) });
+  const order = tool({ enabled: true, ...config, approval: 'not_required', execute: async () => 1 });
   const catalog = createToolCatalog(
-    { order: { tool: order, permissions: ['write'] } },
+    { order: { tool: order } },
     {
-      visible: () => true,
       async authorize() {},
     },
   );
@@ -794,9 +790,9 @@ test('disabling automatic paging leaves native cursors intact', async () => {
     inputSchema: z.strictObject({ cursor: z.number() }),
     execute: input => input,
   };
-  for (const stock of [tool(read), createToolCatalog({ stock: { tool: tool(read), permissions: ['read'] } }).stock]) {
+  for (const stock of [tool(read), createToolCatalog({ stock: { tool: tool(read) } }).stock]) {
     const [bound] = bindTools({ stock });
-    const result = await bound.execute({ cursor: 2 }, { context: {}, permissions: bound.permissions });
+    const result = await bound.execute({ cursor: 2 }, { context: {} });
     assert.deepEqual(result, { cursor: 2 });
   }
 });
@@ -808,8 +804,8 @@ test('strict Valibot reads isolate guard and paging fields and use the request c
   const dates = [];
   const { stock } = createToolCatalog({
     stock: {
-      permissions: ['read'],
       tool: tool({
+        enabled: true,
         kind: 'read',
         paginate: true,
         description: 'Stock',
@@ -840,7 +836,7 @@ test('strict Valibot reads isolate guard and paging fields and use the request c
     ),
   );
   const args = { day: 'today', sku: ' red ' };
-  const access = { context: {}, permissions: ['read'], calendar: { today: '2026-12-15' } };
+  const access = { context: {}, calendar: { today: '2026-12-15' } };
   const first = await read.execute(args, access);
   assert.ok(first.nextCursor);
   assert.equal((await read.execute({ ...args, cursor: first.nextCursor }, access)).nextCursor, null);
@@ -887,6 +883,7 @@ test('fallback validators cannot turn a non-object request into an approved acti
 
 test('host and model reads share validated results, including asynchronous transformations', async () => {
   const read = tool({
+    enabled: true,
     kind: 'read',
     description: 'Stock',
     paginate: true,
@@ -895,9 +892,8 @@ test('host and model reads share validated results, including asynchronous trans
     execute: async ({ sku }) => (sku === 'red' ? '12' : { private: 'secret' }),
   });
   const catalog = createToolCatalog(
-    { stock: { tool: read, permissions: ['read'] } },
+    { stock: { tool: read } },
     {
-      visible: () => true,
       authorize() {},
     },
   );
@@ -1018,15 +1014,16 @@ test('action projections cannot flatten private nested objects or evaluate gette
 
 test('structured plans reject owned maps and extracted entries before discovery', async () => {
   const { createStructuredAgent } = await import('../dist/agent/response.js');
-  const options = { visible: () => false, authorize: assert.fail };
+  const options = { authorize: assert.fail };
   const empty = createToolCatalog({}, options);
   const secret = tool({
+    enabled: false,
     kind: 'read',
     description: 'Private',
     inputSchema: z.object({}),
     execute: assert.fail,
   });
-  const catalog = createToolCatalog({ secret: { tool: secret, permissions: ['view'] } }, options);
+  const catalog = createToolCatalog({ secret: { tool: secret } }, options);
   const models = { routine: 'a', reasoning: 'b', advanced: 'c' };
   const provider = { jev: assert.fail, transport: assert.fail };
   for (const tools of [empty.tools, catalog.tools, { secret: catalog.tools.secret }])
@@ -1036,14 +1033,15 @@ test('structured plans reject owned maps and extracted entries before discovery'
 test('screen renderers and input guards cannot remove a catalog owner requirement', async () => {
   const { formatReply, draftReply } = await import('@agent-inside/core');
   const { prepareReads } = await import('../dist/request/policies.js');
-  const options = { visible: () => false, authorize: assert.fail };
+  const options = { authorize: assert.fail };
   const secret = tool({
+    enabled: false,
     kind: 'read',
     description: 'Private',
     inputSchema: z.object({}),
     execute: assert.fail,
   });
-  const catalog = createToolCatalog({ secret: { tool: secret, permissions: ['view'] } }, options);
+  const catalog = createToolCatalog({ secret: { tool: secret } }, options);
   const read = catalog.tools.secret;
   const guard = { fields: {}, check: assert.fail };
   for (const entry of [read, formatReply(read, assert.fail), draftReply(read, { instructions: 'Explain' })])
@@ -1054,6 +1052,7 @@ test('screen renderers and input guards cannot remove a catalog owner requiremen
 
 test('an owner-bound catalog rejects a second receipt consumer at registration', () => {
   const reserve = tool({
+    enabled: true,
     kind: 'action',
     description: 'Reserve',
     inputSchema: z.object({}),
@@ -1062,9 +1061,8 @@ test('an owner-bound catalog rejects a second receipt consumer at registration',
   assert.throws(
     () =>
       createToolCatalog(
-        { reserve: { tool: reserve, permissions: ['write'] } },
+        { reserve: { tool: reserve } },
         {
-          visible: () => true,
           async authorize() {},
         },
       ),
@@ -1079,6 +1077,7 @@ for (const decision of ['stop', 'continue', 'revoke']) {
     const steps = [];
     let active = true;
     const reserve = tool({
+      enabled: () => active,
       kind: 'action',
       description: 'Reserve stock',
       inputSchema: z.object({ sku: z.string() }),
@@ -1092,9 +1091,8 @@ for (const decision of ['stop', 'continue', 'revoke']) {
       },
     });
     const catalog = createToolCatalog(
-      { reserve: { tool: reserve, permissions: ['write'] } },
+      { reserve: { tool: reserve } },
       {
-        visible: () => active,
         async authorize() {},
       },
     );

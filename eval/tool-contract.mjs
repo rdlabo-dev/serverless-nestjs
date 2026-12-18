@@ -1,23 +1,21 @@
 // Scripted requests only. Report compact UTF-8 JSON bytes, never synthetic usage as token counts.
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { createToolCatalog, definePermissions, tool } from '@agent-inside/core';
+import { createToolCatalog, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 import { localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
 import { replay } from './replay.mjs';
 
-const permissions = definePermissions({ Use: 'inventory.use', Private: 'inventory.private' });
 const inputSchema = z.strictObject({ sku: z.string() });
 const args = { sku: 'red' };
 const privateFields =
   /internal-revision|private-warning|inventory\.private|idempotencyKey|expectedVersion|"approval"|"preview"|"revision"/;
 
 async function measure(workers, size, policy, target, restricted = false) {
-  const auth = localAuth(permissions, async () => ({
-    context: {},
-    permissions: restricted ? ['inventory.use'] : ['inventory.use', 'inventory.private'],
+  const auth = localAuth(async () => ({
+    context: { restricted },
     accessVersion: '1',
   }));
   const executions = [];
@@ -26,6 +24,7 @@ async function measure(workers, size, policy, target, restricted = false) {
   for (let i = 0; i < size; i++) {
     const name = 'stock_' + i;
     const common = {
+      enabled: ctx => !ctx.restricted || i < size - 2,
       description: 'Inventory operation ' + i,
       inputSchema,
       execute(input) {
@@ -43,7 +42,6 @@ async function measure(workers, size, policy, target, restricted = false) {
       };
     }
     entries[name] = {
-      permissions: i >= size - 2 ? ['inventory.use', 'inventory.private'] : ['inventory.use'],
       tool:
         i % 2 === 0
           ? tool({ kind: 'read', ...common })

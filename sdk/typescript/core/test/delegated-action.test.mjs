@@ -46,7 +46,7 @@ function fixture(budget) {
           : asTool(child, {
               action: 'reserve',
               description: 'Reserve inventory',
-              ...(auth && { permissions: ['write'] }),
+              ...(auth && { enabled: ctx => ctx.write }),
             }),
       },
       storage: { conversations: store },
@@ -95,10 +95,9 @@ for (const reason of ['revoked', 'resource', 'handler', 'local', 'declined']) {
               scope: ['a'],
               billingScope: ['a'],
               authorize: async () => ({
-                permissions,
                 accessVersion: '1',
                 credentialVersion: '1',
-                context: { secret: 1 },
+                context: { secret: 1, write: permissions.length > 0 },
               }),
             }),
           }

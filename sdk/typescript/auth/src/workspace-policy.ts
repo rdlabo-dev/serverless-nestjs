@@ -46,11 +46,11 @@ export interface TokenOptions {
 }
 
 export function tokenOptions(
-  permissions: readonly string[],
+  scopes: readonly string[],
   allowNonExpiringTokens = false,
   durations?: TokenDurations,
 ): TokenOptions | null {
-  if (!permissions.includes(WorkspaceScope.Read) || !permissions.includes(WorkspaceScope.Issue)) return null;
+  if (!scopes.includes(WorkspaceScope.Read) || !scopes.includes(WorkspaceScope.Issue)) return null;
   const days = durations?.days ?? workspacePolicy.tokenLifetimes.filter(value => value !== 'never');
   const lifetime = durations?.defaultDays ?? workspacePolicy.tokenDays;
   const now = Date.now();
@@ -64,7 +64,7 @@ export function tokenOptions(
     lifetimes: allowNonExpiringTokens === true ? [...days, 'never'] : days,
     defaults: { label: '', write: false, lifetime },
     labelLength: workspacePolicy.labelLength,
-    canWrite: permissions.includes(WorkspaceScope.Write),
+    canWrite: scopes.includes(WorkspaceScope.Write),
   };
 }
 export function validToken(

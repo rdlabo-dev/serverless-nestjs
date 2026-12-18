@@ -242,6 +242,7 @@ function testAgentContract(name, connect) {
       const checks = [],
         approvals = [];
       const reserve = portable({
+        enabled: true,
         kind: 'action',
         description: 'Reserve',
         inputSchema: z.strictObject({ sku: z.string() }),
@@ -256,9 +257,8 @@ function testAgentContract(name, connect) {
         },
       });
       const catalog = createToolCatalog(
-        { reserve: { tool: reserve, permissions: ['write'] } },
+        { reserve: { tool: reserve } },
         {
-          visible: () => true,
           authorize() {
             checks.push(consumed);
             if (consumed && phase === 'reauthorization') throw Error('permission revoked');
@@ -587,11 +587,11 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const { createAuth } = await import('@agent-inside/auth');
     const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
     const calls = [];
-    let permissions = ['inventory.read'];
+    let canRead = false;
     const { stock } = createToolCatalog({
       stock: {
-        permissions: ['inventory.read', 'price.read'],
         tool: portable({
+          enabled: ctx => ctx.canRead,
           kind: ToolKind.Read,
           description: 'Stock',
           inputSchema: z.strictObject({ sku: z.string() }),
@@ -603,12 +603,12 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       },
     });
     const auth = createAuth({
-      authorize: async owner => ({ context: owner, permissions, accessVersion: '1' }),
+      authorize: async owner => ({ context: { ...owner, canRead }, accessVersion: '1' }),
     });
     const create = () => createAgent({ provider: connect(), tools: { stock }, auth });
     await create().run('red', { principal });
     assert.deepEqual(calls, []);
-    permissions = ['price.read', 'inventory.read'];
+    canRead = true;
     const result = await create().runStreamed('red', { principal }).result;
     assert.equal(result.finishReason, 'completed');
     assert.deepEqual(calls, ['A']);
@@ -618,8 +618,8 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 test('screen plans filter portable reads on every request', async () => {
   const { stock } = createToolCatalog({
     stock: {
-      permissions: ['stock.read'],
       tool: portable({
+        enabled: ctx => ctx.allowed,
         kind: ToolKind.Read,
         description: 'Stock',
         inputSchema: z.object({}),
@@ -634,7 +634,7 @@ test('screen plans filter portable reads on every request', async () => {
     request: {
       schema: z.object({}),
       reply: message => ({ message }),
-      prepare: () => ({ context: {}, message: 'stock', permissions }),
+      prepare: () => ({ context: { allowed: !!permissions?.length }, message: 'stock' }),
     },
   });
   for (const grants of [undefined, ['stock.read'], []]) {
@@ -665,8 +665,8 @@ for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => 
       });
       const { stock } = createToolCatalog({
         stock: {
-          permissions: ['read'],
           tool: portable({
+            enabled: true,
             description: 'Stock',
             kind: ToolKind.Read,
             inputSchema: z.object({}),
@@ -1143,13 +1143,12 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
         credentialVersion = 'v1',
         accessVersion = '1';
       const auth = createAuth({
-        authorize: async owner =>
-          active ? { context: { owner }, permissions: ['stock.write'], credentialVersion, accessVersion } : null,
+        authorize: async owner => (active ? { context: { owner }, credentialVersion, accessVersion } : null),
       });
       const { reserve } = createToolCatalog({
         reserve: {
-          permissions: ['stock.write'],
           tool: portable({
+            enabled: true,
             kind: ToolKind.Action,
             description: 'Reserve',
             inputSchema: z.object({ sku: z.string().transform(value => value + '!') }),

@@ -14,7 +14,7 @@ export function inventoryScreen(provider, authorize) {
       async prepare({ message }) {
         const access = await authorize();
         if (!access) return new Response(null, { status: 403 });
-        return { message, context: access.context, permissions: access.permissions };
+        return { message, context: access.context };
       },
     },
   });

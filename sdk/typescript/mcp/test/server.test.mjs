@@ -22,7 +22,7 @@ function preview({ wine }) {
   };
 }
 function read(execute) {
-  return tool({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
+  return tool({ enabled: true, kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
 }
 function call(client, name, args = { wine: 'red' }) {
   return client.callTool({ name, arguments: args });
@@ -721,7 +721,7 @@ test('list describes input before defaults and transforms, call parses it once',
 test('authenticated MCP rechecks grants and revocation on every list and call', async t => {
   const { createAuth } = await import('@agent-inside/auth');
   let record;
-  let permissions = ['inventory.read', 'tokens.issue'];
+  let scopes = ['inventory.read', 'tokens.issue'];
   const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
   let calls = 0;
   const auth = createAuth({
@@ -742,7 +742,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
     },
     authorize: async ({ tenantId, userId, scopeId }) => ({
       context: { subject: tenantId + '/' + userId, scopeId },
-      permissions,
+      scopes,
       accessVersion: '1',
     }),
   });
@@ -758,8 +758,9 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
     auth,
     tools: createToolCatalog({
       stock: {
-        permissions: ['inventory.read'],
+        scopes: ['inventory.read'],
         tool: tool({
+          enabled: true,
           kind: ToolKind.Read,
           inputSchema,
           description: 'Stock',
@@ -770,8 +771,9 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
         }),
       },
       hidden: {
-        permissions: ['inventory.write'],
+        scopes: ['inventory.write'],
         tool: tool({
+          enabled: true,
           kind: ToolKind.Read,
           inputSchema,
           description: 'Hidden',
@@ -795,7 +797,7 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
     ['stock'],
   );
   assert.match(JSON.stringify(await call(client, 'stock')), /shop\/alice/);
-  permissions = ['inventory.write'];
+  scopes = ['inventory.write'];
   assert.deepEqual((await client.listTools()).tools, []);
   await assert.rejects(call(client, 'stock'));
   assert.equal(calls, 1);
@@ -831,8 +833,9 @@ test('manual grants never cross between protected and unmarked operations', asyn
       stock: read(() => calls.push('stock')),
       ...createToolCatalog({
         price: {
-          permissions: ['price.read'],
+          scopes: ['price.read'],
           tool: tool({
+            enabled: true,
             kind: ToolKind.Read,
             description: 'Price',
             inputSchema,
@@ -844,7 +847,7 @@ test('manual grants never cross between protected and unmarked operations', asyn
   });
   for (const [grant, visible, hidden] of [
     [{ allowedTools: ['stock', 'price'] }, 'stock', 'price'],
-    [{ permissions: ['price.read'] }, 'price', 'stock'],
+    [{ scopes: ['price.read'] }, 'price', 'stock'],
   ]) {
     const client = await connect(t, server, { context: {}, ...grant });
     assert.deepEqual(
@@ -887,6 +890,7 @@ test('shared guards keep their schema and reject another shop before dispatch ov
 test('a shared catalog isolates read-only and write connections', async t => {
   const writes = [];
   const order = tool({
+    enabled: ctx => ['order', 'stock.write'].every(n => ctx.grants.includes(n)),
     kind: 'action',
     description: 'Order',
     inputSchema,
@@ -896,9 +900,8 @@ test('a shared catalog isolates read-only and write connections', async t => {
     },
   });
   const catalog = createToolCatalog(
-    { order: { tool: order, permissions: ['order', 'stock.write'] } },
+    { order: { tool: order } },
     {
-      visible: (rule, ctx) => rule.permissions.every(name => ctx.grants.includes(name)),
       async authorize(_, { wine }) {
         if (wine !== 'red') throw Error('Not available for ordering');
       },
@@ -928,6 +931,7 @@ test('a catalog read over 1 MiB remains accessible only while authorized', async
   let allowed = true;
   let data = 'a'.repeat(1080000);
   const report = tool({
+    enabled: true,
     kind: 'read',
     description: 'Report',
     inputSchema,
@@ -937,9 +941,8 @@ test('a catalog read over 1 MiB remains accessible only while authorized', async
     },
   });
   const catalog = createToolCatalog(
-    { report: { tool: report, permissions: ['read'] } },
+    { report: { tool: report } },
     {
-      visible: () => true,
       async authorize() {
         if (!allowed) throw new Error('denied');
       },
@@ -993,6 +996,7 @@ test('losing permission after approval stops before dispatch', async t => {
   let allowed = true;
   let writes = 0;
   const reserve = tool({
+    enabled: true,
     kind: 'action',
     description: 'Reserve',
     inputSchema,
@@ -1002,9 +1006,8 @@ test('losing permission after approval stops before dispatch', async t => {
     },
   });
   const catalog = createToolCatalog(
-    { reserve: { tool: reserve, permissions: ['reserve'] } },
+    { reserve: { tool: reserve } },
     {
-      visible: () => true,
       async authorize() {
         if (!allowed) throw Error('denied');
       },
@@ -1031,6 +1034,7 @@ test('losing permission after approval stops before dispatch', async t => {
 test('a catalog write that loses its response reports an unknown outcome', async t => {
   const keys = [];
   const reserve = tool({
+    enabled: true,
     kind: 'action',
     description: 'Reserve',
     inputSchema,
@@ -1041,9 +1045,8 @@ test('a catalog write that loses its response reports an unknown outcome', async
     },
   });
   const catalog = createToolCatalog(
-    { reserve: { tool: reserve, permissions: ['reserve'] } },
+    { reserve: { tool: reserve } },
     {
-      visible: () => true,
       async authorize() {},
     },
   );
@@ -1062,15 +1065,15 @@ test('a catalog write that loses its response reports an unknown outcome', async
 
 test('the catalog resolves the same business date for host reads and MCP', async t => {
   const sales = tool({
+    enabled: true,
     kind: 'read',
     description: 'Sales',
     inputSchema: z.strictObject({ date: z.iso.date() }),
     execute: async input => input,
   });
   const catalog = createToolCatalog(
-    { sales: { tool: sales, permissions: ['read'] } },
+    { sales: { tool: sales } },
     {
-      visible: () => true,
       async authorize() {},
       calendar: ctx => ({ today: ctx.today }),
     },
@@ -1171,9 +1174,9 @@ test('project grants, discovery and dynamic expense approval share one catalog',
   const catalog = createToolCatalog(
     {
       projects: {
-        permissions: ['member'],
         scopes: ['projects.read'],
         tool: tool({
+          enabled: ctx => ctx.member,
           kind: 'read',
           inputSchema,
           description: 'List projects',
@@ -1183,8 +1186,8 @@ test('project grants, discovery and dynamic expense approval share one catalog',
         }),
       },
       private: {
-        permissions: ['member'],
         tool: tool({
+          enabled: ctx => ctx.member,
           kind: 'read',
           inputSchema,
           description: 'Internal',
@@ -1194,9 +1197,9 @@ test('project grants, discovery and dynamic expense approval share one catalog',
         }),
       },
       expense: {
-        permissions: ['member'],
         scopes: ['projects.read', 'expenses.submit'],
         tool: tool({
+          enabled: ctx => ctx.member,
           kind: 'action',
           approval: 'not_required',
           inputSchema: z.object({ amount: z.number() }),
@@ -1209,7 +1212,7 @@ test('project grants, discovery and dynamic expense approval share one catalog',
     },
     {
       grantedScopes: c => c.scopes,
-      visible: (rule, c) => c.member,
+
       async authorize(rule, input, c) {
         if (input.amount > c.limit) throw new Error('private business rule');
       },
@@ -1252,9 +1255,9 @@ test('a scoped action loses access when the host withdraws the scope during appr
   const catalog = createToolCatalog(
     {
       expense: {
-        permissions: ['member'],
         scopes: ['expenses.submit'],
         tool: tool({
+          enabled: true,
           kind: 'action',
           approval: 'not_required',
           description: 'Submit',
@@ -1265,7 +1268,7 @@ test('a scoped action loses access when the host withdraws the scope during appr
         }),
       },
     },
-    { grantedScopes: () => scopes, visible: () => true, async authorize() {} },
+    { grantedScopes: () => scopes, async authorize() {} },
   );
   const access = catalog.access({}, async () => {
     scopes = [];
@@ -1280,6 +1283,7 @@ test('a scoped action loses access when the host withdraws the scope during appr
 
 test('personal notes need no resource model and normal discovery needs no extra tool', async t => {
   const note = tool({
+    enabled: true,
     kind: 'read',
     description: 'Personal notes',
     inputSchema: z.object({}),
@@ -1287,8 +1291,8 @@ test('personal notes need no resource model and normal discovery needs no extra 
       return ['one'];
     },
   });
-  const notes = { tool: note, permissions: ['read'] };
-  const policy = { visible: () => true, async authorize() {} };
+  const notes = { tool: note };
+  const policy = { async authorize() {} };
   const catalog = createToolCatalog({ notes }, policy);
   const client = await connect(t, createMcpServer({ name: 'notes', version: '1', catalog }), {});
   assert.deepEqual(
@@ -1319,8 +1323,10 @@ test('legacy read-only discovery does not invoke action predicates', async () =>
   const catalog = createToolCatalog(
     {
       write: {
-        permissions: ['write'],
         tool: tool({
+          enabled() {
+            throw new Error('No approval context');
+          },
           kind: 'action',
           approval: 'not_required',
           description: 'Change',
@@ -1330,9 +1336,6 @@ test('legacy read-only discovery does not invoke action predicates', async () =>
       },
     },
     {
-      visible() {
-        throw new Error('No approval context');
-      },
       async authorize() {},
     },
   );
@@ -1343,10 +1346,10 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
   test('only registered, denied operations can request OAuth step-up ' + (mode.pin ?? mode), async t => {
     const catalog = createToolCatalog(
       {
-        stock: { permissions: ['member'], tool: read(() => 'ok') },
+        stock: { tool: read(() => 'ok') },
         update: {
-          permissions: ['member'],
           tool: tool({
+            enabled: true,
             kind: 'action',
             approval: 'not_required',
             description: 'Write',
@@ -1356,12 +1359,12 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
             },
           }),
         },
-        private: { permissions: ['member'], scopes: ['private'], tool: read(() => assert.fail()) },
+        private: { scopes: ['private'], tool: read(() => assert.fail()) },
       },
       {
         grantedScopes: c => c.scopes,
         defaultScopes: { read: ['workspace.read'], action: ['workspace.write'] },
-        visible: () => true,
+
         async authorize() {},
       },
     );
@@ -1404,11 +1407,10 @@ for (const mode of ['legacy', { pin: '2026-07-28' }]) {
 test('a denied operation never replaces completed results in a legacy batch', async () => {
   const catalog = createToolCatalog(
     {
-      stock: { permissions: ['member'], tool: read(() => ({ quantity: 12 })) },
-      detail: { permissions: ['member'], tool: read(() => assert.fail()) },
+      stock: { tool: read(() => ({ quantity: 12 })) },
+      detail: { tool: tool({ enabled: false, kind: 'read', description: 'Detail', execute: assert.fail }) },
     },
     {
-      visible: rule => rule.name === 'stock',
       async authorize() {},
     },
   );
@@ -1444,13 +1446,14 @@ test('a bearer grant revoked during action approval cannot dispatch a write', as
     version: '1',
     auth: {
       async authenticate() {
-        return { context: {}, permissions: granted ? ['write'] : [] };
+        return { context: {}, accessVersion: '1', scopes: granted ? ['write'] : [] };
       },
     },
     tools: createToolCatalog({
       reserve: {
-        permissions: ['write'],
+        scopes: ['write'],
         tool: tool({
+          enabled: true,
           kind: 'action',
           description: 'Reserve',
           inputSchema,
@@ -1483,7 +1486,7 @@ test('a bearer grant revoked during input guarding stops the underlying read', a
         granted = false;
       },
     },
-    createToolCatalog({ stock: { tool: read(() => ++reads), permissions: ['read'] } }),
+    createToolCatalog({ stock: { tool: read(() => ++reads), scopes: ['read'] } }),
   );
   const server = createMcpServer({
     name: 'shop',
@@ -1491,7 +1494,7 @@ test('a bearer grant revoked during input guarding stops the underlying read', a
     tools,
     auth: {
       async authenticate() {
-        return { context: {}, permissions: granted ? ['read'] : [] };
+        return { context: {}, accessVersion: '1', scopes: granted ? ['read'] : [] };
       },
     },
   });
@@ -1508,13 +1511,14 @@ test('a bearer action that loses its response after dispatch has an unknown outc
     version: '1',
     auth: {
       async authenticate() {
-        return { context: {}, permissions: ['write'] };
+        return { context: {}, accessVersion: '1', scopes: ['write'] };
       },
     },
     tools: createToolCatalog({
       reserve: {
-        permissions: ['write'],
+        scopes: ['write'],
         tool: tool({
+          enabled: true,
           kind: 'action',
           description: 'Reserve',
           inputSchema,
@@ -1607,6 +1611,7 @@ test('only the bearer authenticator can supply an MCP receipt and grants are che
   let granted = true,
     consumeApproval;
   const reserve = tool({
+    enabled: true,
     kind: 'action',
     description: 'Reserve',
     inputSchema,
@@ -1619,10 +1624,10 @@ test('only the bearer authenticator can supply an MCP receipt and grants are che
   const server = createMcpServer({
     name: 'shop',
     version: '1',
-    tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }),
+    tools: createToolCatalog({ reserve: { tool: reserve, scopes: ['write'] } }),
     auth: {
       async authenticate() {
-        return { context: {}, permissions: granted ? ['write'] : [], consumeApproval };
+        return { context: {}, accessVersion: '1', scopes: granted ? ['write'] : [], consumeApproval };
       },
     },
   });
@@ -1697,6 +1702,7 @@ test('direct reservation writes recheck bearer access and survive a lost respons
   const writes = [];
   let receipt, denial, finalCheck;
   const update = tool({
+    enabled: true,
     kind: 'action',
     description: 'Update reservation',
     inputSchema: z.strictObject({ reservationId: z.string(), guests: z.number().int() }),
@@ -1717,13 +1723,14 @@ test('direct reservation writes recheck bearer access and survive a lost respons
   const server = createMcpServer({
     name: 'restaurant',
     version: '1',
-    tools: createToolCatalog({ [name]: { tool: update, permissions: ['write'] } }),
+    tools: createToolCatalog({ [name]: { tool: update, scopes: ['write'] } }),
     auth: {
       async authenticate() {
         if (finalCheck && denial) return denial;
         return {
           context: {},
-          permissions: ['write'],
+          scopes: ['write'],
+          accessVersion: '1',
           async consumeApproval(operation, args, preview) {
             if (operation !== name || !isDeepStrictEqual(args, input) || !isDeepStrictEqual(preview, initialPreview))
               return;
@@ -1739,9 +1746,9 @@ test('direct reservation writes recheck bearer access and survive a lost respons
   const client = await connect(t, server);
   const run = () => call(client, name, input);
   for (const invalid of [
-    { context: {}, permissions: [] },
-    { permissions: ['write'] },
-    { context: {}, permissions: ['write'], allowedTools: [] },
+    { context: {}, scopes: [] },
+    { scopes: ['write'] },
+    { context: {}, scopes: ['write'], allowedTools: [] },
   ]) {
     denial = invalid;
     finalCheck = false;
@@ -1765,6 +1772,7 @@ test('direct reservation writes recheck bearer access and survive a lost respons
   db.close();
   db = new DatabaseSync(path, { readOnly: true });
   const status = tool({
+    enabled: true,
     kind: 'read',
     description: 'Check my reservation change',
     inputSchema: z.strictObject({}),
@@ -1891,9 +1899,9 @@ test('deferred catalog writes reconcile inside the current scope only', async ()
   const catalog = createToolCatalog(
     {
       expense: {
-        permissions: ['member'],
         scopes: ['submit'],
         tool: tool({
+          enabled: true,
           kind: 'action',
           approval: 'not_required',
           description: 'Submit',
@@ -1912,7 +1920,7 @@ test('deferred catalog writes reconcile inside the current scope only', async ()
     },
     {
       grantedScopes: () => (allowed ? ['submit'] : []),
-      visible: () => true,
+
       async authorize() {},
       async scope(_, work) {
         inside = true;
@@ -1948,23 +1956,28 @@ test('catalog previews have independent grants even for immediate writes', async
       writes++;
     },
   };
-  const reserve = { tool: tool(action), permissions: ['write'], preview: { permissions: ['view'] } };
+  const reserve = {
+    tool: tool({ ...action, enabled: true }),
+    scopes: ['write'],
+    preview: { enabled: true, scopes: ['view'] },
+  };
   const internal = {
     tool: tool({
+      enabled: true,
       ...action,
       approval: 'required',
       preview: () => ({ ...preview({ wine: 'red' }), summary: 'Staff only' }),
     }),
-    permissions: ['write'],
+    scopes: ['write'],
   };
   const tools = createToolCatalog({ reserve, internal });
   assert.throws(() => createToolCatalog({ preview_reserve: internal, reserve }), /collision/);
   assert.throws(
-    () => createToolCatalog({ reserve: { ...reserve, preview: { ...reserve.preview, scopes: ['staff'] } } }),
+    () => createToolCatalog({ reserve: { ...reserve, preview: { ...reserve.preview, scopes: [] } } }),
     TypeError,
   );
   const server = createMcpServer({ name: 'shop', version: '1', tools });
-  const viewer = await connect(t, server, { context: {}, permissions: ['view'] }, { pin: '2026-07-28' });
+  const viewer = await connect(t, server, { context: {}, scopes: ['view'] }, { pin: '2026-07-28' });
   const listed = (await viewer.listTools()).tools;
   assert.deepEqual(
     listed.map(x => x.name),
@@ -1977,10 +1990,10 @@ test('catalog previews have independent grants even for immediate writes', async
   assert.doesNotMatch(JSON.stringify([listed, result]), /private-version|Staff only/);
   for (const name of ['reserve', 'preview_internal'])
     await assert.rejects(call(viewer, name), err => err.code === -32602);
-  const writer = await connect(t, server, { context: {}, permissions: ['write'] });
+  const writer = await connect(t, server, { context: {}, scopes: ['write'] });
   assert.deepEqual((await writer.listTools()).tools.map(x => x.name).sort(), ['internal', 'reserve']);
   await assert.rejects(call(writer, 'preview_reserve'), err => err.code === -32602);
-  const both = await connect(t, server, { context: {}, permissions: ['view', 'write'] });
+  const both = await connect(t, server, { context: {}, scopes: ['view', 'write'] });
   const descriptions = Object.fromEntries((await both.listTools()).tools.map(x => [x.name, x.description]));
   assert.match(descriptions.preview_reserve, /call reserve directly/);
   assert.match(descriptions.reserve, /No prior preview/);
@@ -2027,14 +2040,80 @@ test('an unavailable action and its derived preview stay hidden despite matching
         preview,
         execute: () => assert.fail('disabled'),
       }),
-      permissions: ['write'],
-      preview: { permissions: ['read'] },
+      scopes: ['write'],
+      preview: { enabled: false, scopes: ['read'] },
     },
   });
   const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools }), {
     context: {},
-    permissions: ['read', 'write'],
+    scopes: ['read', 'write'],
   });
   assert.deepEqual((await client.listTools()).tools, []);
   await assert.rejects(call(client, 'preview_reserve'), /Unknown tool/);
+});
+
+test('a venue change during validation stops a call even when the tool list is unchanged', async t => {
+  let venue = 'north';
+  let reads = 0;
+  const stock = tool({
+    kind: ToolKind.Read,
+    enabled: ctx => ctx.staff,
+    description: 'Read stock',
+    inputSchema: z.object({ wine: z.string() }).transform(args => {
+      venue = 'south';
+      return args;
+    }),
+    execute() {
+      reads++;
+      return 'private';
+    },
+  });
+  const server = createMcpServer({
+    name: 'shop',
+    version: '1',
+    tools: createToolCatalog({ stock: { tool: stock, scopes: ['read'] } }),
+    auth: {
+      async authenticate() {
+        return { context: { venue, staff: true }, accessVersion: venue, scopes: ['read'] };
+      },
+    },
+  });
+  const client = await connect(t, server);
+  assert.deepEqual(
+    (await client.listTools()).tools.map(t => t.name),
+    ['stock'],
+  );
+  const denied = await call(client, 'stock');
+  assert.equal(denied.isError, true);
+  assert.equal(venue, 'south');
+  assert.equal(reads, 0);
+});
+
+test('a viewer can use a published preview without discovering or dispatching the action', async t => {
+  let writes = 0;
+  const reserve = tool({
+    kind: ToolKind.Action,
+    enabled: ctx => ctx.canWrite,
+    description: 'Reserve',
+    inputSchema,
+    approval: 'required',
+    preview,
+    execute() {
+      writes++;
+    },
+  });
+  const tools = createToolCatalog({ reserve: { tool: reserve, preview: { enabled: ctx => ctx.canView } } });
+  const server = createMcpServer({ name: 'shop', version: '1', tools });
+  const client = await connect(t, server, {
+    context: { canWrite: false, canView: true },
+    allowedTools: Object.keys(tools),
+  });
+  const { tools: listed } = await client.listTools();
+  assert.deepEqual(
+    listed.map(t => t.name),
+    ['preview_reserve'],
+  );
+  assert.equal((await call(client, 'preview_reserve')).structuredContent.summary, 'Reserve red');
+  await assert.rejects(call(client, 'reserve'), /Unknown tool/);
+  assert.equal(writes, 0);
 });

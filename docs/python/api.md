@@ -24,13 +24,6 @@ a journal without inference and raises `TypeError` if generation is needed.
 - With `contract_version` set to a nonempty string, every action takes a keyword-only
   `expected_version`. Use [`approve(pending)` and a journal](confirmation.md) to check the exact preview.
 
-## authorized_tools
-
-`authorized_tools(requirements, *, current, scopes)` selects functions from a
-mapping of callables to nonempty permission lists. The caller must have every
-required permission in both current membership and credential scopes. Use
-the result for `Agent(..., tools=...)` or the [MCP server](mcp.md).
-
 ## Agent.run
 
 ```python

@@ -1,13 +1,17 @@
-import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
+import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
 import { lookup } from './inventory.mjs';
 
-export const Permission = { Read: 'inventory.read', Issue: 'tokens.issue' };
-export const permissions = definePermissions(Permission);
+export const Scope = { Read: 'inventory.read', Issue: 'tokens.issue' };
+
+function canRead({ canReadInventory = false } = {}) {
+  return canReadInventory;
+}
 export const tools = createToolCatalog({
-  stock: { tool: tool(lookup), permissions: [Permission.Read] },
+  stock: { tool: tool({ ...lookup, enabled: canRead }), scopes: [Scope.Read] },
   shortage: {
-    permissions: [Permission.Read],
+    scopes: [Scope.Read],
     tool: tool({
+      enabled: canRead,
       kind: ToolKind.Read,
       description: 'How many more bottles are needed to reach 20?',
       inputSchema: lookup.inputSchema,

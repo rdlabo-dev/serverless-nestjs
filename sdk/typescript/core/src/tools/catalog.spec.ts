@@ -1,5 +1,5 @@
 import { ToolKind } from './define.js';
-import { createToolCatalog } from './permissions.js';
+import { createToolCatalog } from './registration.js';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 import { formatToolError } from './catalog.js';
@@ -50,7 +50,7 @@ it('preserves permission declarations and scopes error handling to one group', a
     throw Error('unavailable');
   }
   const { operation } = createToolCatalog({
-    operation: { tool: tool({ ...base, execute: fail }), permissions: ['read'] },
+    operation: { tool: tool({ ...base, enabled: (ctx: Context) => ctx.allowed, execute: fail }) },
   });
   const onError = vi.fn(() => reply('Try again'));
   const shared = guardReads(guard, { first: operation });
@@ -59,21 +59,21 @@ it('preserves permission declarations and scopes error handling to one group', a
     onToolError: formatToolError<Context, Reply>({ first: onError }),
   };
   const [op] = bindTools(shared);
-  expect(op!.permits([])).toBe(false);
-  expect(op!.permits(['read'])).toBe(true);
+  expect(op!.enabled({ ...context, allowed: false })).toBe(false);
+  expect(op!.enabled(context)).toBe(true);
   const bind = prepareReads({ ...chat, reply });
-  expect(await bind(context, [])).toEqual([]);
-  const [first, second] = await bind(context, ['read']);
+  expect(await bind({ ...context, allowed: false })).toEqual([]);
+  const [first, second] = await bind(context);
   expect(await first!.execute({ name: 'first', args: { shop: 'east' } }, {})).toEqual(reply('Try again'));
   await expect(second!.execute({ name: 'second', args: {} }, {})).rejects.toThrow('unavailable');
   expect(onError).toHaveBeenCalledOnce();
 });
 it('keeps screen-only settings out of shared permissions', () => {
-  const entry = { tool: privateRead, permissions: ['read'], enabled: () => false } as const;
-  expect(() => createToolCatalog({ bad: entry })).toThrow(/tool and permissions/);
+  const entry = { tool: privateRead, enabled: () => false } as const;
+  expect(() => createToolCatalog({ bad: entry })).toThrow(/Expected tool/);
   expect(() =>
     // @ts-expect-error A screen formatter cannot authorize a shared read.
-    createToolCatalog({ bad: { tool: formatReply(privateRead, reply), permissions: ['read'] } }),
+    createToolCatalog({ bad: { tool: formatReply(privateRead, reply) } }),
   ).toThrow();
 });
 
@@ -149,23 +149,23 @@ it('keeps rejected reads private and preserves the fallback if its reporter fail
 
 it('keeps guarded drafting private to chat while sharing the permissioned source', async () => {
   const { source } = createToolCatalog({
-    source: { tool: tool({ ...base, execute: () => ({ count: 12 }) }), permissions: ['read'] },
+    source: { tool: tool({ ...base, enabled: (ctx: Context) => ctx.allowed, execute: () => ({ count: 12 }) }) },
   });
   const shared = guardReads(guard, { stock: source });
   const chat = {
     tools: { stock: draftReply(shared.stock, { instructions: 'Explain', includeQuestion: false }) },
   };
-  expectTypeOf(shared.stock).toMatchTypeOf<PortableRead<Context, { count: number } | string, true>>();
+  expectTypeOf(shared.stock).toMatchTypeOf<PortableRead<Context, { count: number } | string>>();
   const explicit = draftReply<Context>(stock, { instructions: 'Explain' });
   expect(explicit.source).toBe(stock);
   const [op] = bindTools(shared);
-  const access = { context, permissions: ['read'] };
-  expect(op!.permits([])).toBe(false);
+  const access = { context };
+  expect(op!.enabled({ ...context, allowed: false })).toBe(false);
   expect(await op!.execute({ shop: 'east' }, access)).toEqual({ count: 12 });
   expect(await op!.execute({ shop: 'west' }, access)).toBe('Denied');
   const bind = prepareReads({ ...chat, reply });
-  expect(await bind(context)).toEqual([]);
-  const [read] = await bind(context, access.permissions);
+  expect(await bind({ ...context, allowed: false })).toEqual([]);
+  const [read] = await bind(context);
   const run = (shop: string) => read!.execute({ name: 'stock', args: { shop } }, {});
   expect(await run('west')).toEqual(reply('Denied'));
   const evidence = await run('east');

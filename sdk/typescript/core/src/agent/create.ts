@@ -17,7 +17,7 @@ import { executionFor } from './interrupt.js';
 import { resolveStorage, checkModelHistory } from '../conversation/store.js';
 import { registrationKeys } from './settings.js';
 import { snapshotOptions, type HostAuthorized } from './admission.js';
-import { agentPermissions, toolAvailability } from '../tools/access.js';
+import { toolAvailability } from '../tools/access.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
@@ -95,7 +95,7 @@ type DirectModel = Omit<DirectAssistantOptions, 'provider'> & { model: Provider;
 // The adapter carries its runtime so the root never loads optional peers.
 export const connectModel = Symbol('connectModel');
 export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
-  tools?: Record<string, AgentOperation<object, false>>;
+  tools?: Record<string, AgentOperation<object>>;
   budget?: TurnBudget | TokenAllowance;
 };
 export interface AdapterModel<R = unknown> {
@@ -116,12 +116,7 @@ export interface ModelOptions<C extends object, N extends string> {
 }
 export type AgentOptions<C extends object = object, Name extends string = string> =
   | ModelOptions<C, Name>[keyof ModelOptions<C, Name>]
-  | Config<
-      AdaptedModel | (Preset & { model: Provider | AdapterModel; reviewer?: never }),
-      C,
-      Name,
-      AgentOperation<C, false>
-    >;
+  | Config<AdaptedModel | (Preset & { model: Provider | AdapterModel; reviewer?: never }), C, Name, AgentOperation<C>>;
 
 // Only the built-in, agent-local history supports anonymous conversations.
 type LocalHistory = {
@@ -132,7 +127,7 @@ type PortableEntry<T extends Catalog> = Extract<T[keyof T], AgentOperation<never
 type Services<T extends Catalog> = [PortableEntry<T>] extends [never]
   ? object
   : ToolServices<Record<string, PortableEntry<T>>>;
-type ProtectedTools = Record<string, AgentOperation<never, true>>;
+type ProtectedTools = Record<string, AgentOperation<never>>;
 export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = ProtectedOptions<AgentOptions<never>, T, P>;
 export type ProtectedOptions<Options, T extends ProtectedTools, P> = OmitAuth<Options> & {
   tools: T;
@@ -158,7 +153,7 @@ type SingleName<N extends string, All = N> = N extends unknown
 type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> = [keyof T] extends [never]
   ? Agent<Services<T>, never>
   : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never
-    ? T extends Record<string, PortableRead<object, unknown, false>>
+    ? T extends Record<string, PortableRead<object, unknown>>
       ? ReadAgent<N>
       : T extends Record<string, PortableAction<object>>
         ? SingleName<N> extends true
@@ -300,7 +295,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
   if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
     config.tools = { ...config.tools };
   const ceilings = validateLimits(limits);
-  const select = agentPermissions(config.tools ?? {}, auth);
+  const availableTools = toolAvailability(config.tools ?? {}, !!auth);
   if (config.storage !== undefined) config.storage = resolveStorage(config.storage);
   checkModelHistory(config.modelHistory, 'modelHistory');
   const { budget, storage } = config;
@@ -359,7 +354,6 @@ function registerAgent<Connection extends { budget?: unknown }>(
     limits: ceilings,
     execution: services,
     auth,
-    select,
-    availableTools: auth ? undefined : toolAvailability(config.tools ?? {}),
+    availableTools,
   });
 }

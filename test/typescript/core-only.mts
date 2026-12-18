@@ -35,7 +35,7 @@ const grant = scopeGrant({
   scopes: ['stock.read', 'tokens.issue'],
   requested: ['stock.write'],
 });
-if (grant.permissions.join() !== 'stock.read' || grant.allowsRequested || grant.canIssue)
+if (grant.scopes.join() !== 'stock.read' || grant.allowsRequested || grant.canIssue)
   throw Error('Scope grant exceeded the intersection of current permissions and token scopes');
 
 const history = modelHistory();

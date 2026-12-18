@@ -26,7 +26,7 @@ export interface AssistantTool extends BoundOptions {
 
 // Session history projections for a public read.
 export interface AssistantToolSpec extends BoundOptions {
-  tool: PortableRead<object, unknown, false>;
+  tool: PortableRead<object, unknown>;
   retain?(result: unknown): unknown;
   references?(result: unknown): unknown;
 }

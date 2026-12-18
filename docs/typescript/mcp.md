@@ -29,13 +29,10 @@ app.all('/mcp', requireMcpAuth, (c) => {
 Your middleware supplies the authenticated user. Bind the lookup to the
 [caller's venue](../../sdk/typescript/mcp/README.md#supply-a-service-per-request).
 
-For a [shared catalog](tools.md#share-a-catalog-across-requests), declare
-`tables.read` with `definePermissions`. Use your existing session and permission
-lookup in Core’s `AgentAuth` for chat. In MCP middleware, pass the same lookup
-result to `mcp.handle(request, { context, permissions })` instead of listing
-tool names. Keep venue ownership checks in the service. The optional
-[Auth package](../../sdk/typescript/auth/README.md#share-one-policy-across-chat-and-mcp)
-can handle personal tokens or OAuth.
+Use the same `enabled` predicate in chat and MCP. Pass trusted context from
+your middleware and keep venue ownership checks in the service. For bearer
+tokens, [declare OAuth scopes](../../sdk/typescript/auth/README.md#share-one-policy-across-chat-and-mcp)
+once on the shared catalog.
 
 ## Check what the caller can see
 

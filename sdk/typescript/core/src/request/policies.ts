@@ -50,6 +50,7 @@ export function prepareReads<
     const readTool = portableRead<C, Result<R>>(name, draft?.source ?? formatted?.source ?? entry);
     if (!readTool) throw new TypeError('Expected a portable read for ' + name);
     const policy = policies && Object.hasOwn(policies, name) ? policies[name] : undefined;
+    if (policy) checkNoPermissions(policy);
     const { enabled, instructions, topic, lookup, presentation, routing, progress, scoped } = policy ?? {};
     if (policy && 'read' in policy) throw new TypeError('Use routing to select a read strategy');
     if (routing !== undefined && routing !== 'model' && routing !== 'reference')
@@ -94,7 +95,6 @@ export function prepareReads<
       });
     };
     return {
-      permits: readTool.permits,
       bind(calendar?: CalendarOptions): ScopedRead<C, R> {
         const operation = defineTerminalTool(name, readTool.description, bindInput(guarded, calendar), run);
         return {
@@ -113,8 +113,8 @@ export function prepareReads<
     };
   });
 
-  return async (context: C, permissions?: readonly string[], calendar?: CalendarOptions): Promise<BoundRead<R>[]> => {
-    const reads = definitions.filter(d => d.permits(permissions)).map(d => d.bind(calendar));
+  return async (context: C, calendar?: CalendarOptions): Promise<BoundRead<R>[]> => {
+    const reads = definitions.map(d => d.bind(calendar));
     return bindReads(reads, {
       context,
       onError:

@@ -149,7 +149,6 @@ export type AuthOptions<C extends object, P extends string = string> = Policy<C,
 } & TokenOptions));
 type PersonalTokens = Pick<ReturnType<typeof personalTokens>, 'issue' | 'list' | 'revoke'>;
 export interface Auth<C extends object> {
-    isPermission?(value: string): boolean;
     session(principal: Principal): ReturnType<typeof session<C>>;
 }
 export interface ResourceAuth<C extends object> extends Auth<C> {
@@ -158,7 +157,8 @@ export interface ResourceAuth<C extends object> extends Auth<C> {
     metadata(): Response;
     authenticate(request: Request): Promise<{
         context: C;
-        permissions: readonly string[];
+        scopes: readonly string[];
+        accessVersion: string;
     } | Response>;
     issueToken(request: Request): Promise<Response>;
 }
@@ -205,19 +205,16 @@ export interface Identity {
 }
 export interface Access<C extends object, P extends string = string> {
     context: C;
-    permissions: readonly P[];
+    scopes?: readonly P[];
     accessVersion: string;
     credentialVersion?: string;
 }
 export interface Restrictions<C extends object> {
-    apply(context: C, value: string, permissions: readonly string[]): C | null;
+    apply(context: C, value: string, effective: readonly string[]): C | null;
     contains?(parent: string, child: string): boolean;
 }
 export interface Policy<C extends object, P extends string = string> {
     restrictions?: Restrictions<C>;
-    permissions?: {
-        isPermission(value: string): value is P;
-    };
     authorize(principal: Principal): Promise<Access<C, NoInfer<P>> | null>;
 }
 export declare function session<C extends object>(policy: Policy<C>, input: Principal): {
@@ -225,7 +222,7 @@ export declare function session<C extends object>(policy: Policy<C>, input: Prin
     billingScope: string[];
     authorize(): Promise<{
         context: C;
-        permissions: string[];
+        scopes: string[];
         accessVersion: string;
         credentialVersion: string;
     } | null>;
@@ -399,12 +396,11 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
         readonly authorization: 'manual';
         handle: (request: Request, access: {
             context: C;
-            permissions: readonly string[];
+            scopes: readonly string[];
             identity: Identity;
         }) => Promise<Response>;
     };
     restrictions?: Policy<C, P>['restrictions'];
-    permissions?: Policy<C, P>['permissions'];
     authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
     storage?(env: Env): TokenStore;
 };
@@ -511,7 +507,7 @@ export interface WorkspaceOptions<C extends object> {
     store: WorkspaceStore;
     authorize(principal: Principal): Promise<{
         context: C;
-        permissions: readonly string[];
+        scopes: readonly string[];
         credentialVersion: string;
     } | null>;
     mcp: {

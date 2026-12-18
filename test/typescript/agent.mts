@@ -3,7 +3,6 @@ import { createAuth, type Principal } from '@agent-inside/auth';
 import {
   createAgent,
   createToolCatalog,
-  definePermissions,
   tool,
   ToolKind,
   type AuthenticatedAgentOptions,
@@ -13,10 +12,10 @@ import {
 import { z } from 'zod';
 
 declare const provider: Provider;
-const permissions = definePermissions({ Read: 'inventory.read' });
+
 export const tools = createToolCatalog({
   inventory: {
-    permissions: ['inventory.read'],
+    scopes: ['inventory.read'],
     tool: tool({
       kind: ToolKind.Read,
       description: 'Look up stock',
@@ -26,9 +25,8 @@ export const tools = createToolCatalog({
   },
 });
 export const auth = createAuth({
-  permissions,
   authorize: async () => ({
-    permissions: ['inventory.read'],
+    scopes: ['inventory.read'],
     accessVersion: '1',
     context: { count: (_sku: string) => 12 },
   }),
@@ -60,7 +58,6 @@ turn.text.toUpperCase();
 turn.usage.totalTokens?.toFixed();
 // @ts-expect-error A caller cannot replace the authenticated services.
 agent.run('stock?', { principal, context: {} });
-// @ts-expect-error Protected operations need an authorizer.
 createAgent({ model: provider, tools });
 // @ts-expect-error There is only one text field.
 void turn.output;
@@ -163,7 +160,7 @@ const action = {
 } as const;
 const protectedOptions = {
   ...options,
-  tools: { ...tools, ...createToolCatalog({ reserve: { tool: tool(action), permissions: ['inventory.read'] } }) },
+  tools: { ...tools, ...createToolCatalog({ reserve: { tool: tool(action), scopes: ['inventory.read'] } }) },
 };
 const approval = createAgent({ ...protectedOptions, storage, execution: interrupts }).startThread({ principal });
 approval.resume(decision);
@@ -284,7 +281,6 @@ monthlyBudget(misplacedMonthlyCap);
 
 const entries = {} as const;
 export const catalog = createToolCatalog<typeof entries, { id: string }>(entries, {
-  visible: () => true,
   async authorize() {},
 });
 export const access = catalog.access({ id: 'test' });
@@ -407,7 +403,7 @@ const valibotStock = tool({
 });
 createAgent({
   model: provider,
-  tools: createToolCatalog({ valibotStock: { tool: valibotStock, permissions: ['inventory.read'] } }),
+  tools: createToolCatalog({ valibotStock: { tool: valibotStock, scopes: ['inventory.read'] } }),
   auth,
 });
 

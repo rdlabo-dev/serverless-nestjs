@@ -30,9 +30,7 @@ export interface WorkspaceOptions<C extends object> {
   /** Return the complete required scopes only for operations safe to disclose to this OAuth client. */
   stepUp?(context: C, tool: string, granted: readonly string[]): readonly string[] | undefined;
   store: WorkspaceStore;
-  authorize(
-    principal: Principal,
-  ): Promise<{ context: C; permissions: readonly string[]; credentialVersion: string } | null>;
+  authorize(principal: Principal): Promise<{ context: C; scopes: readonly string[]; credentialVersion: string } | null>;
   mcp: {
     readonly authorization: 'catalog';
     handle: (
@@ -86,7 +84,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       Array.isArray(requested) &&
       requested.includes(WorkspaceScope.Read) &&
       new Set(requested).size === requested.length &&
-      scopeGrant({ current: access.permissions, scopes, requested }).allowsRequested;
+      scopeGrant({ current: access.scopes, scopes, requested }).allowsRequested;
     const owner = principal.userId;
     const audience = audienceOf(principal);
     const pendingAudience = actionAudience(principal, access.credentialVersion);
@@ -102,15 +100,14 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       } while (cursor);
       return grants;
     }
-    const issuancePolicy = () =>
-      tokenOptions(access.permissions, options.allowNonExpiringTokens, options.tokenDurations);
+    const issuancePolicy = () => tokenOptions(access.scopes, options.allowNonExpiringTokens, options.tokenDurations);
     if (request.method === 'GET') {
       const [records, grants] = await Promise.all([store.list(owner, true), listGrants()]);
       return json({
         endpoint: resource,
         approvalMinutes: workspacePolicy.approvalMinutes,
         tokenOptions: issuancePolicy(),
-        ...choices(access.permissions),
+        ...choices(access.scopes),
         tokens: records.flatMap(r =>
           'principal' in r &&
           ownsToken(r, principal, resource) &&
@@ -262,14 +259,14 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       authorize,
       mcp: {
         authorization: 'manual',
-        async handle(request, { context, permissions, identity }) {
-          if (!permissions.includes(WorkspaceScope.Read)) return forbidden();
+        async handle(request, { context, scopes: effective, identity }) {
+          if (!effective.includes(WorkspaceScope.Read)) return forbidden();
           // A refresh rotates the bearer, not the grant. PAT ids are digests, never raw bearer values.
           const credential = 'id' in identity ? identity.id : identity.grantId;
           const client = 'label' in identity && typeof identity.label === 'string' ? identity.label : identity.clientId;
           const audience = actionAudience(identity.principal, identity.credentialVersion);
           const approve =
-            permissions.includes(WorkspaceScope.Write) && typeof credential === 'string' && credential
+            effective.includes(WorkspaceScope.Write) && typeof credential === 'string' && credential
               ? actionInbox(
                   store,
                   identity.principal.userId,
@@ -295,7 +292,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
                   if (
                     !current ||
                     current.credentialVersion !== identity.credentialVersion ||
-                    !scopeGrant({ current: current.permissions, scopes, requested: needed }).allowsRequested
+                    !scopeGrant({ current: current.scopes ?? [], scopes, requested: needed }).allowsRequested
                   )
                     return;
                   const requested = [...new Set([WorkspaceScope.Read, ...needed])].join(' ');

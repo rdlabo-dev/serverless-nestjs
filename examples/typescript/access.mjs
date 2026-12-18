@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 // A personal session already has its own data. No selection or delegation.
 const notes = tool({
+  enabled: ctx => ctx.signedIn,
   kind: ToolKind.Read,
   description: 'List my notes',
   inputSchema: z.strictObject({}),
@@ -14,9 +15,8 @@ const notes = tool({
   },
 });
 const personal = createToolCatalog(
-  { notes: { tool: notes, permissions: ['read'] } },
+  { notes: { tool: notes } },
   {
-    visible: (_, session) => session.signedIn,
     async authorize(_, input, session) {
       if (!session.signedIn) throw new Error('Sign in');
     },
@@ -26,6 +26,7 @@ console.log(await personal.read(notes, {}, { signedIn: true, notes: ['Remember t
 
 // This app can share projects. The host provides current membership and scopes.
 const expense = tool({
+  enabled: ctx => ctx.canSubmit,
   kind: ToolKind.Action,
   approval: 'not_required',
   description: 'Submit an expense for approval',
@@ -37,12 +38,13 @@ const expense = tool({
     context.expenses.set(idempotencyKey, input);
   },
 });
-const member = { permissions: ['member'], scopes: ['projects.read'] };
+const member = { scopes: ['projects.read'] };
 const team = createToolCatalog(
   {
     projects: {
       ...member,
       tool: tool({
+        enabled: ctx => ctx.isMember,
         kind: ToolKind.Read,
         description: 'List shared projects',
         inputSchema: z.strictObject({}),
@@ -53,15 +55,15 @@ const team = createToolCatalog(
       }),
     },
     submit: {
-      preview: member,
-      permissions: ['submit'],
+      preview: { ...member, enabled: ctx => ctx.isMember },
+
       scopes: ['projects.read', 'expenses.submit'],
       tool: expense,
     },
   },
   {
     grantedScopes: session => session.grants,
-    visible: (rule, session) => rule.permissions.every(key => session.permissions.includes(key)),
+
     async authorize(rule, input, session) {
       if (rule.name !== 'projects' && (!session.projects.includes(input.project) || input.amount > session.limit))
         throw new Error('Expense outside policy');
@@ -70,7 +72,8 @@ const team = createToolCatalog(
 );
 const session = {
   projects: ['design'],
-  permissions: ['member', 'submit'],
+  isMember: true,
+  canSubmit: true,
   grants: ['projects.read'],
   limit: 50,
   expenses: new Map(),

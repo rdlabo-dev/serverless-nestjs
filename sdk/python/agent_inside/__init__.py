@@ -15,7 +15,6 @@ from ._thread import approval_id as _approval_id
 from ._thread import budget_scope as _budget_scope
 from ._tools import Operations as _Operations
 from ._tools import action as action
-from ._tools import authorized_tools as authorized_tools
 from ._tools import read as read
 from ._turn import Turn
 from ._utils import _invoke, _optional_keyword, _wire

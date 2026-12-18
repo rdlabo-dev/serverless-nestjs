@@ -61,18 +61,17 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
 ```
 
 For built-in authentication, use [Agent Inside Auth](https://github.com/rdlabo-dev/agent-inside/blob/main/sdk/typescript/auth/README.md).
-Use `createToolCatalog({ inventory: { tool: tools.inventory, permissions: ['inventory.read'] } })`
-to declare the permissions required for the authenticated inventory lookup.
-With `createMcpServer({ name, version, tools, auth })`, pass only the raw Request
-to `mcp.handle(request)`. The authenticator supplies the context and effective business permissions.
-Every permission declared by a tool must be present. A trusted adapter can also
-supply `{ context, permissions }` directly to a server configured without auth.
-Use `McpServerOptions<typeof tools>` for manual grants or
-`AuthenticatedMcpServerOptions<typeof tools>` for bearer authentication.
-In a mixed catalog, `allowedTools` selects only unmarked names and
-`permissions` selects only protected tools. A request uses one grant mode.
+Set `enabled` on the tool. Declare credential scopes with
+`createToolCatalog({ inventory: { tool: tools.inventory, scopes: ['inventory.read'] } })`.
+Pass `auth` to `createMcpServer` and call `mcp.handle(request)`.
+The verifier returns trusted context, effective scopes and an access version.
+Tool discovery and direct calls require the same access. Reauthorization
+stops a pending call if the access version changes.
 
-For the manual example above with no permission declarations, authenticate each request and derive the grant list and services
+A manual server accepts `{ context, allowedTools }` for unscoped tools or
+`{ context, scopes }` for scoped tools. An empty list grants no tools.
+
+For the manual example above without OAuth scopes, authenticate each request and derive the grant list and services
 from the verified identity. The names below refer to application middleware and services.
 
 ```ts
@@ -184,7 +183,7 @@ const endpoint = createMcpServer({
 });
 ```
 
-The factory receives the authorized context, effective permissions when
+The factory receives the authorized context, effective scopes when
 available and visible tool names. The example shares a public lookup with
 one access policy. Define separate permissions for resources and prompts
 when their audiences differ. The SDK supports URI templates, binary
@@ -240,7 +239,7 @@ adapter's projection. Never copy private handler output into response metadata.
 
 If your host already collects human decisions, attach `consumeApproval` to the
 trusted access grant for this request. For bearer authentication return it from
-`auth.authenticate(request)` alongside `context` and `permissions`. For manual
+`auth.authenticate(request)` alongside `context`, `scopes` and `accessVersion`. For manual
 authorization pass it to `handle` with the grant derived from the signed-in session.
 
 ```ts
@@ -403,7 +402,7 @@ See the [breaking changes and migration guide](https://github.com/rdlabo-dev/age
 
 ### Explore a change
 
-For a shared catalog, add `preview: { permissions: ['booking.view'] }`
+For a shared catalog, add `preview: { enabled: (ctx: BookingContext) => ctx.canView }`
 to the `update` registration to expose `preview_update` separately.
 For a custom name or a standalone read, derive `quote: previewOf(update)`
 from the same action using `@agent-inside/core/tools`.

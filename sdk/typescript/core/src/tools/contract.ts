@@ -14,7 +14,8 @@ export function descriptionOf(tool: object) {
 }
 
 export function checkNoPermissions(options: object) {
-  if ('permissions' in options) throw new TypeError('Declare permissions with createToolCatalog()');
+  if ('permissions' in options || 'enable' in options || 'visible' in options)
+    throw new TypeError('Use enabled on the tool');
 }
 
 export function checkBoundTool(tool: object) {

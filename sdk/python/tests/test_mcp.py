@@ -7,7 +7,7 @@ from typing import TypedDict
 from unittest.mock import patch
 
 import httpx2 as httpx
-from agent_inside import Agent, authorized_tools
+from agent_inside import Agent
 from agent_inside.mcp import create_mcp_server
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
@@ -30,7 +30,8 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 """Private staff notes"""
                 raise AssertionError("private")
 
-            return authorized_tools({tables: ["read"], notes: ["read", "staff"]}, current=self.grants, scopes=scopes)
+            granted = set(self.grants).intersection(scopes)
+            return [tables, notes] if {"read", "staff"} <= granted else [tables] if "read" in granted else []
 
         self.tools_for = tools_for
 
@@ -346,12 +347,9 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.json()["error"], {"code": -32603, "message": "Tool catalog unavailable"})
 
     async def test_fail_closed_catalog(self):
-        def stock():
-            return 12
-
-        self.assertEqual(authorized_tools({stock: []}, current=[], scopes=[]), [])
-        self.assertEqual(authorized_tools({stock: ["read"]}, current=["read"], scopes=[]), [])
-        self.assertEqual(authorized_tools({stock: ["read"]}, current=[], scopes=["read"]), [])
+        self.assertEqual(self.tools_for("North", []), [])
+        self.grants.clear()
+        self.assertEqual(self.tools_for("North", ["read"]), [])
 
     async def test_private_failures_and_shared_rate_limit(self):
         def lookup(key: str):

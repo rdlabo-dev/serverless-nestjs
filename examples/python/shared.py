@@ -3,7 +3,7 @@
 import asyncio
 
 import httpx2
-from agent_inside import Agent, authorized_tools
+from agent_inside import Agent
 from agent_inside.mcp import create_mcp_server
 from mcp import Client, types
 from mcp.client.streamable_http import streamable_http_client
@@ -19,7 +19,7 @@ def tables(guests: int) -> list[str]:
 
 
 def tools_for(scopes):
-    return authorized_tools({tables: ["tables.read"]}, current=["tables.read"], scopes=scopes)
+    return [tables] if "tables.read" in scopes else []
 
 
 class OfflineModel:

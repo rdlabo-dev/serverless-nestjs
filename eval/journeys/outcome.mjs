@@ -91,6 +91,7 @@ export async function run(id, channel, live) {
     );
   }
   const reserve = tool({
+    enabled: true,
     kind: 'action',
     description:
       '表示中の店舗で指定営業日と人数で予約を確定する。税込・手数料込みの総額が申込時の予算上限を超える場合は予約不可。',
@@ -166,10 +167,10 @@ export async function run(id, channel, live) {
     const thread = createAgent({
       model: connection.model ?? aiSdk(connection.provider),
       tools: createToolCatalog({
-        reserve: { tool: reserve, permissions: ['write'], preview: { permissions: ['view'] } },
+        reserve: { tool: reserve, preview: { enabled: true } },
       }),
       auth: createAuth({
-        authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }),
+        authorize: async () => ({ context: {}, accessVersion: '1' }),
       }),
       instructions: JSON.stringify({ store, calendar }),
       execution: { interrupts: true, version: '1' },

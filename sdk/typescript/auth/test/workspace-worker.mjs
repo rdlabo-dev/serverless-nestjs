@@ -8,9 +8,9 @@ const writes = [];
 const catalog = createToolCatalog(
   {
     reserve: {
-      permissions: ['member'],
       scopes: [WorkspaceScope.Write, 'catalog.detail'],
       tool: tool({
+        enabled: ctx => ctx.restriction === 'inventory',
         kind: 'action',
         approval: 'not_required',
         description: 'Reserve stock',
@@ -23,7 +23,7 @@ const catalog = createToolCatalog(
   },
   {
     grantedScopes: context => context.grants,
-    visible: (_, context) => context.restriction === 'inventory',
+
     async authorize() {},
   },
 );
@@ -116,13 +116,13 @@ const runtime = {
     },
   },
   async authorize({ userId, scopeId }) {
-    const permissions =
+    const scopes =
       scopeId === 'viewer'
         ? [WorkspaceScope.Read]
         : scopeId === 'reader'
           ? [WorkspaceScope.Read, WorkspaceScope.Issue]
           : [...Object.values(WorkspaceScope), 'catalog.read', 'catalog.detail'];
-    return userId === 'alice' ? { context: { userId }, credentialVersion: membership, permissions } : null;
+    return userId === 'alice' ? { context: { userId }, credentialVersion: membership, scopes } : null;
   },
 };
 export default {

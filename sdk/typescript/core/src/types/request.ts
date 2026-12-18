@@ -4,7 +4,7 @@ import type { ToolPolicy } from '../tools/catalog.js';
 // There is no implicit path from private tool services to public model input.
 export type RequestContext<C extends object, R extends object, Facts extends object = object> = Omit<
   AuthorizedTurn<R, Facts>,
-  'tools' | 'message' | 'budget' | 'context' | 'acknowledgement' | 'permissions'
+  'tools' | 'message' | 'budget' | 'context' | 'acknowledgement'
 > & {
   /** A public record kind, never an ID. Loading its evidence isolates broader memory by default. */
   selection?: { kind: string; instructions?: string; load?: (context: C) => Promise<object | undefined> };
@@ -12,7 +12,7 @@ export type RequestContext<C extends object, R extends object, Facts extends obj
   /** Null disables scoped access and defaults to isolated memory. Only explicitly supplied presentation tools remain. */
   context: C | null;
   /** Current server grants for permissioned portable reads. */
-  permissions?: readonly string[];
+
   /** Model-visible routing hints for this request; never private data. */
   facts?: Facts;
   /** Localized reply for a standalone thank-you, without generation. */

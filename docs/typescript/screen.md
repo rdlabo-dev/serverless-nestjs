@@ -14,7 +14,7 @@ For a [confirmed action](confirmation.md), show the interrupt summary,
 changes and warnings again whenever its ID changes. Keep the approval
 button separate from model-generated controls.
 
-Start with the [inventory screen](../../examples/typescript/screen.mjs) to reuse a permissioned MCP read.
+Start with the [inventory screen](../../examples/typescript/screen.mjs) to reuse a shared MCP read.
 Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
 
 If middleware already loaded the current shop, pass it as `{ context }` to
@@ -66,20 +66,17 @@ accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 
 ## Register a catalog once
 
-Select the reads the host can share with MCP. Register their permissions
-once, apply shared input guards, then format the same reads for the screen.
+Set `enabled` on each shared read. Apply shared input guards before formatting the result for the screen.
 Keep screen-only tools such as `previousCount` in the screen map.
 
 ```ts
 import { createAgent } from '@agent-inside/core';
-import { createToolCatalog, formatReply, formatToolError } from '@agent-inside/core';
+import { formatReply, formatToolError } from '@agent-inside/core';
 import { guardReads } from '@agent-inside/core/tools';
 import { screenReply } from '@agent-inside/core/structured';
 import { createMcpServer } from '@agent-inside/mcp';
 
-const shared = guardReads(shopGuard, createToolCatalog({
-  inventory: { tool: inventory, permissions: ['inventory.read'] },
-}));
+const shared = guardReads(shopGuard, { inventory });
 const agent = createAgent({
   model: provider,
   tools: {
@@ -101,9 +98,8 @@ Chat displays “red has 12 bottles left.” The formatter runs without another
 model call. Keep private fields out of the read result even if the chat
 formatter ignores them.
 
-For authenticated MCP use permissioned tools and supply the current grants
-in the chat request's `prepare` result. Use `guardReads` for shared input checks.
-Use `enabled` only for chat-only entries. Renderers, progress, routing and
+Set `enabled` on the shared tool and return trusted context from `prepare`.
+Use `guardReads` for shared input checks. Renderers, progress, routing and
 `onToolError` apply to chat only. The MCP adapter receives the
 original portable result after the same guard. Check that it is safe to share.
 
@@ -142,8 +138,7 @@ const chat = {
 A guard explanation goes directly to the chat reply. An allowed result goes through the formatter.
 Use `screenReply` from `@agent-inside/core/structured` for a message with empty fields and no proposed action.
 Use `stepSchema` with a `screenStep` schema to inherit the message length limit.
-Declare permissions in `createToolCatalog` and authorize current access on each request.
-Chat routing (direct by default, with `reference` or `model` overrides) and `enabled` control discovery in chat only.
+Tool-level `enabled` applies to both chat and MCP. Screen policies may further narrow chat discovery.
 Return `context: null` to exclude scoped operations and drop checkpoint memory by default.
 The supplied dialogue stays visible. Filter it by authorized scope before submission.
 

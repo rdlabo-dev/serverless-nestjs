@@ -1,7 +1,5 @@
 from typing import TypedDict
 
-from agent_inside import authorized_tools
-
 
 class Stock(TypedDict):
     sku: str
@@ -23,10 +21,4 @@ def shortage(sku: str) -> Shortage:
     return {"sku": sku, "missing": max(0, 20 - stock(sku)["count"])}
 
 
-# Local staff fixture. Resolve both grants from the request in an app.
-permission = ["inventory.read"]
-tools = authorized_tools(
-    {stock: permission, shortage: permission},
-    current=permission,
-    scopes=permission,
-)
+tools = [stock, shortage]

@@ -16,11 +16,11 @@ const principal = { userId: 'member', tenantId: 'shop', scopeId: 'booking' };
 async function setup(t) {
   const { state, update, quote } = fixture('update');
   const tools = createToolCatalog({
-    update: { tool: update, permissions: ['write'], preview: { permissions: ['view'] } },
+    update: { tool: update, scopes: ['write'], preview: { enabled: true, scopes: ['view'] } },
   });
   let approval;
   const actor = { ...principal };
-  const session = { context: {}, permissions: ['view', 'write'], accessVersion: '1' };
+  const session = { context: {}, scopes: ['view', 'write'], accessVersion: '1' };
   const server = createMcpServer({
     name: 'shop',
     version: '1',

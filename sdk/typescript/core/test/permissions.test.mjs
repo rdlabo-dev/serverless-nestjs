@@ -7,7 +7,7 @@ import { createAuth } from '@agent-inside/auth';
 import { scopeGrant, ToolKind } from '@agent-inside/core';
 import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
-import { definePermissions, createToolCatalog } from '@agent-inside/core';
+import { createToolCatalog } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import { defineAction } from '../dist/tools/terminal.js';
 import { localProvider as provider, skuProvider } from '../../../../examples/typescript/support/local-provider.mjs';
@@ -16,8 +16,8 @@ import { z } from 'zod';
 const principal = { userId: 'alice', tenantId: 'org', scopeId: 'A' };
 const { stock } = createToolCatalog({
   stock: {
-    permissions: ['inventory.read', 'cost.read'],
     tool: tool({
+      enabled: ctx => ctx.canRead && ctx.canSeeCost,
       kind: ToolKind.Read,
       description: 'stock',
       inputSchema: z.object({ sku: z.string() }),
@@ -27,18 +27,16 @@ const { stock } = createToolCatalog({
 });
 const tools = { stock };
 const policy = {
-  permissions: ['inventory.read', 'cost.read'],
-  context: { count: 92 },
+  context: { count: 92, canRead: true, canSeeCost: true },
   accessVersion: 'membership-1',
 };
 
-test('permission declarations require every grant before an operation runs', async () => {
+test('enabled requires all business conditions before an operation runs', async () => {
   const [operation] = bindTools(tools);
   const args = { sku: 'red' };
-  await assert.rejects(operation.execute(args, { context: policy.context }), /permission/i);
-  await assert.rejects(operation.execute(args, { ...policy, permissions: ['inventory.read'] }), /permission/i);
+  await assert.rejects(operation.execute(args, { context: { canRead: false, canSeeCost: true } }), /disabled/);
+  await assert.rejects(operation.execute(args, { context: { canRead: true, canSeeCost: false } }), /disabled/);
   assert.equal((await operation.execute(args, policy)).count, 92);
-  assert.throws(() => createAgent({ provider, tools }), /auth/);
 });
 
 test('principal, membership version and effective grants isolate even previously shared history', async () => {
@@ -62,7 +60,7 @@ test('principal, membership version and effective grants isolate even previously
   const thread = agent.resumeThread(threadId, { principal });
   access = null;
   assert.equal((await thread.run('red')).errorCode, 'forbidden');
-  access = { ...policy, permissions: ['inventory.read'] };
+  access = { ...policy, context: { ...policy.context, canSeeCost: false } };
   assert.equal((await thread.runStreamed('red').result).errorCode, 'thread_not_found');
   access = { ...policy, accessVersion: 'membership-2' };
   assert.equal((await agent.runStreamed('red', { principal, threadId }).result).errorCode, 'thread_not_found');
@@ -85,7 +83,7 @@ test('authorize after acquiring the thread lock and refresh services for each tu
     async authorize(p) {
       assert.ok(locked);
       assert.equal(p.scopeId, 'A');
-      return { ...policy, context: { count } };
+      return { ...policy, context: { ...policy.context, count } };
     },
   });
   const agent = createAgent({
@@ -192,30 +190,10 @@ test('low-level builders never discard permission declarations', () => {
     inputSchema: z.object({}),
     execute: () => 5,
   };
-  assert.throws(() => bindOperation({ ...restricted, kind: ToolKind.Read }), /permissions/);
-  assert.throws(() => defineTerminalTool(restricted), /permissions/);
+  assert.throws(() => bindOperation({ ...restricted, kind: ToolKind.Read }), /enabled/);
+  assert.throws(() => defineTerminalTool(restricted), /enabled/);
   const action = { ...restricted, approval: 'not_required' };
-  assert.throws(() => defineAction('stock', 'Stock', restricted.inputSchema, action), /permissions/);
-});
-
-test('permission catalogs check registration and preserve the runtime grant intersection', async () => {
-  const permissions = { Stock: 'inventory.read', Cost: 'cost.read' };
-  const auth = definePermissions(permissions);
-  const read = { kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => 12 };
-  assert.throws(() => tool({ ...read, permissions: ['inventory.read'] }), /createToolCatalog/);
-  permissions.Stock = 'unknown';
-  for (const names of [undefined, [], ['inventory.raed'], ['inventory.read', 'unknown']]) {
-    assert.throws(
-      () => bindTools(createToolCatalog({ stock: { tool: tool(read), permissions: names } }), { auth }),
-      TypeError,
-    );
-  }
-  const catalog = createToolCatalog({
-    stock: { tool: tool(read), permissions: ['inventory.read', 'cost.read'] },
-  });
-  const [operation] = bindTools(catalog, { auth });
-  assert.equal(operation.permits(['inventory.read']), false);
-  assert.equal(operation.permits(['cost.read', 'inventory.read']), true);
+  assert.throws(() => defineAction('stock', 'Stock', restricted.inputSchema, action), /enabled/);
 });
 
 test('only createAgent accepts an auth policy, including inherited configuration', async () => {
@@ -383,7 +361,7 @@ test('structured definitions reject unsupported paging on registration', () => {
 
 test('spreading a protected operation into a new definition cannot strip permissions', () => {
   const read = { kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => 12 };
-  const { guarded } = createToolCatalog({ guarded: { tool: tool({ ...read }), permissions: ['stock'] } });
+  const guarded = tool({ ...read, enabled: false });
   assert.throws(() => tool({ ...guarded, ...read }), TypeError);
 });
 
@@ -400,9 +378,10 @@ for (const when of ['generation', 'approval', 'resume']) {
       return generate(request);
     };
     const auth = createAuth({
-      authorize: async () => ({ ...policy, permissions: granted ? ['write'] : [] }),
+      authorize: async () => ({ ...policy, context: { granted } }),
     });
     const reserve = tool({
+      enabled: ctx => ctx.granted,
       kind: 'action',
       description: 'Reserve',
       inputSchema: z.object({ sku: z.string() }),
@@ -420,7 +399,7 @@ for (const when of ['generation', 'approval', 'resume']) {
     const agent = createAgent({
       provider,
       auth,
-      tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }),
+      tools: { reserve },
       storage: { conversations: lockedStore() },
       execution: { version: '1', interrupts: true, checkpoints: true },
     });
@@ -441,8 +420,13 @@ test('a Workers read cannot use the membership that offered it after revocation'
   const auth = createAuth({ authorize: async () => (active ? policy : null) });
   const tools = createToolCatalog({
     stock: {
-      permissions: ['inventory.read', 'cost.read'],
-      tool: tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => ++reads }),
+      tool: tool({
+        enabled: true,
+        kind: 'read',
+        description: 'Stock',
+        inputSchema: z.object({}),
+        execute: () => ++reads,
+      }),
     },
   });
   const provider = workersProvider(
@@ -486,8 +470,8 @@ test('a grant revoked while checking a shared input guard stops the underlying r
     },
     createToolCatalog({
       stock: {
-        permissions: ['inventory.read'],
         tool: tool({
+          enabled: true,
           kind: 'read',
           description: 'Stock',
           inputSchema: z.object({ sku: z.string() }),
@@ -512,8 +496,8 @@ for (const stage of ['preview', 'review', 'no reviewer'])
       auth: createAuth({ authorize: async () => (active ? policy : null) }),
       tools: createToolCatalog({
         reserve: {
-          permissions: ['inventory.read'],
           tool: tool({
+            enabled: true,
             kind: 'action',
             description: 'Reserve',
             inputSchema: z.object({ sku: z.string() }),
@@ -551,6 +535,7 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
   const seen = [];
   function change(description) {
     return tool({
+      enabled: ctx => ctx.write,
       kind: 'action',
       approval: 'not_required',
       description,
@@ -562,13 +547,13 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
       execute: assert.fail,
     });
   }
-  const policy = { permissions: ['write'], preview: { permissions: ['view'] } };
+  const policy = { preview: { enabled: true } };
   const tools = createToolCatalog({
     reserve: { ...policy, tool: change('Reserve') },
     release: { ...policy, tool: change('Release') },
   });
-  const permissions = ['view'];
-  const auth = createAuth({ authorize: async () => ({ permissions, context: {}, accessVersion: '1' }) });
+  let write = false;
+  const auth = createAuth({ authorize: async () => ({ context: { write }, accessVersion: '1' }) });
   const provider = skuProvider('preview_release', value => JSON.stringify(value));
   provider.jev = skuProvider('other', String).jev;
   const { lockedStore } = await import('./action-fixture.mjs');
@@ -586,7 +571,7 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
   const calls = provider.models.routine.doGenerateCalls;
   assert.deepEqual(calls[0].tools.map(t => t.name).sort(), ['preview_release', 'preview_reserve']);
   assert.ok(calls[0].tools.every(t => !t.description.includes('directly')));
-  permissions.push('write');
+  write = true;
   const next = calls.length;
   await agent.run('red', { principal });
   assert.match(calls[next].tools.find(t => t.name === 'release').description, /required confirmation/);
@@ -598,7 +583,6 @@ test('authenticated chat uses fresh availability before executing a selected rea
   let checks = 0;
   const scoped = createToolCatalog({
     stock: {
-      permissions: ['inventory.read'],
       tool: tool({
         kind: 'read',
         description: 'stock',
@@ -648,6 +632,12 @@ test('nested grant checks cannot change the outer permission snapshot', () => {
       return ['inventory.read'];
     },
   });
-  assert.deepEqual(grant.permissions, ['inventory.read']);
+  assert.deepEqual(grant.scopes, ['inventory.read']);
   assert.equal(grant.allowsRequested, true);
+});
+
+test('authenticated tools require explicit availability and reject misspelled policy', () => {
+  const read = { kind: ToolKind.Read, description: 'Check', execute: () => 42 };
+  assert.throws(() => tool({ ...read, enable: () => false }), /enabled/);
+  assert.throws(() => createAgent({ provider, tools: { check: tool(read) }, auth: { session() {} } }), /enabled/);
 });

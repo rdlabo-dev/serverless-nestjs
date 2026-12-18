@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { createToolCatalog, tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 
-function scoped({ approval = 'not_required', preview, execute, approve, abortSignal, visible = () => true }) {
+function scoped({ approval = 'not_required', preview, execute, approve, abortSignal, enabled = () => true }) {
   const update = tool({
+    enabled,
     kind: 'action',
     description: 'Update stock',
     inputSchema: z.object({ count: z.string().transform(Number) }),
@@ -14,9 +15,8 @@ function scoped({ approval = 'not_required', preview, execute, approve, abortSig
     execute,
   });
   const catalog = createToolCatalog(
-    { update: { tool: update, permissions: ['write'] } },
+    { update: { tool: update } },
     {
-      visible,
       async authorize() {},
     },
   );
@@ -111,7 +111,7 @@ test('a scoped grant revoked during preview cannot authorize a receipt or a writ
       approvals = 0;
     await assert.rejects(
       scoped({
-        visible: () => previews < revokeAt,
+        enabled: () => previews < revokeAt,
         preview() {
           previews++;
           return change;

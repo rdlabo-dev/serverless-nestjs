@@ -23,7 +23,7 @@ export function scopeGrant(input: {
     for (const name of parent.required) core.required_scope(id(name));
   }
   return {
-    permissions: input.current.filter(name => core.permits(id(name))),
+    scopes: input.current.filter(name => core.permits(id(name))),
     allowsRequested: Boolean(core.allows_requested()),
     canIssue: Boolean(core.can_issue(issue)),
     canDelegate:

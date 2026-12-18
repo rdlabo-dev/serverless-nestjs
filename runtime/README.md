@@ -459,18 +459,11 @@ a remote commit. Resume an interrupted write with its original journal and ID.
 ## Protected operations without a model
 
 [access.test.mjs](../eval/turn/access.test.mjs) uses the existing MCP server and an
-in-process client. It compares listings and direct calls with the same Rust
-selection available in the Python wheel. No turn or model is needed.
-
-For each request the host serializes a protected catalog of names and
-required permissions, verified token scopes and current application grants.
-Rust keeps operations whose every requirement is present in both sets.
-A prior listing grants nothing. Recompute the selection for calls. The
-host still verifies credentials, tenant, expiry and current membership,
-checks inputs and owns final dispatch. An optional `required` list checks endpoint
-scopes on the credential. For manual grants, provide `allowedTools` and
-a catalog of unprotected names only. Never combine manual grants with
-permissions or pass client-supplied JSON as a grant.
+in-process client. It checks that listings and direct calls agree as membership changes.
+The host verifies credentials and resolves the application context. Rust
+intersects token scopes with current membership. The SDK offers only tools
+enabled for that context within the credential's scope and rechecks access
+before dispatch. A prior listing grants nothing.
 
 The private `can_delegate` check compares requested scopes with the verified
 token, current membership and active parent grant, including the issuance

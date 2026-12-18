@@ -34,17 +34,17 @@ The TypeScript example uses your application's `./app` module for membership,
 inventory, model access and storage. See the [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/typescript/shared.mjs) for a working local setup.
 
 ```ts
-import { createToolCatalog, tool, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
+import { createToolCatalog, tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import { z } from 'zod';
 import { membership, inventoryFor, provider, storage, oauth, activeScopes } from './app';
 
-const Permission = { InventoryRead: 'inventory.read', IssueTokens: 'tokens.issue' } as const;
-const permissions = definePermissions(Permission);
+const Scope = { InventoryRead: 'inventory.read', IssueTokens: 'tokens.issue' } as const;
 
-type Services = { inventory: ReturnType<typeof inventoryFor> };
+type Services = { inventory: ReturnType<typeof inventoryFor>; canRead: boolean };
 const stock = tool({
   kind: ToolKind.Read,
+  enabled: (context: Services) => context.canRead,
   description: 'Get the current stock for a SKU',
   inputSchema: z.object({ sku: z.string() }),
   async execute({ sku }, { context }: ToolContext<Services>) {
@@ -52,39 +52,29 @@ const stock = tool({
   },
 });
 const tools = createToolCatalog({
-  stock: { tool: stock, permissions: [Permission.InventoryRead] },
+  stock: { tool: stock, scopes: [Scope.InventoryRead] },
 });
 
 async function authorize(principal: Principal) {
   const member = await membership(principal);
   if (!member) return null;
   return {
-    context: { inventory: inventoryFor(member) },
-    permissions: member.permissions.filter(permissions.isPermission),
+    context: { inventory: inventoryFor(member), canRead: member.canReadInventory },
+    scopes: member.scopes,
     accessVersion: member.accessVersion,
     credentialVersion: member.membershipId,
   };
 }
 ```
 
-Use your existing string enum or an `as const` map. `createToolCatalog` requires
-at least one permission per tool. The authenticated agent and MCP server check
-each name against the configured permission vocabulary at registration.
-Let TypeScript infer the service and permission types. Supplying only the
-service type as in `createAuth<Services>` leaves grant names typed as `string`.
-Pass `permissions` to `createAuth` or `createWorkersOAuthProvider` to check
-the grants returned by `authorize` against the same names. Use
-`permissions.isPermission` to narrow database strings. Unknown grants are
-discarded at runtime. Declaring a permission never grants it to a caller.
-OAuth scopes remain strings on the wire.
+For in-app chat, return the user’s services and access flags in `context`.
+Use `enabled: true` only when every authenticated member may use the tool.
+Bearer tokens also need the tool's declared scopes in both the current membership
+and the credential. A token cannot expose a tool with no declared scopes.
 `createAuth` resolves the credential version once. Custom `AgentAuth` adapters
 must supply both versions in the resolved access object.
 
-For in-app use alone, `createAuth({ permissions, authorize })` is sufficient. Every protected
-tool declares at least one permission. All listed permissions are required.
-Multiple tools may require the same permission. The names of the tools are
-independent of the scopes. Keep business checks in the service, including row
-ownership, current permissions at write time and Action approval.
+For in-app use alone, `createAuth({ authorize })` and `tools: { stock }` are sufficient. Keep record ownership checks and write approval in the service.
 
 ### Share one policy across chat and MCP
 
@@ -97,7 +87,7 @@ import { createAgent } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 
 const resource = 'https://shop.example/mcp';
-const auth = createAuth({ permissions, authorize, resource, storage });
+const auth = createAuth({ authorize, resource, storage });
 const agent = createAgent({ model, tools, auth });
 const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
 ```
@@ -106,7 +96,7 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth }
 
 ```ts
 import { createAgent } from '@agent-inside/core';
-const agent = createAgent({ model, tools, auth: createAuth({ permissions, authorize }) });
+const agent = createAgent({ model, tools, auth: createAuth({ authorize }) });
 const principal = { userId: user.id, tenantId: tenant.id, scopeId: project.id };
 const budget = { limitTokens, accountId: tenant.id };
 const turn = await agent.run(message, { principal, threadId, budget });
@@ -121,7 +111,7 @@ Never substitute a currently selected scope for the one in a grant.
 
 A thread binds the principal. Each turn resolves membership after obtaining the
 thread lock. History, including compacted summaries, is partitioned by principal,
-permissions, tool list, `credentialVersion` and `accessVersion`. Change
+tool list, `credentialVersion` and `accessVersion`. Change
 `accessVersion` whenever visibility changes within a membership. A new
 membership with a fresh `credentialVersion` may restart its local access
 counter. When using a single version, never reuse it after re-enrollment.
@@ -141,7 +131,7 @@ transactional storage for shared balances. A startup budget remains shared.
 
 ```ts
 import { createMcpServer } from '@agent-inside/mcp';
-const auth = createAuth({ permissions, resource: 'https://shop.example/mcp', storage, oauth, activeScopes, authorize });
+const auth = createAuth({ resource: 'https://shop.example/mcp', storage, oauth, activeScopes, authorize });
 const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
 app.all('/mcp', c => mcp.handle(c.req.raw));
 app.get('/.well-known/oauth-protected-resource/mcp', () => auth.metadata());
@@ -171,7 +161,7 @@ whole record, including its parent grant. Only the secret digest is persisted.
 
 ```ts
 const { id, secret } = await auth.tokens.issue({
-  principal, scopes: [Permission.InventoryRead], label: 'Warehouse', expiresAt: Date.now() + 3600000,
+  principal, scopes: [Scope.InventoryRead], label: 'Warehouse', expiresAt: Date.now() + 3600000,
 });
 const connected = await auth.tokens.list(principal);
 await auth.tokens.revoke(principal, id);
@@ -189,7 +179,7 @@ Use Unix milliseconds for expiry timestamps. A directly issued personal token ma
 Use the lifetimes returned by the management endpoint. The standard choices are 7, 30 or 90 days (default 90). The additional `'never'` option requires `allowNonExpiringTokens: true` on the workspace server. Stores must keep null expiry records until removed.
 
 ```ts
-const body = { label: 'Stock reader', scopes: [Permission.InventoryRead], expiresAt: Date.now() + 60000 };
+const body = { label: 'Stock reader', scopes: [Scope.InventoryRead], expiresAt: Date.now() + 60000 };
 ```
 
 The server derives the principal and parent from the verified OAuth grant.
@@ -223,16 +213,15 @@ export default createWorkersOAuthProvider({
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/token',
   clientRegistrationEndpoint: '/register',
-  scopesSupported: [Permission.InventoryRead, Permission.IssueTokens],
+  scopesSupported: [Scope.InventoryRead, Scope.IssueTokens],
   defaultHandler: loginAndConsent,
   storage: env => tokenStore(env),
-  permissions,
   authorize,
 });
 ```
 
 Workers OAuth owns authentication on this path. Pass a server created without
-`auth` so the Worker can supply the verified permissions. The adapter rejects
+`auth` so the Worker can supply the verified scopes. The adapter rejects
 a server with its own bearer verifier at setup.
 
 List available scopes in `scopesSupported`. Only `requiredScopes` applies to
@@ -303,7 +292,7 @@ Pass the original Workers context through unchanged, for example `executionCtx: 
 in Hono. The router may expose a narrower type. Copying the object can lose native method bindings.
 Use the server-authenticated principal only on the management route. The handler
 ignores it on public routes, where OAuth and personal tokens identify the caller.
-Return `{ context, permissions, credentialVersion }` from `authorize`.
+Return `{ context, scopes, credentialVersion }` from `authorize`.
 Change the credential version when a membership ends. Current roles belong
 in the request context. The server hides actions on read-only connections.
 

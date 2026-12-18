@@ -68,7 +68,7 @@ For manual access use `agent.run(message, { context })` and
 `mcp.handle(request, { context, allowedTools: ['tables'] })`. With authentication,
 supply context through the existing access policy.
 
-Omit `enabled` for the usual behavior or use `false` to disable a tool.
+In authenticated agents and scoped catalogs, set `enabled` explicitly. Use `true` for all authenticated members. For ordinary public tools, omission means enabled.
 A synchronous predicate can run more than once. Keep it free of I/O and
 side effects. Disabled tools are hidden from the model and MCP list, and
 direct calls are blocked. Keep authorization and target checks in your service.
@@ -97,10 +97,11 @@ without saving anything.
 import { ToolKind, tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
-type BookingContext = ToolContext<{ booking: BookingService }>;
+type BookingContext = ToolContext<{ booking: BookingService; canChange: boolean }>;
 
 const updateBooking = tool({
   kind: ToolKind.Action,
+  enabled: (context: BookingContext['context']) => context.canChange,
   description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1) }),
   outputSchema: z.object({ guests: z.int(), totalJPY: z.int() }),
@@ -125,8 +126,7 @@ const updateBooking = tool({
 const bookingTools = createToolCatalog({
   update: {
     tool: updateBooking,
-    permissions: ['booking.change'],
-    preview: { permissions: ['booking.view'] },
+    preview: { enabled: true },
   },
 });
 ```
@@ -140,7 +140,7 @@ The service returns the confirmed guest count and total in yen. Only those
 two fields of the receipt are projected for output validation.
 
 For a reusable entry, use `satisfies ToolRegistration` from
-`@agent-inside/core` to check both grants while preserving the inferred
+`@agent-inside/core` to check the registration while preserving the inferred
 preview name. Inline entries need no annotations.
 
 The callback on the action computes the effects. The catalog's `preview`
@@ -159,8 +159,7 @@ Withhold immediate writes until the host has established an execution request.
 Keep consequential changes behind approval.
 
 For a custom name, a standalone forecast, or a read passed to
-`catalog.read`, derive `quote: previewOf(updateBooking)` before registering
-permissions. Import `previewOf` from `@agent-inside/core/tools`.
+`catalog.read`, derive `quote: previewOf(updateBooking)` before registration. It inherits the action’s `enabled`. Import `previewOf` from `@agent-inside/core/tools`.
 Explicit aliases have independent descriptions.
 
 The read runs the same input validation, approval policy and preview. It
@@ -211,8 +210,7 @@ const tools = {
 
 Supply only observations authorized for this request. An unknown `readTurn` index or explicit null passes `undefined` to
 `project`. Omitting the field fails validation. No other turn is substituted.
-These are unpermissioned reads. Keep private history in chat and use
-`createToolCatalog` for tools that require declared permissions.
+Keep private history in chat. Use `enabled` to limit a lookup to the current user.
 
 ## Portable tools
 
@@ -240,12 +238,9 @@ export const tools = { inventory };
 export const operations = bindTools(tools);
 ```
 
-For [Agent Inside Auth](../../sdk/typescript/auth/README.md), register every protected
-tool with `createToolCatalog` as in the screen example below.
-All listed permissions are required. Multiple tools can share them.
-Plain `tool()` rejects permission declarations.
-Raw `bindTools` adapters should filter using `operation.permits(permissions)`
-and pass the same `permissions` with `context` to `operation.execute`.
+With [Agent Inside Auth](../../sdk/typescript/auth/README.md), set `enabled` on each tool.
+Raw adapters filter with `operation.enabled(context)` and pass the same trusted
+`context` to `operation.execute`.
 The operation checks again before validation, approval or execution.
 
 Pass `tools` directly to `createAgent({ model, tools })` or `createMcpServer({ name, version, tools })`.
@@ -332,8 +327,7 @@ in the request and verify the record, unit and business constraints in the tool.
 
 ## Share a catalog across requests
 
-If `inventory.read` grants the same access to every authorized stock lookup,
-use a permission map as in the [authentication example](../../sdk/typescript/auth/README.md#share-one-policy-across-chat-and-mcp).
+Use `enabled` for checks that depend on the current user.
 For access that depends on the target record, supply a second argument to
 `createToolCatalog`. This form binds the tools to the authenticated owner.
 Keep user data and services in the request context. The owner-scoped form
@@ -345,20 +339,20 @@ import { ToolKind, createToolCatalog, tool, type ToolContext } from '@agent-insi
 import { z } from 'zod';
 
 type Services = {
-  permissions: readonly string[];
+  canViewInventory: boolean;
   canRead(sku: string): Promise<boolean>;
   count(sku: string): Promise<number>;
 };
 const stock = tool({
   kind: ToolKind.Read,
+  enabled: (context: Services) => context.canViewInventory,
   description: 'Count stock by SKU',
   inputSchema: z.strictObject({ sku: z.string() }),
   outputSchema: z.number().int(),
   execute: ({ sku }, { context }: ToolContext<Services>) => context.count(sku),
 });
-const entries = { stock: { tool: stock, permissions: ['inventory.read'] } } as const;
+const entries = { stock: { tool: stock } } as const;
 const catalog = createToolCatalog<typeof entries, Services>(entries, {
-  visible: (rule, services) => rule.permissions.every(name => services.permissions.includes(name)),
   async authorize(rule, input, services) {
     if (typeof input.sku !== 'string' || !(await services.canRead(input.sku))) {
       throw new Error('Access denied');
@@ -524,10 +518,7 @@ A server can check stock while a manager can also reserve bottles.
 Keep one catalog for chat and MCP and grant each person only the operations
 they can use. [Migrating existing tools?](tool-migration.md)
 
-Define the operation once with Core. For a protected catalog, register
-`{ tool: operation, permissions: ['inventory.read'] }` under its public
-name. All listed permissions must be current. A lookup can run without
-approval. A write must declare [its approval policy](confirmation.md).
+Define the operation once. A write must declare [its approval policy](confirmation.md).
 
 Give a tool an optional `title` for people. Use `event.title ?? event.name` on
 `tool.started` and `tool.completed`. Show `interrupt.title` when present above
@@ -539,14 +530,13 @@ For a normal conversation with the protected `stock` tool below, pass `auth` to
 
 ```ts
 import { createAgent } from '@agent-inside/core';
-import { createToolCatalog, draftReply, definePermissions, tool, ToolKind, type ToolContext } from '@agent-inside/core';
+import { draftReply, tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { workersProvider, type WorkersProviderBinding } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
-const Permission = { InventoryRead: 'inventory.read' } as const;
-const { isPermission } = definePermissions(Permission);
-type Shop = { name: string; count(item: string): Promise<number> };
-const countStock = tool({
+type Shop = { name: string; canReadInventory: boolean; count(item: string): Promise<number> };
+const stock = tool({
+  enabled: (context: Shop) => context.canReadInventory,
   kind: ToolKind.Read,
   title: 'Check stock',
   description: 'Count an item at the selected shop.',
@@ -557,12 +547,8 @@ const countStock = tool({
   },
 });
 
-const { stock } = createToolCatalog({
-  stock: { tool: countStock, permissions: [Permission.InventoryRead] },
-});
-
 // Resolve access from the trusted request context on every turn.
-type CurrentAccess = () => Promise<{ shop: Shop; permissions: readonly string[] } | null>;
+type CurrentAccess = () => Promise<{ shop: Shop } | null>;
 
 export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
   return createAgent({
@@ -573,7 +559,7 @@ export function inventory(ai: WorkersProviderBinding, gateway: string, currentAc
       async prepare({ message }) {
         const access = await currentAccess();
         if (!access) return new Response('Forbidden', { status: 403 });
-        return { message, context: access.shop, permissions: access.permissions.filter(isPermission) };
+        return { message, context: access.shop };
       },
       reply: (message, details) => ({ message, fields: [], action: null, ...details }),
       guard: {
@@ -595,9 +581,7 @@ The screen guard runs before the read. A guard refusal skips drafting.
 Use `fromEvidence` directly only in screen-specific or structured handlers.
 Evidence cannot be serialized as a tool result.
 
-Return current server permissions from `prepare` for protected portable reads.
-Every declared permission is required before routing. Omitting permissions selects
-only unmarked portable reads. An empty list hides all portable reads.
+Return fresh context from `prepare`. Disabled reads are excluded before routing.
 Portable actions and proposals cannot run on this read-only path.
 
 Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.

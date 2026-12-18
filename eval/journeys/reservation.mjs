@@ -45,6 +45,7 @@ function business(row, controller) {
   const tariff = { A: 3500, B: 4000 };
   const price = (booking, guests) => tariff[booking] + 4000 * guests;
   const update = tool({
+    enabled: true,
     kind: 'action',
     description: '予約人数の変更。見積りは変更前後の人数と合計料金（円）を含む。',
     inputSchema: z.strictObject({ booking: z.enum(['A', 'B']), guests: z.number().int().min(1).max(10) }),
@@ -95,11 +96,11 @@ function business(row, controller) {
       return receipts.has(idempotencyKey) ? 'completed' : 'unknown';
     },
   });
-  const action = { tool: update, permissions: ['write'] };
-  const preview = { permissions: ['view'] };
+  const action = { tool: update };
+  const preview = { enabled: true };
   return createToolCatalog(
     row.registration === 'manual'
-      ? { preview_update: { tool: previewOf(update), ...preview }, update: action }
+      ? { preview_update: { tool: previewOf(update) }, update: action }
       : { update: { ...action, preview } },
   );
 }
@@ -174,7 +175,7 @@ async function journey(row, live) {
       storage: { conversations },
       execution: { interrupts: true, version: '1' },
       auth: createAuth({
-        authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }),
+        authorize: async () => ({ context: {}, accessVersion: '1' }),
       }),
       instructions: view(),
       ...(id === 'restart' && { recentCount: 0, compaction: { turns: 1 } }),

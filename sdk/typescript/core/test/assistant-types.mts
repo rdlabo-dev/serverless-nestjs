@@ -283,8 +283,8 @@ const principal = { userId: 'user', tenantId: 'org', scopeId: 'A' };
 import { createToolCatalog as registerTools } from '@agent-inside/core';
 const { confidential } = registerTools({
   confidential: {
-    permissions: ['price.read'],
     tool: portable({
+      enabled: true,
       kind: ToolKind.Read,
       description: 'Price',
       inputSchema: base.inputSchema,
@@ -293,7 +293,7 @@ const { confidential } = registerTools({
   },
 });
 const auth = createAuth({
-  authorize: async () => ({ permissions: ['price.read'], accessVersion: '1', context: { prices: { red: 2 } } }),
+  authorize: async () => ({ accessVersion: '1', context: { prices: { red: 2 } } }),
 });
 import type { AuthenticatedAgentOptions } from '@agent-inside/core';
 import type { AuthenticatedRunOptions } from '@agent-inside/core';
@@ -306,13 +306,7 @@ const protectedOptions = { model: selectedProvider, tools: securedTools, auth } 
 const secured = createAgent(protectedOptions);
 const authorizedRun = { principal, threadId: 'id' } satisfies AuthenticatedRunOptions<Principal>;
 secured.run(req, authorizedRun);
-// @ts-expect-error Protected reads require a policy.
 createAgent({ model: selectedProvider, tools: securedTools });
-const stockAuth = createAuth({
-  authorize: async () => ({ context: { inventory: { count: () => 1 } }, permissions: [], accessVersion: '1' }),
-});
-// @ts-expect-error An unmarked portable read cannot run under authenticated access.
-createAgent({ model: selectedProvider, tools: { scopedStock }, auth: stockAuth });
 secured.run('red', { principal });
 secured.startThread({ principal }).run('red');
 secured.resumeThread('id', { principal }).runStreamed('red');
@@ -326,7 +320,7 @@ secured.run('red', { principal, allowedTools: ['confidential'] });
 secured.runStreamed('red', { principal, context: { prices: {} } });
 // @ts-expect-error An authenticated thread must be bound to a principal.
 secured.startThread();
-const missingService = createAuth({ authorize: async () => ({ permissions: [], accessVersion: '1', context: {} }) });
+const missingService = createAuth({ authorize: async () => ({ accessVersion: '1', context: {} }) });
 // @ts-expect-error The policy must supply every service required by the catalog.
 createAgent({ model: selectedProvider, tools: { confidential }, auth: missingService });
 
@@ -552,16 +546,14 @@ createAgent({ model: direct, tools: {}, request: standardRequest }) satisfies Ta
 
 import { createToolCatalog } from '@agent-inside/core';
 const readStock = tool({ ...base, kind: ToolKind.Read, execute: ({ sku }) => sku.length });
-const entries = { stock: { tool: readStock, permissions: ['see'] } } as const;
+const entries = { stock: { tool: readStock } } as const;
 const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
-  visible: () => true,
   async authorize() {},
 });
 const delegatedEntries = { stock: { ...entries.stock, scopes: ['inventory.read'] } } as const;
-// @ts-expect-error A permission-only catalog cannot silently ignore delegated scopes.
+
 createToolCatalog(delegatedEntries);
 const delegatedCatalog = createToolCatalog<typeof delegatedEntries, { userId: number }>(delegatedEntries, {
-  visible: () => true,
   async authorize() {},
   grantedScopes: () => ['inventory.read'],
 });
@@ -574,11 +566,10 @@ const privateEntries = {
       kind: ToolKind.Read,
       execute: (_, { context }: ToolContext<{ id: number }>) => context.id,
     }),
-    permissions: ['see'],
   },
 } as const;
 // @ts-expect-error The host must supply the service required by the handler.
-createToolCatalog<typeof privateEntries, object>(privateEntries, { visible: () => true, async authorize() {} });
+createToolCatalog<typeof privateEntries, object>(privateEntries, { async authorize() {} });
 (await catalog.read(readStock, { sku: 'red' }, { userId: 1 })) satisfies number | null;
 // @ts-expect-error A read keeps its original schema.
 await catalog.read(readStock, { sku: 3 }, { userId: 1 });
@@ -642,7 +633,7 @@ portableOperation({ ...pageConfig, kind: ToolKind.Read, execute: ({ sku }) => sk
 // @ts-expect-error Only reads can paginate.
 portableOperation({ ...pageConfig, kind: ToolKind.Action, approval: 'not_required', execute: () => 1 });
 // @ts-expect-error A proposal cannot be paged.
-registerTools({ stock: { tool: portable({ ...pageConfig, kind: ToolKind.Proposal }), permissions: ['read'] } });
+registerTools({ stock: { tool: portable({ ...pageConfig, kind: ToolKind.Proposal }) } });
 
 import { tool as sdkDefinition } from '@agent-inside/core';
 // @ts-expect-error A portable paged read requires a kind, including when options are spread.
@@ -698,9 +689,8 @@ const badAction = {
 // @ts-expect-error Projections produce schema input, not arbitrary fields.
 portable(badAction);
 // @ts-expect-error Permissioned tools use the same output contract.
-registerTools({ stock: { tool: portable(badAction), permissions: ['read'] } });
-// @ts-expect-error Every catalog entry has a nonempty permission list.
-createToolCatalog({ stock: { tool: readStock, permissions: [] } });
+registerTools({ stock: { tool: portable(badAction) } });
+
 // @ts-expect-error SDK approval cannot override portable registration.
 tool({ ...base, kind: ToolKind.Read, execute: () => 1, needsApproval: true });
 // @ts-expect-error Optional null must be declared in the schema.
@@ -714,7 +704,7 @@ const validAction = {
 };
 portable(validAction);
 portable({ ...validAction, toModelOutput: ({ id }) => ({ n: id }) });
-registerTools({ stock: { tool: portable(validAction), permissions: ['read'] } });
+registerTools({ stock: { tool: portable(validAction) } });
 const stockOutput = {
   kind: ToolKind.Read,
   description: 'Stock',
@@ -723,13 +713,12 @@ const stockOutput = {
 } as const;
 portable({ ...stockOutput, execute: ({ sku }) => sku.length });
 registerTools({
-  stock: { tool: portable({ ...stockOutput, execute: async ({ sku }) => sku.length }), permissions: ['read'] },
+  stock: { tool: portable({ ...stockOutput, execute: async ({ sku }) => sku.length }) },
 });
 registerTools({
   stock: {
     // @ts-expect-error Unchecked null is not valid catalog output.
     tool: portable({ ...stockOutput, execute: async () => (Math.random() > 0.5 ? null : 2) }),
-    permissions: ['read'],
   },
 });
 const untransformed = {
@@ -742,10 +731,7 @@ const conditionalRead =
   Math.random() > 0.5
     ? portable({ ...untransformed, outputSchema: z.string().transform(Number) })
     : portable(untransformed);
-const checkedCatalog = createToolCatalog(
-  { stock: { tool: conditionalRead, permissions: ['read'] } },
-  { visible: () => true, async authorize() {} },
-);
+const checkedCatalog = createToolCatalog({ stock: { tool: conditionalRead } }, { async authorize() {} });
 (await checkedCatalog.read(conditionalRead, {}, {})) satisfies number | string | null;
 // @ts-expect-error A conditional transform may still yield a string.
 (await checkedCatalog.read(conditionalRead, {}, {})) satisfies number | null;

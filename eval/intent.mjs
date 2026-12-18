@@ -53,13 +53,12 @@ async function probe([question, expected], session, gateway, scripted) {
   const agent = createAgent({
     model,
     tools: createToolCatalog({
-      update: { tool: update, permissions: ['write'], preview: { permissions: ['view'] } },
+      update: { tool: update, preview: { enabled: true } },
     }),
     auth: createAuth({
       authorize: async () => ({
         context: {},
         accessVersion: '1',
-        permissions: ['view', 'write'],
       }),
     }),
     instructions: '12月24日の2名の予約を扱います。日本語で応答してください。',

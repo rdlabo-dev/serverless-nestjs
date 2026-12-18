@@ -1074,21 +1074,21 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
   for (const facts of saved) assert.ok(facts.every(fact => fact.args.sku === 'green'));
 });
 
-test('the standalone Workers binding cannot discover an owner-scoped read', async () => {
+test('the standalone Workers binding rejects disabled and owner-scoped reads', async () => {
   const secret = tool({
     kind: 'read',
+    enabled: false,
     description: 'Private',
     inputSchema: z.object({}),
     execute: assert.fail,
   });
   const catalog = createToolCatalog(
-    { secret: { tool: secret, permissions: ['private'] } },
+    { secret: { tool: secret } },
     {
-      visible: () => false,
       authorize: assert.fail,
     },
   );
-  for (const tools of [catalog.tools, { secret: catalog.tools.secret }]) {
+  for (const tools of [{ secret }, catalog.tools, { secret: catalog.tools.secret }]) {
     await assert.rejects(
       direct({
         provider: replay({ next: assert.fail }, true),

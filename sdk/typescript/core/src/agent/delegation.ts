@@ -6,19 +6,20 @@ import type { ToolCall } from '../types/tool.js';
 import { toolOutcomes } from '../tools/outcomes.js';
 import { Pause, delegatedActions, resumable, reconcilers } from '../tools/confirmation.js';
 import { delegated, bind, type AgentOperation } from '../tools/registry.js';
-import { required, requirements } from '../tools/access.js';
+import { availability } from '../tools/access.js';
+import { checkNoPermissions, type Availability } from '../tools/contract.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import type { SchemaView } from '../tools/schema.js';
 
 declare const eligible: unique symbol;
 type Eligible<A extends string = never> = { readonly [eligible]: [A] extends [never] ? true : A };
 export type ActionAgent<N extends string> = import('../types/agent.js').Agent<object, N> & Eligible<N>;
-export type DelegatedAction<N extends string, P extends boolean> = AgentOperation<object, P> & {
+export type DelegatedAction<N extends string, C extends object> = AgentOperation<C> & {
   readonly [delegated]: { action: N };
 };
 export type ReadAgent<N extends string> = import('../types/agent.js').Agent<object, N> & Eligible;
 export { delegated };
-export type DelegatedTool = AgentOperation<object, false> & { readonly [delegated]: true };
+export type DelegatedTool<C extends object = object> = AgentOperation<C> & { readonly [delegated]: true };
 type Invoke = (
   message: string,
   parent: Observation,
@@ -28,37 +29,30 @@ type Invoke = (
 export const children = new WeakMap<object, { invoke: Invoke; action?: { name: string } }>();
 
 /** Expose a history-free, public, read-only agent to another agent. */
-export function asTool(child: Eligible, options: { description: string }): DelegatedTool;
-export function asTool<N extends string>(
+export function asTool<C extends object = object>(
+  child: Eligible,
+  options: { description: string; enabled?: Availability<C> },
+): DelegatedTool<C>;
+export function asTool<N extends string, C extends object = object>(
   child: Eligible<N>,
-  options: {
-    action: NoInfer<N>;
-    description: string;
-    permissions: readonly string[];
-  },
-): DelegatedAction<N, true>;
-export function asTool<N extends string>(
-  child: Eligible<N>,
-  options: {
-    action: NoInfer<N>;
-    description: string;
-    permissions?: never;
-  },
-): DelegatedAction<N, false>;
+  options: { action: NoInfer<N>; description: string; enabled?: Availability<C> },
+): DelegatedAction<N, C>;
 export function asTool(
   child: object,
-  options: { description: string; action?: string; permissions?: readonly string[] },
-): unknown {
+  options: { description: string; action?: string; enabled?: Availability<never> },
+): AgentOperation<never> {
+  checkNoPermissions(options);
   const delegate = children.get(child);
   if (!delegate || delegate.action?.name !== options.action)
     throw new TypeError('Expected a stateless agent with public reads or one named action');
   const { invoke, action } = delegate;
-  if (!action && options.permissions !== undefined) throw new TypeError('Expected public reads');
+  if (options.enabled !== undefined && typeof options.enabled !== 'boolean' && typeof options.enabled !== 'function')
+    throw new TypeError('Invalid enabled');
   const { description } = options;
   if (!description?.trim()) throw new TypeError('Describe the delegated task');
   return Object.freeze({
-    [required]: options.permissions === undefined ? undefined : requirements(options.permissions),
-    [delegated]: action ? Object.freeze({ action: action.name }) : true,
+    [availability]: options.enabled,
+    [delegated]: action ? Object.freeze({ action: action.name }) : (true as const),
     [bind](name: string, io: SchemaView) {
       if (io !== 'model') throw new TypeError('Delegation requires a parent run');
       if (action && name !== action.name) throw new TypeError('Use the child action name');
@@ -90,7 +84,7 @@ export function asTool(
       // Only the parent owns the pending command and claim. Resume never runs the child model.
       const operation = {
         ...definition,
-        confirmation: true,
+        confirmation: true as const,
         async execute(call: ToolCall): Promise<undefined> {
           try {
             await dispatch(call);

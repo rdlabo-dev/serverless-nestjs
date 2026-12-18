@@ -3,7 +3,7 @@ import type { TurnAccounting, Usage } from '../types/result.js';
 import { descriptionOf, pairedDescription } from '../tools/contract.js';
 import { needsOwner } from '../tools/collection.js';
 import { operationReceipt } from '../tools/receipt.js';
-import { required, toolAvailability } from '../tools/access.js';
+import { toolAvailability } from '../tools/access.js';
 import { delegated, toolEntries, type ToolOperation } from '../tools/registry.js';
 import type { bindOperation } from '../tools/define.js';
 import { recentWindow, type Conversation } from '../context/conversation.js';
@@ -80,7 +80,7 @@ export type TextPlan = Omit<
   'tools' | 'required' | 'branches' | 'routes' | 'directReads' | 'memory'
 > & {
   /** Host-authorized operations. Only reads may be selected before generation. */
-  tools?: readonly ReadTool[] | Record<string, ToolOperation<object, false>>;
+  tools?: readonly ReadTool[] | Record<string, ToolOperation<object>>;
   /** Conversation memory: a packed envelope or a store scoped to the conversation. */
   memory?: Memory | ConversationStore;
   required?: never;
@@ -154,10 +154,9 @@ function resolveResponse<Reply extends object>(plan: ResponsePlan<Reply> | TextP
 function structuredTools(tools: TextPlan['tools']) {
   if (tools === undefined || Array.isArray(tools))
     return { catalog: (tools ?? []) as readonly ReadTool[], availableTools: undefined };
-  const entries = { ...tools } as Record<string, ToolOperation<object, false>>;
+  const entries = { ...tools } as Record<string, ToolOperation<object>>;
   if (needsOwner(entries)) throw new TypeError('Catalog tools require an owner');
   const catalog = toolEntries(entries).map(({ entry, operation }) => {
-    if (entry[required] !== undefined) throw new TypeError('Tool permissions require auth');
     if (entry[delegated] || !operation) throw new TypeError('Expected a standalone portable tool');
     return operation;
   });

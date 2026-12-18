@@ -37,6 +37,7 @@ export function fixture(id) {
     };
   }
   const update = core.tool({
+    enabled: true,
     kind: 'action',
     description: 'Update booking',
     inputSchema: z.strictObject({ guests: z.number().int() }),
@@ -57,6 +58,7 @@ export function fixture(id) {
     },
   });
   const cancel = core.tool({
+    enabled: true,
     kind: 'action',
     description: 'Cancel membership',
     inputSchema: z.object({}),
@@ -71,6 +73,7 @@ export function fixture(id) {
     },
   });
   const stock = core.tool({
+    enabled: true,
     kind: 'read',
     description: 'Stock',
     inputSchema: z.object({}),

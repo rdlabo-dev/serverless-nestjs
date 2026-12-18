@@ -22,7 +22,6 @@ import { packTurns, unpackTurns } from '../../context/history.js';
 import { openSession } from '../../conversation/session.js';
 import type { AssistantOptions, Session } from '../../conversation/session.js';
 import { registerTools, type AssistantTools } from './registry.js';
-import { agentPermissions } from '../../tools/access.js';
 import { delegated } from '../../tools/registry.js';
 import { needsOwner } from '../../tools/collection.js';
 import { normalizeTools, recordedTools } from './catalog.js';
@@ -124,7 +123,7 @@ export function createModelAssistant<T extends object>(options: AiAssistantOptio
   }
   const entries = { ...tools } as AssistantTools;
   if (needsOwner(entries)) throw new TypeError('Catalog tools require an owner');
-  agentPermissions(entries);
+
   if (Object.values(entries).some(entry => delegated in entry)) throw new TypeError('Delegation requires a parent run');
   const { catalog, hosted } = registerTools(entries);
   return modelAssistant<T>({ ...settings, tools: catalog, hosted });

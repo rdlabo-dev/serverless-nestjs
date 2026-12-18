@@ -7,15 +7,15 @@ import { resolveSelection } from './selection.js';
 
 /** Validate the host's turn before any record loader or tool policy runs. */
 export async function admitTurn({ request, dialogue }: PreparedTurn, budget: PreparedTurn['request']['budget']) {
-  checkHostAccess(request, 'permissions');
+  checkHostAccess(request);
   checkPlanLimits(request);
-  const { context, facts, permissions, calendar, selection, ...settings } = snapshotOptions(request, [
+  const { context, facts, calendar, selection, ...settings } = snapshotOptions(request, [
     'selection',
     'message',
     'context',
     'calendar',
     'facts',
-    'permissions',
+
     'history',
     'isolated',
     'selected',
@@ -50,7 +50,7 @@ export async function admitTurn({ request, dialogue }: PreparedTurn, budget: Pre
     turn,
     context,
     facts,
-    permissions,
+
     calendar,
     selectedRecord: record?.kind,
     selectionInstructions: selection?.instructions,

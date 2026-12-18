@@ -11,7 +11,7 @@ import type { bindOperation } from '../tools/define.js';
 import { responseRunner, textPlan, resolveModels, type TextPlan } from './response.js';
 import type { StructuredPreset } from './structured.js';
 
-export type DirectEntry<C extends object> = AgentOperation<C, false> | ReturnType<typeof bindOperation>;
+export type DirectEntry<C extends object> = AgentOperation<C> | ReturnType<typeof bindOperation>;
 
 const supported = new Set<string>(sharedSettings);
 

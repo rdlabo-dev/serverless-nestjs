@@ -1,5 +1,5 @@
 import { ToolKind } from '../tools/define.js';
-import { createToolCatalog } from '../tools/permissions.js';
+import { createToolCatalog } from '../tools/registration.js';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { tool as portable } from '../tools/registry.js';
@@ -192,7 +192,13 @@ it('rejects async availability predicates', async () => {
 it('forwards the call ID and cancellation signal without provider fields', async () => {
   const signal = new AbortController().signal;
   const execute = vi.fn(async ({ item }: { item: string }) => item);
-  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
+  const stock = portable({
+    enabled: (ctx: Shop) => ctx.allowed,
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema,
+    execute,
+  });
   const [op] = await prepareReads({ tools: { stock }, reply })(context);
   expect(
     await op!.execute({ name: 'stock', id: 'call-7', args: { item: ' apple ' } }, { abortSignal: signal }),
@@ -226,7 +232,13 @@ it('never bypasses SDK approval when adding scope or progress', () => {
 it('applies defaults to new tools with explicit exceptions', async () => {
   const check = vi.fn(() => 'wrong shop');
   const execute = vi.fn(() => 'ok');
-  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
+  const stock = portable({
+    enabled: (ctx: Shop) => ctx.allowed,
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema,
+    execute,
+  });
   const bind = prepareReads({
     reply,
     tools: { stock, price: stock, help: stock },
@@ -292,8 +304,8 @@ it('filters portable reads before routing and retains the screen guard and input
   const execute = vi.fn(({ item }: { item: string }, options: { context: Shop }) => options.context.shop + '/' + item);
   const { stock } = createToolCatalog({
     stock: {
-      permissions: ['stock', 'shop'],
       tool: portable({
+        enabled: (ctx: Shop) => ctx.allowed,
         kind: ToolKind.Read,
         description: 'Stock',
         inputSchema,
@@ -309,9 +321,9 @@ it('filters portable reads before routing and retains the screen guard and input
       check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Wrong shop'),
     },
   });
-  expect(await bind(context)).toEqual([]);
-  expect(await bind(context, ['stock'])).toEqual([]);
-  const [op] = await bind(context, ['stock', 'shop']);
+  expect(await bind({ ...context, allowed: false })).toEqual([]);
+
+  const [op] = await bind(context);
   expect(await op!.execute({ ...call, args: { ...call.args, shop: 'south' } }, {})).toEqual(reply('Wrong shop'));
   expect(execute).not.toHaveBeenCalled();
   const progress = vi.fn(async () => {});
@@ -339,15 +351,20 @@ it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s',
   const options =
     mode === 'guard' ? { guard: { fields, check: () => undefined } } : { policies: { stock: { progress: 'Reading' } } };
   // @ts-expect-error Raw permissions are never accepted on a definition.
-  expect(() => prepareReads({ tools: { stock }, reply, ...options })).toThrow('Declare permissions');
+  expect(() => prepareReads({ tools: { stock }, reply, ...options })).toThrow('Use enabled');
 });
 
 it('drafts only on screen and preserves the public read, guard and permissions', async () => {
   const execute = vi.fn(async () => ({ stock: 12 }));
   const { stock } = createToolCatalog({
     stock: {
-      tool: portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute }),
-      permissions: ['stock'],
+      tool: portable({
+        enabled: (ctx: Shop) => ctx.allowed,
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema,
+        execute,
+      }),
     },
   });
   const bind = prepareReads({
@@ -355,11 +372,11 @@ it('drafts only on screen and preserves the public read, guard and permissions',
     reply: text => ({ text }),
     guard: { fields, check: ({ shop }, ctx: Shop) => (shop === ctx.shop ? undefined : 'Denied') },
   });
-  expect(await bind(context)).toEqual([]);
-  const [denied] = await bind({ ...context, shop: 'south' }, ['stock']);
+  expect(await bind({ ...context, allowed: false })).toEqual([]);
+  const [denied] = await bind({ ...context, shop: 'south' });
   expect(await denied!.execute(call, {})).toEqual({ text: 'Denied' });
   expect(execute).not.toHaveBeenCalled();
-  const [op] = await bind(context, ['stock']);
+  const [op] = await bind(context);
   const draft = await op!.execute(call, {});
   if (!(draft instanceof Evidence)) throw new Error('Expected a draft');
   const answer = vi.fn(async () => '12 bottles');
@@ -367,7 +384,7 @@ it('drafts only on screen and preserves the public read, guard and permissions',
   expect(answer).toHaveBeenCalledWith('Explain stock', { stock: 12 }, { includeQuestion: false });
   expect(execute).toHaveBeenCalledOnce();
   const [operation] = bindTools({ stock });
-  expect(await operation!.execute({ item: 'apple' }, { context, permissions: ['stock'] })).toEqual({
+  expect(await operation!.execute({ item: 'apple' }, { context })).toEqual({
     stock: 12,
   });
 });
@@ -388,8 +405,13 @@ it('checks grants and shared inputs before progress, formatting, drafting or a s
   const execute = vi.fn(async (args: { item: string }) => ({ stock: args.item.length }));
   const { source } = createToolCatalog({
     source: {
-      tool: portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute }),
-      permissions: ['stock'],
+      tool: portable({
+        enabled: (ctx: Shop) => ctx.allowed,
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema,
+        execute,
+      }),
     },
   });
   const { stock } = guardReads(
@@ -407,20 +429,20 @@ it('checks grants and shared inputs before progress, formatting, drafting or a s
   });
   const draft = prepareReads({ tools: { stock: draftReply(stock, { instructions: 'Explain' }) }, reply });
   const [standalone] = bindTools({ stock });
-  expect(await bind(context, [])).toEqual([]);
+  expect(await bind({ ...context, allowed: false })).toEqual([]);
   const other = { ...context, shop: 'south' };
   for (const prepare of [bind, draft]) {
-    const [read] = await prepare(other, ['stock']);
+    const [read] = await prepare(other);
     expect(await read!.execute({ ...call }, { progress })).toEqual(reply('Denied'));
   }
-  expect(await standalone!.execute(call.args, { context: other, permissions: ['stock'] })).toBe('Denied');
+  expect(await standalone!.execute(call.args, { context: other })).toBe('Denied');
   expect(progress).not.toHaveBeenCalled();
   expect(format).not.toHaveBeenCalled();
   expect(execute).not.toHaveBeenCalled();
-  const [read] = await bind(context, ['stock']);
+  const [read] = await bind(context);
   expect(await read!.execute({ ...call }, { progress })).toEqual(reply('5'));
   expect(progress).toHaveBeenCalledOnce();
-  expect(await standalone!.execute(call.args, { context, permissions: ['stock'] })).toEqual({ stock: 5 });
+  expect(await standalone!.execute(call.args, { context })).toEqual({ stock: 5 });
   expect(execute.mock.calls.map(([args]) => args)).toEqual([{ item: 'apple' }, { item: 'apple' }]);
 });
 
@@ -430,4 +452,22 @@ it('rejects ordinary SDK reads before applying a screen policy', () => {
   // @ts-expect-error SDK tools lack the portable registration.
   expect(() => prepareReads({ tools: { stock }, reply })).toThrow('portable read');
   expect(execute).not.toHaveBeenCalled();
+});
+
+it('allows scope registration after guarding a read', () => {
+  const stock = portable({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema,
+    enabled: true,
+    execute: () => 'ok',
+  });
+  const guarded = guardReads({ fields: {}, check: () => undefined }, { stock });
+  const catalog = createToolCatalog({ stock: { tool: guarded.stock, scopes: ['read'] } });
+  expect(bindTools(catalog)[0]!.scopes).toEqual(['read']);
+});
+
+it.each(['permissions', 'enable', 'visible'])('rejects %s in read policies', key => {
+  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute: () => 'ok' });
+  expect(() => prepareReads({ tools: { stock }, reply, policies: { stock: { [key]: false } } })).toThrow(/enabled/);
 });

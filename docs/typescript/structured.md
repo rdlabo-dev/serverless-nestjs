@@ -14,7 +14,7 @@ for missing details, routes a read or ends the turn. Put these options inside
 Pass private services in `{ context }` on each call, including thread turns.
 
 Authorize tools in your host before building the plan. Structured plans and custom request schemas reject agent-level `auth` settings. With a custom request,
-return the current grants from `prepare` for permissioned reads.
+return the current context from `prepare` so each read can evaluate `enabled`.
 
 Use `agent.thread({ scope })` to start a scoped conversation and
 `agent.thread({ scope, id })` to resume one. Derive the scope on the server.
@@ -37,7 +37,7 @@ Keep authorization and data validation in the tool.
 
 Use a named map of portable tools for reviewed text answers. Only include
 operations authorized for this request. The structured plan rejects tools
-that require a permission catalog or a parent agent. A read contributes
+that require an owner-scoped catalog or a parent agent. A read contributes
 model-visible evidence. A proposal or action finishes with a public receipt.
 The runtime checks approval before dispatch and keeps raw action results
 out of the response and conversation history.

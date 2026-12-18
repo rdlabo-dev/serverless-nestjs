@@ -69,7 +69,7 @@ export function checkPlacement(options: WithoutRequest, target: 'agent' | 'threa
   const keys = target === 'agent' ? agentForbidden : threadForbidden;
   for (const key of keys) {
     if (!(key in options)) continue;
-    if (key === 'permissions') throw new TypeError('Use createAgent with auth for permissions');
+    if (key === 'permissions') throw new TypeError('Use enabled on the tool');
     throw new TypeError('Pass ' + key + ' to run or runStreamed, not the ' + target + ' constructor');
   }
 }
@@ -146,7 +146,7 @@ export function requestScope(
           'scope' in startup ? startup.scope : null,
         ])
       : undefined;
-  function permissions(value: unknown) {
+  function toolNames(value: unknown) {
     if (!Array.isArray(value)) throw new TypeError('Expected an allowedTools array');
     const names: string[] = [];
     for (const name of value) {
@@ -176,7 +176,7 @@ export function requestScope(
         ...account,
         store: account.store ?? accounts,
       });
-    const allowedTools = 'allowedTools' in session ? permissions(session.allowedTools) : undefined;
+    const allowedTools = 'allowedTools' in session ? toolNames(session.allowedTools) : undefined;
     const limits = mergeLimits(options.limits, session.limits);
     const timeout = limits?.timeoutMs === undefined ? undefined : AbortSignal.timeout(limits.timeoutMs);
     const output = session.output;

@@ -142,8 +142,8 @@ app = create_mcp_server(
 | MCP server |  | ✅ | ✅ |
 | Human approval in chat | ✅ |  | ✅ |
 | Model review before tool execution in chat |  |  | ✅ |
-| Shared tools and permissions for chat and MCP servers |  |  | ✅ |
-| Separate preview and execution permissions |  |  | ✅ |
+| Shared tools and access rules for chat and MCP servers |  |  | ✅ |
+| Separate access to previews and actions |  |  | ✅ |
 | Fresh approval when a preview changes |  |  | ✅ |
 
 In an authenticated TypeScript route, `return agent.runStreamed(request).toResponse()`

@@ -112,7 +112,6 @@ for (const approval of ['required', 'not_required']) {
 }
 
 test('a preview is a scoped read even for actions with no approval gate', async () => {
-  const { createToolCatalog } = await import('@agent-inside/core');
   const { previewOf } = await import('@agent-inside/core/tools');
   let writes = 0,
     consumed = 0;
@@ -129,15 +128,15 @@ test('a preview is a scoped read even for actions with no approval gate', async 
       writes++;
     },
   });
-  const [read] = bindTools(createToolCatalog({ check: { tool: previewOf(change), permissions: ['stock'] } }));
+  const [read] = bindTools({ check: previewOf(change) });
   const access = {
     context: {},
-    permissions: ['stock'],
+
     async consumeApproval() {
       consumed++;
     },
   };
-  await assert.rejects(read.execute({ sku: 'a' }, { ...access, permissions: [] }), /permission/);
+  await assert.rejects(read.execute({ sku: 'a' }, { ...access, permissions: [] }), /enabled/);
   assert.equal(await read.execute({ sku: ' ' }, access), undefined);
   assert.deepEqual(await read.execute({ sku: ' a ' }, access), {
     summary: 'a',
@@ -152,6 +151,7 @@ test('authorization and preview use the same normalized target even when a schem
   const shared = {};
   const quote = previewOf(
     tool({
+      enabled: true,
       kind: 'action',
       description: 'Change stock',
       approval: 'required',
@@ -165,9 +165,8 @@ test('authorization and preview use the same normalized target even when a schem
     }),
   );
   const catalog = createToolCatalog(
-    { quote: { tool: quote, permissions: ['stock'] } },
+    { quote: { tool: quote } },
     {
-      visible: () => true,
       async authorize(_, input) {
         assert.equal(input.sku, 'red');
         shared.sku = 'blue';

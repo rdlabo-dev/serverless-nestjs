@@ -4,7 +4,7 @@ import { appendFile, mkdir, readFile, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAuth } from '@agent-inside/auth';
-import { createToolCatalog, tool } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
@@ -34,13 +34,16 @@ conversations.withLock = async (_, work) => {
 };
 const auth = createAuth({
   authorize: async principal => ({
-    context: principal,
+    context: {
+      principal,
+      canReserve: JSON.parse(await readFile(join(directory, 'permissions'), 'utf8')).includes('reserve'),
+    },
     accessVersion: '1',
-    permissions: JSON.parse(await readFile(join(directory, 'permissions'), 'utf8')),
   }),
 });
 const reserve = tool({
   kind: 'action',
+  enabled: ctx => ctx.canReserve,
   description: 'Reserve stock',
   inputSchema: z.strictObject({ sku: z.string() }),
   approval: 'required',
@@ -49,14 +52,14 @@ const reserve = tool({
     // Record every dispatch, including duplicates that a real service might deduplicate.
     await appendFile(
       join(directory, 'writes'),
-      JSON.stringify({ ...context, sku, expectedVersion, idempotencyKey }) + '\n',
+      JSON.stringify({ ...context.principal, sku, expectedVersion, idempotencyKey }) + '\n',
     );
   },
 });
 const agent = createAgent({
   auth,
   model: aiSdk(actionSdk([])),
-  tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['reserve'] } }),
+  tools: { reserve },
   storage: { conversations },
   execution: { interrupts: true, version: '1' },
 });

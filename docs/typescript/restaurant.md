@@ -7,7 +7,7 @@ lookup and let the [screen](screen.md) decide how to display it.
 ## Try the integration locally
 
 Run `npm ci` and `npm run example:shared` in this repository.
-The [chat and MCP example](../../examples/typescript/shared.mjs) uses one [permissioned inventory tool](../../examples/typescript/support/staff-tools.mjs)
+The [chat and MCP example](../../examples/typescript/shared.mjs) uses one [inventory tool](../../examples/typescript/support/staff-tools.mjs)
 for both entry points. Both clients return the count for the same SKU.
 
 For a custom screen, [inventoryScreen](../../examples/typescript/screen.mjs) uses the same lookup.
@@ -18,14 +18,12 @@ The offline chat fixture uses AI SDK models and cannot run this screen handler.
 ```js
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { inventoryScreen } from './examples/typescript/screen.mjs';
-import { Permission } from './examples/typescript/support/staff-tools.mjs';
 
 // Called after authentication. Bind inventory to the authorized tenant.
 export function handleScreen(request, env, session) {
   const provider = workersProvider(env.AI, env.GATEWAY_ID);
   const screen = inventoryScreen(provider, () => ({
-    context: { inventory: session.inventory },
-    permissions: session.canReadStock ? [Permission.Read] : [],
+    context: { inventory: session.inventory, canReadInventory: session.canReadStock },
   }));
   return screen.handle(request);
 }

@@ -7,7 +7,6 @@ from typing import Callable, NamedTuple, get_args, get_type_hints
 
 from ._schema import _matches, _object, _schema
 from ._turn import Turn
-from ._turn import visible_tools as _visible_tools
 from ._utils import _invoke, _optional_keyword, _wire
 
 
@@ -101,13 +100,6 @@ def action(*, preview=None, preview_enabled=False, to_model_output=None):
         return fn
 
     return decorate
-
-
-def authorized_tools(requirements, *, current, scopes):
-    """Select functions requiring grants in both current membership and credential scopes."""
-    catalog = [{"name": fn.__name__, "permissions": permissions} for fn, permissions in requirements.items()]
-    visible = set(json.loads(_visible_tools(_wire(dict(catalog=catalog, current=current, scopes=scopes)))))
-    return [fn for fn in requirements if fn.__name__ in visible]
 
 
 class Operations:

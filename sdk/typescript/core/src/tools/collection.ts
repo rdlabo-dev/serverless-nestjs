@@ -23,7 +23,7 @@ import type { ToolContext } from '../types/tool.js';
 
 export { needsOwner, requiresOwner } from './contract.js';
 
-interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>, false> {
+interface CatalogTool<C> extends ToolOperation<CatalogRequest<C>> {
   readonly [requiresOwner]: true;
 }
 export interface OwnedCatalog<C> {
@@ -44,7 +44,7 @@ export interface CatalogAccess<C> {
 interface Rule {
   name: string;
   kind: ToolKind.Read | ToolKind.Action;
-  permissions: readonly string[];
+
   scopes?: readonly string[];
   description: string;
 }
@@ -53,12 +53,11 @@ export interface CatalogTools<C> extends OwnedCatalog<CatalogRequest<C>> {
   readonly [name: string]: CatalogTool<C>;
 }
 
-type ReadInput<D> =
-  D extends PortableRead<never, unknown, false, infer S, unknown> ? StandardSchemaV1.InferInput<S> : never;
-type ReadValue<D> = D extends PortableRead<never, unknown, false, ToolInput, infer V> ? NonNullable<V> : never;
+type ReadInput<D> = D extends PortableRead<never, unknown, infer S, unknown> ? StandardSchemaV1.InferInput<S> : never;
+type ReadValue<D> = D extends PortableRead<never, unknown, ToolInput, infer V> ? NonNullable<V> : never;
 
 export interface ScopedCatalog<C extends object> {
-  read<D extends PortableRead<C, unknown, false, ToolInput, unknown>>(
+  read<D extends PortableRead<C, unknown, ToolInput, unknown>>(
     definition: D,
     input: ReadInput<D>,
     services: C,
@@ -85,7 +84,7 @@ export interface CatalogOptions<C extends object> {
   scope?<T>(context: C, work: () => Promise<T>): Promise<T>;
   grantedScopes?(services: C): readonly string[] | null;
   defaultScopes?: Readonly<Partial<Record<'read' | 'action', readonly string[]>>>;
-  visible(rule: Readonly<Rule>, context: C): boolean;
+
   authorize(rule: Readonly<Rule>, input: Readonly<Record<string, unknown>>, context: C): Promise<void>;
 }
 
@@ -95,13 +94,12 @@ export function ownedCatalog<C extends object>(
     name: string;
     tool: object;
     scopes: readonly string[] | undefined;
-    permissions: readonly string[];
   }[],
   options: CatalogOptions<C>,
 ): ScopedCatalog<C> {
-  if (typeof options.visible !== 'function' || typeof options.authorize !== 'function')
-    throw new TypeError('Supply visibility and authorization for a scoped catalog');
-  const tools: Record<string, ToolOperation<CatalogRequest<C>, false>> = Object.create(null);
+  if ('visible' in options || typeof options.authorize !== 'function')
+    throw new TypeError('Use enabled and supply authorization for a scoped catalog');
+  const tools: Record<string, ToolOperation<CatalogRequest<C>>> = Object.create(null);
   const rules: Rule[] = [];
   const availability = new Map<string, Availability>();
   const reads = new WeakMap<object, (args: unknown, services: C, signal?: AbortSignal) => Promise<unknown>>();
@@ -117,9 +115,7 @@ export function ownedCatalog<C extends object>(
     return (rule: Rule) => {
       const approvalUnavailable = Boolean(core.approval_unavailable(rule.kind === 'action', canApprove === true));
       const visible =
-        (!approvalUnavailable || grantedScopes !== undefined) &&
-        options.visible(rule, services) === true &&
-        available(availability.get(rule.name), services);
+        (!approvalUnavailable || grantedScopes !== undefined) && available(availability.get(rule.name), services);
       const missingScopes = scoped ? (rule.scopes?.filter(key => !core.in_scope(scoped.id(key))) ?? null) : [];
       const allowed = Boolean(
         core.catalog_access(
@@ -135,15 +131,13 @@ export function ownedCatalog<C extends object>(
   }
   const inspect = (services: C, canApprove: boolean) => rules.map(evaluate(services, canApprove));
   const scope = options.scope ?? (<T>(_: C, work: () => Promise<T>) => work());
-  for (const { name, pair, tool: source, permissions, scopes: declared } of registrations) {
+  for (const { name, pair, tool: source, scopes: declared } of registrations) {
     toolEntries({ [name]: source }, 'input');
     const definition = definitions.get(source)!;
     const { kind, title, description, inputSchema, paginate } = definition;
-    const enabled =
-      definition.enabled === undefined
-        ? undefined
-        : ({ services }: CatalogRequest<C>) => available(definition.enabled, services);
-    if (definition.enabled !== undefined) availability.set(name, definition.enabled);
+    if (definition.enabled === undefined) throw new TypeError('Declare enabled on scoped tool: ' + name);
+    const enabled = ({ services }: CatalogRequest<C>) => available(definition.enabled, services);
+    availability.set(name, definition.enabled);
     if (kind === 'proposal') throw new TypeError('Scoped catalogs require reads or actions');
     if ('consume' in definition) throw new TypeError('A scoped catalog already consumes the host receipt');
     if ('prepare' in definition) throw new TypeError('Use authorize to check the target');
@@ -154,7 +148,6 @@ export function ownedCatalog<C extends object>(
     const rule = Object.freeze({
       name,
       kind,
-      permissions,
       description,
       ...(scopes !== undefined && { scopes: scopes.length ? requirements(scopes) : Object.freeze([]) }),
     });
@@ -283,7 +276,7 @@ export function ownedCatalog<C extends object>(
     rules.push(rule);
   }
   return {
-    async read<D extends PortableRead<C, unknown, false, ToolInput, unknown>>(
+    async read<D extends PortableRead<C, unknown, ToolInput, unknown>>(
       definition: D,
       input: ReadInput<D>,
       services: C,

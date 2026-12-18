@@ -4,10 +4,9 @@ import type { Evidence } from './evidence.js';
 
 export class DraftRead<
   C extends object,
-  Source extends PortableRead<C, object | string, boolean, ToolInput, unknown> = PortableRead<
+  Source extends PortableRead<C, object | string, ToolInput, unknown> = PortableRead<
     C,
     object | string,
-    boolean,
     ToolInput,
     unknown
   >,
@@ -23,11 +22,10 @@ export class DraftRead<
 export function draftReply<
   C extends object,
   V extends object | string = object | string,
-  Protected extends boolean = boolean,
   S extends ToolInput = ToolInput,
   Raw = V,
 >(
-  source: PortableRead<C, V, Protected, S, Raw>,
+  source: PortableRead<C, V, S, Raw>,
   { instructions, includeQuestion }: { instructions: string; includeQuestion?: boolean },
 ) {
   return new DraftRead<C, typeof source>(source, instructions, includeQuestion);
@@ -41,14 +39,10 @@ export class FormattedRead<C extends object, R, Source extends PortableRead<C, u
 }
 
 /** Keep chat-specific rendering outside the operation shared with MCP. */
-export function formatReply<
-  C extends object,
-  Value,
-  R extends object,
-  Protected extends boolean,
-  S extends ToolInput = ToolInput,
-  Raw = Value,
->(source: PortableRead<C, Value, Protected, S, Raw>, format: (value: NoInfer<Value>, context: C) => R) {
+export function formatReply<C extends object, Value, R extends object, S extends ToolInput = ToolInput, Raw = Value>(
+  source: PortableRead<C, Value, S, Raw>,
+  format: (value: NoInfer<Value>, context: C) => R,
+) {
   return new FormattedRead<C, R, typeof source>(source, (value, context) => format(value as Value, context));
 }
 

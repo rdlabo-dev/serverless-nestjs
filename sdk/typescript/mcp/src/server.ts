@@ -8,7 +8,6 @@ import type {
   McpRequestOptions,
   McpServer,
   McpServerOptions,
-  ProtectedTools,
   ServerOptions,
 } from './types/server.js';
 import {
@@ -40,7 +39,7 @@ type CatalogServer<C> = {
 export function createMcpServer<T extends PortableTools, C extends object>(
   options: CatalogOptions<T, C>,
 ): CatalogServer<C>;
-export function createMcpServer<T extends ProtectedTools>(
+export function createMcpServer<T extends PortableTools>(
   options: AuthenticatedMcpServerOptions<T>,
 ): AuthenticatedMcpServer;
 export function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
@@ -62,23 +61,16 @@ export function createMcpServer<T extends PortableTools, C extends object>(
   return buildServer(options);
 }
 function validAccess(
-  {
-    context,
-    permissions,
-    allowedTools,
-  }: {
-    context: unknown;
-    permissions?: readonly string[];
-    allowedTools?: readonly string[];
-  },
+  access: { context: unknown; scopes?: readonly string[]; allowedTools?: readonly string[]; accessVersion?: string },
   bearer: boolean,
 ) {
+  const { context, scopes, allowedTools } = access;
+  if (!context || typeof context !== 'object' || 'permissions' in access) return false;
+  if (scopes === undefined) return !bearer && Array.isArray(allowedTools);
   return (
-    !!context &&
-    typeof context === 'object' &&
-    (permissions === undefined
-      ? !bearer && Array.isArray(allowedTools)
-      : Array.isArray(permissions) && allowedTools === undefined)
+    Array.isArray(scopes) &&
+    allowedTools === undefined &&
+    (!bearer || (typeof access.accessVersion === 'string' && !!access.accessVersion.trim()))
   );
 }
 
@@ -151,8 +143,8 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
   const admitted: number[] = [];
   let oldest = 0;
   const origins = new Set(options.allowedOrigins);
-  const catalog = bindTools(options.tools, { auth }).map(
-    ({ name, title, description, describe, kind, parameters, outputSchema, execute, permits, enabled }) => {
+  const catalog = bindTools(options.tools, { authenticated: !!auth }).map(
+    ({ name, title, description, describe, kind, parameters, outputSchema, execute, scopes, enabled }) => {
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(name)) throw new TypeError('Invalid MCP tool name: ' + name);
       const annotations = options.annotations?.[name as keyof T & string];
       if (annotations === null) throw new TypeError('Invalid MCP annotations: ' + name);
@@ -198,7 +190,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
       // Core owns argument validation and transforms. The SDK needs the wire
       // shape for its HTTP header checks before it invokes the callback.
       const input = headers.size ? z.unknown().meta(inputSchema) : undefined;
-      return { tool, describe, input, execute, permits, enabled, action, validate: outputValidator(schema) };
+      return { tool, describe, input, execute, scopes, enabled, action, validate: outputValidator(schema) };
     },
   );
 
@@ -210,12 +202,16 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
   ) {
     const { context, consumeApproval } = access;
     const calendar = { timeZone, ...access.calendar };
-    const permissions = access.permissions;
+    const scopes = access.scopes;
     const names = 'allowedTools' in access ? access.allowedTools : undefined;
-    const grants = permissions && [...permissions];
+    const version = 'accessVersion' in access ? access.accessVersion : undefined;
+    function inScope(entry: (typeof catalog)[number], granted: readonly string[]) {
+      return entry.scopes?.every(scope => granted.includes(scope)) === true;
+    }
     const permitted = catalog.filter(
-      ({ tool, permits, enabled }) =>
-        permits(grants) && (!names || names.some((name: string) => name === tool.name)) && enabled(context),
+      entry =>
+        (scopes ? inScope(entry, scopes) : !entry.scopes && names?.some(name => name === entry.tool.name)) &&
+        entry.enabled(context),
     );
     const offered = new Set(permitted.map(entry => entry.tool.name));
     const visible = permitted.map(entry =>
@@ -226,7 +222,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
       (factory
         ? factory(structuredClone(serverInfo), {
             context,
-            permissions: grants?.slice(),
+            scopes: scopes?.slice(),
             allowedTools: visible.map(entry => entry.tool.name),
           })
         : new SdkServer(serverInfo));
@@ -281,7 +277,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
         const value = await operation.execute(args, {
           calendar,
           context,
-          permissions: grants,
+
           consumeApproval,
           reauthorize:
             auth &&
@@ -291,7 +287,8 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
               if (
                 current instanceof Response ||
                 !validAccess(current, true) ||
-                !operation.permits(current.permissions) ||
+                current.accessVersion !== version ||
+                !inScope(operation, current.scopes) ||
                 !operation.enabled(current.context)
               )
                 throw new Error('Tool permission revoked');

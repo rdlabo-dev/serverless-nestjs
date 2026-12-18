@@ -10,7 +10,7 @@ import { replyKind, replyTools } from '../../sdk/typescript/core/dist/tools/repl
 import { reviewParameters, dispatchCall, signature } from '../../sdk/typescript/core/dist/tools/arguments.js';
 import { trackParallelReads } from '../../sdk/typescript/core/dist/tools/outcomes.js';
 import { needsOwner } from '../../sdk/typescript/core/dist/tools/collection.js';
-import { agentPermissions } from '../../sdk/typescript/core/dist/tools/access.js';
+import { availabilityOf } from '../../sdk/typescript/core/dist/tools/access.js';
 import { toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { checkReads, isRead } from '../../sdk/typescript/core/dist/tools/reads.js';
 import { observe } from '../../sdk/typescript/core/dist/utils/observe.js';
@@ -38,8 +38,10 @@ function invalid(code) {
 function bindOperations(definitions, journal) {
   const entries = { ...definitions };
   if (needsOwner(entries)) invalid('unsupported_tool');
-  agentPermissions(entries);
   const operations = toolEntries(entries).map(({ name, operation }) => {
+    // This standalone harness has no application context.
+    const enabled = availabilityOf(entries[name]);
+    if (enabled === false || typeof enabled === 'function') invalid('unsupported_tool');
     if (!operation || (!isRead(operation) && !(journal && resumable.has(operation)))) invalid('unsupported_tool');
     return [name, operation];
   });

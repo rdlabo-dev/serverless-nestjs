@@ -14,7 +14,7 @@ import { extendInput, bindGuard, type GuardFields, type ReadGuard } from './guar
 import type { SchemaView } from './schema.js';
 import { readGrants } from './terminal.js';
 import type { ToolContext } from '../types/tool.js';
-import { availability, availabilityOf, permits, required } from './access.js';
+import { availability, availabilityOf, scopes } from './access.js';
 import {
   available,
   type Availability,
@@ -40,7 +40,7 @@ export type PreviewPair = { read: string; action: string; confirmation: boolean 
 export const publicOutput = Symbol('public output schema');
 export const bind = Symbol('bind operation');
 export const actionDefinition = Symbol('portable action');
-export type PortableAction<C extends object> = ToolOperation<C, false> & {
+export type PortableAction<C extends object> = ToolOperation<C> & {
   readonly [actionDefinition]: true;
 };
 declare const readInput: unique symbol;
@@ -48,10 +48,9 @@ export const readDefinition = Symbol('portable read');
 export interface PortableRead<
   C extends object,
   R,
-  Protected extends boolean = boolean,
   S extends ToolInput = ToolInput,
   Value = R,
-> extends ToolOperation<C, Protected> {
+> extends ToolOperation<C> {
   readonly [readInput]?: { schema: S; value: Value };
   readonly [readDefinition]: {
     [previewRead]?: boolean;
@@ -67,8 +66,8 @@ export interface PortableRead<
 }
 
 export type GuardedReads<T, C extends object> = {
-  [K in keyof T]: T[K] extends PortableRead<infer Services, infer Value, infer Protected>
-    ? PortableRead<Services & C, Value | string, Protected>
+  [K in keyof T]: T[K] extends PortableRead<infer Services, infer Value>
+    ? PortableRead<Services & C, Value | string>
     : never;
 };
 
@@ -95,34 +94,32 @@ export function guardReads(
         return source.prepare ? source.prepare(checked.input, context, signal) : { input: checked.input };
       }
       // Chat runs prepare before reporting progress. Protocol callers use the same check inline.
-      const wrapped = register(
-        {
-          kind: ToolKind.Read,
-          title: entry.title,
-          enabled: availabilityOf(entry),
-          description: source.description,
-          inputSchema: bound.schema,
-          [previewRead]: source[previewRead],
-          async execute(args: unknown, request: ToolContext<unknown>) {
-            const checked = await prepare(
-              args as Record<string, unknown>,
-              request.context as object,
-              request.abortSignal,
-            );
-            if ('blocked' in checked) return checked.blocked;
-            const reauthorize = readGrants.get(request);
-            if (reauthorize) await reauthorize();
-            request.abortSignal?.throwIfAborted();
-            return source.execute(checked.input, request as ToolContext<object>);
-          },
+      const wrapped = register({
+        kind: ToolKind.Read,
+        title: entry.title,
+        enabled: availabilityOf(entry),
+        description: source.description,
+        inputSchema: bound.schema,
+        [previewRead]: source[previewRead],
+        async execute(args: unknown, request: ToolContext<unknown>) {
+          const checked = await prepare(
+            args as Record<string, unknown>,
+            request.context as object,
+            request.abortSignal,
+          );
+          if ('blocked' in checked) return checked.blocked;
+          const reauthorize = readGrants.get(request);
+          if (reauthorize) await reauthorize();
+          request.abortSignal?.throwIfAborted();
+          return source.execute(checked.input, request as ToolContext<object>);
         },
-        entry[required],
-      );
+      });
       return [
         name,
         definitionOf(
           {
             ...wrapped,
+            ...(entry[scopes] && { [scopes]: entry[scopes] }),
             [readDefinition]: Object.freeze({ ...source, inputSchema: bound.schema, prepare }),
           },
           definitions.get(wrapped)!,
@@ -142,24 +139,20 @@ export function portableRead<C extends object, R>(name: string, entry: PortableR
   return {
     ...read[readDefinition],
     enabled: (context: C) => available(availabilityOf(entry), context),
-    permits: (permissions?: readonly string[]) => permits(read[required], permissions),
   };
 }
 
 declare const requiresContext: unique symbol;
 export const delegated = Symbol('agent delegation');
-export interface AgentOperation<C extends object = object, Protected extends boolean = boolean> {
+export interface AgentOperation<C extends object = object> {
   readonly [delegated]?: true | { readonly action: string };
-  readonly [required]: Protected extends true ? readonly string[] : undefined;
+  readonly [scopes]?: readonly string[];
   readonly [requiresContext]?: (context: C) => void;
   [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
 }
 
 /** Standalone operations can run without a parent agent. */
-export interface ToolOperation<C extends object = object, Protected extends boolean = boolean> extends AgentOperation<
-  C,
-  Protected
-> {
+export interface ToolOperation<C extends object = object> extends AgentOperation<C> {
   readonly [delegated]?: never;
   readonly title?: string;
   readonly [publicOutput]?: () => Record<string, unknown> | undefined;
@@ -214,7 +207,7 @@ export function tool<
   Raw = unknown,
 >(
   options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate?: false; permissions?: never },
-): PortableRead<C extends object ? C : object, Output, false, InputOf<S>>;
+): PortableRead<C extends object ? C : object, Output, InputOf<S>>;
 export function tool<
   S extends ToolInput | undefined = undefined,
   Result = unknown,
@@ -223,13 +216,7 @@ export function tool<
   Raw = unknown,
 >(
   options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate: boolean; permissions?: never },
-): PortableRead<
-  C extends object ? C : object,
-  Awaited<ReturnType<typeof pageToolResult<Output>>>,
-  false,
-  InputOf<S>,
-  Output
->;
+): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, InputOf<S>, Output>;
 export function tool<
   S extends ToolInput | undefined = undefined,
   Result = unknown,
@@ -247,7 +234,7 @@ export function tool<
   options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & {
     permissions?: never;
   },
-): ToolOperation<C extends object ? C : object, false>;
+): ToolOperation<C extends object ? C : object>;
 export function tool(options: object): unknown {
   checkNoPermissions(options);
   if (!('kind' in options)) throw new TypeError('A tool requires an explicit kind');
@@ -298,35 +285,36 @@ export function tool(options: object): unknown {
 }
 
 /** Register this read only where the preview display is safe to disclose. */
+export function previewOf<C extends object>(action: PortableAction<C>) {
+  return previewReadOf(action);
+}
+
 export function previewReadOf<C extends object>(
   action: PortableAction<C>,
-): PortableRead<C, Omit<ToolPreview, 'revision'>, false> {
+  enabled?: Availability<C>,
+): PortableRead<C, Omit<ToolPreview, 'revision'>> {
   const source = definitions.get(action);
   if (source?.kind !== ToolKind.Action || !source.preview || 'consume' in source)
     throw new TypeError('Expected an action with a preview before catalog registration');
+  const policy = enabled === undefined ? source : { ...source, enabled: enabled as Availability };
   return register(
     {
       kind: ToolKind.Read,
       [previewRead]: true,
-      enabled: source.enabled,
+      enabled: policy.enabled,
       description: 'Preview only, without applying changes. ' + source.description,
       inputSchema: source.inputSchema,
       async execute(input: ArgumentsOf<ToolInput>, request: ToolContext<unknown>) {
-        const { preview } = await inspectAction(source, input, request);
+        const { preview } = await inspectAction(policy, input, request);
         const { revision: _, ...display } = preview!;
         return display;
       },
     },
-    undefined,
     displaySchema,
-  ) as PortableRead<C, Omit<ToolPreview, 'revision'>, false>;
+  ) as PortableRead<C, Omit<ToolPreview, 'revision'>>;
 }
 
-function register(
-  options: Explicit<ToolInput, unknown>,
-  needed?: readonly string[],
-  output?: ToolOperation[typeof publicOutput],
-): ToolOperation {
+function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[typeof publicOutput]): ToolOperation {
   if (bind in options) throw new TypeError('Cannot redefine a registered operation');
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
@@ -367,7 +355,7 @@ function register(
       ...(definition.kind === ToolKind.Action && { [actionDefinition]: true }),
       ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze(definition) }),
       [availability]: definition.enabled,
-      [required]: needed,
+
       [publicOutput]: output,
       ...(definition.title && { title: definition.title }),
       [bind](name: string, io: SchemaView) {

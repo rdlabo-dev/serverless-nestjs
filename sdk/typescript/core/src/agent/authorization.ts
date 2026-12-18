@@ -6,14 +6,12 @@ import { owner } from './request.js';
 export class AccessRevoked extends Error {}
 
 export interface AgentAuth<P, C extends object> {
-  isPermission?(value: string): boolean;
   session(principal: P): {
     scope: readonly string[];
     /** Defaults to scope. Supply a separate stable account when sharing a budget across owners. */
     billingScope?: readonly string[];
     authorize(): Promise<{
       context: C;
-      permissions: readonly string[];
       accessVersion: string;
       credentialVersion: string;
     } | null>;
@@ -24,13 +22,14 @@ export interface AgentAuth<P, C extends object> {
 export function bindIdentity(
   identity: { scope?: readonly string[]; principal?: unknown },
   auth: AgentAuth<unknown, object> | undefined,
-  select: (permissions: readonly string[], context: object) => string[],
+  select: ((context: object) => string[]) | undefined,
 ) {
   if (!auth) {
     if ('principal' in identity) throw new TypeError('A principal requires auth');
     const scope = owner(identity);
     return { scope, billingScope: scope, authorize: undefined };
   }
+  if (!select) throw new TypeError('Missing tool selection');
   const { principal } = identity;
   if ('scope' in identity || principal === undefined || principal === null)
     throw new TypeError('Supply a trusted principal instead of scope');
@@ -44,25 +43,23 @@ export function bindIdentity(
     async authorize(lock: string) {
       const access = await session.authorize();
       if (!access) return null;
-      const { accessVersion, credentialVersion, permissions, context } = access;
+      const { accessVersion, credentialVersion, context } = access;
       if (
         !context ||
         typeof context !== 'object' ||
-        !Array.isArray(permissions) ||
+        'permissions' in access ||
         typeof accessVersion !== 'string' ||
         !accessVersion.trim() ||
         typeof credentialVersion !== 'string' ||
         !credentialVersion.trim()
       )
         throw new TypeError('Invalid authorization result');
-      const granted = [...new Set<string>(permissions)].sort();
-      const allowedTools = select(granted, context).sort();
+      const allowedTools = select(context).sort();
       // Membership changes can restart a local access counter. Billing stays independent.
       const key = JSON.stringify({
         lock,
         accessVersion,
         credentialVersion,
-        permissions: granted,
         tools: allowedTools,
       });
       return { key, allowedTools, context };

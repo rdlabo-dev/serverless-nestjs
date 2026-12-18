@@ -1,4 +1,4 @@
-export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/permissions.js';
+export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/registration.js';
 export type { AgentResponse, ResponseMetadata } from './types/wire.js';
 export {
   asTool,
@@ -35,7 +35,7 @@ export { type RunResult, type Usage, type Budget } from './types/result.js';
 export type { ReviewMode } from './loop/decisions.js';
 export type { ActionContext, ToolContext } from './types/tool.js';
 export { tool, type AgentTools } from './tools/registry.js';
-export { definePermissions, type PermissionCatalog } from './tools/access.js';
+
 export type {
   PortableRead,
   PortableAction,

@@ -49,12 +49,12 @@ deprecation period, compatibility adapter or intermediate package release.
 
 ## Core imports
 
-Import `tool`, `ToolKind`, `createToolCatalog`, permissions and shared types
+Import `tool`, `ToolKind`, `createToolCatalog` and shared types
 from `@agent-inside/core`. Keep `bindTools`, `guardReads` and `previewOf` in
 `@agent-inside/core/tools`. Import `createAgent` and the shared budget, event, thread and usage types from the root. Handle `null` when the provider omits token counts.
 
 Move `scopeGrant` from `@agent-inside/core/access` to `@agent-inside/core`.
-Upgrade Auth and Core together. Auth uses the same Rust permission checks.
+Upgrade Auth and Core together. Auth uses the same Rust scope checks.
 
 The root also exports `readAgentRequest`, `immediateReply`, `ImmediateReply`,
 `AgentErrorCode`, `agentError` and `errorMessage`. Remove imports from
@@ -126,7 +126,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 | SDK `messages` | Pass only the trusted facts the operation needs through application context. |
 | `toAiSdkTools()` | Give the map directly to the agent. For a custom protocol adapter use `bindTools` from the tools subpath. |
 | `needsApproval`, `approve()`, `Confirmation` | Choose an explicit `approval` policy and implement `preview` returning `ToolPreview`. Collect the person's decision in the host. |
-| `definePermissions(...).tool()`, `PermissionedTool`, `RegisterTool`, catalog `register` callback | Use `createToolCatalog(entries)`. Keep `definePermissions` for validating permission names. Use `ToolRegistration`, inferred catalog types or `ScopedCatalog` for the owner-bound API. |
+| Tool permission maps | Define `enabled` on each tool. Return trusted context from the host. |
 | `defineReads()`, `RegisterReads`, `ReadCatalog` | Share a map of reads. Apply `guardReads` for shared input checks. Put `formatReply`, `draftReply`, `policies` and `formatToolError` on the screen side. |
 
 Keep the AI SDK model connection through `@agent-inside/core/ai-sdk`. Its provider-hosted tools cannot require SDK approval. Use a local action for operations that need runtime enforcement. Core tool definitions work without installing `ai`.
@@ -142,6 +142,7 @@ import {
 import { z } from 'zod';
 
 type Services = {
+  canRead: boolean; canWrite: boolean;
   inventory: {
     get(sku: string): Promise<{ quantity: number; version: string }>;
     updateOnce(sku: string, quantity: number, version: string, key: string):
@@ -152,6 +153,7 @@ type Services = {
 const item = z.strictObject({ sku: z.string().trim().min(1) });
 const getStock = tool({
   kind: ToolKind.Read,
+  enabled: (ctx: Services) => ctx.canRead,
   description: 'Look up current stock.',
   inputSchema: item,
   outputSchema: z.object({ quantity: z.number().int() }),
@@ -163,6 +165,7 @@ const getStock = tool({
 
 const updateStock = tool({
   kind: ToolKind.Action,
+  enabled: (ctx: Services) => ctx.canWrite,
   description: 'Set stock for one item.',
   inputSchema: item.extend({ quantity: z.number().int().nonnegative() }),
   outputSchema: z.union([
@@ -188,18 +191,17 @@ const updateStock = tool({
 });
 
 export const tools = createToolCatalog({
-  getStock: { tool: getStock, permissions: ['inventory:read'] },
+  getStock: { tool: getStock },
   updateStock: {
     tool: updateStock,
-    permissions: ['inventory:read', 'inventory:write'],
-    preview: { permissions: ['inventory:read'] },
+    preview: { enabled: (ctx: Services) => ctx.canRead },
   },
 });
 ```
 
-Use `{ getStock, updateStock }` directly only when catalog permissions are unnecessary. Every catalog entry requires a nonempty permission list. All listed permissions must be granted. Use the protected map with [agent authentication](../../sdk/typescript/auth/README.md) or [MCP authentication](../../sdk/typescript/mcp/README.md). Check target ownership in the service on every call.
+Use `{ getStock, updateStock }` directly unless you also want to publish the preview. Check record ownership in the service.
 
-For an owner-bound catalog use `createToolCatalog(entries, { visible, authorize })`. Update callbacks to read `rule.permissions`. Keep `.access()`, `.tools` and `.read(originalRead, input, services)`. A scoped host receipt cannot satisfy an action's own `'required'` policy. Standalone and MCP calls cannot resume an agent interrupt. Route those decisions through the authenticated agent. For a host-managed MCP decision, supply `consumeApproval` on the authenticated request grant. See [host approval](../../sdk/typescript/mcp/README.md#host-approval).
+For an owner-bound catalog use `createToolCatalog(entries, { authorize })`. Keep `.access()`, `.tools` and `.read(originalRead, input, services)`. A scoped host receipt cannot satisfy an action's own `'required'` policy. Standalone and MCP calls cannot resume an agent interrupt. Route those decisions through the authenticated agent. For a host-managed MCP decision, supply `consumeApproval` on the authenticated request grant. See [host approval](../../sdk/typescript/mcp/README.md#host-approval).
 
 ### Choose who may explore a change
 

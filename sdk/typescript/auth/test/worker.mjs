@@ -1,16 +1,11 @@
 import { createWorkersOAuthProvider, workersGrant } from '@agent-inside/auth/cloudflare';
 
 import { createMcpServer } from '@agent-inside/mcp';
-import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
+import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 
-const permissions = definePermissions({
-  Access: 'mcp.access',
-  Read: 'inventory.read',
-  Write: 'inventory.write',
-  Issue: 'tokens.issue',
-});
 const read = tool({
+  enabled: true,
   kind: ToolKind.Read,
   description: 'Stock',
   inputSchema: z.object({}),
@@ -20,8 +15,8 @@ const mcp = createMcpServer({
   name: 'shop',
   version: '1',
   tools: createToolCatalog({
-    stock: { tool: read, permissions: ['inventory.read'] },
-    reserve: { tool: read, permissions: ['inventory.write'] },
+    stock: { tool: read, scopes: ['inventory.read'] },
+    reserve: { tool: read, scopes: ['inventory.write'] },
   }),
 });
 
@@ -29,7 +24,7 @@ const mcp = createMcpServer({
 const bearer = createMcpServer({
   name: 'shop',
   version: '1',
-  tools: createToolCatalog({ stock: { tool: read, permissions: ['inventory.read'] } }),
+  tools: createToolCatalog({ stock: { tool: read, scopes: ['inventory.read'] } }),
   auth: { authenticate: async () => new Response(null, { status: 401 }) },
 });
 let rejected = false;
@@ -41,7 +36,6 @@ try {
 if (!rejected) throw new Error('Workers OAuth must own the grant');
 
 export default createWorkersOAuthProvider({
-  permissions,
   restrictions: { apply: (ctx, value) => (value === 'limited' ? { ...ctx, tenant: 'limited' } : null) },
   resourceMetadata: { resource: 'https://shop.example/mcp' },
   requiredScopes: ['mcp.access'],
@@ -86,7 +80,7 @@ export default createWorkersOAuthProvider({
     return {
       context: { subject: userId, tenant: tenantId },
       accessVersion: (await env.OAUTH_KV.get('membership')) ?? '1',
-      permissions: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
+      scopes: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
     };
   },
   mcp,
