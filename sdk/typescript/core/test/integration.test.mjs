@@ -3,7 +3,7 @@ import { conversationContext } from '../dist/request/plan.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, memoryBudgetStore } from '@agent-inside/core';
+import { createAgent, memoryBudgetStore, tool, ToolKind } from '@agent-inside/core';
 import { createStructuredAgent } from '../dist/agent/response.js';
 import { reservedResponseTokens, ReplyTool } from '@agent-inside/core/structured';
 import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
@@ -43,7 +43,7 @@ test('one classification can return a static constraint, but ambiguous matches p
         offline: { description: 'Restore an interrupted operation', reply: { message: 'Check first' } },
       },
     });
-    const result = await agent.ask('status');
+    const result = await agent.run('status');
     assert.equal(result.reply.message, blocked ? 'Check first' : 'ok');
     assert.equal(result.usage.totalTokens, blocked ? 1 : 7);
     assert.equal(
@@ -145,7 +145,7 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
       },
     },
   });
-  const turn = await createStructuredAgent({ budget, provider: provider(), models }).ask('hi');
+  const turn = await createStructuredAgent({ budget, provider: provider(), models }).run('hi');
   assert.equal(turn.trace[1].selected, 'routine');
   assert.equal(turn.trace[2].model, 'small');
   assert.equal(turn.budget.usedTokens, 10);
@@ -294,7 +294,7 @@ test('cached input affects the estimate while reported charges take precedence',
       },
       models,
       rates: { small: { input: 10, cachedInput: 1, output: 20 } },
-    }).ask('example');
+    }).run('example');
     assert.deepEqual(
       turn.usage.calls.map(s => s.stage),
       ['classify', 'generate', 'review'],
@@ -519,5 +519,45 @@ test('structured clients validate controls before application schemas over JSON 
       { data: { ...data, finishReason: 'completed' }, meta },
     ])
       await assert.rejects(decode(malformed), { code: 'invalid_response' });
+  }
+});
+
+test('reply plans reject request settings on literals and class instances alike', () => {
+  class Settings {
+    get transcript() {
+      return assert.fail;
+    }
+  }
+  for (const replies of [{ transcript: assert.fail }, new Settings()]) {
+    assert.throws(() => createAgent({ model: provider(), models, replies }), /Request admission/);
+  }
+});
+
+test('only visible reads extend the default reply generation budget', async () => {
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    enabled: context => context.visible,
+    execute: assert.fail,
+  });
+  for (const [visible, maxSteps, expected] of [
+    [false, undefined, 2],
+    [true, undefined, 5],
+    [true, 1, 1],
+    [false, 3, 3],
+  ]) {
+    const offers = [];
+    const model = {
+      ...provider(),
+      async transport({ tools }) {
+        offers.push(tools.map(t => t.name));
+        return { status: 'calls', tokens: 1, calls: [{ name: 'unknown', args: {} }] };
+      },
+    };
+    const agent = createAgent({ model, models, replies: { maxSteps }, tools: { stock } });
+    const result = await agent.run('hello', { context: { visible } });
+    assert.equal(result.reply.status, 422);
+    assert.equal(offers[0].includes('stock'), visible);
+    assert.equal(offers.length, expected);
   }
 });

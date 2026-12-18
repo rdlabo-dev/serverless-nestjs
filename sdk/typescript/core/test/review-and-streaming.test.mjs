@@ -165,7 +165,7 @@ test('review: off preserves explicit classification and constraint routing', asy
     },
     tools: [answer],
   });
-  const result = await agent.ask('Can I book right now?');
+  const result = await agent.run('Can I book right now?');
   assert.equal(classifyCalls, 1);
   assert.equal(reviewCalls, 0);
   assert.deepEqual(result.reply, { message: 'We are closed today.' });

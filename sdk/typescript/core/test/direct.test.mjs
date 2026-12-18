@@ -504,12 +504,12 @@ test('structured turns hide disabled reads and proposals before classification a
       private_draft: tool({ ...stock, kind: 'proposal', enabled: false }),
     },
   });
-  const result = await agent.ask('hello');
+  const result = await agent.run('hello');
   assert.doesNotMatch(JSON.stringify(requests), /private_stock|private_draft|Check stock/);
   assert.equal(result.reply.message, '12 bottles');
   requests.length = 0;
   open = true;
-  await agent.ask('again');
+  await agent.run('again');
   assert.match(JSON.stringify(requests), /private_stock/);
   assert.doesNotMatch(JSON.stringify(requests), /private_draft/);
 });

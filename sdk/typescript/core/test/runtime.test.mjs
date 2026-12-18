@@ -51,7 +51,7 @@ test('composes multiple read results, keeps evidence private and recalls it on t
       defineRead('sales', 'Sales', schema, () => ({ sold: 4 })),
     ],
   });
-  const first = await assistant.ask('stock and sales?');
+  const first = await assistant.run('stock and sales?');
   assert.deepEqual(first.reply, { message: 'seven' });
   assert.deepEqual(
     queries.map(q => q.model),
@@ -60,7 +60,7 @@ test('composes multiple read results, keeps evidence private and recalls it on t
   assert.equal(state.history.observations[0].tools.length, 2);
   const combined = JSON.stringify(queries[2].input);
   assert.ok(combined.includes('sold') && combined.includes('bottles'));
-  const prior = await assistant.ask('what was the basis?');
+  const prior = await assistant.run('what was the basis?');
   assert.deepEqual(prior.reply, { message: 'previously seven' });
   assert.ok(JSON.stringify(queries[3].input).includes('pastObservations'));
 });
@@ -81,7 +81,7 @@ test('a bad argument stays on the same read, a missing detail asks without execu
     models,
     tools: [defineRead('stock', 'Stock', schema, unexpected), defineRead('sales', 'Sales', schema, unexpected)],
   });
-  assert.equal((await assistant.ask('stock?')).reply.message, 'Which day?');
+  assert.equal((await assistant.run('stock?')).reply.message, 'Which day?');
   assert.deepEqual(
     queries.map(q => q.model),
     ['small', 'small', 'small'],
@@ -160,7 +160,7 @@ test('metering records rejected attempts and escalations without overriding pric
       rates: prices,
       budget,
     });
-    await assistant.ask('hello');
+    await assistant.run('hello');
     assert.deepEqual(
       queries.map(q => q.model),
       ['small', 'middle'],
@@ -179,7 +179,7 @@ test('an exception releases a reservation after charging completed steps', async
   const { provider } = fixture([]);
   const budget = monthlyBudget({ monthlyTokens: 100, maxTurnTokens: 60 });
   const events = [];
-  await assert.rejects(createStructuredAgent({ models, provider, budget, onEvent: e => events.push(e) }).ask('fail'));
+  await assert.rejects(createStructuredAgent({ models, provider, budget, onEvent: e => events.push(e) }).run('fail'));
   assert.equal(events.at(-1).type, 'run.completed');
   assert.equal(events.at(-1).totalTokens, null);
   const { outcomes, ...balance } = await budget.snapshot();
@@ -201,7 +201,7 @@ test('encrypted memory binds ciphertext to its scope and serializes separate ass
     });
   const memory = store('one');
   const ask = (text, reply) =>
-    createStructuredAgent({ models, memory, provider: fixture([answer(reply)]).provider }).ask(text);
+    createStructuredAgent({ models, memory, provider: fixture([answer(reply)]).provider }).run(text);
   await Promise.all([ask('first', 'a'), ask('second', 'b')]);
   assert.deepEqual((await memory.load()).recent, ['first', 'a', 'second', 'b']);
   assert.ok(!new TextDecoder().decode(bytes).includes('first'));
@@ -227,7 +227,7 @@ test('a missing fact can trigger a second read without offering actions or repea
       }),
       defineRead('sales', 'Sales', schema, () => 3),
     ],
-  }).ask('available?');
+  }).run('available?');
   assert.equal(stockReads, 1);
   assert.equal(result.reply.message, 'verified');
   assert.deepEqual(
@@ -578,7 +578,7 @@ test('a successful replacement read ends the read-only repair', async () => {
       }),
     ],
   });
-  const result = await agent.ask('How many sold?');
+  const result = await agent.run('How many sold?');
   assert.deepEqual(executed, ['sales']);
   assert.ok(queries[2].tools.some(tool => tool.name === ReplyTool.Answer));
   assert.deepEqual(result.reply, { message: 'Seven sold' });

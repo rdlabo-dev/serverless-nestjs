@@ -344,9 +344,10 @@ test('structured threads and HTTP delivery cannot silently drop ceilings', async
   const agent = createStructuredAgent({ provider });
   const screen = bindRequestHandler({ provider, schema: z.object({}), tools: assert.fail });
   const thread = agent.startThread();
+  assert.throws(() => agent.run('red', { signal: {} }), /AbortSignal/);
   for (const bad of [{ limits: { maxTokens: 0 } }, { maxTurnTokens: 0 }, { budget: { limitTokens: 0 } }]) {
     assert.throws(() => bindRequestHandler({ provider, ...bad }), /limit|budget/i);
-    assert.throws(() => agent.ask('red', bad), /AbortSignal/);
+    assert.throws(() => agent.run('red', bad), /limit|budget/);
     assert.throws(() => agent.thread({ scope: ['x'], ...bad }), /limit|budget/i);
     assert.throws(() => thread.run('red', bad), /limit|budget/i);
     assert.throws(() => thread.runStreamed('red', bad), /limit|budget/i);

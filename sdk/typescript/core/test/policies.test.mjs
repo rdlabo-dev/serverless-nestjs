@@ -70,7 +70,7 @@ test('invalid grants fail before routing, valid denials preserve the response', 
     const reserve = async () => result;
     await assert.rejects(createAgent({ provider, budget: { reserve, maxTurnTokens: 100 } }).run('hi'), /settle/);
     await assert.rejects(
-      createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } }).ask('hi'),
+      createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } }).run('hi'),
       /settle/,
     );
   }
@@ -148,10 +148,7 @@ test('managed and structured grants settle once even if the cap is invalid', asy
     const agent = managed
       ? createAgent({ provider, budget: { reserve, maxTurnTokens: 100 } })
       : createStructuredAgent({ provider: structured, budget: { reserve, maxOutputTokens: 100 } });
-    await assert.rejects(
-      managed ? agent.run('hi') : agent.ask('hi'),
-      error => (managed ? error.cause : error)?.message === 'Invalid turn grant',
-    );
+    await assert.rejects(agent.run('hi'), error => (managed ? error.cause : error)?.message === 'Invalid turn grant');
     assert.equal(settlements, 1);
   }
 });

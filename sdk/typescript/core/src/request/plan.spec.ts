@@ -57,7 +57,7 @@ it.each([undefined, 2])(
       provider: { jev, transport },
       ...requestPlan({ reads: [read] }),
     });
-    const result = await agent.ask('Stock?');
+    const result = await agent.run('Stock?');
     expect(execute).not.toHaveBeenCalled();
     if (maxSteps === 2) {
       expect(transport).toHaveBeenCalledTimes(2);
@@ -91,7 +91,7 @@ it.each(['choose_control', 'fill_form'])('keeps language guidance when repairing
     provider: { jev, transport },
     ...requestPlan({ controls }),
   });
-  const result = await assistant.ask('En français');
+  const result = await assistant.run('En français');
   expect(result.reply).toMatchObject({ message: 'Proposition' });
   expect(transport.mock.calls[1]![0].tools.map(tool => tool.name)).toEqual([name]);
   for (const [query] of transport.mock.calls)
@@ -108,7 +108,7 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
     ...requestPlan({ controls: [privateControl], reads: [stock] }),
     budget: { limitTokens: 10 },
   });
-  const first = await assistant.ask('Stock?');
+  const first = await assistant.run('Stock?');
   expect(first.reply).toMatchObject({ message: '7' });
   expect(first.usage.totalTokens).toBe(9);
   expect(jev.mock.calls[0]?.[0].questions.read?.criteria).toMatchObject({ stock: 'Current quantity' });
@@ -122,8 +122,8 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
   expect(prompt).toContain('A past result is a snapshot');
   expect(prompt).toContain('A proposal is not proof of execution');
   expect(prompt).not.toContain('private');
-  expect((await assistant.ask('again')).usage).toMatchObject({ budgetStopped: true, totalTokens: 1 });
-  expect((await assistant.ask('again')).reply).toMatchObject({ status: 429 });
+  expect((await assistant.run('again')).usage).toMatchObject({ budgetStopped: true, totalTokens: 1 });
+  expect((await assistant.run('again')).reply).toMatchObject({ status: 429 });
   expect(transport).toHaveBeenCalledOnce();
 });
 

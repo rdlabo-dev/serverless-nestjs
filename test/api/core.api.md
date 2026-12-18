@@ -307,14 +307,19 @@ export declare function scopeGrant(input: {
 };
 
 // agent/admission.d.ts
-export interface WithoutRequest {
-    allow?: never;
-    schema?: never;
-    transcript?: never;
-    guard?: never;
-    policies?: never;
-    onToolError?: never;
-}
+declare const policyKeys: readonly [
+    'guard',
+    'policies',
+    'onToolError'
+];
+declare const admissionKeys: readonly [
+    'allow',
+    'schema',
+    'transcript'
+];
+export type WithoutRequest = {
+    [K in (typeof policyKeys)[number] | (typeof admissionKeys)[number]]?: never;
+};
 declare const accessKeys: readonly [
     'auth',
     'principal',
@@ -750,7 +755,7 @@ type Thread<R, C> = {
     [K in keyof StructuredThread<R>]: K extends 'id' ? string : WithContext<StructuredThread<R>[K], C>;
 };
 type ReplyAgent<R extends object, C = object> = {
-    [K in Exclude<keyof StructuredAgent<R>, 'ask'>]: K extends 'run' | 'handle' ? WithContext<StructuredAgent<R>[K], C> : StructuredAgent<R>[K] extends (...args: infer Args) => unknown ? (...args: Args) => Thread<R, C> : never;
+    [K in keyof StructuredAgent<R>]: K extends 'run' | 'handle' ? WithContext<StructuredAgent<R>[K], C> : StructuredAgent<R>[K] extends (...args: infer Args) => unknown ? (...args: Args) => Thread<R, C> : never;
 };
 interface ReplyFactory {
     <T extends Named = Record<never, never>>(options: ReplyOptions<TextPlan> & {
@@ -887,7 +892,6 @@ interface Outcome<Reply extends object, U = TurnAccounting['usage']> extends Tur
 }
 export type StructuredResult<Reply extends object> = Outcome<Reply, Usage>;
 export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
-    ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>>;
     run(question: string, options?: {
         signal?: AbortSignal;
         context?: object;

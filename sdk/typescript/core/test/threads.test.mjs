@@ -442,7 +442,7 @@ test('custom presentation cannot turn a provider failure into an observed succes
     status: 'unavailable',
     tokens: 5,
   }));
-  const result = await agent.ask('question');
+  const result = await agent.run('question');
   assert.equal(result.reply.message, 'custom');
   assert.equal(events.at(-1).status, 'error');
   assert.equal(events.at(-1).errorCode, 'unavailable');
@@ -487,7 +487,7 @@ test('custom admission denials share the same code across turn and observer with
     assert.equal(turn.errorCode, code);
     assert.equal(turn.toResponse().status, status);
     assert.equal(await turn.toResponse().text(), 'original');
-    await createStructuredAgent({ provider, ...options }).ask('hi');
+    await createStructuredAgent({ provider, ...options }).run('hi');
     assert.deepEqual(
       events.filter(e => e.type === 'run.completed').map(e => e.errorCode),
       [code, code],
@@ -517,9 +517,9 @@ test('a live reply excludes private transcript fields and always keeps the curre
   assert.deepEqual(JSON.parse(JSON.stringify(wire.observations)), [{ turn: 1, stock: 5 }]);
 });
 
-test('structured results report unknown usage consistently across ask, threads and HTTP', async () => {
+test('structured results report unknown usage consistently across run, threads and HTTP', async () => {
   const { agent } = setup({}, () => ({ ...message('ok'), usageStatus: 'unknown' }));
-  const once = await agent.ask('red');
+  const once = await agent.run('red');
   const thread = agent.startThread();
   const streamed = thread.runStreamed('red');
   await collect(streamed.events);
