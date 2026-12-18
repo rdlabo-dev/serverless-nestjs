@@ -1,9 +1,9 @@
-# Share reads between chat and MCP
+# Share tools between chat and MCP
 
 Let an external assistant check availability using the same Python function
 as in-app chat. The assistant supplies the model. The server uses the
 [official Python SDK](https://github.com/modelcontextprotocol/python-sdk)
-for stateless Streamable HTTP. The app controls [approval and commit](confirmation.md).
+for stateless Streamable HTTP. For updates, [offer a versioned action](#offer-a-change). The app controls [approval and commit](confirmation.md).
 
 ## Try it offline
 

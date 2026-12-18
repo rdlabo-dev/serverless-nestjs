@@ -1,7 +1,8 @@
 # Examples
 
-Inventory and recovery work with the [PyPI installation](README.md).
+Inventory and recovery work with the [base installation](README.md).
 For chat and MCP together, install the [MCP extra](mcp.md).
+For the inventory screen, run `python -m pip install starlette httpx2`.
 These examples use scripted responses and need no API key.
 
 | Start with | Run from the repository root | What to look for |

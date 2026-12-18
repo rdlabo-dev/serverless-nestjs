@@ -317,6 +317,21 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pending, [])
         self.assertEqual(writes, [])
 
+    async def test_resumed_thread_keeps_acknowledged_corrections(self):
+        for streamed in (False, True):
+            model = Script({"text": "four"}, {"text": "updated"})
+            agent = Agent(model)
+            thread = agent.start_thread(scope="guest")
+            pending = Steering(["actually three"])
+            if streamed:
+                async for _ in thread.stream("four", steering=pending):
+                    pass
+            else:
+                await thread.run("four", steering=pending)
+            resumed = agent.resume_thread(thread.snapshot(), scope="guest")
+            self.assertEqual(pending, [])
+            self.assertEqual(resumed.snapshot()["prior"], [("four\nactually three", "updated")])
+
     async def test_write_seals_steering_before_approval(self):
         pending = Steering()
 

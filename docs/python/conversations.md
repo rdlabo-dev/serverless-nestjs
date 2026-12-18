@@ -4,6 +4,9 @@
 Create a thread once and call `await thread.run(question, context=shop)`
 for each turn. `thread.stream` accepts the same options. Each thread
 serializes its turns and appends only completed question and answer pairs.
+If the user corrects a request mid-turn, the saved question includes each
+correction acknowledged by the steering queue, in order. Unconsumed
+corrections stay in the queue. See [run options](api.md).
 
 ## Continue a conversation
 
