@@ -262,7 +262,7 @@ async function journey(row, live) {
     guests: { before: 2, after: 3 },
     totalJPY: { before: 11500, after: 15500 },
   });
-  assert.equal(JSON.parse(state().interrupt.resourceVersion).revision, 'A-1');
+  assert.equal(JSON.parse(state().interrupt.previewJson).revision, 'A-1');
   assert.deepEqual(row.dispatched, ['preview_update', 'preview_update', 'update']);
   assert.equal(row.confirmations, 1);
   if (resumeThread) thread = reconnect();
