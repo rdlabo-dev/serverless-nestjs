@@ -2,9 +2,8 @@ import prompts from '../loop/prompts.js';
 import { checkBoundTool } from '../tools/contract.js';
 import { lookupQuestion } from '../routing/questions.js';
 import { jsonBytes } from '../context/outputs.js';
-import type { ChoiceQuestion } from '../types/provider.js';
 import { ReplyTool, replyKind, languageInstructions } from '../tools/replies.js';
-import type { StructuredPlan, StructuredStep, Selection, AnswerStep } from '../types/structured-plan.js';
+import type { StructuredPlan, StructuredStep, AnswerStep } from '../types/structured-plan.js';
 
 function system(content: string) {
   return { role: 'system' as const, content };
@@ -19,36 +18,13 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
   const progress = plan.onProgress;
   const reads = plan.directReads;
   const candidates = reads?.tools ?? [];
-  const names = new Set(candidates.map(t => t.name));
-  const authorized = new Set<object>([...candidates, ...(reads?.grouped ?? [])]);
+  const byName = new Map(candidates.map(tool => [tool.name, tool]));
+  const authorized = new Set<object>(candidates);
   if (candidates.length && plan.required) throw new TypeError('Choose directReads or a required tool');
-  const readOnly = !plan.branches && !plan.routes && plan.tools.every(t => authorized.has(t) || replyKind(t));
-  const readQuestion = lookupQuestion(candidates, readOnly, reads?.guidance);
-  const direct = candidates.map(tool => ({
-    when: { read: tool.name },
-    tools: [tool],
-    required: tool.name,
-    instructions: reads?.instructions?.(tool.name),
-  }));
-  if (candidates.length && plan.routes?.some(route => Object.hasOwn(route.when, 'read')))
-    throw new TypeError('directReads reserves the read classification');
-  const questions: Record<string, ChoiceQuestion> = Object.create(null);
-  const branches = Object.entries(plan.branches ?? {}).flatMap(([key, { instructions, choices }]) => {
-    if (key === 'difficulty' || (candidates.length && key === 'read'))
-      throw new TypeError('Reserved classification: ' + key);
-    if (!key.trim() || Object.keys(choices).length < 2)
-      throw new TypeError('An intent needs a name and at least two choices');
-    questions[key] = {
-      type: 'choice',
-      instructions,
-      criteria: Object.fromEntries(Object.entries(choices).map(([name, item]) => [name, item.description])),
-    };
-    return Object.entries(choices).map(([value, selection]) => ({ ...selection, when: { [key]: value } }));
-  });
-  const routes = [...direct, ...branches, ...(plan.routes ?? [])];
-  for (const selection of [plan, ...routes]) {
-    for (const tool of selection.tools) checkBoundTool(tool);
-  }
+  const readOnly = plan.tools.every(t => authorized.has(t) || replyKind(t));
+  const readQuestion = lookupQuestion(candidates, readOnly);
+  for (const tool of authorized) checkBoundTool(tool);
+  for (const tool of plan.tools) if (!authorized.has(tool)) checkBoundTool(tool);
   const limit = plan.maxAnswerLength ?? 1200;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid answer length');
   const draft = {
@@ -96,69 +72,40 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
     : undefined;
   let rejectedRead: string | undefined;
   function prepare(attempt: number, metadata: Record<string, string | undefined>) {
-    // A live record can signal a topic switch. A reference cannot override
-    // a lookup, and rejecting the direct read restores the lookup scope.
-    const key = reads?.lookupKey;
-    const label = key && metadata[key];
-    const choices = key && plan.branches?.[key]?.choices;
-    const known = choices && label && Object.hasOwn(choices, label);
-    const lookup = known && label !== 'other' ? choices[label] : undefined;
-    // Jev can return a valid direct read without a valid topic. Never let
-    // that partial answer (or a retry) widen the default evidence set.
-    const fallback = key && !known && (rejectedRead || !plan.tools.some(tool => tool.name === metadata.read));
-    if (rejectedRead && alternative && !lookup && !fallback)
+    if (rejectedRead && alternative)
       return {
         ...alternative,
         input: [...alternative.input, data({ rejectedRead })],
       };
-    const route = fallback
-      ? undefined
-      : routes.find(({ when }) => Object.entries(when).every(([key, value]) => metadata[key] === value));
-    const required = route?.required;
-    const containsRead = (selection: Selection<C, R>) => selection.tools.some(tool => tool.name === required);
-    // A read owned by a different topic is not a general topic switch.
-    const unrelated =
-      choices &&
-      Object.entries(choices).some(([name, group]) => name !== 'other' && name !== label && containsRead(group));
-    const member = lookup && required && containsRead(lookup);
-    const allowed = member || (required && !unrelated && containsRead(plan));
-    const selection: Selection<C, R> = lookup && (rejectedRead || !allowed) ? lookup : (route ?? plan);
-    const instructions = selection.instructions ?? plan.instructions;
-    const correction = attempt ? (selection.retryInstructions ?? plan.retryInstructions ?? prompts.retryStep) : '';
+    const read = metadata.read ? byName.get(metadata.read) : undefined;
+    const instructions = read ? (reads?.instructions ?? plan.instructions) : plan.instructions;
+    const correction = attempt ? (plan.retryInstructions ?? prompts.retryStep) : '';
     const text = [instructions, correction].filter(Boolean).join(' ');
-    // Narrowing the action within a topic must retain that topic's projection.
-    const facts = selection.data ?? (member ? lookup?.data : undefined) ?? plan.data;
     return {
-      tools: selection.tools,
-      required: selection.required,
-      input: [
-        ...(text ? [system(text)] : []),
-        ...(facts ? [data(facts)] : []),
-        ...dialogue,
-        ...(rejectedRead ? [data({ rejectedRead })] : []),
-      ],
+      tools: read ? [read] : plan.tools,
+      required: read?.name ?? plan.required,
+      input: [...(text ? [system(text)] : []), ...(plan.data ? [data(plan.data)] : []), ...dialogue],
     };
   }
   return {
     prepare,
     currentQuestion: current?.role === 'user' && current.content === question ? current : undefined,
     readQuestion,
-    questions,
     estimates() {
-      const queries = [prepare(0, {}), ...routes.map(route => prepare(0, route.when))];
+      const queries = [prepare(0, {}), ...candidates.map(tool => prepare(0, { read: tool.name }))];
       if (alternative) queries.push(alternative);
       return queries;
     },
     isRead: (tool: object) => authorized.has(tool),
     replyForRead(target: string, required?: string) {
       const read = required ?? rejectedRead;
-      return read && names.has(read) ? plan.tools.find(tool => tool.name === target && replyKind(tool)) : undefined;
+      return read && byName.has(read) ? plan.tools.find(tool => tool.name === target && replyKind(tool)) : undefined;
     },
     readCompleted() {
       rejectedRead = undefined;
     },
     reconsiderRead(required?: string) {
-      if (required && names.has(required)) rejectedRead = required;
+      if (required && byName.has(required)) rejectedRead = required;
     },
     progress: progress && (() => progress('interpret')),
     answerProgress: progress && (() => progress('answer')),

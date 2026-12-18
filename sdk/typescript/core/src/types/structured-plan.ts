@@ -26,43 +26,25 @@ export interface AnswerStep extends StructuredStep {
 
 type Tool<Context, Reply> = StructuredQuery['tools'][number] &
   TurnTool<Context & AnswerStep, Reply> & { presentation?: boolean };
-export interface Selection<Context, Reply> {
+export interface StructuredPlan<Context, Reply> {
   /** Tools offered for this selection. */
   tools: readonly Tool<Context, Reply>[];
   /** Force a call to this tool when the selection is active. */
   required?: string;
-  /** Step instructions for this selection; falls back to the plan's. */
+  /** Step instructions for this turn. */
   instructions?: string;
   /** Correction appended to the step instructions on retry. */
   retryInstructions?: string;
   /** Model-visible facts sent with this selection. */
   data?: object;
-}
-
-export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply> {
   // Complete dialogue including the latest user message. Defaults to the question.
   dialogue?: readonly DialogueMessage[];
   // Only declare authorized, side-effect-free lookups here. A rejected
   // proposal may be reconsidered within this set, never across all tools.
   directReads?: {
     tools: readonly Tool<Context, Reply>[];
-    // Topic reads are eligible for repair only within their active selection.
-    grouped?: readonly Tool<Context, Reply>[];
-    lookupKey?: string;
-    guidance?: string;
-    instructions?(name: string): string;
+    instructions?: string;
   };
-  // The default tools remain the fail-closed selection for missing or
-  // invalid classifications. Each known value selects its own capabilities.
-  branches?: Record<
-    string,
-    {
-      instructions: string;
-      choices: Record<string, Selection<Context, Reply> & { description: string }>;
-    }
-  >;
-  /** Per-branch tool selections chosen when every `when` key matches the classification. */
-  routes?: readonly (Selection<Context, Reply> & { when: Record<string, string> })[];
   /** Progress callback for the interpret and answer stages. */
   onProgress?(stage: 'interpret' | 'answer'): Promise<void>;
   /** Character limit for evidence drafts and automatically created text replies. @default 1200 */

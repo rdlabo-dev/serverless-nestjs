@@ -1,5 +1,5 @@
 import { ToolKind } from '../tools/define.js';
-import { bindReads } from '../tools/scoped-reads.js';
+import { prepareReads } from './reads.js';
 import { requestPlan } from './plan.js';
 import { bindRequestHandler } from './handler.js';
 import { tool } from '../tools/registry.js';
@@ -129,57 +129,18 @@ it('adds a read to Jev and executes it on the routine tier with no routing confi
   expect(transport).toHaveBeenCalledOnce();
 });
 
-it('inherits general data only when the lookup omits its own projection', () => {
-  for (const [projection, general, extra] of [
-    [{}, true, false],
-    [{ data: {} }, false, false],
-    [{ data: { stockOnly: true } }, false, true],
-  ] as const) {
-    const plan = requestPlan({
-      sharedData: { sharedDate: '2027-01-01' },
-      data: { generalOnly: true },
-      controls: [{ id: 0, kind: 'input', label: 'Search' }],
-      lookups: [{ tools: [stock], ...projection }],
-    });
-    const input = JSON.stringify(preparePlan(plan, 'stock?').prepare(0, { lookup: 'lookup' }).input);
-    expect(input).toContain('sharedDate');
-    expect(input.includes('generalOnly')).toBe(general);
-    expect(input.includes('Search')).toBe(general);
-    expect(input.includes('stockOnly')).toBe(extra);
-  }
-});
-
-it('builds lookup, fallback and general choices from one registration per tool', () => {
-  const read = (name: string) => defineTerminalTool(name, name, z.object({}), () => ({ message: name }));
-  const price = read('price'),
-    guide = read('guide'),
-    extra = read('extra');
-  const plan = requestPlan({
-    reads: [
-      { tool: price, related: true },
-      { tool: read('bookings') },
-      { tool: guide, fallback: false, instructions: 'public' },
-    ],
-    lookups: [{ tools: [stock] }],
-    tools: [extra],
-  });
-  const names = (tools: readonly { name: string }[]) => tools.map(t => t.name);
-  expect(names(plan.tools)).toEqual(['price', 'bookings', 'stock', ReplyTool.Ask]);
-  expect(names(plan.branches!.lookup!.choices.lookup!.tools)).toEqual(['price', 'stock', ReplyTool.Ask]);
-  expect(names(plan.branches!.lookup!.choices.other!.tools)).toContain('extra');
+it('reconsiders a rejected read only among authorized reads', () => {
+  const plan = requestPlan({ reads: [stock], sharedData: { day: 'today' }, data: { stock: 1 } });
   const prepared = preparePlan(plan, 'stock?');
-  const lookup = { lookup: 'lookup' };
-  expect(names(prepared.prepare(0, { ...lookup, read: 'guide' }).tools)).toEqual(['price', 'stock', ReplyTool.Ask]);
-  expect(prepared.prepare(0, { ...lookup, read: 'price' }).required).toBe('price');
-  expect(prepared.prepare(0, { ...lookup, read: 'bookings' }).required).toBe('bookings');
-  prepared.reconsiderRead('bookings');
-  const retry = prepared.prepare(1, { ...lookup, read: 'bookings' });
+  expect(prepared.prepare(0, { read: 'stock' }).required).toBe('stock');
+  prepared.reconsiderRead('stock');
+  const retry = prepared.prepare(1, { read: 'stock' });
   expect(retry.required).toBeUndefined();
-  expect(names(retry.tools)).toEqual(['price', 'stock', ReplyTool.Ask]);
-  expect(plan.directReads.instructions?.('guide')).toContain('public');
-  expect(() => requestPlan({ reads: [price], tools: [price] })).toThrow(TypeError);
+  expect(retry.tools).toEqual([stock]);
+  expect(JSON.stringify(retry.input)).toContain('today');
+  expect(() => requestPlan({ reads: [stock], tools: [stock] })).toThrow(TypeError);
+  expect(() => requestPlan({ reads: [{ ...stock, presentation: true }] })).toThrow(TypeError);
 });
-
 it('shares the token allowance across HTTP requests and keeps tenant scopes separate', async () => {
   const store = memoryBudgetStore();
   const jev = vi.fn(decide);
@@ -218,10 +179,9 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
 it('offers a proposal only as a general tool and never as a grounded read', () => {
   const draft = defineProposal('draft', 'Propose changes', z.strictObject({}));
   expect(() => requestPlan({ reads: [draft] })).toThrow(TypeError);
-  expect(() => requestPlan({ lookups: [{ tools: [draft] }] })).toThrow(TypeError);
-  const plan = requestPlan({ lookups: [{ tools: [stock] }], tools: [draft] });
-  expect(plan.tools).not.toContain(draft);
-  expect(plan.branches?.lookup?.choices.other!.tools).toContain(draft);
+  const plan = requestPlan({ reads: [stock], tools: [draft] });
+  expect(plan.tools).toContain(draft);
+  expect(plan.directReads.tools).toEqual([stock]);
 });
 
 it('derives reads, screen actions, models and accounting from a validated request', async () => {
@@ -255,7 +215,7 @@ it('derives reads, screen actions, models and accounting from a validated reques
   expect(tools).toHaveBeenCalledWith({ message: 'Stock?' }, null);
 });
 
-it('keeps lookup fallback restricted and isolates history on a selected record', async () => {
+it('isolates history on a selected record', async () => {
   const schema = z.object({
     message: z.string(),
     controls: z.array(z.object({ id: z.number(), kind: z.literal('press') })),
@@ -266,14 +226,8 @@ it('keeps lookup fallback restricted and isolates history on a selected record',
     tools: ({ message }) => ({
       message,
       isolated: true,
+      tools: [stock],
       selected: true,
-      lookup: { key: 'inventory' },
-      tools: [
-        { ...stock, topic: 'inventory' },
-        { ...stock, name: 'related', read: true, topic: 'inventory' },
-        { ...stock, name: 'guide', read: 'reference' as const },
-        { ...stock, name: 'extra' },
-      ],
     }),
   });
   const input = {
@@ -286,10 +240,8 @@ it('keeps lookup fallback restricted and isolates history on a selected record',
   expect(plan.memory).toBeUndefined();
   expect(JSON.stringify(plan.dialogue)).not.toContain('private');
   expect(plan.hasPriorContext).toBe(true);
-  expect(plan.tools.map(t => t.name)).toEqual(['related', 'stock', ReplyTool.Ask]);
-  expect(plan.directReads?.tools.map(t => t.name)).toEqual(['related', 'guide']);
-  expect(plan.branches?.inventory?.choices.lookup?.tools.map(t => t.name)).toEqual(['related', 'stock', ReplyTool.Ask]);
-  expect(plan.branches?.inventory?.choices.other?.tools.map(t => t.name)).toContain('choose_control');
+  expect(plan.directReads?.tools.map(t => t.name)).toEqual(['stock']);
+  expect(plan.tools.map(t => t.name)).toContain('choose_control');
 });
 
 it('stops before collecting domain tools when access is denied', async () => {
@@ -307,16 +259,21 @@ it('stops before collecting domain tools when access is denied', async () => {
 });
 
 it('keeps scoped services private, forwards progress and preserves errors and cancellation', async () => {
-  const execute = vi.fn(async (_call, context, step) => {
-    await step.progress?.('inventory');
+  const execute = vi.fn(async (_call: object, { context, progress }: ToolContext<{ shop: number }>) => {
+    await progress?.('inventory');
     if (context.shop === 1) return { message: String(context.shop) };
     throw new Error('denied');
   });
-  const tool = { ...stock, execute };
+  const tools = {
+    stock: tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.object({ shop: z.number() }), execute }),
+  };
+  const reply = (message: string) => ({ message });
   const onError = vi.fn(() => ({ message: 'Unavailable' }));
-  const [one] = bindReads([tool], { context: { shop: 1, privateKey: 'secret' } });
-  const [two] = bindReads([tool], { context: { shop: 2 }, onError });
-  const [strict] = bindReads([tool], { context: { shop: 2 } });
+  const bind = prepareReads({ tools, reply });
+  const services = { shop: 1, privateKey: 'secret' };
+  const [one] = bind(services);
+  const [two] = prepareReads({ tools, reply, onToolError: onError })({ shop: 2 });
+  const [strict] = bind({ shop: 2 });
   const progress = vi.fn(async () => {});
   const call = { name: 'stock', args: { shop: 2 } };
   expect(JSON.stringify(one)).not.toContain('secret');
@@ -329,15 +286,6 @@ it('keeps scoped services private, forwards progress and preserves errors and ca
   expect(onError).toHaveBeenCalledOnce();
 });
 
-it('rejects a lookup with no supporting record instead of offering unrelated tools', async () => {
-  const assistant = bindRequestHandler({
-    provider: { models, jev: decide, transport: generate },
-    schema: z.object({ message: z.string() }),
-    tools: ({ message }) => ({ message, lookup: { key: 'stock' }, tools: [{ ...stock, topic: 'typo' }] }),
-  });
-  await expect(assistant.plan({ message: 'test' })).rejects.toThrow('Missing lookup');
-});
-
 it('keeps presentation tools off direct read paths by default', async () => {
   const card = tool({
     kind: ToolKind.Read,
@@ -347,11 +295,11 @@ it('keeps presentation tools off direct read paths by default', async () => {
   });
   const assistant = createAgent({
     model: { models, jev: decide, transport: generate },
-    tools: { card },
+    tools: {},
     request: {
       schema: z.object({ message: z.string() }),
       reply: message => ({ message }),
-      policies: { card: { presentation: true } },
+      presentation: (_, context) => (context ? { card } : undefined),
       prepare: ({ message }) => ({ message, context: {} }),
     },
   });
@@ -359,11 +307,11 @@ it('keeps presentation tools off direct read paths by default', async () => {
   if (plan instanceof Response) throw Error('Expected a plan');
   expect(plan.directReads?.tools).toEqual([]);
   expect(plan.tools.map(t => t.name)).toContain('card');
+  await expect(plan.read('card', {})).rejects.toThrow('Unavailable read');
 });
 
-it('assembles a restricted lookup only when its primary is available, with the visible dialogue', async () => {
+it('binds only enabled reads and projects the visible dialogue', async () => {
   type Shop = { shop: string; allowed: boolean };
-  const lookup = vi.fn(({ shop }: Shop) => ({ key: 'inventory', data: { shop } }));
   const run = vi.fn();
   const stock = tool({
     kind: ToolKind.Read,
@@ -383,7 +331,7 @@ it('assembles a restricted lookup only when its primary is available, with the v
     request: {
       schema: z.object({ shop: z.string(), allowed: z.boolean() }),
       reply: message => ({ message }),
-      policies: { stock: { lookup } },
+
       prepare: ctx => ({
         message: 'stock?',
         history,
@@ -396,9 +344,8 @@ it('assembles a restricted lookup only when its primary is available, with the v
   });
   const denied = await assistant.plan({ shop: 'south', allowed: false });
   if (denied instanceof Response) throw Error('Expected plan');
-  expect(denied.branches).toBeUndefined();
+  expect(denied.directReads?.tools).toEqual([]);
   expect(denied.hasPriorContext).toBe(false);
-  expect(lookup).not.toHaveBeenCalled();
   const plan = await assistant.plan({
     shop: 'north',
     allowed: true,
@@ -408,30 +355,9 @@ it('assembles a restricted lookup only when its primary is available, with the v
   expect(plan.hasPriorContext).toBe(true);
   expect(plan.memory).toBeUndefined();
   expect(JSON.stringify(plan.dialogue)).not.toContain('private');
-  expect(plan.directReads?.tools).toEqual([]);
-  const branch = plan.branches!.inventory!.choices.lookup!;
-  expect(branch.data).toEqual({ shop: 'north' });
-  expect(branch.tools.map(t => t.name)).toEqual(['stock', ReplyTool.Ask]);
-  await branch.tools[0]!.execute!(
-    { name: 'stock', args: {} },
-    { answer: async () => undefined, compose: async () => undefined },
-  );
+  expect(plan.directReads?.tools.map(t => t.name)).toEqual(['stock']);
+  await plan.read('stock', {});
   expect(run).toHaveBeenCalledWith('north');
-});
-
-it('rejects competing primary lookups before inference', async () => {
-  const assistant = bindRequestHandler({
-    provider: { models, jev: decide, transport: generate },
-    schema: z.object({}),
-    tools: () => ({
-      message: '?',
-      tools: [
-        { ...stock, lookup: { key: 'inventory' } },
-        { ...stock, name: 'second', lookup: { key: 'inventory' } },
-      ],
-    }),
-  });
-  await expect(assistant.plan({})).rejects.toThrow('one primary lookup');
 });
 
 it('uses only server-provided scope and budget with portable reads on HTTP', async () => {
@@ -513,53 +439,6 @@ it('offers only explicit renderers without scope and rejects collisions even wit
   await expect(app.plan({ message: 'stock' })).rejects.toThrow('Duplicate presentation tool');
 });
 
-it('keeps a partial classification and a rejected read within the safe fallback', () => {
-  const guide = { ...stock, name: 'guide' };
-  const bookings = { ...stock, name: 'bookings' };
-  const plan = requestPlan({
-    reads: [{ tool: guide, fallback: false }, bookings],
-    lookups: [{ tools: [stock] }],
-  });
-  const prepared = preparePlan(plan, 'how many?');
-  expect(prepared.prepare(0, { read: 'guide', lookup: 'other' }).required).toBe('guide');
-  expect(prepared.prepare(0, { read: 'guide' }).tools).toEqual(plan.tools);
-  expect(prepared.prepare(0, { read: 'guide', lookup: 'invalid' }).tools).toEqual(plan.tools);
-  expect(prepared.prepare(0, { read: 'bookings' }).required).toBe('bookings');
-  prepared.reconsiderRead('bookings');
-  expect(prepared.prepare(1, { read: 'bookings' }).tools).toEqual(plan.tools);
-});
-
-it('asks a single question for independent lookups and keeps evidence and helpers separate', async () => {
-  const assistant = bindRequestHandler({
-    provider: { models, jev: decide, transport: generate },
-    schema: z.object({}),
-    tools: () => ({
-      message: '?',
-      tools: [
-        { ...stock, lookup: { key: 'inventory', data: { warehouse: 1 } } },
-        { ...stock, name: 'orders', lookup: { key: 'sales', data: { shop: 2 } } },
-        { ...stock, name: 'basis', topic: 'sales', read: true },
-        { ...stock, name: 'guide', read: 'reference' as const },
-      ],
-    }),
-  });
-  const plan = await assistant.plan({});
-  if (plan instanceof Response) throw Error('Expected plan');
-  const prepared = preparePlan(plan, '?');
-  expect(Object.keys(prepared.questions)).toEqual(['lookup']);
-  const names = (metadata: Record<string, string>) => prepared.prepare(0, metadata).tools.map(t => t.name);
-  expect(names({ lookup: 'sales' })).toEqual(['basis', 'orders', ReplyTool.Ask]);
-  expect(names({ lookup: 'sales', read: 'basis' })).toEqual(['basis']);
-  const directInput = prepared.prepare(0, { lookup: 'sales', read: 'basis' }).input;
-  expect(directInput).toContainEqual({ role: 'user', content: JSON.stringify({ shop: 2 }) });
-  expect(JSON.stringify(directInput)).not.toContain('warehouse');
-  expect(names({ lookup: 'inventory', read: 'basis' })).toEqual(['stock', ReplyTool.Ask]);
-  expect(JSON.stringify(prepared.prepare(0, { lookup: 'inventory', read: 'basis' }).input)).toContain('warehouse');
-  expect(names({ lookup: 'inventory', read: 'guide' })).toEqual(['stock', ReplyTool.Ask]);
-  expect(names({})).toEqual(['basis', 'stock', 'orders', ReplyTool.Ask]);
-  expect(JSON.stringify(prepared.prepare(0, { lookup: 'sales' }).input)).not.toContain('warehouse');
-});
-
 it('projects prior dialogue before routing and generation without interpreting application field names', async () => {
   const jev = vi.fn(decide);
   const transport = vi.fn(generate);
@@ -606,7 +485,7 @@ it('shares the application reply format between acknowledgements and follow-up t
     },
     request: {
       schema: z.object({}),
-      policies: { stock: { lookup: { key: 'inventory' } } },
+
       reply: message => ({ message, kind: 'notice' }),
       prepare: () => ({
         message: 'thanks',
@@ -630,4 +509,82 @@ it('shares the application reply format between acknowledgements and follow-up t
       { answer: async () => undefined, compose: async () => undefined },
     ),
   ).toEqual(expected);
+});
+
+it.each(['selected', 'unselected', 'denied', 'retry'])('sends only public screen inputs during %s', async mode => {
+  const execute = vi.fn(() => '7');
+  const secret = vi.fn(() => 'private-result');
+  const jev = vi.fn(decide);
+  if (mode === 'retry')
+    jev
+      .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
+      .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } });
+  let attempts = 0;
+  const transport = vi.fn<StructuredTransport>(async query =>
+    mode === 'denied' || (mode === 'retry' && ++attempts > 1)
+      ? { status: 'calls', tokens: 1, calls: [{ name: ReplyTool.Ask, args: { message: 'Which shop?' } }] }
+      : generate(query),
+  );
+  const agent = createAgent({
+    model: { models, jev, transport },
+    tools: {
+      stock: tool({ kind: ToolKind.Read, description: 'Available stock', inputSchema: z.object({}), execute }),
+      private_sales: tool({
+        kind: ToolKind.Read,
+        description: 'private-sales',
+        inputSchema: z.object({}),
+        enabled: false,
+        execute: secret,
+      }),
+    },
+    request: {
+      schema: z.object({}),
+      prepare: () => ({
+        message: 'stock?',
+        context: mode === 'denied' ? null : { credential: 'private-key' },
+        sharedData: { screen: 'Shop' },
+        ...(mode === 'selected'
+          ? { selection: { kind: 'product', load: async () => ({ label: 'public-wine' }) } }
+          : {}),
+      }),
+    },
+  });
+  await agent.run({});
+  expect(transport).toHaveBeenCalled();
+  const sent = JSON.stringify([jev.mock.calls, transport.mock.calls]);
+  expect(sent).not.toMatch(/private[-_]/);
+  expect(sent.includes('public-wine')).toBe(mode === 'selected');
+  expect(secret).not.toHaveBeenCalled();
+  if (mode === 'denied' || mode === 'retry') expect(execute).not.toHaveBeenCalled();
+  else expect(execute).toHaveBeenCalledOnce();
+  if (mode === 'denied') expect(transport.mock.calls[0]![0].tools.map(t => t.name)).not.toContain('stock');
+  if (mode === 'retry') expect(transport.mock.calls.length).toBeGreaterThan(1);
+});
+
+it.each([false, true])('uses the localized acknowledgement without generation (follow-up %s)', async followUp => {
+  const transport = vi.fn(generate);
+  const jev: JevDecision = async () => ({
+    tokens: 1,
+    answers: { difficulty: choice('routine'), constraint: choice('thanks') },
+  });
+  const agent = createAgent({
+    model: { models, transport, jev },
+    tools: {},
+    request: {
+      schema: z.object({}),
+      prepare: () => ({
+        context: {},
+        message: 'Thanks',
+        acknowledgement: 'Welcome',
+        history: followUp
+          ? [
+              { role: 'assistant' as const, content: '7' },
+              { role: 'user' as const, content: 'Thanks' },
+            ]
+          : [],
+      }),
+    },
+  });
+  expect(await agent.run({})).toMatchObject({ text: 'Welcome' });
+  expect(transport).not.toHaveBeenCalled();
 });

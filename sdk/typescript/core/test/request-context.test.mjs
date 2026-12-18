@@ -224,32 +224,17 @@ test('step schema supplies the default answer length and prepare can override it
   assert.equal((await plan(40)).maxAnswerLength, 40);
 });
 
-test('only enabled lookup tools supply classifier facts and collisions are rejected', async () => {
-  const tools = {
-    stock: tool({
-      kind: ToolKind.Read,
-      description: 'Read inventory',
-      enabled: c => c.enabled,
-      inputSchema: z.object({}),
-      execute: () => 'stock',
+test('reject duplicate selected record hints', async () => {
+  const request = {
+    ...base,
+    prepare: () => ({
+      message: 'stock?',
+      context: {},
+      facts: { selectedRecord: 'other' },
+      selection: { kind: 'wine' },
     }),
   };
-  const policies = {
-    stock: { lookup: () => ({ key: 'stock', facts: { lastItem: 'red' } }) },
-  };
-  function plan(enabled, facts) {
-    return createAgent({
-      model: provider,
-      tools,
-      request: { ...base, policies, prepare: () => ({ message: 'stock?', context: { enabled }, facts }) },
-    }).plan({});
-  }
-  assert.deepEqual((await plan(false, { region: 'north' })).classification.context, { region: 'north' });
-  assert.deepEqual((await plan(true, { region: 'north' })).classification.context, {
-    lastItem: 'red',
-    region: 'north',
-  });
-  await assert.rejects(plan(true, { lastItem: 'blue' }), /Duplicate routing fact/);
+  await assert.rejects(createAgent({ model: provider, tools: {}, request }).plan({}), /Duplicate routing fact/);
 });
 
 test('restore only projected observations and preserve wire indices across navigation', () => {
@@ -346,7 +331,7 @@ test('screen reply defaults survive explicit undefined values', async () => {
   assert.equal(screenReply('open', { action: 0 }).action, 0);
 });
 
-test('one business clock for scoped and general reads, with explicit evidence boundaries', async () => {
+test('one business clock for screen reads, with explicit evidence boundaries', async () => {
   const read = tool({
     kind: ToolKind.Read,
     description: 'Read',
@@ -359,11 +344,6 @@ test('one business clock for scoped and general reads, with explicit evidence bo
     request: {
       ...base,
       timeZone: 'Asia/Tokyo',
-      policies: {
-        stock: { lookup: { key: 'stock', data: { currency: 'JPY' } } },
-        details: { instructions: { append: 'Count units.' } },
-        guide: { routing: 'reference', instructions: 'Use public sources.' },
-      },
       prepare: () => ({
         message: 'stock?',
         context: { credentials: 'secret' },
@@ -378,14 +358,12 @@ test('one business clock for scoped and general reads, with explicit evidence bo
   }).plan({});
   const common = { today: '2026-01-02', timeZone: 'Asia/Tokyo', events: ['opened'] };
   assert.deepEqual(plan.data, { ...common, record: 42, controls: [] });
-  assert.deepEqual(plan.branches.stock.choices.lookup.data, { ...common, currency: 'JPY' });
   assert.deepEqual(plan.classification.context, { active: true });
-  assert.ok(plan.directReads.instructions('details').endsWith('Read rules. Count units.'));
-  assert.ok(!plan.directReads.instructions('guide').includes('Read rules.'));
+  assert.ok(plan.directReads.instructions.endsWith('Read rules.'));
   assert.ok(!JSON.stringify(plan).includes('secret'));
 });
 
-test('a configured clock preserves implicit lookup data and explicit field values', async () => {
+test('a configured clock preserves explicit field values', async () => {
   const stock = tool({
     kind: ToolKind.Read,
     description: 'Read',
@@ -398,11 +376,11 @@ test('a configured clock preserves implicit lookup data and explicit field value
     request: {
       ...base,
       timeZone: 'Asia/Tokyo',
-      policies: { stock: { lookup: { key: 'stock' } } },
+
       prepare: () => ({ message: 'stock?', context: {}, data: { sku: 'A', today: 'display date' } }),
     },
   }).plan({});
-  assert.equal(plan.branches.stock.choices.lookup.data, undefined);
+
   assert.equal(plan.data.sku, 'A');
   assert.equal(plan.data.today, 'display date');
 });
@@ -422,14 +400,11 @@ test('standalone thanks use normal generation unless the host supplies a reply',
   }
 });
 
-test('request defaults respect class policies and never infer sharing from transcript fields', async () => {
+test('request defaults respect class settings and never infer sharing from transcript fields', async () => {
   const events = [{ turn: 0, event: 'UI private', credential: 'never' }];
   class Config {
     schema = base.schema;
 
-    get policies() {
-      return { hidden: { progress: 'Checking' } };
-    }
     transcript = { read: () => ({ latest: 'Q', history: [], screenEvents: events, events }) };
     instructions = 'Default';
     readInstructions = 'Short';
@@ -523,7 +498,7 @@ test('inspect an authorized read without depending on routing or calling the pro
     tools: { stock },
     request: {
       ...base,
-      policies: { stock: { routing: 'model' } },
+
       prepare: ({ active }) => ({ message: 'stock', context: active ? { label: 'our ' } : null }),
     },
   });
@@ -546,4 +521,31 @@ test('historical selection keeps revisions distinct from repeats and numbered ch
   assert.throws(() => schema.parse({ choiceSelections: [{ list: 'a', numbers: [1] }] }));
   assert.throws(() => schema.parse({ readTurn: 1, query: 'new', choiceSelections: [{ list: 'a', numbers: [1] }] }));
   assert.throws(() => readSelection({ readTurn: z.string() }, choices));
+});
+
+test('reject removed screen settings before loading a selection or exposing a tool', async () => {
+  const prepare = () => ({ message: 'stock?', context: {} });
+  for (const value of [{}, undefined, { stock: { routing: 'reference' } }]) {
+    for (const request of [
+      { ...base, prepare, policies: value },
+      Object.assign(Object.create({ policies: value }), base, { prepare }),
+    ])
+      assert.throws(() => createAgent({ model: provider, tools: {}, request }), /policies/);
+    for (const props of [{ lookup: value }, Object.create({ lookup: value })]) {
+      const request = {
+        ...base,
+        prepare: () => Object.assign(props, prepare(), { selection: { kind: 'wine', load: assert.fail } }),
+      };
+      await assert.rejects(createAgent({ model: provider, tools: {}, request }).plan({}), /lookup/);
+    }
+  }
+});
+
+test('legacy reply selections never silently widen the fallback tool set', () => {
+  for (const key of ['routes', 'branches']) {
+    for (const tools of [[], {}]) {
+      for (const replies of [{ [key]: [] }, Object.create({ [key]: undefined })])
+        assert.throws(() => createAgent({ model: provider, tools, replies }), new RegExp(key));
+    }
+  }
 });

@@ -1032,7 +1032,7 @@ test('structured plans reject owned maps and extracted entries before discovery'
 
 test('screen renderers and input guards cannot remove a catalog owner requirement', async () => {
   const { formatReply, draftReply } = await import('@agent-inside/core');
-  const { prepareReads } = await import('../dist/request/policies.js');
+  const { prepareReads } = await import('../dist/request/reads.js');
   const options = { authorize: assert.fail };
   const secret = tool({
     enabled: false,

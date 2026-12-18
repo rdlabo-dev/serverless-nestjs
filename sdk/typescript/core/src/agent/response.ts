@@ -75,10 +75,7 @@ function checkRequestBudget({ budget, storage }: Pick<ResponsePlan<object>, 'bud
 }
 
 /** A plan for plain-text replies: the built-in reply tools plus optional evidence reads. */
-export type TextPlan = Omit<
-  ResponsePlan<TextReply>,
-  'tools' | 'required' | 'branches' | 'routes' | 'directReads' | 'memory'
-> & {
+export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'directReads' | 'memory'> & {
   /** Host-authorized operations. Only reads may be selected before generation. */
   tools?: readonly ReadTool[] | Record<string, ToolOperation<object>>;
   /** Conversation memory: a packed envelope or a store scoped to the conversation. */
@@ -170,13 +167,8 @@ export function textPlan(
   settings: ResponsePlan<TextReply>;
   store?: ConversationStore;
 } {
-  if (
-    plan.required !== undefined ||
-    plan.routes !== undefined ||
-    plan.branches !== undefined ||
-    plan.directReads !== undefined
-  )
-    throw new TypeError('Supply an explicit tool list when configuring routes');
+  if (plan.required !== undefined || plan.directReads !== undefined)
+    throw new TypeError('Unsupported tool selection on a text plan');
   const { tools } = replyTools({ maxLength: plan.maxAnswerLength });
   checkReads(catalog);
   const reads: ReadTool[] = [];

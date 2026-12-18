@@ -59,15 +59,10 @@ it('selects instructions, data and tools together and repairs only the rejected 
       const state = input.state.proposal as { answer?: string } | undefined;
       return state?.answer === '8' ? { tokens: 1, answers: { review: choice('retry') } } : jev(input);
     },
-    routes: [
-      {
-        when: { stock: 'yes' },
-        tools: [tool],
-        required: 'lookup',
-        instructions: 'authorized',
-        data: { sku: 'a' },
-      },
-    ],
+    tools: [tool],
+    required: 'lookup',
+    instructions: 'authorized',
+    data: { sku: 'a' },
     async onProgress(stage) {
       events.push(stage);
     },
@@ -135,7 +130,7 @@ it('uses the default tools for an unknown classification and adds retry instruct
     ...common,
     transport,
     jev: async () => ({ tokens: 1, answers: { review: choice('accept') } }),
-    routes: [{ when: { stock: 'yes' }, tools: [] }],
+
     retryInstructions: 'try again',
   }).ask('stock?');
   expect(result.reply).toBe('clarify');
@@ -759,8 +754,7 @@ it.each([true, false])('reports answer progress only for the active renderer (%s
   };
   const result = await structuredRuntime<string>({
     ...common,
-    tools: [{ ...fallback, presentation: !presentation }],
-    routes: [{ when: { stock: 'yes' }, tools: [{ ...fallback, presentation }] }],
+    tools: [{ ...fallback, presentation }],
     async onProgress(stage) {
       stages.push(stage);
     },

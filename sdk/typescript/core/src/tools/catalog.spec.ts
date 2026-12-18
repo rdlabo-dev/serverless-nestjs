@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { formatToolError } from './catalog.js';
 import { bindTools } from './binding.js';
 import { guardReads, tool, type PortableRead } from './registry.js';
-import { prepareReads } from '../request/policies.js';
+import { prepareReads } from '../request/reads.js';
 import { draftReply, formatReply } from './rendering.js';
 
 import { Evidence } from './evidence.js';

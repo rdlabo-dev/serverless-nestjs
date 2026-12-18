@@ -42,7 +42,12 @@ test('model sessions reject unbound action policies in every catalog shape', () 
 });
 
 test('request admission cannot silently disappear on a non-custom request', () => {
-  for (const policy of [{ guard: {} }, { policies: {} }, { onToolError: unexpected }]) {
+  for (const policies of [{}, undefined]) {
+    assert.throws(() => createAgent({ provider, policies }), /policies/);
+    assert.throws(() => createStructuredAgent({ provider: structured, policies }), /policies/);
+    assert.throws(() => createModelAssistant({ infer: unexpected, policies }), /policies/);
+  }
+  for (const policy of [{ guard: {} }, { onToolError: unexpected }]) {
     assert.throws(() => createAgent({ provider, ...policy }), /schema/);
     assert.throws(() => createStructuredAgent({ provider: structured, ...policy }), /schema/);
     assert.throws(() => createModelAssistant({ infer: unexpected, ...policy }), /schema/);

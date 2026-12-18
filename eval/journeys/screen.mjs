@@ -138,9 +138,6 @@ export async function run(id, channel, live) {
       tools: { pairing },
       request: {
         schema: z.object({ message: z.string() }),
-        policies: {
-          pairing: { lookup: { key: 'food', data: {} } },
-        },
         prepare: () => ({
           message,
           context: current,
@@ -153,12 +150,13 @@ export async function run(id, channel, live) {
     }).plan({ message });
     check('screen', plan);
     if (plan instanceof Response) return row;
-    const lookup = plan.branches?.food?.choices.lookup;
+    const canPair = plan.tools.some(tool => tool.name === 'pairing');
     if (
       ambiguous
-        ? lookup || plan.classification.context?.selectedRecord
+        ? canPair || plan.classification.context?.selectedRecord
         : plan.classification.context?.selectedRecord !== 'wine' ||
-          !isDeepStrictEqual(lookup?.data, { screen: 'ワイン詳細' }) ||
+          !canPair ||
+          plan.data.screen !== 'ワイン詳細' ||
           !isDeepStrictEqual(plan.data.wine, wine)
     )
       return row;

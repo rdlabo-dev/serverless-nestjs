@@ -19,8 +19,7 @@ import type { StructuredPreset, StructuredProvider } from '../agent/structured.j
 import type { Tier } from '../types/provider.js';
 import { resolveModels } from '../agent/response.js';
 import type { DialogueMessage } from '../types/structured-plan.js';
-import { resolveReads } from './catalog.js';
-import type { LookupPolicy, BoundRead } from '../tools/scoped-reads.js';
+import type { BoundRead } from './reads.js';
 import { checkBudget } from '../usage/limits.js';
 import { reservedResponseTokens, type ReservationOptions, type TokenAllowance } from '../usage/budget.js';
 import type { Rates } from '../types/usage.js';
@@ -42,8 +41,6 @@ export interface RequestCatalog<Reply extends object, Context extends object = o
 > {
   /** Tools offered this turn: reads, proposals and reply tools. */
   tools: readonly BoundRead<Reply>[];
-  /** Shared lookup configuration across `tools` (topic key, guidance). */
-  lookup?: LookupPolicy;
   /** Localized reply for a standalone thank-you, without generation. */
   acknowledgement?: Reply;
   /** Fixed explanatory replies the classifier may select without generation. */
@@ -167,7 +164,6 @@ export function bindRequestHandler<
     checkPlanLimits(turn);
     const {
       tools: sources,
-      lookup: configured,
       message,
       budget,
       history = [],
@@ -207,7 +203,8 @@ export function bindRequestHandler<
         controls: input.controls,
         format: options.format,
         closing,
-        ...resolveReads(sources, configured),
+        reads: sources.filter(tool => !tool.presentation),
+        tools: sources.filter(tool => tool.presentation),
       }),
       ...conversationContext({ history, context, selected, isolated, source: input }),
     };

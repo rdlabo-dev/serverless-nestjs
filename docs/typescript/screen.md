@@ -46,16 +46,14 @@ accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
 - `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. To offer read-only renderers even without a selected record, return a separate read tool map from `presentation(input, context)`. These tools run outside the shared guard and receive no private context automatically. Use only authorized data in their closures. Portable reads can report display-safe progress with `await progress?.('inventory')` inside `execute(args, { context, progress })`.
 - `facts` contains public routing hints. Use `selection: { kind: "invoice" }` for a selected record even on the first turn. The runtime does not infer selection from field names.
 - Set `timeZone` once for calendar-aware requests. A trusted `calendar.today` or `calendar.timeZone` in `prepare` overrides the defaults for this turn. Tools and model input use the same date anchor. Keep `today` and `timeZone` out of your data to use these defaults.
-- Put public evidence needed by every lookup in `sharedData`. The classifier still receives only routing facts. A lookup without `data` inherits the full turn input. Set `lookup.data` to limit it to those fields and shared evidence. Use `data: {}` for shared evidence alone. Explicit fields take precedence over shared defaults.
-- A direct read inherits `readInstructions`, falling back to the turn's `instructions`. Use `instructions: { append: 'Preserve quantities in their original units.' }` to add a rule. A string replaces the domain instructions for that read.
+- Keep only public fields in `data` and `sharedData`. Every generation can see both, including retries. Values in `data` override shared defaults.
 - For a [tagged transcript](context.md), set `transcript: format` and use `prepare(input, question) { return { context: authorizedServices, data: { events: question.events } } }` if the events are safe to share. Core supplies the message and history.
 - When supplying `history` manually, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier and model. Tool handlers receive validated input and the host context. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
-- Set `enabled: ctx => ctx.canRead` on the stock tool and use `policies: { stock: { progress: 'inventory' } }` for a shop with a `canRead` flag. Unknown policy keys fail registration. Rethrow permission failures in `onToolError`.
-- By default Jev can directly select a screen read. For a restricted lookup use `policies: { stock: { lookup: { key: 'inventory' } } }`. The available primary supplies the description and activates the lookup. Related tools can declare `topic: 'inventory'`. Keep lookup-only companions disabled when their primary is disabled. Reference material with `routing: 'reference'` is excluded from the fallback, including on retries with incomplete classification. Give independent primary tools distinct keys. With multiple active groups Jev chooses one key or `other` in a single question. Each group retains its own data, instructions and companions.
+- Set `enabled: ctx => ctx.canRead` on the stock tool. Any enabled read can be selected directly or offered after an uncertain classification. Rethrow permission failures in `onToolError`.
 - For a tagged transcript, enable `shareEvents: true` only when every tagged UI event is safe to send to all model reads. Only the event text and turn index are included. Custom reader metadata stays private by default.
 - Set `instructions` and an optional shorter `readInstructions` once on the agent. A selected record inherits the full instructions plus `selection.instructions`. Per-turn overrides take precedence.
 - By default, acknowledgements follow the same language instructions as other replies.
-- Return a localized `acknowledgement` from `prepare` to answer a standalone thank-you without generation. The runtime reserves the `thanks` constraint and offers the same response after a lookup on follow-up turns.
+- Return a localized `acknowledgement` from `prepare` to answer a standalone thank-you without generation. The runtime reserves the `thanks` constraint and offers the same response on follow-up turns.
 - Supply `budget: { limitTokens, usedTokens }` on the assistant or return it from `prepare` for a known balance, or
   `budget: { store, scope, period, limitTokens }` for atomic reservations.
   The server supplies these values. The restaurant app
@@ -70,8 +68,7 @@ Set `enabled` on each shared read. Apply shared input guards before formatting t
 Keep screen-only tools such as `previousCount` in the screen map.
 
 ```ts
-import { createAgent } from '@agent-inside/core';
-import { formatReply, formatToolError } from '@agent-inside/core';
+import { createAgent, formatReply, formatToolError } from '@agent-inside/core';
 import { guardReads } from '@agent-inside/core/tools';
 import { screenReply } from '@agent-inside/core/structured';
 import { createMcpServer } from '@agent-inside/mcp';
@@ -89,7 +86,8 @@ const agent = createAgent({
     onToolError: formatToolError<Services, Reply>({ inventory: ledgerError }),
   },
 });
-const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared, auth });
+const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared });
+app.all('/mcp', requireMcpAuth, c => mcp.handle(c.req.raw, { context: c.get('principal') }));
 ```
 
 For a read returning `{ sku: 'red', count: 12 }`, MCP receives those two fields.
@@ -97,10 +95,10 @@ Chat displays “red has 12 bottles left.” The formatter runs without another
 model call. Keep private fields out of the read result even if the chat
 formatter ignores them.
 
-Set `enabled` on the shared tool and return trusted context from `prepare`.
-Use `guardReads` for shared input checks. Renderers, progress, routing and
-`onToolError` apply to chat only. The MCP adapter receives the
-original portable result after the same guard. Check that it is safe to share.
+Pass the authenticated principal to both `prepare` and MCP. Both paths
+check `enabled` and run the same guard. Renderers and `onToolError` apply
+only to chat. When the MCP client supplies a progress token, it receives
+the public tool label. Progress details stay in chat.
 
 Pass a map of tool names to `formatToolError`. Each value is either a reply
 function receiving `(error, context)` or a policy with `{ when, report, message }`.
@@ -222,36 +220,6 @@ const { reply, usage } = await assistant.run('How many bottles of R12 are left?'
 The read supplies evidence for the structured reply. Keep application-specific
 formatting in the host when the UI needs a deterministic representation.
 
-The restaurant app adds policies for its staff workflow.
-
-- **Direct reads.** Set `directReads: { tools: authorizedReads }` for
-  side-effect-free lookups. The runtime derives a single `read` question
-  from names and descriptions and batches it with difficulty. A confident
-  choice (default 0.8) takes priority over explicit routes. If review rejects
-  it, the next model can choose again only within the read list. Uncertain
-  choices fall through to the explicit routes and default tools. Reserve
-  `other` for the fallback and omit a top-level `required` when using this option.
-- **Selection.** `classification.questions` travels with the difficulty check.
-  Set `classification.minimumConfidence` per question (for example
-  `{ read: 0.8 }`) to ignore missing or low confidence for that decision.
-  The first route matching all entries in `when` supplies its tools and optional
-  required tool. It can override instructions, retry instructions and data.
-  Missing or unknown decisions use the default tools. Only offer authorized tools
-  in each set. The existing `prepare` API remains available for custom queries.
-- **Dialogue.** `renderDialogue` from `/context` projects packed turns into messages
-  and retains the original indices for evidence. Supply the complete dialogue
-  including the current question, or omit it for a single question.
-  Jev receives up to six preceding projected messages in `state.dialogue`.
-  Use `classification.context.dialogue` to override this projection.
-- **Progress.** `onProgress` reports interpretation and drafting. Built-in
-  replies and tools marked `presentation: true` signal the answer stage
-  on selection. Only the active branch contributes progress.
-- **Budget.** Optional `budget.reserve(estimatedTokens)` runs before any model call.
-  The estimate uses the largest initial route and `budget.maxOutputTokens`.
-  Return `{ reply }` to decline or `{ settle }` to admit. The runtime calls
-  `settle(usage)` once on success, cancellation or error. The host decides
-  the account, quota, storage and denial response.
-
 The [client](context.md#encrypted-history-with-cursor-pagination)
 decrypts authorized messages independently of scrolling. It can load up to
 two additional pages per question during catch-up. A missing prefix blocks
@@ -295,19 +263,3 @@ authorized dialogue and drops broader memory by default. The classifier
 receives the public kind as `selectedRecord`. Model input receives the
 fields returned by `load`. Never return a raw database row or use the
 selection kind as an authorization decision.
-
-For optional reads, put public hints in `lookup.facts` on the primary tool
-policy. Core merges them with request facts only for eligible tools.
-Duplicate keys are rejected.
-
-### Migrating progress and direct reads
-
-Remove `routing: 'direct'` from ordinary screen reads. They already take
-part in direct selection when enabled and authorized. Keep the
-`reference` or `model` override where it restricts selection.
-
-Remove `answerTools` from reply plans. Built-in replies, presentations
-and evidence drafts report answer progress automatically. A custom name
-alone no longer signals an answer. For custom status text use the tool's
-progress callback. Marking an evidence read as a presentation changes
-which tools are eligible for lookup, so keep that flag for renderers.

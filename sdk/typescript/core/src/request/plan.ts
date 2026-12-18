@@ -1,44 +1,37 @@
-import type { ReadInstructions } from '../tools/scoped-reads.js';
 import { evidenceInstructions } from '../tools/reads.js';
 import type { Memory } from '../context/compaction.js';
 import { visibleTurnIds } from '../context/format.js';
 import type { DialogueMessage } from '../types/structured-plan.js';
 import type { TurnTool } from '../types/turn.js';
-import { groundedTools, type GroundedCatalog } from '../tools/grounded.js';
+import { ReplyTool } from '../tools/replies.js';
 import { z } from 'zod';
 import { defineTerminalTool } from '../tools/terminal.js';
 import { screenTools, ScreenTool } from '../tools/screen-tools.js';
 
-// A read can be registered directly. Extra policy stays beside the read and
-// never becomes part of the tool declaration sent to the provider.
-type ScreenRead<T> = T | { tool: T; instructions?: ReadInstructions; related?: boolean | string; fallback?: boolean };
 type ScreenDefinition = Pick<TurnTool<never, unknown>, 'name' | 'execute'> & {
   description: string;
   parameters: object;
+  presentation?: boolean;
+  confirmation?: unknown;
 };
 
-type LookupGroup<T> = { key?: string; tools: readonly T[]; instructions?: string; data?: object };
-export type RequestPlanOptions<
-  Read extends ScreenDefinition,
-  Lookup extends ScreenDefinition = Read,
-  Extra extends ScreenDefinition = Read,
-> = NonNullable<Parameters<typeof screenTools>[1]> & {
+export type RequestPlanOptions<Read extends ScreenDefinition, Extra extends ScreenDefinition = Read> = NonNullable<
+  Parameters<typeof screenTools>[1]
+> & {
   /** Interactive elements the model may propose; never executed by the model. */
   controls?: Parameters<typeof screenTools>[0];
   /** Model-visible facts for the default screen selection. */
   data?: object;
-  /** Explicit public evidence for general inference and every scoped lookup. */
+  /** Explicit public evidence shared across screen operations. */
   sharedData?: object;
   /** Domain-specific step instructions appended to the built-in screen guidance. */
   instructions?: string;
-  /** Default guidance for a direct read without its own instructions. */
+  /** Guidance for direct reads. */
   readInstructions?: string;
   /** Authorized side-effect-free reads offered to the model. */
-  reads?: readonly ScreenRead<Read>[];
-  /** Multiple lookup groups; the classifier chooses one key or `other`. */
-  lookups?: readonly LookupGroup<Lookup>[];
+  reads?: readonly Read[];
   /** Tool that closes the exchange on a thank-you (returns its fixed reply). */
-  closing?: Lookup;
+  closing?: Extra;
   /** Additional tools offered alongside reads and replies. */
   tools?: readonly Extra[];
 };
@@ -67,58 +60,24 @@ export function acknowledgementTool<R extends object>(reply: R) {
 }
 
 /** Build the read/proposal/reply tool set and instructions for a screen turn without wiring a request handler. */
-export function requestPlan<
-  Read extends ScreenDefinition = never,
-  Lookup extends ScreenDefinition = never,
-  Extra extends ScreenDefinition = never,
->(
-  options: RequestPlanOptions<Read, Lookup, Extra>,
-): GroundedCatalog<Read | Lookup | Extra | ReturnType<typeof screenTools>['tools'][number]> & {
-  instructions?: string;
-  data: { controls: ReturnType<typeof screenTools>['controls'] };
-  maxAnswerLength: number;
-} {
+export function requestPlan<Read extends ScreenDefinition = never, Extra extends ScreenDefinition = never>(
+  options: RequestPlanOptions<Read, Extra>,
+) {
   const screen = screenTools(options.controls ?? [], options);
-  const instructionsForRead = (domain?: string) => guidance(screen.controls.length > 0, domain);
-  const reads: Read[] = [];
-  const related = new Map<Read, string | boolean>();
-  const fallbackReads: Read[] = [];
-  const direct = options.readInstructions ?? options.instructions;
-  const guidanceByName = new Map<string, string>();
-  for (const entry of options.reads ?? []) {
-    const { tool, instructions, related: include, fallback } = 'tool' in entry ? entry : { tool: entry };
-    reads.push(tool);
-    if (include) related.set(tool, include);
-    if (fallback !== false) fallbackReads.push(tool);
-    if (instructions !== undefined)
-      guidanceByName.set(
-        tool.name,
-        typeof instructions === 'string' ? instructions : [direct, instructions.append].filter(Boolean).join(' '),
-      );
-  }
-  const { instructions } = options;
-  const lookups = options.lookups ?? [];
-  const lookupTools = lookups.flatMap(group => group.tools);
-  const closing = options.closing && lookups.length ? [options.closing] : [];
+  const reads = options.reads ?? [];
+  const tools = [...screen.tools, ...reads, ...(options.closing ? [options.closing] : []), ...(options.tools ?? [])];
+  if (new Set(tools.map(tool => tool.name)).size !== tools.length || tools.some(tool => !tool.name.trim()))
+    throw new TypeError('Expected unique tool names');
+  const replies = new Set<string>(Object.values(ReplyTool));
+  if (reads.some(tool => replies.has(tool.name) || tool.presentation || tool.confirmation != null))
+    throw new TypeError('Expected authorized reads');
+  const controls = screen.controls.length > 0;
   return {
-    instructions: instructionsForRead(instructions),
+    tools,
+    instructions: guidance(controls, options.instructions),
     data: { ...options.sharedData, ...options.data, controls: screen.controls },
     maxAnswerLength: screen.maxAnswerLength,
-    ...groundedTools({
-      tools: [...screen.tools, ...reads, ...lookupTools, ...closing, ...(options.tools ?? [])],
-      reads,
-      instructions: name => instructionsForRead(guidanceByName.get(name) ?? direct),
-      lookups: lookups.map(group => ({
-        ...group,
-        ...(group.data && options.sharedData && { data: { ...options.sharedData, ...group.data } }),
-        instructions: instructionsForRead(group.instructions ?? instructions),
-        related: reads.filter(
-          read => related.get(read) === true || (group.key !== undefined && related.get(read) === group.key),
-        ),
-        fallbackReads,
-      })),
-      closing,
-    }),
+    directReads: { tools: reads, instructions: guidance(controls, options.readInstructions ?? options.instructions) },
   };
 }
 

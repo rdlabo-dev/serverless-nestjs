@@ -127,7 +127,17 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 | `toAiSdkTools()` | Give the map directly to the agent. For a custom protocol adapter use `bindTools` from the tools subpath. |
 | `needsApproval`, `approve()`, `Confirmation` | Choose an explicit `approval` policy and implement `preview` returning `ToolPreview`. Collect the person's decision in the host. |
 | Tool permission maps | Define `enabled` on each tool. Return trusted context from the host. |
-| `defineReads()`, `RegisterReads`, `ReadCatalog` | Share a map of reads. Apply `guardReads` for shared input checks. Put `formatReply`, `draftReply`, `policies` and `formatToolError` on the screen side. |
+| `defineReads()`, `RegisterReads`, `ReadCatalog` | Share a map of reads. Apply `guardReads` for shared input checks. Put `formatReply`, `draftReply` and `formatToolError` on the screen side. |
+
+Reply plans reject `branches` and `routes`. Each plan has one set of tools.
+
+Screen agents reject `request.policies` and a `lookup` returned by `prepare`.
+All enabled reads share one set of model-visible data and can be selected
+directly. If you relied on per-topic isolation, reference-only sources,
+or different fallback tools, keep the previous version until all reads
+can safely share those inputs and candidates. A description cannot enforce
+these boundaries. Renderers returned by `request.presentation` run outside
+the shared guard, including when the context is null.
 
 Keep the AI SDK model connection through `@agent-inside/core/ai-sdk`. Its provider-hosted tools cannot require SDK approval. Use a local action for operations that need runtime enforcement. Core tool definitions work without installing `ai`.
 

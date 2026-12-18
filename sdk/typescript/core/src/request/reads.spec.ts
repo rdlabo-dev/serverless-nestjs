@@ -8,7 +8,7 @@ import type { ToolContext } from '../types/tool.js';
 import { Evidence } from '../tools/evidence.js';
 import { bindTools } from '../tools/binding.js';
 import { guardReads } from '../tools/registry.js';
-import { prepareReads } from './policies.js';
+import { prepareReads } from './reads.js';
 import { draftReply, formatReply } from '../tools/rendering.js';
 
 type Shop = { shop: string; allowed: boolean };
@@ -25,13 +25,13 @@ function fixture() {
     shop === current.shop ? undefined : 'Wrong shop',
   );
   const query = vi.fn((shop: string, item: string) => shop + '/' + item);
-  const instructions = vi.fn((ctx: Shop) => ctx.shop);
   const stock = portable({
     kind: ToolKind.Read,
     description: 'Stock',
     enabled: (ctx: Shop) => ctx.allowed,
     inputSchema,
-    execute({ item, ...rest }, { context }: ToolContext<Shop>) {
+    async execute({ item, ...rest }, { context, progress }: ToolContext<Shop>) {
+      await progress?.('inventory');
       expect(rest).toEqual({});
       return query(context.shop, item);
     },
@@ -40,19 +40,15 @@ function fixture() {
     reply,
     tools: { stock },
     guard: { fields, check },
-    policies: { stock: { instructions, progress: 'inventory' } },
   });
-  return { bind, check, query, instructions };
+  return { bind, check, query };
 }
 
-it('binds per request and excludes disabled tools before resolving instructions', async () => {
-  const { bind, check, query, instructions } = fixture();
+it('binds per request and excludes disabled tools', async () => {
+  const { bind, check, query } = fixture();
   expect(await bind({ ...context, allowed: false })).toEqual([]);
-  expect(instructions).not.toHaveBeenCalled();
   const [north] = await bind(context);
   const [south] = await bind({ ...context, shop: 'south' });
-  expect(north!.instructions).toBe('north');
-  expect(south!.instructions).toBe('south');
   expect(north!.parameters).toMatchObject({
     properties: { shop: { type: 'string' }, item: { type: 'string' } },
     additionalProperties: false,
@@ -80,7 +76,7 @@ it.each([{ item: 'a' }, { shop: 'north', item: ' ' }, { shop: 'north', item: 'a'
   },
 );
 
-it('rejects shadowed scope fields and misspelled policy keys on registration', () => {
+it('rejects shadowed scope fields on registration', () => {
   const stock = portable({
     kind: ToolKind.Read,
     description: 'Stock',
@@ -90,10 +86,6 @@ it('rejects shadowed scope fields and misspelled policy keys on registration', (
   expect(() => prepareReads({ tools: { stock }, reply, guard: { fields, check: () => undefined } })).toThrow(
     'Duplicate scoped input',
   );
-  expect(() =>
-    // @ts-expect-error A typo must not silently discard an availability rule.
-    prepareReads({ tools: { stock }, reply, policies: { stcok: { enabled: () => false } } }),
-  ).toThrow('Unknown tool policy');
 });
 
 it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', async phase => {
@@ -108,7 +100,11 @@ it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', as
         return true;
       }),
     }),
-    execute,
+    async execute(_, { progress, abortSignal }) {
+      await progress?.('inventory');
+      abortSignal?.throwIfAborted();
+      return execute();
+    },
   });
   const onToolError = vi.fn(() => reply('error'));
   const bind = prepareReads({
@@ -125,7 +121,6 @@ it.each(['scope', 'progress', 'validation'])('honors cancellation during %s', as
               return undefined;
             },
           },
-    policies: phase === 'validation' ? undefined : { stock: { progress: 'inventory' } },
   });
   const [op] = await bind(context);
   const progress = vi.fn(async () => controller.abort());
@@ -161,7 +156,8 @@ it('keeps application messages in the authorized context', async () => {
     kind: ToolKind.Read,
     description: 'Stock',
     inputSchema: z.object({}),
-    execute(_, request: ToolContext<Account>) {
+    async execute(_, request: ToolContext<Account>) {
+      await request.progress?.('check');
       expect(request).not.toHaveProperty('messages');
       execute(request.context.messages);
       return 'ok';
@@ -171,7 +167,6 @@ it('keeps application messages in the authorized context', async () => {
     tools: { stock },
     reply,
     guard: { fields: {}, check: (_, ctx: Account) => (ctx.messages.allow ? undefined : 'denied') },
-    policies: { stock: { progress: 'check' } },
   });
   const progress = vi.fn(async () => {});
   for (const allow of [false, true]) {
@@ -181,14 +176,6 @@ it('keeps application messages in the authorized context', async () => {
   expect(execute).toHaveBeenCalledOnce();
   expect(progress).toHaveBeenCalledOnce();
   expect(execute).toHaveBeenCalledWith({ allow: true });
-});
-
-it('rejects obsolete screen availability predicates', () => {
-  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute: () => '' });
-  // @ts-expect-error Only the tool owns availability.
-  expect(() => prepareReads({ tools: { stock }, reply, policies: { stock: { enabled: () => false } } })).toThrow(
-    /enabled/,
-  );
 });
 
 it('forwards the call ID and cancellation signal without provider fields', async () => {
@@ -225,13 +212,12 @@ it('never bypasses SDK approval when adding scope or progress', () => {
       tools: { stock },
       reply,
       guard: { fields, check: () => undefined },
-      policies: { stock: { progress: 'stock' } },
     }),
   ).toThrow('portable read');
   expect(execute).not.toHaveBeenCalled();
 });
 
-it('applies defaults to new tools with explicit exceptions', async () => {
+it('applies defaults to new tools including help', async () => {
   const check = vi.fn(() => 'wrong shop');
   const execute = vi.fn(() => 'ok');
   const stock = portable({
@@ -245,15 +231,11 @@ it('applies defaults to new tools with explicit exceptions', async () => {
     reply,
     tools: { stock, price: stock, help: stock },
     guard: { fields, check },
-    policies: { help: { scoped: false } },
   });
-  for (const op of await bind(context)) {
-    const local = op.name === 'help';
-    const args = local ? { item: 'apple' } : call.args;
-    expect(await op.execute({ name: op.name, args }, {})).toEqual(reply(local ? 'ok' : 'wrong shop'));
-  }
-  expect(check).toHaveBeenCalledTimes(2);
-  expect(execute).toHaveBeenCalledOnce();
+  for (const op of await bind(context))
+    expect(await op.execute({ name: op.name, args: call.args }, {})).toEqual(reply('wrong shop'));
+  expect(check).toHaveBeenCalledTimes(3);
+  expect(execute).not.toHaveBeenCalled();
 });
 
 it('preserves private fields and authorization getters even when service names overlap runtime options', async () => {
@@ -346,12 +328,11 @@ it('rejects portable actions even when passed from JavaScript', () => {
   expect(() => prepareReads({ tools: { stock }, reply })).toThrow('Screen tools must be reads');
 });
 
-it.each(['guard', 'progress'])('rejects SDK permissions before wrapping for %s', mode => {
+it.each(['guard', 'inherited'])('rejects SDK permissions before wrapping for %s', mode => {
   const stock = { inputSchema, execute: () => 'private' };
   if (mode === 'guard') Object.defineProperty(stock, 'permissions', { value: ['secret'] });
   else Object.setPrototypeOf(stock, { permissions: ['secret'] });
-  const options =
-    mode === 'guard' ? { guard: { fields, check: () => undefined } } : { policies: { stock: { progress: 'Reading' } } };
+  const options = mode === 'guard' ? { guard: { fields, check: () => undefined } } : {};
   // @ts-expect-error Raw permissions are never accepted on a definition.
   expect(() => prepareReads({ tools: { stock }, reply, ...options })).toThrow('Use enabled');
 });
@@ -412,7 +393,10 @@ it('checks grants and shared inputs before progress, formatting, drafting or a s
         kind: ToolKind.Read,
         description: 'Stock',
         inputSchema,
-        execute,
+        async execute(args, { progress }) {
+          await progress?.('reading');
+          return execute(args);
+        },
       }),
     },
   });
@@ -427,7 +411,6 @@ it('checks grants and shared inputs before progress, formatting, drafting or a s
   const bind = prepareReads({
     tools: { stock: formatReply(stock, format) },
     reply,
-    policies: { stock: { progress: 'reading' } },
   });
   const draft = prepareReads({ tools: { stock: draftReply(stock, { instructions: 'Explain' }) }, reply });
   const [standalone] = bindTools({ stock });
@@ -467,9 +450,4 @@ it('allows scope registration after guarding a read', () => {
   const guarded = guardReads({ fields: {}, check: () => undefined }, { stock });
   const catalog = createToolCatalog({ stock: { tool: guarded.stock, scopes: ['read'] } });
   expect(bindTools(catalog)[0]!.scopes).toEqual(['read']);
-});
-
-it.each(['permissions', 'enable', 'visible'])('rejects %s in read policies', key => {
-  const stock = portable({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute: () => 'ok' });
-  expect(() => prepareReads({ tools: { stock }, reply, policies: { stock: { [key]: false } } })).toThrow(/enabled/);
 });

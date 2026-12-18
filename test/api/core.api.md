@@ -71,8 +71,6 @@ Public
 - ToolContext
 - ToolKind
 - ToolOperation
-- ToolPolicies
-- ToolPolicy
 - ToolPreview
 - ToolRegistration
 - ToolServices
@@ -307,7 +305,6 @@ export declare function scopeGrant(input: {
 // agent/admission.d.ts
 declare const policyKeys: readonly [
     'guard',
-    'policies',
     'onToolError'
 ];
 declare const admissionKeys: readonly [
@@ -316,7 +313,7 @@ declare const admissionKeys: readonly [
     'transcript'
 ];
 export type WithoutRequest = {
-    [K in (typeof policyKeys)[number] | (typeof admissionKeys)[number]]?: never;
+    [K in 'policies' | (typeof policyKeys)[number] | (typeof admissionKeys)[number]]?: never;
 };
 declare const accessKeys: readonly [
     'auth',
@@ -725,7 +722,7 @@ export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'
     compaction?: CompactionOptions;
     budget?: BoundPlan<Reply>['budget'] | TokenAllowance;
 };
-export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'branches' | 'routes' | 'directReads' | 'memory'> & {
+export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'directReads' | 'memory'> & {
     tools?: readonly ReadTool[] | Record<string, ToolOperation<object>>;
     memory?: Memory | ConversationStore;
     required?: never;
@@ -1650,7 +1647,7 @@ export type { InterruptDecision, ExecutionConfig } from './types/approval.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './types/events.js';
-export type { RequestContext, ToolPolicies } from './types/request.js';
+export type { RequestContext } from './types/request.js';
 export type { RequestAgent } from './request/handler.js';
 export { createAgent } from './agent/factory.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
@@ -1682,7 +1679,6 @@ export { messageHistory } from './context/messages.js';
 export { formatToolError } from './tools/catalog.js';
 export { draftReply, formatReply, type DraftRead, type FormattedRead, type ChatRead } from './tools/rendering.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
-export type { ToolPolicy } from './tools/catalog.js';
 export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
 
 // loop/decisions.d.ts
@@ -1999,13 +1995,12 @@ import type { RequestPlanOptions } from './plan.js';
 import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
 import type { Tier } from '../types/provider.js';
 import type { DialogueMessage } from '../types/structured-plan.js';
-import type { LookupPolicy, BoundRead } from '../tools/scoped-reads.js';
+import type { BoundRead } from './reads.js';
 import { type ReservationOptions, type TokenAllowance } from '../usage/budget.js';
 import type { Rates } from '../types/usage.js';
 import type { Memory } from '../context/compaction.js';
 export interface RequestCatalog<Reply extends object, Context extends object = object> extends Pick<RequestPlanOptions<BoundRead<Reply>>, 'sharedData' | 'data' | 'maxLength' | 'maxFields' | 'maxValueLength' | 'descriptions' | 'instructions' | 'readInstructions'> {
     tools: readonly BoundRead<Reply>[];
-    lookup?: LookupPolicy;
     acknowledgement?: Reply;
     constraints?: Record<string, {
         description: string;
@@ -2079,44 +2074,41 @@ export type ImmediateReply<R extends object> = {
 export declare function immediateReply<R extends object>(data: R & JsonBody<R>): ImmediateReply<R>;
 
 // request/plan.d.ts
-import type { ReadInstructions } from '../tools/scoped-reads.js';
 import type { TurnTool } from '../types/turn.js';
 import { screenTools } from '../tools/screen-tools.js';
-type ScreenRead<T> = T | {
-    tool: T;
-    instructions?: ReadInstructions;
-    related?: boolean | string;
-    fallback?: boolean;
-};
 type ScreenDefinition = Pick<TurnTool<never, unknown>, 'name' | 'execute'> & {
     description: string;
     parameters: object;
+    presentation?: boolean;
+    confirmation?: unknown;
 };
-type LookupGroup<T> = {
-    key?: string;
-    tools: readonly T[];
-    instructions?: string;
-    data?: object;
-};
-export type RequestPlanOptions<Read extends ScreenDefinition, Lookup extends ScreenDefinition = Read, Extra extends ScreenDefinition = Read> = NonNullable<Parameters<typeof screenTools>[1]> & {
+export type RequestPlanOptions<Read extends ScreenDefinition, Extra extends ScreenDefinition = Read> = NonNullable<Parameters<typeof screenTools>[1]> & {
     controls?: Parameters<typeof screenTools>[0];
     data?: object;
     sharedData?: object;
     instructions?: string;
     readInstructions?: string;
-    reads?: readonly ScreenRead<Read>[];
-    lookups?: readonly LookupGroup<Lookup>[];
-    closing?: Lookup;
+    reads?: readonly Read[];
+    closing?: Extra;
     tools?: readonly Extra[];
 };
 
-// request/policies.d.ts
+// request/reads.d.ts
 import { type GuardFields, type ReadGuard } from '../tools/guard.js';
-import type { ToolPolicies } from '../types/request.js';
+import type { ToolCall, ToolContext } from '../types/tool.js';
+import { Evidence } from '../tools/evidence.js';
 import { type ChatRead } from '../tools/rendering.js';
-export type ReadRegistry<C extends object, R extends object, T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields> = {
-    tools: T & Record<string, ChatRead<C, R>>;
-    policies?: ToolPolicies<NoInfer<T>, C, R>;
+export interface BoundRead<Reply extends object> {
+    name: string;
+    description: string;
+    parameters: object;
+    strict?: boolean;
+    presentation?: boolean;
+    validate?(call: ToolCall): boolean | Promise<boolean>;
+    execute(call: ToolCall, context: Pick<ToolContext<object>, 'progress' | 'abortSignal'>): Promise<Reply | Evidence<Reply> | undefined>;
+}
+export type ReadRegistry<C extends object, R extends object, Fields extends GuardFields> = {
+    tools: Record<string, ChatRead<C, R>>;
     guard?: ReadGuard<C, Fields, R | string>;
     reply(message: string, details?: Omit<import('../tools/controls.js').Step, 'message'>): R;
     onToolError?(error: unknown, name: string, context: C): R | string | Promise<R | string>;
@@ -2128,11 +2120,11 @@ import type { HostTurn } from '../types/request.js';
 import type { GuardFields } from '../tools/guard.js';
 import { type RequestAgent, type RequestConnection, type AuthorizedTurn } from './handler.js';
 import type { ChatRead } from '../tools/rendering.js';
-import { type ReadRegistry } from './policies.js';
+import { type ReadRegistry } from './reads.js';
 import { type ConversationInput, type RequestSource } from './transcript.js';
-type Screen<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = Record<never, never>> = Omit<ReadRegistry<C, R, T, Fields>, 'reply' | 'tools'> & (Step extends R ? {
-    reply?: ReadRegistry<C, R, T, Fields>['reply'];
-} : Pick<ReadRegistry<C, R, T, Fields>, 'reply'>) & {
+type Screen<I extends object, C extends object, R extends object, Facts extends object = object, Scope = string, Fields extends GuardFields = Record<never, never>> = Omit<ReadRegistry<C, R, Fields>, 'reply' | 'tools'> & (Step extends R ? {
+    reply?: ReadRegistry<C, R, Fields>['reply'];
+} : Pick<ReadRegistry<C, R, Fields>, 'reply'>) & {
     timeZone?: string;
     stepSchema?: {
         shape: {
@@ -2150,7 +2142,7 @@ type Screen<I extends object, C extends object, R extends object, Facts extends 
 };
 type Preset = import('../agent/structured.js').StructuredPreset;
 type Connection = import('../agent/structured.js').StructuredProvider | undefined;
-type Registration<I extends object, C extends object, R extends object, F extends object, S, T extends Record<string, ChatRead<C, R>>, Fields extends GuardFields, M extends Connection, Source> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
+type Registration<I extends object, C extends object, R extends object, F extends object, S, Fields extends GuardFields, M extends Connection, Source> = Pick<ReadRegistry<C, R, Fields>, 'tools'> & {
     model: M;
     request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
         schema: {
@@ -2161,7 +2153,7 @@ type Registration<I extends object, C extends object, R extends object, F extend
                 data: I;
             };
         };
-    } & Screen<I, C, R, F, S, T, Fields> & Source;
+    } & Screen<I, C, R, F, S, Fields> & Source;
 } & ([
     M
 ] extends [
@@ -2172,10 +2164,10 @@ type Registration<I extends object, C extends object, R extends object, F extend
     models: Preset['models'];
 });
 export interface RequestFactory {
-    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = Record<never, never>, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
+    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, Fields extends GuardFields = Record<never, never>, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, Fields, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
         transcript: object;
     }>>): RequestAgent<I, R, Facts, C>;
-    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>, Fields extends GuardFields = Record<never, never>, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, T, Fields, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
+    <M extends Connection, I extends object, C extends object, R extends object = Step, Facts extends object = object, Scope = string, Fields extends GuardFields = Record<never, never>, Q extends ConversationInput = ConversationInput>(options: Registration<I, C, R, Facts, Scope, Fields, M, Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, {
         transcript?: never;
     }>>): RequestAgent<I, R, Facts, C>;
 }
@@ -2353,11 +2345,6 @@ export declare function formatDate(day: string, locale: string): string;
 export declare function includesLocalTime(time: string, from: string | null, to: string | null): boolean;
 
 // tools/catalog.d.ts
-import type { ScopedRead } from './scoped-reads.js';
-export type ToolPolicy<C extends object, R extends object> = Pick<ScopedRead<C, R>, 'instructions' | 'topic' | 'lookup' | 'presentation'> & {
-    progress?: string;
-    routing?: 'reference' | 'model';
-};
 type ErrorReply<C, R> = ((error: unknown, context: C) => R | Promise<R>) | {
     when: (error: unknown) => boolean;
     report?: (error: unknown, context: C) => void | Promise<void>;
@@ -2892,42 +2879,6 @@ export declare function pageToolResult<T>(value: T, cursor?: string | null): Pro
 // tools/schema.d.ts
 export type SchemaView = 'input' | 'model';
 
-// tools/scoped-reads.d.ts
-import type { ToolCall } from '../types/tool.js';
-import type { Evidence } from './evidence.js';
-type StepContext = {
-    progress?: (stage: string, detail?: string) => Promise<void>;
-    abortSignal?: AbortSignal;
-};
-export interface LookupPolicy {
-    facts?: object;
-    key: string;
-    instructions?: string;
-    data?: object;
-}
-export type ReadInstructions = string | {
-    append: string;
-};
-export interface BoundRead<Reply extends object> {
-    name: string;
-    description: string;
-    parameters: object;
-    strict?: boolean;
-    presentation?: boolean;
-    validate?(call: ToolCall): boolean | Promise<boolean>;
-    execute(call: ToolCall, context: StepContext): Promise<Reply | Evidence<Reply> | undefined>;
-    read?: boolean | 'reference';
-    topic?: string;
-    lookup?: LookupPolicy;
-    instructions?: ReadInstructions;
-}
-export interface ScopedRead<Context extends object, Reply extends object> extends Omit<BoundRead<Reply>, 'execute' | 'instructions' | 'lookup'> {
-    enabled?(context: Context): boolean;
-    lookup?: LookupPolicy | ((context: Context) => LookupPolicy);
-    instructions?: ReadInstructions | ((context: Context) => ReadInstructions);
-    execute(call: ToolCall, context: Context, step: StepContext): Promise<Reply | Evidence<Reply> | null | undefined>;
-}
-
 // tools/screen-tools.d.ts
 import type { Step } from './controls.js';
 import type { ToolDefinition } from '../types/tool.js';
@@ -3400,7 +3351,6 @@ export type StructuredTransport = (query: StructuredQuery & {
 
 // types/request.d.ts
 import type { AuthorizedTurn } from '../request/handler.js';
-import type { ToolPolicy } from '../tools/catalog.js';
 export type RequestContext<C extends object, R extends object, Facts extends object = object> = Omit<AuthorizedTurn<R, Facts>, 'tools' | 'message' | 'budget' | 'context' | 'acknowledgement'> & {
     selection?: {
         kind: string;
@@ -3413,11 +3363,6 @@ export type RequestContext<C extends object, R extends object, Facts extends obj
     acknowledgement?: string;
 };
 export type HostTurn<C extends object, R extends object, F extends object, S> = RequestContext<C, R, F> & Pick<AuthorizedTurn<R, F, S>, 'budget'>;
-export type ToolPolicies<T, C extends object, R extends object> = {
-    [K in keyof T]?: ToolPolicy<C, R> & {
-        scoped?: false;
-    };
-};
 
 // types/result.d.ts
 import type { TurnUsage, UsageRecord } from './usage.js';
@@ -3492,31 +3437,17 @@ export interface AnswerStep extends StructuredStep {
 type Tool<Context, Reply> = StructuredQuery['tools'][number] & TurnTool<Context & AnswerStep, Reply> & {
     presentation?: boolean;
 };
-export interface Selection<Context, Reply> {
+export interface StructuredPlan<Context, Reply> {
     tools: readonly Tool<Context, Reply>[];
     required?: string;
     instructions?: string;
     retryInstructions?: string;
     data?: object;
-}
-export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply> {
     dialogue?: readonly DialogueMessage[];
     directReads?: {
         tools: readonly Tool<Context, Reply>[];
-        grouped?: readonly Tool<Context, Reply>[];
-        lookupKey?: string;
-        guidance?: string;
-        instructions?(name: string): string;
+        instructions?: string;
     };
-    branches?: Record<string, {
-        instructions: string;
-        choices: Record<string, Selection<Context, Reply> & {
-            description: string;
-        }>;
-    }>;
-    routes?: readonly (Selection<Context, Reply> & {
-        when: Record<string, string>;
-    })[];
     onProgress?(stage: 'interpret' | 'answer'): Promise<void>;
     maxAnswerLength?: number;
 }

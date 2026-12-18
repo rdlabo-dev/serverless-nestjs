@@ -196,7 +196,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
   }
   checkBudget(config.budget, 'response');
   if (config.budget && !('reserve' in config.budget)) throw new TypeError('Structured budgets require reserve');
-  if (config.prepare && config.budget) throw new TypeError('Use tools and routes with budget instead of prepare');
+  if (config.prepare && config.budget) throw new TypeError('Use a tool list with budget instead of prepare');
   if (!config.prepare && config.settle) throw new TypeError('Return settle from budget.reserve when using tools');
   const constraint = constraintQuestion(config.constraints);
   const maxSteps = stepLimit(config.maxSteps, invocation?.maxSteps);
@@ -233,7 +233,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
       let grant: TokenGrant | undefined;
       if (maxSteps && plan && config.budget && !signal?.aborted && ledger.canStart()) {
         const { budget } = config;
-        // Estimate before classification, using the largest offered route.
+        // Estimate before classification, using the largest initial tool selection.
         const estimate = Math.max(
           ...plan.estimates().map(query =>
             estimateStructuredTokens(query, {

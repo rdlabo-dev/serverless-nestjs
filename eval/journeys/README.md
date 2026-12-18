@@ -349,7 +349,7 @@ the wine in both conditions, without supporting evidence. Count those two
 answers as failures. The graph helped narrow the search but could not
 establish what the results proved. Retain this as an evaluation experiment.
 
-### Which settings change the outcome?
+### Which settings change the outcome? (historical, 4f2ec4f)
 
 Local omission check on the TypeScript screen planner. No inference or
 private records were used. Give five authorized reads identical descriptions
@@ -389,12 +389,9 @@ The full configuration dispatched nothing. Removing either the route or
 its required constraint dispatched guide once. Restricting the route to
 stock alone also excludes guide, but changes the set presented to generation.
 
-These results establish a need for source boundaries and execution
-constraints. They do not establish that all the current public options are
-necessary. The screen already compiles branches and direct reads from the
-policies above. A custom terminal tool without a declared kind cannot be
-assumed safe for a read retry. Keep explicit plans until equivalent
-constraints can be derived without asking the host to reimplement them.
+The experiment showed that removing these settings changed source boundaries.
+The current screen API rejects the old settings. It supports a single set of
+public turn data and enabled reads.
 
 ### Starting reads in a managed agent (historical, 2fbe9eb)
 

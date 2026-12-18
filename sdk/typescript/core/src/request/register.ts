@@ -16,7 +16,7 @@ import {
   type AuthorizedTurn,
 } from './handler.js';
 import type { ChatRead } from '../tools/rendering.js';
-import { prepareReads, type ReadRegistry } from './policies.js';
+import { prepareReads, type ReadRegistry } from './reads.js';
 import { bindSource, type ConversationInput, type RequestSource } from './transcript.js';
 import { immediate } from './immediate.js';
 
@@ -26,12 +26,9 @@ type Screen<
   R extends object,
   Facts extends object = object,
   Scope = string,
-  T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
   Fields extends GuardFields = Record<never, never>,
-> = Omit<ReadRegistry<C, R, T, Fields>, 'reply' | 'tools'> &
-  (Step extends R
-    ? { reply?: ReadRegistry<C, R, T, Fields>['reply'] }
-    : Pick<ReadRegistry<C, R, T, Fields>, 'reply'>) & {
+> = Omit<ReadRegistry<C, R, Fields>, 'reply' | 'tools'> &
+  (Step extends R ? { reply?: ReadRegistry<C, R, Fields>['reply'] } : Pick<ReadRegistry<C, R, Fields>, 'reply'>) & {
     timeZone?: string;
     /** Use the step message limit as the default maxLength. Other field limits stay per turn. */
     stepSchema?: { shape: { message: { maxLength: number | null } } };
@@ -77,6 +74,7 @@ export function registerRequest(input: object) {
   checkHostAccess(options);
   checkPlanLimits(options);
   for (const key of [
+    'policies',
     'provider',
     'tools',
     'model',
@@ -112,12 +110,12 @@ export function registerRequest(input: object) {
   const { allow, instructions, readInstructions, budget, stepSchema, ...connection } = plan;
   const maxLength = stepSchema?.shape.message.maxLength ?? undefined;
   checkBudget(budget);
-  const { reply: customReply, policies, guard, onToolError } = options;
+  const { reply: customReply, guard, onToolError } = options;
   const reply = customReply === undefined ? screenReply : customReply.bind(options);
   if (typeof reply !== 'function' || !options.schema?.safeParse || typeof options.prepare !== 'function')
     throw new TypeError('Supply schema, prepare and an optional reply function for a custom request');
   const prepare = bindSource(options);
-  const bind = prepareReads({ tools, policies, guard, onToolError, reply });
+  const bind = prepareReads({ tools, guard, onToolError, reply });
   return bindRequestHandler<object, object>({
     ...connection,
     ...({ provider: model, models } as RequestModel),
@@ -133,19 +131,19 @@ export function registerRequest(input: object) {
       if (calendar || timeZone !== undefined) {
         turn.sharedData = { today: anchor.today, timeZone: anchor.timeZone, ...turn.sharedData };
       }
-      const reads = context === null ? [] : await bind(context, anchor);
+      const reads = context === null ? [] : bind(context, anchor);
       const cards = presentation?.call(options, input, context);
       if (cards) {
         for (const name of Object.keys(cards)) {
           if (Object.hasOwn(tools, name)) throw new TypeError('Duplicate presentation tool: ' + name);
         }
         const render = prepareReads({ tools: cards, reply });
-        for (const card of await render({}, anchor)) reads.push({ ...card, presentation: true, read: false });
+        for (const card of render({}, anchor)) reads.push({ ...card, presentation: true });
       }
       return {
         ...turn,
         acknowledgement: turn.acknowledgement ? reply(turn.acknowledgement) : undefined,
-        context: routingFacts(reads, facts, selectedRecord),
+        context: routingFacts(facts, selectedRecord),
         maxLength: turn.maxLength ?? maxLength,
         instructions: admitted.selectionInstructions
           ? [turn.instructions ?? instructions, admitted.selectionInstructions].filter(Boolean).join('\n')
@@ -165,15 +163,14 @@ type Registration<
   R extends object,
   F extends object,
   S,
-  T extends Record<string, ChatRead<C, R>>,
   Fields extends GuardFields,
   M extends Connection,
   Source,
-> = Pick<ReadRegistry<C, R, T, Fields>, 'tools'> & {
+> = Pick<ReadRegistry<C, R, Fields>, 'tools'> & {
   model: M;
   request: Omit<RequestConnection<I, R>, 'provider' | 'models' | 'schema'> & {
     schema: { safeParse(value: unknown): { success: false } | { success: true; data: I } };
-  } & Screen<I, C, R, F, S, T, Fields> &
+  } & Screen<I, C, R, F, S, Fields> &
     Source;
 } & ([M] extends [Preset | undefined] ? { models?: Partial<Preset['models']> } : { models: Preset['models'] });
 
@@ -186,7 +183,6 @@ export interface RequestFactory {
     R extends object = Step,
     Facts extends object = object,
     Scope = string,
-    T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
     Fields extends GuardFields = Record<never, never>,
     Q extends ConversationInput = ConversationInput,
   >(
@@ -196,7 +192,6 @@ export interface RequestFactory {
       R,
       Facts,
       Scope,
-      T,
       Fields,
       M,
       Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript: object }>
@@ -209,7 +204,6 @@ export interface RequestFactory {
     R extends object = Step,
     Facts extends object = object,
     Scope = string,
-    T extends Record<string, ChatRead<C, R>> = Record<string, ChatRead<C, R>>,
     Fields extends GuardFields = Record<never, never>,
     Q extends ConversationInput = ConversationInput,
   >(
@@ -219,7 +213,6 @@ export interface RequestFactory {
       R,
       Facts,
       Scope,
-      T,
       Fields,
       M,
       Extract<RequestSource<I, Q, HostTurn<C, R, Facts, Scope>, NoInfer<R>>, { transcript?: never }>

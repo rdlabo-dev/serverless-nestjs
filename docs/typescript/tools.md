@@ -582,7 +582,7 @@ Evidence cannot be serialized as a tool result.
 Return fresh context from `prepare`. Disabled reads are excluded before routing.
 Portable actions and proposals cannot run on this read-only path.
 
-Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
+Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. To check only a subset of reads, apply `guardReads` to those tools before registration. It supports a text refusal. Keep `request.guard` for a structured refusal across all reads.
 
 Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).
 

@@ -7,6 +7,7 @@ import { resolveSelection } from './selection.js';
 
 /** Validate the host's turn before any record loader or tool policy runs. */
 export async function admitTurn({ request, dialogue }: PreparedTurn, budget: PreparedTurn['request']['budget']) {
+  if ('lookup' in request) throw new TypeError('Unsupported request setting: lookup');
   checkHostAccess(request);
   checkPlanLimits(request);
   const { context, facts, calendar, selection, ...settings } = snapshotOptions(request, [
@@ -23,7 +24,7 @@ export async function admitTurn({ request, dialogue }: PreparedTurn, budget: Pre
     'budget',
     'constraints',
     'instructions',
-    'lookup',
+
     'data',
     'sharedData',
     'maxLength',

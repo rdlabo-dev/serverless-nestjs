@@ -1,5 +1,4 @@
 import type { AuthorizedTurn } from '../request/handler.js';
-import type { ToolPolicy } from '../tools/catalog.js';
 
 // There is no implicit path from private tool services to public model input.
 export type RequestContext<C extends object, R extends object, Facts extends object = object> = Omit<
@@ -22,8 +21,3 @@ export type HostTurn<C extends object, R extends object, F extends object, S> = 
   Pick<AuthorizedTurn<R, F, S>, 'budget'>;
 
 export type RuntimeTurn = HostTurn<object, object, object, string>;
-
-/** Per-tool presentation and routing hints keyed by tool name; unknown keys fail registration. */
-export type ToolPolicies<T, C extends object, R extends object> = {
-  [K in keyof T]?: ToolPolicy<C, R> & { scoped?: false };
-};
