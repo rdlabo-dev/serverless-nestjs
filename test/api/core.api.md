@@ -2368,7 +2368,7 @@ export interface GatewayBinding {
 
 // providers/contract.d.ts
 import type { ToolCall } from '../tools/call.js';
-import type { FailureReason } from './failure.js';
+export type FailureReason = 'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request' | 'invalid_response' | 'unavailable';
 export type Tier = 'routine' | 'reasoning' | 'advanced';
 export type UsageStatus = 'reported' | 'estimated' | 'unknown';
 export interface ModelUsage {
@@ -2425,9 +2425,6 @@ export type StructuredTransport = (query: StructuredQuery & {
     maxOutputTokens?: number;
     maxParallelReads?: number;
 }, selected?: (name: string) => Promise<void>) => Promise<Inference>;
-
-// providers/failure.d.ts
-export type FailureReason = 'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request' | 'invalid_response' | 'unavailable';
 
 // providers/openrouter/decisions.d.ts
 import type { DecisionInput, JevDecision } from '../../routing/jev.js';
@@ -2950,7 +2947,7 @@ export interface CatalogOptions<C extends object> {
 
 // tools/confirmation.d.ts
 import writePolicy from './write-policy.js';
-import type { ToolPreview } from './preview.js';
+import type { PreviewReview, ToolPreview } from './preview.js';
 export interface InterruptDecision {
     readonly interruptId: string;
     readonly approved: boolean;
@@ -2965,7 +2962,7 @@ export type ExecutionConfig = ({
     readonly version: string;
     readonly ttlMs?: number;
     readonly requireApproval?: boolean;
-    readonly reviewPreview?: (display: Omit<ToolPreview, 'revision'>) => Promise<'continue' | 'stop'>;
+    readonly reviewPreview?: PreviewReview;
 };
 type Resolution = keyof typeof writePolicy.reconcile;
 export type Reconcile<C> = (request: {
@@ -3266,6 +3263,8 @@ export type ActionPolicy<I, C> = {
     approval: 'required' | Requirement<I, C>;
     preview: Preview<I, C>;
 };
+type Display = Omit<ToolPreview, 'revision'>;
+export type PreviewReview = (display: Display) => Promise<'continue' | 'stop'>;
 
 // tools/reads.d.ts
 export declare const observations: unique symbol;
@@ -3825,10 +3824,8 @@ export declare function reservedResponseTokens<Scope>(options: ReservationOption
 };
 
 // usage/contract.d.ts
-import type { FailureReason } from '../providers/failure.js';
-import type { Tier } from '../routing/route-model.js';
 import type { Repair } from '../loop/repair.js';
-import type { ModelUsage, UsageStatus } from '../providers/contract.js';
+import type { FailureReason, ModelUsage, Tier, UsageStatus } from '../providers/contract.js';
 export interface Sample extends ModelUsage {
     stage: 'classify' | 'generate' | 'review' | 'compact';
     model?: string;

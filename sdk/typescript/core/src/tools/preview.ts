@@ -27,6 +27,7 @@ export type ActionPolicy<I, C> =
 const encoder = new TextEncoder();
 
 type Display = Omit<ToolPreview, 'revision'>;
+export type PreviewReview = (display: Display) => Promise<'continue' | 'stop'>;
 
 // The validated snapshot is already JSON. Only protocol bindings need its schema.
 export function displaySchema() {
@@ -96,10 +97,7 @@ export function validateDisplay(value: unknown): Display {
   return display;
 }
 
-export async function reviewDisplay(
-  preview: ToolPreview,
-  review?: import('./confirmation.js').ExecutionConfig['reviewPreview'],
-) {
+export async function reviewDisplay(preview: ToolPreview, review?: PreviewReview) {
   if (!review) return true;
   const { revision: _, ...display } = preview;
   return (await review(structuredClone(display))) === 'continue';

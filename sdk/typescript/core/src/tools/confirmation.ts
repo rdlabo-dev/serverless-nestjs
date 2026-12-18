@@ -3,7 +3,7 @@ import writePolicy from './write-policy.js';
 import type { Interrupt } from '../transport/wire.js';
 export type { Interrupt } from '../transport/wire.js';
 import type { ToolContext } from './declaration.js';
-import type { ToolPreview } from './preview.js';
+import type { PreviewReview, ToolPreview } from './preview.js';
 
 export class RenewApproval extends Error {
   constructor(readonly preview: ToolPreview) {
@@ -37,7 +37,7 @@ export type ExecutionConfig = (
   /** Require a valid preview and human confirmation for every action. */
   readonly requireApproval?: boolean;
   /** Optional host model review. Continuing never satisfies human approval. */
-  readonly reviewPreview?: (display: Omit<ToolPreview, 'revision'>) => Promise<'continue' | 'stop'>;
+  readonly reviewPreview?: PreviewReview;
 };
 
 export interface Pending extends Interrupt {

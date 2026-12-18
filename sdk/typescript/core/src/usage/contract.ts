@@ -1,7 +1,5 @@
-import type { FailureReason } from '../providers/failure.js';
-import type { Tier } from '../routing/route-model.js';
 import type { Repair } from '../loop/repair.js';
-import type { ModelUsage, UsageStatus } from '../providers/contract.js';
+import type { FailureReason, ModelUsage, Tier, UsageStatus } from '../providers/contract.js';
 
 /** One metered operation inside a turn. */
 export interface Sample extends ModelUsage {

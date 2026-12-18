@@ -1,5 +1,13 @@
 import type { ToolCall } from '../tools/call.js';
-import type { FailureReason } from './failure.js';
+
+export type FailureReason =
+  | 'context_length_exceeded'
+  | 'rate_limit'
+  | 'transient'
+  | 'authentication'
+  | 'invalid_request'
+  | 'invalid_response'
+  | 'unavailable';
 
 export type Tier = 'routine' | 'reasoning' | 'advanced';
 
