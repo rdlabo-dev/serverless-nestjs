@@ -24,6 +24,32 @@ json.loads(first["text"] + last["text"])
   assert.equal(restored, '🍷'.repeat(3000));
 });
 
+test('Python MCP preview includes the page envelope and hides disabled reads', async () => {
+  const definitions = JSON.parse(
+    await py.runPythonAsync(`
+import types, sys
+from agent_inside import read
+
+@read(paginate=True)
+def report() -> str:
+    return "report"
+
+def private() -> str:
+    return "private"
+
+sys.modules["paged"] = types.SimpleNamespace(tools=[report, private])
+session = Session("paged")
+session.thread._agent._enabled = lambda name, _: name == "report"
+await session.definitions()
+`),
+  );
+  assert.deepEqual(
+    definitions.map(tool => tool.name),
+    ['report'],
+  );
+  assert.deepEqual(definitions[0].outputSchema.anyOf[1].required, ['text', 'nextCursor', 'restarted']);
+});
+
 test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', async () => {
   for (const [source, name, args, result] of [
     ['tables', 'tables', { guests: 4 }, ['7 pm', '8 pm']],
@@ -42,7 +68,9 @@ test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', a
       assert.ok(inspect(trace, 'Reviewer').rows[0][1].includes(name));
       assert.ok(trace.events.some(e => e.type === 'tool.completed'));
       if (source === 'tables')
-        assert.ok(inspectDefinitions(JSON.parse(session.definitions)).tools.some(tool => tool.output === 'string[]'));
+        assert.ok(
+          inspectDefinitions(JSON.parse(await session.definitions())).tools.some(tool => tool.output === 'string[]'),
+        );
     } finally {
       session.destroy();
     }

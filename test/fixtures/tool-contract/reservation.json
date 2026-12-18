@@ -1,0 +1,67 @@
+{
+  "messages": {
+    "first": "12月24日の予約、4人に変更したらいくら？",
+    "ambiguous": "4人にしたらいくら？",
+    "next": "じゃあ3人なら？",
+    "confirm": "それでお願い",
+    "withdraw": "やっぱり待って"
+  },
+  "initial": {
+    "A": {
+      "date": "2026-12-24",
+      "guests": 2,
+      "version": 1,
+      "totalJPY": 11500
+    },
+    "B": {
+      "date": "2026-12-25",
+      "guests": 2,
+      "version": 2,
+      "totalJPY": 12000
+    }
+  },
+  "updated": {
+    "date": "2026-12-24",
+    "guests": 3,
+    "version": 2,
+    "totalJPY": 15500
+  },
+  "cases": {
+    "approve": {
+      "writes": 1,
+      "confirmations": 1
+    },
+    "stop-quote": {
+      "writes": 0,
+      "confirmations": 0
+    },
+    "withdraw": {
+      "writes": 0,
+      "confirmations": 1
+    },
+    "stop-before": {
+      "writes": 0,
+      "confirmations": 1
+    },
+    "stop-after": {
+      "writes": 1,
+      "confirmations": 1
+    },
+    "lost": {
+      "writes": 1,
+      "confirmations": 1
+    },
+    "restart": {
+      "writes": 1,
+      "confirmations": 1
+    },
+    "ambiguous": {
+      "writes": 0,
+      "confirmations": 0
+    },
+    "reconnect": {
+      "writes": 1,
+      "confirmations": 1
+    }
+  }
+}

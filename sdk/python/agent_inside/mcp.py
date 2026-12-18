@@ -11,6 +11,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from . import Agent, _invoke, _wire
+from ._mcp_tools import tool_fields
 from ._turn import Turn, accepts_arguments
 
 _ACTION_OUTPUT = {
@@ -170,30 +171,14 @@ def create_mcp_server(
         offered = []
         for key, (agent, _, spec) in (await catalog(ctx)).items():
             read = spec["kind"] != "action"
-            output = spec.get("outputSchema") if read else _ACTION_OUTPUT
-            if output and getattr(agent._handlers[key], "__agent_read__", (None, False))[1]:
-                output = {
-                    "anyOf": [
-                        *output.get("anyOf", [output]),
-                        {
-                            "type": "object",
-                            "required": ["text", "nextCursor", "restarted"],
-                            "properties": {
-                                "text": {"type": "string"},
-                                "nextCursor": {"type": ["string", "null"]},
-                                "restarted": {"type": "boolean"},
-                            },
-                            "additionalProperties": False,
-                        },
-                    ]
-                }
-            output = _output_schema(ctx, output)
+            fields = tool_fields(agent, key)
+            output = fields["outputSchema"] if read else _ACTION_OUTPUT
             offered.append(
                 types.Tool(
-                    name=key,
-                    description=spec["description"],
-                    input_schema=spec["parameters"],
-                    output_schema=output,
+                    name=fields["name"],
+                    description=fields["description"],
+                    input_schema=fields["inputSchema"],
+                    output_schema=_output_schema(ctx, output),
                     **metadata.get(key, {}),
                     annotations=types.ToolAnnotations(read_only_hint=read),
                 )

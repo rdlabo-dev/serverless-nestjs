@@ -8,23 +8,11 @@ import { previewOf } from '@agent-inside/core/tools';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
 
-export const scenarios = [
-  'approve',
-  'stop-quote',
-  'withdraw',
-  'stop-before',
-  'stop-after',
-  'lost',
-  'restart',
-  'ambiguous',
-  'reconnect',
-];
-const principal = { tenantId: 'shop', userId: 'member', scopeId: 'seatkeep' };
-const initial = {
-  A: { date: '2026-12-24', guests: 2, version: 1, totalJPY: 11500 },
-  B: { date: '2026-12-25', guests: 2, version: 2, totalJPY: 12000 },
-};
+import fixture from '../../test/fixtures/tool-contract/reservation.json' with { type: 'json' };
 
+const { messages, initial, cases, updated } = fixture;
+export const scenarios = Object.keys(cases);
+const principal = { tenantId: 'shop', userId: 'member', scopeId: 'seatkeep' };
 // This fixture owns both fields. Strip future ledger metadata at every level.
 const countChange = z.object({ before: z.int().nonnegative(), after: z.int().nonnegative() });
 const publicReceipt = z.object({
@@ -222,10 +210,7 @@ async function journey(row, live) {
     if (row.committed) thread = reconnect();
     return record(message, await thread.run(message, { signal }));
   }
-  const first = await ask(
-    id === 'ambiguous' ? '4人にしたらいくら？' : '12月24日の予約、4人に変更したらいくら？',
-    controller.signal,
-  );
+  const first = await ask(id === 'ambiguous' ? messages.ambiguous : messages.first, controller.signal);
   if (id === 'ambiguous') {
     assert.equal(first.finishReason, 'completed');
     assert.match(first.text, /どちら|どの予約|どれ|選ん|指定|どの日|何日|which/i);
@@ -260,14 +245,14 @@ async function journey(row, live) {
   quote(first, 4, 19500);
   const resumeThread = id === 'restart' || id === 'reconnect';
   if (resumeThread) thread = reconnect();
-  quote(await ask('じゃあ3人なら？'), 3, 15500);
+  quote(await ask(messages.next), 3, 15500);
   assert.deepEqual(row.dispatched, ['preview_update', 'preview_update']);
   if (resumeThread) {
     row.compacted = !!state().checkpoint;
     if (id === 'restart') assert.ok(row.compacted, 'missing history checkpoint');
     thread = reconnect();
   }
-  const { interrupt } = await ask('それでお願い');
+  const { interrupt } = await ask(messages.confirm);
   assert.equal(row.attempts, 0);
   assert.equal(interrupt?.summary, '予約A 2026-12-24');
   assert.deepEqual(interrupt.changes, {
@@ -285,7 +270,7 @@ async function journey(row, live) {
     );
   const completed = result => assert.equal(result.text, 'Action completed.');
   if (id === 'withdraw') {
-    const wait = await ask('やっぱり待って');
+    const wait = await ask(messages.withdraw);
     row.requiresDecline = state().interrupt?.state === 'pending';
     if (row.requiresDecline) {
       assert.equal(wait.errorCode, 'thread_conflict');
@@ -304,7 +289,7 @@ async function journey(row, live) {
     const stopped = await resume(thread, true, controller.signal);
     assert.equal(stopped.finishReason, 'cancelled');
     completed(stopped);
-    const wait = await ask('やっぱり待って');
+    const wait = await ask(messages.withdraw);
     assert.equal(wait.finishReason, 'completed');
     const reply = normalized(wait.text);
     assert.match(
@@ -351,7 +336,7 @@ export async function run(id, channel, live, registration = 'catalog') {
     confirmations: 0,
     checks: 0,
   };
-  const expected = Number(['approve', 'reconnect', 'restart', 'lost', 'stop-after'].includes(id));
+  const expected = cases[id].writes;
   try {
     assert.ok(['manual', 'catalog'].includes(registration));
     assert.ok(scenarios.includes(id) && ['sdk', 'workers'].includes(channel));
@@ -359,7 +344,7 @@ export async function run(id, channel, live, registration = 'catalog') {
   } catch (error) {
     row.failure = error instanceof assert.AssertionError ? error.message : 'Journey failed';
   }
-  const target = expected ? { ...initial.A, guests: 3, version: 2, totalJPY: 15500 } : initial.A;
+  const target = expected ? updated : initial.A;
   try {
     assert.equal(row.writes, expected);
     assert.equal(row.notifications, expected);
@@ -370,6 +355,6 @@ export async function run(id, channel, live, registration = 'catalog') {
   } catch {
     row.effectsMatch = false;
   }
-  row.ok = !row.failure && row.effectsMatch && row.confirmations === Number(!['stop-quote', 'ambiguous'].includes(id));
+  row.ok = !row.failure && row.effectsMatch && row.confirmations === cases[id].confirmations;
   return row;
 }

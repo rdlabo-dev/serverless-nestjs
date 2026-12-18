@@ -5,6 +5,7 @@ import json
 import unittest
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from pathlib import Path
 from typing import TypedDict
 
 from agent_inside import Agent, action
@@ -61,6 +62,136 @@ def memory_store():
 
 
 class Journeys(unittest.IsolatedAsyncioTestCase):
+    async def test_shared_reservations(self):
+        fixture = Path(__file__).resolve().parents[3] / "test/fixtures/tool-contract/reservation.json"
+        data = json.loads(fixture.read_text(encoding="utf-8"))
+        for case, expected in data["cases"].items():
+            with self.subTest(case=case):
+                await self.reservation(case, data, expected)
+
+    async def reservation(self, case, data, expected):
+        messages = data["messages"]
+        bookings = deepcopy(data["initial"])
+        previews, writes, confirmations = [], [], []
+        store = memory_store()
+
+        def preview(booking: str, guests: int):
+            current = bookings[booking]
+            previews.append((booking, guests))
+            if case == "stop-quote":
+                raise asyncio.CancelledError()
+            return dict(
+                revision=f"{booking}-{current['version']}",
+                summary=f"予約{booking} {current['date']}",
+                changes={
+                    "guests": {"before": current["guests"], "after": guests},
+                    "totalJPY": {"before": current["totalJPY"], "after": 3500 + guests * 4000},
+                },
+            )
+
+        @action(preview=preview, preview_enabled=True)
+        def change(booking: str, guests: int, *, expected_version):
+            current = bookings[booking]
+            self.assertEqual(expected_version, f"{booking}-{current['version']}")
+            writes.append((booking, guests))
+            current.update(guests=guests, totalJPY=3500 + guests * 4000, version=current["version"] + 1)
+            if case == "lost":
+                raise ConnectionError()
+            if case == "stop-after":
+                raise asyncio.CancelledError()
+            return "saved"
+
+        class Journal:
+            saved = None
+
+            def load(self):
+                return self.saved
+
+            def pending(self, record):
+                confirmations.append(record["previewResult"])
+                self.saved = record
+                return True
+
+            def cancel(self, original, replacement):
+                if original != self.saved:
+                    return False
+                self.saved = replacement
+                return True
+
+            def claim(self, record):
+                self.saved = record
+                return dict(claimed=record, authorized=True, valid=True, revision="A-1")
+
+            def reconcile(self, call):
+                return dict(status="completed", text="saved") if writes else dict(status="unknown")
+
+        def approve(record):
+            if case == "stop-before":
+                raise asyncio.CancelledError()
+            return dict(approved=record, authorized=True, valid=True, revision="A-1")
+
+        def call(name, guests):
+            return {"calls": [{"name": name, "args": {"booking": "A", "guests": guests}}]}
+
+        model = Model(
+            call("preview_change", 4),
+            {"text": "19,500円"},
+            call("preview_change", 3),
+            {"text": "15,500円"},
+            call("change", 3),
+        )
+        if case == "ambiguous":
+            model = Model({"text": "どの予約ですか？"})
+        config = dict(actions=[change], contract_version="1", storage=store)
+        agent = Agent(model, **config)
+        thread = agent.start_thread(scope="shop")
+        options = dict(journal=Journal(), operation="booking")
+        if case == "ambiguous":
+            self.assertEqual((await thread.run(messages["ambiguous"], **options)).text, "どの予約ですか？")
+            self.assertFalse(previews)
+        elif case == "stop-quote":
+            with self.assertRaises(asyncio.CancelledError):
+                await thread.run(messages["first"], **options)
+            self.assertEqual(previews, [("A", 4)])
+        else:
+            for key, price in [("first", "19,500円"), ("next", "15,500円")]:
+                self.assertEqual((await thread.run(messages[key], **options)).text, price)
+                if case == "restart":
+                    agent = Agent(model, **config)
+                if case in ("restart", "reconnect"):
+                    thread = agent.resume_thread(thread.id, scope="shop")
+            self.assertEqual(previews, [("A", 4), ("A", 3)])
+            pending = await thread.run(messages["confirm"], **options)
+            prior = [
+                {"user": messages["first"], "assistant": "19,500円"},
+                {"user": messages["next"], "assistant": "15,500円"},
+            ]
+            self.assertEqual(model.requests[2]["history"], prior[:1])
+            self.assertEqual(model.requests[4]["history"], prior)
+            self.assertEqual(pending.finish_reason, "confirmation_required")
+            self.assertFalse(writes)
+            self.assertEqual(confirmations[0]["summary"], "予約A 2026-12-24")
+            self.assertEqual(confirmations[0]["changes"]["guests"], {"before": 2, "after": 3})
+            self.assertEqual(confirmations[0]["changes"]["totalJPY"], {"before": 11500, "after": 15500})
+            approved = Agent(None, approve=approve, **config).resume_thread(thread.id, scope="shop")
+            if case == "withdraw":
+                with self.assertRaises(ValueError):
+                    await thread.run(messages["withdraw"], **options)
+            if case in ("stop-before", "stop-after", "lost"):
+                with self.assertRaises(ConnectionError if case == "lost" else asyncio.CancelledError):
+                    await approved.recover(pending.run_id, **options)
+            if case in ("withdraw", "stop-before"):
+                self.assertTrue(await thread.discard(pending.run_id, **options))
+            else:
+                result = await approved.recover(pending.run_id, **options)
+                self.assertEqual(result.text, "saved")
+            with self.assertRaises(ValueError):
+                await approved.recover(pending.run_id, **options)
+        self.assertEqual(len(confirmations), expected["confirmations"])
+        self.assertEqual(writes, [("A", 3)] * expected["writes"])
+        target = data["updated"] if expected["writes"] else data["initial"]["A"]
+        self.assertEqual(bookings, {"A": target, "B": data["initial"]["B"]})
+
     async def test_checkpoint_is_corrected_before_consuming_steering(self):
         store = memory_store()
         thread = Agent(Model({"text": "four"}, {"text": "three"}), storage=store).start_thread(scope="shop")

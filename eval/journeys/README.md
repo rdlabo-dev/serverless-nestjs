@@ -6,7 +6,10 @@ guests on the original booking at the last price shown. The app checks the
 receipt and both bookings after the interaction.
 
 [Run the suite](../README.md#follow-one-goal-across-turns) to get 55 scenarios
-on each of Workers and AI SDK. All data is synthetic. The cases share no
+on each of Workers and AI SDK. The installed [Python wheel tests](../../sdk/python/tests/test_journeys.py)
+also replay the nine reservation cases against [the same messages and expected writes](../../test/fixtures/tool-contract/reservation.json).
+They check conversation history, approval and booking state with scripted decisions.
+Python restarts from scoped storage. History compaction and notification checks here are TypeScript-specific. All data is synthetic. The cases share no
 state with other cases. Each conversation keeps its own history and effects.
 
 | Suite | Cases per channel | What to inspect |
