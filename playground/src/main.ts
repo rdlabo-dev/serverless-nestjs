@@ -213,7 +213,11 @@ class Playground {
       if (trace) {
         this.runs.update(runs => [...runs, { question, trace }]);
         this.runIndex.set(this.runs().length - 1);
-        turn = { question, answer: trace.answer, message: trace.answer === 'Run failed. Check your key, provider access and usage limits.' };
+        turn = {
+          question,
+          answer: trace.answer,
+          message: trace.answer === 'Run failed. Check your key, provider access and usage limits.',
+        };
       } else {
         this.notice.set('No tool called for this message.');
         turn = { question, answer: this.demo().hint, message: true };

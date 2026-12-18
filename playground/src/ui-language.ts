@@ -18,9 +18,10 @@ document.documentElement.lang = locale();
 export const ui = {
   languages,
   locale: locale.asReadonly(),
-  providers: document.querySelector('meta[name="local-auth"]') && location.hostname === '127.0.0.1'
-    ? ['Mock model', 'OpenRouter', 'Vercel', 'ChatGPT']
-    : ['Mock model', 'OpenRouter', 'Vercel'],
+  providers:
+    document.querySelector('meta[name="local-auth"]') && location.hostname === '127.0.0.1'
+      ? ['Mock model', 'OpenRouter', 'Vercel', 'ChatGPT']
+      : ['Mock model', 'OpenRouter', 'Vercel'],
   guide: computed(() => {
     const slug = params.get('from') ?? '';
     const path = Object.hasOwn(guides, slug) ? guides[slug] : guides['getting-started'];
