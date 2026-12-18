@@ -49,12 +49,13 @@ class Playground {
   readonly name = computed(() =>
     ['shared', 'walkthrough'].includes(this.demoId()) ? this.demoId() : Object.keys(this.demo().tools)[0],
   );
-  readonly active = signal('Mock model');
+  readonly connection = signal('Mock model');
+  readonly active = computed(() => (this.demoId() === 'walkthrough' ? 'Mock model' : this.connection()));
   private provider?: Connection['provider'];
   private localId = '';
   readonly models = signal<{ slug: string; display_name: string }[]>([]);
   readonly slug = signal('');
-  private session!: ReturnType<typeof createSession>;
+  private session?: ReturnType<typeof createSession>;
 
   changeProvider({ name, provider }: Connection) {
     if (this.localId) {
@@ -63,7 +64,7 @@ class Playground {
       this.models.set([]);
     }
     this.provider = provider;
-    this.active.set(name);
+    this.connection.set(name);
     this.clear();
   }
   readonly files = files;
@@ -97,12 +98,13 @@ class Playground {
 
   selectFile(file: FileName) {
     this.file.set(file);
-    if (file !== 'tools') this.mode.set(file);
+    if (file !== 'tools') this.selectMode(file);
   }
 
   selectMode(mode: 'agent' | 'mcp') {
     this.mode.set(mode);
     if (this.file() !== 'tools') this.file.set(mode);
+    if (!this.mcp() && !this.session) this.start(this.demoId());
   }
 
   readonly raw = signal(false);
@@ -128,7 +130,7 @@ class Playground {
         this.localId = id;
         this.models.set(models);
         this.slug.set(models[0].slug);
-        this.active.set('ChatGPT');
+        this.connection.set('ChatGPT');
       } catch {
         this.clear();
         this.notice.set('ChatGPT session expired. Sign in again.');
@@ -152,32 +154,38 @@ class Playground {
   }
 
   clear() {
-    const thread = crypto.randomUUID();
-    this.session = this.localId
-      ? {
-          ask: async (question: string) => {
-            const response = await fetch('/ask', {
-              method: 'POST',
-              headers: { Authorization: 'Bearer ' + this.localId, 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                demo: this.demoId(),
-                language: this.language(),
-                slug: this.slug(),
-                thread,
-                question,
-              }),
-            });
-            if (!response.ok) throw Error();
-            return response.json();
-          },
-        }
-      : this.language() === 'py'
-        ? pythonSession(this.demoId(), this.provider)
-        : createSession(this.demoId(), this.provider);
     this.turns.set([]);
     this.runs.set([]);
     this.runIndex.set(-1);
     this.notice.set('');
+    if (this.mcp()) {
+      this.session = undefined;
+      return;
+    }
+    const provider = this.active() === 'Mock model' ? undefined : this.provider;
+    const thread = crypto.randomUUID();
+    this.session =
+      this.active() === 'ChatGPT'
+        ? {
+            ask: async (question: string) => {
+              const response = await fetch('/ask', {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + this.localId, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  demo: this.demoId(),
+                  language: this.language(),
+                  slug: this.slug(),
+                  thread,
+                  question,
+                }),
+              });
+              if (!response.ok) throw Error();
+              return response.json();
+            },
+          }
+        : this.language() === 'py'
+          ? pythonSession(this.demoId(), provider)
+          : createSession(this.demoId(), provider);
   }
 
   expand(panel: Panel) {
@@ -185,6 +193,7 @@ class Playground {
   }
 
   async ask(value: string) {
+    if (!this.session) return;
     const question = value.trim();
     this.pending.set(question);
     this.runIndex.set(-1);

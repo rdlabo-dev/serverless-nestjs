@@ -12,7 +12,7 @@
         <app-icon name="demo" /> {{ demo() }}
       </mat-select-trigger>
       @for (id of options; track id) {
-        <mat-option [value]="id" [disabled]="(id === 'walkthrough' && active() !== 'Mock model')" class="capitalize">{{ id }}</mat-option>
+        <mat-option [value]="id" class="capitalize">{{ id }}</mat-option>
       }
     </mat-select>
     @if (!mcp()) {

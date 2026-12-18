@@ -33,7 +33,7 @@
           {{ file() === 'mcp' ? 'Tool source' : 'Server setup' }}
         </button>
       } @else {
-        @if (models().length) {
+        @if (models().length && active() === 'ChatGPT') {
           <mat-select class="ml-4 max-w-48" aria-label="ChatGPT model" [value]="slug()" [disabled]="!!pending()"
             (selectionChange)="slug.set($event.value); clear()">
             @for (item of models(); track item.slug) {
@@ -61,7 +61,6 @@
             </dl>
           </mat-card>
         }
-        <p>Only the definitions are shown. Tool code stays on the server.</p>
       </div>
     }
     <div [hidden]="mcp()" class="conversation">
@@ -92,7 +91,13 @@
             [placeholder]="demo().placeholder" [readOnly]="!!pending()">
           <button class="size-10 rounded-full" type="submit" aria-label="Send" [disabled]="!!pending() || draft().invalid()"><app-icon name="send" /></button>
         </form>
-        <footer class="text-center mt-1.5">{{ active() === 'Mock model' ? 'Scripted replies · Local data · No API key' : active() + ' · Send uses your account · Mock model disconnects' }}</footer>
+        <footer class="text-center mt-1.5">
+          @if (active() !== connection()) {
+            Walkthrough uses Mock model · Other demos use {{ connection() }}
+          } @else {
+            {{ active() === 'Mock model' ? 'Scripted replies · Local data · No API key' : active() + ' · Send uses your account · Mock model disconnects' }}
+          }
+        </footer>
       </div>
     </div>
   </section>

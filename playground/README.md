@@ -8,7 +8,9 @@ Switch **Chat → MCP** to compare the same tool source with its public inputs a
 **Server setup** shows where the server receives the tools. Choose **Tool source** to return.
 The lower panel shows the TypeScript `tools/list` result array captured at build time or a
 static preview of Python read tools. Browsing these definitions makes no model or tool calls.
-Switch back to **Chat** to resume your conversation and draft.
+Switch back to **Chat** to resume your conversation and draft. Changing demo or language
+starts a new thread. The first scripted lookup waits until you open Chat.
+Walkthrough always uses Mock model. Your previous connection resumes when you leave it.
 
 Python loads Pyodide and the shared Rust WebAssembly runtime on first use
 (about 14 MB before compression). The four read-only demo scenarios run in a
@@ -34,6 +36,8 @@ A turn admits up to five steps with a 12,000-token threshold. A call in progress
 can exceed that threshold. Set a spending limit with your provider.
 
 ## Development
+
+With Chrome installed, run `npm run build` and then `node --test views.test.js` to check view switching offline.
 
 Use Node 24. From the repository root run:
 
