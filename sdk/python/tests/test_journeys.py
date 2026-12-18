@@ -95,6 +95,42 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(model.requests[1]["tools"])
         self.assertFalse(ctx["writes"])
 
+    async def test_first_pending_interruption(self):
+        for committed in (False, True):
+            store = memory_store()
+            agent = Agent(
+                Model({"calls": [{"name": "update", "args": {"guests": 4}}]}),
+                actions=[update],
+                contract_version="1",
+                storage=store,
+            )
+            thread = agent.start_thread(scope="owner")
+            journal = PendingJournal()
+            ctx = dict(revision="v1", view=False, writes=[])
+            options = dict(context=ctx, journal=journal, operation="booking")
+
+            def interrupted(record):
+                if committed:
+                    journal.saved = record
+                raise ConnectionError
+
+            with patch.object(journal, "pending", interrupted), self.assertRaises(ConnectionError):
+                await thread.run("change", run_id="first", **options)
+            current = Agent(
+                Model({"text": "hi"}), actions=[update], enabled=lambda *_: False, contract_version="2", storage=store
+            )
+            resumed = current.resume_thread(thread.id, scope="owner")
+            if committed:
+                with patch.dict(journal.saved, question="different"):
+                    self.assertFalse(await resumed.discard("first", **options))
+                self.assertEqual((await resumed.recover("first", **options)).finish_reason, "thread_conflict")
+            self.assertTrue(await resumed.discard("first", **options))
+            self.assertEqual(journal.saved["state"], "cancelled")
+            self.assertFalse(ctx["writes"])
+            self.assertEqual(
+                (await resumed.run("hello", operation="next", journal=PendingJournal(), context=ctx)).text, "hi"
+            )
+
     async def test_replace_pending(self):
         agent = Agent(
             Model({"calls": [{"name": "update", "args": {"guests": 4}}]}),

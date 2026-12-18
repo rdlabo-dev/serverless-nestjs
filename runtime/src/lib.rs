@@ -347,7 +347,7 @@ impl Turn {
                 return Ok(self.reject("empty_generation"));
             }
             Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
-                // A repeated rejected call forces a question even on a text-only transport.
+                // Forced clarification remains a question on text-only transports.
                 let reply = match self.correction.as_deref() {
                     Some("clarify") if self.flow.retry_question => reply.or(self.required_reply),
                     Some("retry") => reply.or(self.required_reply),
@@ -376,6 +376,7 @@ impl Turn {
                 .offered(&self.catalog, self.selected())
                 .any(|tool| tool.name == call.name && tool.needs_clarification(&call.args))
         }) {
+            self.flow.retry_question = true;
             return self.repair(&json!("clarify"), None);
         }
         if calls.len() > 1 {

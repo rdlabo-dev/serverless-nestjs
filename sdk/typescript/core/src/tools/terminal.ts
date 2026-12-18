@@ -26,9 +26,9 @@ import {
 } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, snapshotArguments, agentInput, callCalendar, toolOutcomes } from './arguments.js';
-import { hasUndeclaredFields, toolSchema, type SchemaView } from './schema.js';
+import { hasUndeclaredFields, lostUnionFields, toolSchema, type SchemaView } from './schema.js';
 import { available, type Availability, checkNoPermissions, type BoundOptions } from './contract.js';
-import { acceptArguments, parsedArguments } from './arguments.js';
+import { acceptArguments, parsedArguments, lostTargets } from './arguments.js';
 import type { ToolCall } from './arguments.js';
 
 // A catalog tool defined from an object schema. The definition is provider-neutral:
@@ -128,10 +128,18 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
   if (!schema || description === undefined) throw new TypeError('Missing tool definition');
   const name = input;
   const declaration = { name, description, ...toolSchema(schema, io, strict) };
-  const parse = (call: ToolCall) =>
-    io === 'model' && hasUndeclaredFields(declaration.parameters, call.args)
-      ? { success: false as const, issues: [] }
-      : parseArguments(schema, call.args, callCalendar(call));
+  const parse = async (call: ToolCall) => {
+    if (io !== 'model') return parseArguments(schema, call.args, callCalendar(call));
+    const unions = new Set<object>();
+    const invalid = { success: false as const, issues: [] };
+    if (hasUndeclaredFields(declaration.parameters, call.args, unions)) return invalid;
+    const parsed = await parseArguments(schema, call.args, callCalendar(call));
+    if (parsed.success && lostUnionFields(unions, call.args, parsed.data)) {
+      lostTargets.add(call);
+      return invalid;
+    }
+    return parsed;
+  };
   return execute
     ? {
         ...declaration,

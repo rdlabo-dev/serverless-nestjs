@@ -106,6 +106,21 @@ test('aborting an unfinished upload releases the next turn', async () => {
   assert.equal((await next).status, 200);
 });
 
+test('cancelling during storage load returns 499 without running the model', async () => {
+  const threads = repository();
+  const controller = new AbortController();
+  threads.load = async () => {
+    controller.abort();
+  };
+  const { agent, seen } = setup({ threads });
+  const thread = agent.startThread();
+  const response = await thread.handle(new Request(request({ message: 'first' }), { signal: controller.signal }));
+  assert.equal(response.status, 499);
+  assert.deepEqual(seen, []);
+  assert.equal(threads.rows.size, 0);
+  assert.equal((await thread.handle(request({ message: 'next' }))).status, 200);
+});
+
 test('cancel a queued POST without consuming its body', async () => {
   const thread = setup({ threads: repository() }).agent.startThread();
   const { promise, resolve } = Promise.withResolvers();

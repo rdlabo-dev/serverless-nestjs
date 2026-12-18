@@ -4,7 +4,7 @@ import { discardedCalls, type Inference } from '../providers/contract.js';
 export type { Inference } from '../providers/contract.js';
 import { hasUndeclaredFields } from '../tools/schema.js';
 import { isOperation } from '../tools/terminal.js';
-import { signature } from '../tools/arguments.js';
+import { signature, lostTargets } from '../tools/arguments.js';
 import { readBatch } from './parallel.js';
 import { isRead, lookup } from '../tools/reads.js';
 import { checkBoundTool, type BoundOptions } from '../tools/contract.js';
@@ -212,7 +212,11 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     return (discarded ?? calls).some((call, i) => {
       if (call.providerExecuted || (!discarded && host.verdict(i) !== Verdict.Invalid)) return false;
       const tool = offered(call);
-      return tool?.parameters && isOperation(tool) && hasUndeclaredFields(tool.parameters, call.args);
+      return (
+        tool?.parameters &&
+        isOperation(tool) &&
+        (lostTargets.has(call) || hasUndeclaredFields(tool.parameters, call.args))
+      );
     });
   }
 

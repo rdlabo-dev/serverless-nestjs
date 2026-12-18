@@ -29,6 +29,21 @@ fn undeclared_write_target_blocks_the_batch_but_scalar_errors_can_retry() {
 }
 
 #[test]
+fn undeclared_target_keeps_question_review_on_text_only_transports() {
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":"red","store":"B"}}]}))
+        .unwrap();
+    for _ in 0..2 {
+        let review = turn.advance(json!({"text":"Which store?"})).unwrap();
+        assert_eq!(review["rubric"], PROMPTS.rubric("question", false));
+        let next = turn.advance(json!("retry")).unwrap();
+        assert_eq!(next["generate"]["required"], "ask_user");
+        assert_eq!(next["generate"]["tools"], json!([]));
+    }
+}
+
+#[test]
 fn reply_only_survives_retries_and_cannot_reopen_tools() {
     for verdict in ["clarify", "blocked"] {
         let mut turn = inventory();
