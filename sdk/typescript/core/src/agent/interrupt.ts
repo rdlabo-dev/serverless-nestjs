@@ -2,7 +2,7 @@ import { encode } from '../utils/json.js';
 import { reviewDisplay, validatePreview } from '../tools/preview.js';
 import { previewMatches } from './preview.js';
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
-import { checkpointPolicy, matchesCheckpoint, matchesTokenScope } from '../conversation/checkpoint.js';
+import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import {
   pendingApproval,
@@ -103,7 +103,7 @@ export function executionFor(
   // Dispatch scopes are application strings and can equal a serialized token account.
   // A checkpoint already owns the token scope when present.
   const matchesBudget = (command: { budgetScope?: string; tokenScope?: string }, tokenScope?: string) =>
-    command.budgetScope === policy?.scope && matchesTokenScope(command.tokenScope, tokenScope);
+    command.budgetScope === policy?.scope && command.tokenScope === tokenScope;
   const checkpoints = enabled ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
   if (!names.length) throw new TypeError('Durable execution requires tools');
   if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');

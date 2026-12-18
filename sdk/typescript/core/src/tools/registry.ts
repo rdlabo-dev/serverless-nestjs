@@ -25,10 +25,6 @@ function definitionOf<T extends object>(value: T, definition: Explicit<ToolInput
   return Object.freeze(value);
 }
 
-export function registeredKind(tool: object) {
-  return definitions.get(tool)?.kind;
-}
-
 const previewSources = new WeakMap<object, object>();
 type PreviewPair = { read: string; action: string; confirmation: boolean };
 

@@ -44,12 +44,12 @@ ownership across the runtime and its hosts.
   [default](src/limits.rs) to TypeScript through the generated policy and
   checks batch size and read eligibility in both turn drivers. A start
   receipt can narrow a configured limit. Hosts advertise parallel support
-  to providers and execute approved calls. Delegation can require a
-  stricter serial limit. The comparison harness explicitly enables pairs.
+  to providers and execute approved calls. The comparison harness explicitly
+  enables pairs.
 - [Generation budgets](src/engine.rs) count drafts, corrections and
   transport retries against the same limit. [Rust](src/policy.rs) exports
   the default of five and the unsigned 32-bit maximum to TypeScript.
-  The smaller of registration and request limits applies. Zero skips
+  Set the generation limit per invocation. Zero skips
   model work and new reservations, while saved approvals can still resume.
 - Workers and Python construct the turn before reserving budget or
   classifying input. Rust validates limits. Adapters reject values that

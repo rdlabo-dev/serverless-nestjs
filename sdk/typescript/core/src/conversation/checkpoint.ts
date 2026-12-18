@@ -24,17 +24,7 @@ export function checkpointPolicy(
   return { reads, writes, version, ttlMs };
 }
 export function matchesCheckpoint(policy: Policy | undefined, row: ExecutionCheckpoint, current?: string): boolean {
-  return !!policy && row.version === policy.version && matchesTokenScope(row.budgetScope, current);
-}
-
-// Named accounts belong to the same ledger wherever they were configured.
-// Keep the v1 scope encoding so existing claims remain recoverable.
-export function matchesTokenScope(saved?: string, current?: string): boolean {
-  if (saved === current) return true;
-  if (!saved || !current) return false;
-  const [source, monthly, scope] = JSON.parse(current);
-  if (typeof scope !== 'string' || !scope.startsWith('{')) return false;
-  return saved === JSON.stringify([source === 'run' ? 'agent' : 'run', monthly, scope]);
+  return !!policy && row.version === policy.version && row.budgetScope === current;
 }
 
 export type Policy = ReturnType<typeof checkpointPolicy>;
