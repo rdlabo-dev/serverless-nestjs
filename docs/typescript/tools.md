@@ -268,7 +268,7 @@ the supplied fields. For example, a fallback cannot turn
 `[{ booking: "K8" }]` into `["current"]`. Move intentional field renames
 inside the handler when using these unions. If a batch is rejected before
 validation, the agent asks for clarification when an untagged union contains
-record fields whose preservation it cannot verify. Use
+an object or array whose fields it cannot verify. Use
 `z.looseObject()` or `.catchall()` for intentionally open objects.
 
 If an action or proposal includes an undeclared field, the agent can ask

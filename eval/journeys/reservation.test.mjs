@@ -60,12 +60,16 @@ for (const channel of ['sdk', 'workers']) {
     assert.deepEqual(reads, [{ booking: 'H8', guests: 3, generation: 2 }]);
   });
 
+  const ids = z.union([z.string().catch('current'), z.array(z.string())]);
+  const records = scalar => z.union([z.array(scalar), z.array(z.object({ booking: z.string() }))]);
   for (const review of ['all', 'off'])
-    for (const [name, scalar, batch] of [
-      ['fallback', z.string().catch('current')],
-      ['coercion', z.coerce.string()],
-      ['rejected batch', z.string().catch('current'), 'batch'],
-      ...(channel === 'workers' ? [['mixed response', z.string().catch('current'), 'mixed']] : []),
+    for (const [name, change, batch] of [
+      ['ID list', ids],
+      ['discarded ID list', ids, 'batch'],
+      ['fallback', records(z.string().catch('current'))],
+      ['coercion', records(z.coerce.string())],
+      ['rejected batch', records(z.string().catch('current')), 'batch'],
+      ...(channel === 'workers' ? [['mixed response', records(z.string().catch('current')), 'mixed']] : []),
     ]) {
       test(channel + ' preserves the booking through array union ' + name + ' (' + review + ')', async () => {
         const writes = [];
@@ -74,12 +78,10 @@ for (const channel of ['sdk', 'workers']) {
           kind: 'action',
           approval: 'not_required',
           description: 'Change booking',
-          inputSchema: z
-            .object({ change: z.union([z.array(scalar), z.array(z.object({ booking: z.string() }))]) })
-            .transform(args => {
-              parses++;
-              return args;
-            }),
+          inputSchema: z.object({ change }).transform(args => {
+            parses++;
+            return args;
+          }),
           execute(args) {
             writes.push(args);
             return { ok: true };
@@ -90,7 +92,7 @@ for (const channel of ['sdk', 'workers']) {
           ...connect(input => {
             generation++;
             if (generation === 1) {
-              const call = { name: 'update', args: { change: [{ booking: 'K8' }] } };
+              const call = { name: 'update', args: { change: change === ids ? ['K8'] : [{ booking: 'K8' }] } };
               if (batch === 'mixed')
                 return {
                   output: [
