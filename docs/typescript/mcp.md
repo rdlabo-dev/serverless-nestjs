@@ -4,19 +4,6 @@ Let an external assistant check availability using the same tool as in-app
 chat. The assistant supplies the model. Use the [MCP package](../../sdk/typescript/mcp/README.md)
 to serve Streamable HTTP.
 
-## Try it offline
-
-From the repository root with Node.js 22.19+ and npm, run the
-[table lookup](../../examples/typescript/tables.mjs).
-
-```sh
-npm ci
-node examples/typescript/tables.mjs
-```
-
-Chat and MCP both print `7 pm or 8 pm` for four guests. The example uses
-a scripted model and an in-memory client. No API key is needed.
-
 ## Share a permission rule
 
 Keep the [first conversation’s tools](README.md) in scope. Add the MCP

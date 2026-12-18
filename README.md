@@ -8,6 +8,8 @@ mean defining them twice.
 Build in-app chat with TypeScript or Python. Both SDKs can serve the same
 reads over MCP.
 
+[Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/) with TypeScript or Python. No API key required.
+
 ## From questions to actions
 
 A guest has a booking for two. Their external assistant has read-only access.
@@ -24,46 +26,11 @@ The guest requests and confirms changes in the app.
 To prevent duplicate writes on retry, your service must enforce a unique
 operation ID and save the receipt in the same transaction as the booking change.
 
-## Try it offline
-
-Ask “A table for four tonight?” through in-app chat and an MCP client.
-Choose either SDK. The model is scripted and the lookup runs locally without an API key.
-
-```sh
-git clone https://github.com/rdlabo-dev/agent-inside.git
-cd agent-inside
-```
-
-**TypeScript** · Node.js 22+ and npm
-
-```sh
-npm ci
-node examples/typescript/tables.mjs
-```
-
-**Python** · CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64
-
-```sh
-# From the repository root with Rust installed
-python -m pip install './sdk/python[chat,mcp]'
-python -I examples/python/shared.py
-```
-
-Chat and MCP each call the lookup once. Both SDKs print the same result.
-
-```text
-Chat: 7 pm or 8 pm
-MCP: 7 pm or 8 pm
-```
-
 ## Share your first tool
 
-In your app, replace the scripted model with your `model` and the sample
-times with a `venue` the caller can access. Live model calls may incur charges.
+Use your own `model` and a `venue` the caller can access. Live model calls may incur charges.
 
 ### TypeScript
-
-[Complete TypeScript example](docs/typescript/README.md) with a model and sample venue.
 
 ```sh
 npm install @agent-inside/core 'zod@^4.5.4'
@@ -91,9 +58,17 @@ console.log(result.text);
 
 ### Python
 
-[Complete Python example](docs/python/README.md) with a model and sample venue.
+Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64.
 
-Skip installation if you’re using the environment from the offline example.
+If you plan to serve this tool over MCP too, install both extras in one step
+and skip the individual installs below.
+
+```sh
+# From the repository root with Rust installed
+python -m pip install './sdk/python[chat,mcp]'
+```
+
+For chat alone:
 
 ```sh
 # From the repository root with Rust installed
@@ -139,7 +114,7 @@ import { createMcpServer } from '@agent-inside/mcp';
 const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 ```
 
-**Python** · Skip this install if you ran the offline example.
+**Python**
 
 ```sh
 # From the repository root with Rust installed
@@ -173,8 +148,7 @@ app = create_mcp_server(
 
 In an authenticated TypeScript route, `return agent.runStreamed(request).toResponse()`
 streams progress over SSE. The answer arrives after review.
-The [Python inventory screen](examples/python/screen.py) uses
-[`agent.handle`](docs/python/api.md#agenthandle) to serve the same validated
+In Python, use [`agent.handle`](docs/python/api.md#agenthandle) to serve a validated
 stock card over JSON and SSE. Both SDKs support [approved changes over MCP](docs/sdk-differences.md).
 
 Agent Inside follows the MCP specifications for [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
@@ -192,7 +166,7 @@ early when they improve the experience and work with existing clients.
 | MCP server | [Share tools](docs/typescript/mcp.md) | [Share tools](docs/python/mcp.md) |
 | Conversations | [Continue a conversation](docs/typescript/conversations.md) | [Continue a conversation](docs/python/conversations.md) |
 | Approval and recovery | [Pause and resume an action](docs/typescript/confirmation.md) | [Pause and resume an action](docs/python/confirmation.md) |
-| Examples | [Run locally](docs/typescript/examples.md) | [Run locally](docs/python/examples.md) |
+| Examples | [Browse examples](docs/typescript/examples.md) | [Browse examples](docs/python/examples.md) |
 | API reference | [Agent API](docs/typescript/api.md) | [Agent API](docs/python/api.md) |
 
 - [How a turn works](docs/architecture.md)

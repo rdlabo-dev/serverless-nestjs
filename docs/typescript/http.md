@@ -191,8 +191,7 @@ See [thread storage](conversations.md#continue-a-thread) for concurrency and iso
 
 ## Browser client
 
-Run [the approval example](../../examples/typescript/approval.mjs) with `node examples/typescript/approval.mjs`
-after building. A signed-in user first receives an immediate booking selection
+In a booking flow, a signed-in user first receives an immediate booking selection
 prompt with zero tokens. After selecting a booking, the same schema client
 receives a confirmation. Only an explicit approval on the scoped thread
 changes the party size. See the [production checks](examples.md#take-the-booking-example-to-production).

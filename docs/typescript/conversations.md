@@ -71,8 +71,8 @@ Never let a database retry the callback after a conflict. It may already
 have written to another service. Without a shared lock, distinct workers
 can overwrite each other's updates. Enforce retention in the store.
 
-Try a restart locally. Save this as `resume.mjs` in the package directory
-and run `node resume.mjs` after the [offline setup](../../README.md#try-it-offline).
+To test a restart, save this as `resume.mjs` in the repository root.
+Run `npm ci`, then `node resume.mjs`.
 It creates a private temporary directory and removes it after the demo.
 
 ```js

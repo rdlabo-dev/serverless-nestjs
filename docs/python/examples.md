@@ -1,29 +1,48 @@
 # Examples
 
-Inventory and recovery work with the [base installation](README.md).
-For chat and MCP together, install the [MCP extra](mcp.md).
-For the inventory screen, run `python -m pip install starlette httpx2`.
-These examples use scripted responses and need no API key.
+Open the [Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/)
+and choose **Python** with **Mock model**. No API key is needed.
 
-| Start with | Run from the repository root | What to look for |
-| --- | --- | --- |
-| [Chat and MCP](../../examples/python/shared.py) | `python -I examples/python/shared.py` | Read public hours, fetch a prompt and check that chat and MCP both return 7 or 8 pm. |
-| [Durable thread](../../examples/python/thread.py) | `python -I examples/python/thread.py` | SQLite reopens after a connection failure. The next turn remembers four seats. |
-| [Inventory](../../examples/python/inventory.py) | `python -I examples/python/inventory.py` | Two reads return 12 red bottles and 4 white. |
-| [Inventory screen](../../examples/python/screen.py) | `python -I examples/python/screen.py` | JSON and SSE return the same card for an authenticated shop. Requires Starlette and httpx2. |
-| [Recovery](../../examples/python/recovery.py) | `python -I examples/python/recovery.py` | A lost response is recovered after restart. SQLite contains one reservation. |
+**Restaurant** checks availability for four guests automatically. Select
+**5 guests** and compare the two calls in **Inspector → Model**. The
+`guests` argument changes from 4 to 5. Only 8 pm remains available.
+
+## Compare two reads
+
+In **Shared**, compare **Stock red** (12 bottles) and **Shortage red**
+(8 more needed to reach 20). Both reads use the same simulated staff
+permission. Switch from **Chat** to **MCP** to compare the same tools
+with their public inputs and outputs. Select **Server setup** to see how the server
+receives them. Python previews read definitions without making an MCP request. Return to **Chat** before continuing.
+
+## Inspect a correction
+
+Choose **Walkthrough**. The first question asks for red bottles.
+**Reviewer** shows the rejected proposal for blue and the correction to red.
+**Events** shows that the inventory tool ran only once.
+Select **Reserve** to see the request stop before any change is saved.
 
 ## Inspect a lookup
 
-Change the red stock in the inventory fixture and rerun the example.
-The typed function queries the database for the count.
-The scripted provider chooses the SKUs and formats the result.
+In **Inventory**, compare **Red** (12), **Blue** (8) and **Rosé** (0).
+The Python function reads a fixed set of counts. In your app, the same
+typed function can query your inventory database.
 
 ## Inspect a recovery
 
-The reservation commits before the handler raises an error. After restart,
-the journal rejects a different request with the same ID. For the original
-request it reads the receipt and prints `Reserved red.` without calling a model.
+Run `python -I examples/python/recovery.py` from the repository root after
+[installing the SDK](README.md). The [SQLite example](../../examples/python/recovery.py)
+simulates a lost response after a reservation commits.
+After restart, look up the original operation ID in the journal. Reject
+a different request with the same ID. For the original request, return
+the saved receipt without calling the model or reserving again.
 
-The example always approves its scripted request. For a real user decision,
-[bind approval to a preview](confirmation.md).
+See [confirmation and recovery](confirmation.md) for the approval and journal flow.
+
+## Run locally
+
+Run these commands from the repository root with the SDK installed.
+
+- [Share one function between chat and an MCP client](../../examples/python/shared.py) with `python -I examples/python/shared.py` after installing the [MCP extra](mcp.md).
+- [Reopen a durable thread](../../examples/python/thread.py) with `python -I examples/python/thread.py`.
+- [Compare JSON and SSE](../../examples/python/screen.py) with `python -I examples/python/screen.py` after `python -m pip install starlette httpx2`.
