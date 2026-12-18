@@ -3,7 +3,7 @@ import type { StructuredProvider } from '@agent-inside/core/structured';
 declare const provider: StructuredProvider;
 const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
 import { type Agent } from '@agent-inside/core';
-import { authorizedTools, createAgent, type AgentOptions } from '@agent-inside/core';
+import { createAgent, type AgentOptions } from '@agent-inside/core';
 import { aiSdk, type AiSdkConnection } from '@agent-inside/core/ai-sdk';
 import { ToolKind, tool } from '@agent-inside/core';
 import { vercelGateway } from '@agent-inside/core/vercel';
@@ -270,7 +270,6 @@ createAgent({
   },
 }).run(req);
 
-import { createAuth } from '@agent-inside/auth';
 const principal = { userId: 'user', tenantId: 'org', scopeId: 'A' };
 import { createToolCatalog as registerTools } from '@agent-inside/core';
 const { confidential } = registerTools({
@@ -284,38 +283,20 @@ const { confidential } = registerTools({
     }),
   },
 });
-const auth = createAuth({
-  authorize: async () => ({ accessVersion: '1', context: { prices: { red: 2 } } }),
-});
-import type { AuthenticatedAgentOptions } from '@agent-inside/core';
-import type { AuthenticatedRunOptions } from '@agent-inside/core';
-import type { Principal } from '@agent-inside/auth';
-const securedTools = { confidential };
-const protectedOptions = {
-  model: selectedProvider,
-  tools: authorizedTools(auth, securedTools),
-} satisfies AuthenticatedAgentOptions<typeof securedTools, Principal>;
-const secured = createAgent(protectedOptions);
-const authorizedRun = { principal, threadId: 'id' } satisfies AuthenticatedRunOptions<Principal>;
-secured.run(req, authorizedRun);
-createAgent({ model: selectedProvider, tools: securedTools });
-secured.run('red', { principal });
-secured.startThread({ principal }).run('red');
-secured.resumeThread('id', { principal }).runStreamed('red');
-// @ts-expect-error Authenticated turns need a principal.
-secured.run('red');
-// @ts-expect-error The venue must be explicitly selected.
-secured.run('red', { principal: { userId: 'user', tenantId: 'org' } });
+const secured = createAgent({ model: selectedProvider, tools: { confidential } });
+const ownerSettings = { scope: ['org', 'user', 'A'] as const };
+const services = { context: { prices: { red: 2 } } };
+secured.run(req, { ...ownerSettings, ...services, threadId: 'id' });
+secured.startThread(ownerSettings).run('red', services);
+secured.resumeThread('id', ownerSettings).runStreamed('red', services);
+// @ts-expect-error Private reads require services.
+secured.run('red', ownerSettings);
 // @ts-expect-error A caller cannot supply a grant list.
-secured.run('red', { principal, allowedTools: ['confidential'] });
-// @ts-expect-error Service context comes from the policy.
-secured.runStreamed('red', { principal, context: { prices: {} } });
-// @ts-expect-error An authenticated thread must be bound to a principal.
-secured.startThread();
-const missingService = createAuth({ authorize: async () => ({ accessVersion: '1', context: {} }) });
-// @ts-expect-error The policy must supply every service required by the catalog.
-createAgent({ model: selectedProvider, tools: authorizedTools(missingService, { confidential }) });
-
+secured.run('red', { ...ownerSettings, ...services, allowedTools: ['confidential'] });
+// @ts-expect-error A principal cannot substitute for the host's context.
+secured.run('red', { ...ownerSettings, principal });
+// @ts-expect-error A refresh must supply required services.
+secured.run('red', { context: async () => ({}) });
 // @ts-expect-error Spreading a registered tool cannot discard its access policy.
 tool({ ...confidential, kind: ToolKind.Read, description: 'Read', inputSchema: base.inputSchema, execute: () => 1 });
 const restricted = { ...base, kind: ToolKind.Read, permissions: ['inventory.read'], execute: () => 1 };
@@ -324,7 +305,7 @@ operation(restricted);
 // @ts-expect-error Only the catalog builder can bind permissions.
 tool(restricted);
 
-const misplacedAuth = { auth, scope: ['shop'] };
+const misplacedAuth = { auth: {}, scope: ['shop'] };
 // @ts-expect-error Authorization is bound at construction.
 agent.startThread(misplacedAuth);
 // @ts-expect-error A per-run policy would be ignored.

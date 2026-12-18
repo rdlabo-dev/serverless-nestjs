@@ -13,27 +13,11 @@ export type { InterruptDecision, ExecutionConfig } from './types/approval.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './types/events.js';
-export { createAgent, authorizedTools } from './agent/create.js';
-export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, AuthorizedTools, Provider } from './agent/create.js';
-export type { AgentAuth } from './agent/authorization.js';
-export type {
-  Agent,
-  ScopedAgent,
-  AuthenticatedAgent,
-  AuthenticatedRunOptions,
-  AuthenticatedThread,
-  Thread,
-  StreamedRun,
-  RunEvent,
-} from './types/agent.js';
-export type {
-  RunOptions,
-  ThreadOptions,
-  ThreadRunOptions,
-  BudgetOptions,
-  RunBudget,
-  UserPlan,
-} from './agent/request.js';
+export { createAgent } from './agent/create.js';
+export type { AgentOf, AgentOptions, Provider } from './agent/create.js';
+
+export type { Agent, ScopedAgent, Thread, StreamedRun, RunEvent } from './types/agent.js';
+export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions, RunBudget } from './agent/request.js';
 export { summarizeRun } from './usage/summary.js';
 export type { Rates, UsageRecord } from './types/usage.js';
 export { type RunResult, type Usage, type Budget } from './types/result.js';
@@ -54,7 +38,6 @@ export type { UsageStatus } from './types/provider.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
 
-export { sharedAccount } from './agent/request.js';
 export { monthlyBudget, reservedTurnTokens as reservedTokens } from './usage/budget.js';
 export { memoryBudgetStore } from './usage/budget-store.js';
 export type { BudgetStore } from './usage/budget-store.js';

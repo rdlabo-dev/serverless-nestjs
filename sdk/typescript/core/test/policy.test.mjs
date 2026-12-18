@@ -101,7 +101,7 @@ test('a daily tool allowance is shared across agents and isolated by scope', asy
 });
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
-test('a second read cannot enable interrupts without an approval budget', () => {
+test('legacy interrupt switches are rejected without reading getters', () => {
   let interrupts = 0,
     checkpoints = 0;
   const reserve = tool({
@@ -130,10 +130,10 @@ test('a second read cannot enable interrupts without an approval budget', () => 
           },
         },
       ),
-    /Enable execution/,
+    /derived/,
   );
-  assert.equal(interrupts, 1);
-  assert.equal(checkpoints, 1);
+  assert.equal(interrupts, 0);
+  assert.equal(checkpoints, 0);
 });
 
 for (const limit of [1, 2]) {
@@ -155,7 +155,6 @@ for (const limit of [1, 2]) {
     const agent = () =>
       createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } }).threads(storage, {
         version: 'v1',
-        interrupts: true,
       });
     const scope = ['one'];
     await assert.rejects(

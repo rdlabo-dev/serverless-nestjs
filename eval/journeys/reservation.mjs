@@ -1,9 +1,7 @@
-import { authorizedTools } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { createAuth } from '@agent-inside/auth';
 import { tool, createToolCatalog } from '@agent-inside/core';
 import { previewOf } from '@agent-inside/core/tools';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
@@ -13,7 +11,7 @@ import fixture from '../../test/fixtures/tool-contract/reservation.json' with { 
 
 const { messages, initial, cases, updated } = fixture;
 export const scenarios = Object.keys(cases);
-const principal = { tenantId: 'shop', userId: 'member', scopeId: 'seatkeep' };
+const owner = { scope: ['shop', 'member', 'seatkeep'] };
 // This fixture owns both fields. Strip future ledger metadata at every level.
 const countChange = z.object({ before: z.int().nonnegative(), after: z.int().nonnegative() });
 const publicReceipt = z.object({
@@ -175,16 +173,11 @@ async function journey(row, live) {
   function build() {
     return createAgent({
       model: connection.model ?? aiSdk(connection.provider),
-      tools: authorizedTools(
-        createAuth({
-          authorize: async () => ({ context: {}, accessVersion: '1' }),
-        }),
-        tools,
-      ),
-    }).threads({ conversations }, { interrupts: true, version: '1' });
+      tools,
+    }).threads({ conversations }, { version: '1' });
   }
-  let thread = build().startThread({ principal });
-  const reconnect = () => build().resumeThread(thread.id, { principal });
+  let thread = build().startThread(owner);
+  const reconnect = () => build().resumeThread(thread.id, owner);
   function state() {
     assert.equal(conversations.rows.size, 1);
     return conversations.rows.values().next().value;

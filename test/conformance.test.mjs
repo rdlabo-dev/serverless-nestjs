@@ -1,4 +1,3 @@
-import { authorizedTools } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,7 +8,7 @@ import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { createMcpServer } from '@agent-inside/mcp';
-import { connect, localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
+import { connect, localAuth } from '../examples/typescript/support/local-auth.mjs';
 import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { z } from 'zod';
 const contract = JSON.parse(readFileSync(new URL('fixtures/stock.v1.json', import.meta.url)));
@@ -158,7 +157,7 @@ for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
     const provider = channel === 'workers' ? workers : channel === 'openrouter' ? openRouter('offline') : sdk;
     const agent = client
       ? undefined
-      : createAgent({ model: channel === 'workers' ? provider : aiSdk(provider), tools: authorizedTools(auth, tools) });
+      : createAgent({ model: channel === 'workers' ? provider : aiSdk(provider), tools });
     for (const scenario of contract.cases) {
       input = scenario.input;
       calls.length = 0;
@@ -169,7 +168,7 @@ for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
         if (scenario.expectedCalls) assert.deepEqual(result.structuredContent, { stock: 12 });
         else assert.equal(result.isError, true);
       } else {
-        const turn = await agent.run('check', { limits: { maxSteps: 2 }, principal });
+        const turn = await agent.run('check', { limits: { maxSteps: 2 }, scope: ['shop', 'alice'], context: {} });
         assert.ok(schema, JSON.stringify(turn));
         check(schema);
         if (scenario.expectedCalls) {
@@ -206,7 +205,7 @@ for (const channel of ['sdk', 'workers'])
       );
     }
 
-    for (const kind of ['dispatch', 'run', 'legacy', 'plan']) {
+    for (const kind of ['dispatch', 'run', 'legacy']) {
       test(kind + ' budget binds approval and lost-response recovery', async t => {
         const db = new DatabaseSync(':memory:');
         t.after(() => db.close());
@@ -241,23 +240,13 @@ for (const channel of ['sdk', 'workers'])
               : 'unknown';
           },
         });
-        const planned = kind === 'plan';
-        function agent(account) {
+
+        function agent() {
           const tools = { [approval.tool]: action };
-          const auth = {
-            session: () => ({
-              scope: ['restaurant', 'staff'],
-              authorize: async () => ({
-                accessVersion: '1',
-                credentialVersion: '1',
-                context: { account },
-              }),
-            }),
-          };
           return createAgent({
             model: channel === 'workers' ? reservationProvider(log) : aiSdk(reservationProvider(log)),
-            tools: planned ? authorizedTools(auth, tools, async ({ account }) => ({ budget: account })) : tools,
-          }).threads(storage, { interrupts: true, version: '1' });
+            tools,
+          }).threads(storage, { version: '1' });
         }
         const limits = [{ metric: 'tool.dispatch', period: 'day', limit: 2, reserve: 1 }];
         const store = memoryBudgetStore();
@@ -271,9 +260,9 @@ for (const channel of ['sdk', 'workers'])
           kind === 'dispatch'
             ? [createBudget({ scope: 'other', limits }), allowance('original'), undefined]
             : [allowance('other'), { accountId: 'original', monthlyTokens: 50000, store }, undefined];
-        const owner = planned ? { principal: 'staff' } : { scope: ['restaurant', 'staff'] };
-        const thread = agent(budget).startThread(owner);
-        const first = await thread.run('Update reservation 123', planned ? {} : { budget });
+        const owner = { scope: ['restaurant', 'staff'] };
+        const thread = agent().startThread(owner);
+        const first = await thread.run('Update reservation 123', { budget });
         assert.equal(first.finishReason, 'interrupted');
         const decision = { interruptId: first.interrupt.interruptId, approved: true };
         if (kind === 'legacy') {
@@ -282,13 +271,7 @@ for (const channel of ['sdk', 'workers'])
           assert.equal(source, 'run');
           interrupt.tokenScope = JSON.stringify(['agent', monthly, account]);
         }
-        const resume = account =>
-          agent(account)
-            .resumeThread(thread.id, owner)
-            .resume(decision, planned ? {} : { budget: account });
-        if (planned) {
-          await assert.rejects(resume(replacements.pop()), /Missing user budget/);
-        }
+        const resume = account => agent().resumeThread(thread.id, owner).resume(decision, { budget: account });
         const moved = () => resume(budget);
         const calls = log.length;
         for (const other of replacements) assert.equal((await resume(other)).errorCode, 'thread_conflict');
@@ -338,7 +321,7 @@ for (const channel of ['sdk', 'workers'])
         const agent = createAgent({
           model: channel === 'workers' ? provider : aiSdk(provider),
           tools: { [approval.tool]: action },
-        }).threads({ conversations: lockedStore() }, { interrupts: true, version: '1', checkpoints: true });
+        }).threads({ conversations: lockedStore() }, { version: '1', checkpoints: true });
         const scope = ['restaurant', 'staff'];
         const thread = agent.startThread({ scope });
         function checkInterrupt(interrupt) {
@@ -409,7 +392,6 @@ for (const mode of ['stop', 'continue', 'stricter', 'cancel']) {
       { conversations: lockedStore() },
       {
         version: '1',
-        interrupts: true,
         requireApproval: mode === 'stricter',
         async reviewPreview(display) {
           seen.push(structuredClone(display));
@@ -460,7 +442,6 @@ for (const mode of ['stop', 'conflict', 'failed_refresh']) {
       { conversations: lockedStore() },
       {
         version: '1',
-        interrupts: true,
         checkpoints: true,
         async reviewPreview({ summary }) {
           seen.push(summary);

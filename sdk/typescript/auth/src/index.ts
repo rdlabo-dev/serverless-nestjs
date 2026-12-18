@@ -1,7 +1,7 @@
 export { defineRestrictions } from './restrictions.js';
 import { resourceRoutes } from './resource-routes.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
-import { grant, session, type Identity, type Policy, type Principal } from './policy.js';
+import { grant, type Identity, type Policy } from './policy.js';
 export type { PersonalToken, TokenStore, TokenOptions, TokenInput, Delegation } from './tokens.js';
 export type { Identity, Access, Policy, Principal, Restrictions } from './policy.js';
 
@@ -12,7 +12,6 @@ export interface OAuthVerifier {
 }
 export type AuthOptions<C extends object, P extends string = string> = Policy<C, P> &
   (
-    | { resource?: never; storage?: never; oauth?: never; activeScopes?: never }
     | { resource: string; storage: TokenOptions['storage']; oauth?: never; activeScopes?: never }
     | { resource: string; oauth: OAuthVerifier; storage?: never; activeScopes?: never }
     | ({ resource: string; oauth: OAuthVerifier } & TokenOptions)
@@ -26,10 +25,7 @@ function endpoint(value: string) {
 }
 
 type PersonalTokens = Pick<ReturnType<typeof personalTokens>, 'issue' | 'list' | 'revoke'>;
-export interface Auth<C extends object> {
-  session(principal: Principal): ReturnType<typeof session<C>>;
-}
-export interface ResourceAuth<C extends object> extends Auth<C> {
+export interface ResourceAuth<C extends object> {
   tokens: PersonalTokens | undefined;
   metadataUrl: string | undefined;
   metadata(): Response;
@@ -43,8 +39,7 @@ export function createAuth<C extends object, P extends string = string>(
 export function createAuth<C extends object, P extends string = string>(
   options: AuthOptions<C, P> & { resource: string },
 ): ResourceAuth<C>;
-export function createAuth<C extends object, P extends string = string>(options: AuthOptions<C, P>): Auth<C>;
-export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> | ResourceAuth<C> {
+export function createAuth<C extends object>(options: AuthOptions<C>): ResourceAuth<C> {
   const { storage, oauth, resource, authorize, activeScopes } = options;
   if ('permissions' in options) throw new TypeError('Use enabled on the tool');
   if (typeof authorize !== 'function') throw new TypeError('Expected an authorize function');
@@ -61,14 +56,8 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
     restrictions: options.restrictions,
     authorize: authorize.bind(options),
   };
-  const identity: Auth<C> = {
-    session: principal => session(policy, principal),
-  };
   if (activeScopes !== undefined && (!storage || !oauth)) throw new TypeError('Delegation requires storage and OAuth');
-  if (!storage && !oauth) {
-    if (resource !== undefined) throw new TypeError('An MCP resource requires storage or OAuth');
-    return identity;
-  }
+  if (!storage && !oauth) throw new TypeError('An MCP resource requires storage or OAuth');
   if (!resource) throw new TypeError('Supply an MCP resource URL');
   const url = endpoint(resource);
   if (oauth) endpoint(oauth.issuer);
@@ -105,7 +94,6 @@ export function createAuth<C extends object>(options: AuthOptions<C>): Auth<C> |
     }
   }
   return {
-    ...identity,
     tokens: tokens && { issue: tokens.issue, list: tokens.list, revoke: tokens.revoke },
     metadataUrl: metadata?.href,
     metadata() {

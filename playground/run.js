@@ -1,4 +1,4 @@
-import { createAgent, authorizedTools } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { demoSession, demos } from './demos.js';
 
@@ -135,16 +135,14 @@ export function createSession(id, provider) {
       turn.trace.events.push(event);
   }
   const options = { model, tools: demo.tools };
-  const thread = demo.auth
-    ? createAgent({ model, tools: authorizedTools(demo.auth, demo.tools) }).startThread({ principal: 'alice' })
-    : createAgent(options).startThread();
+  const thread = createAgent(options).startThread(demo.context ? { scope: ['shop', 'alice'] } : {});
   return demoSession(demo, provider, async (question, call) => {
     const trace = { model: [], reviews: [], events: [] };
     turn = { trace, ...call, attempt: 0 };
     const { exhausted } = call;
     const reply = exhausted
       ? await createAgent(options).run('Check stock.', { onEvent, limits, budget: { limitTokens: 10, usedTokens: 10 } })
-      : await thread.run(question, { onEvent, limits });
+      : await thread.run(question, { ...(demo.context && { context: demo.context }), onEvent, limits });
     const status = reply.toResponse().status;
     const answer =
       exhausted && status === 429

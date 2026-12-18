@@ -12,27 +12,23 @@ import {
 import { outputContract, type OutputContract } from './output.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
 import { accountStore, type AssistantStorage } from '../conversation/store.js';
-import { memoryBudgetStore } from '../usage/budget-store.js';
+import type { BudgetStore } from '../usage/budget-store.js';
 import { tokenAllowance, type TokenAllowance, type ReservedBudget, type TurnBudget } from '../usage/budget.js';
 import { checkBudget } from '../usage/limits.js';
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
-export const sharedAccount = Symbol('shared budget account');
-type AccountOptions<T> = T extends TokenAllowance
-  ? Omit<T, 'scope'> & { accountId?: string | typeof sharedAccount; scope?: never }
-  : never;
+type AccountOptions<T> = T extends TokenAllowance ? Omit<T, 'scope'> & { accountId?: string; scope?: never } : never;
 export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 
 // Snapshot public fields explicitly so prototype accessors cannot drop the opening balance.
 export function allowanceOptions(budget: BudgetOptions, defaultScope?: string): TokenAllowance {
   const { accountId, limitTokens, monthlyTokens, store, usedTokens, maxTurnTokens } = budget;
-  if (accountId !== undefined && accountId !== sharedAccount && (typeof accountId !== 'string' || !accountId.trim()))
+  if (accountId !== undefined && (typeof accountId !== 'string' || !accountId.trim()))
     throw new TypeError('Expected a nonempty budget accountId');
   const base = {
     // An owner partition is a JSON array. Named accounts occupy a disjoint namespace.
-    scope:
-      accountId === sharedAccount ? undefined : accountId === undefined ? defaultScope : JSON.stringify({ accountId }),
+    scope: accountId === undefined ? defaultScope : JSON.stringify({ accountId }),
     store,
     usedTokens,
     maxTurnTokens,
@@ -89,11 +85,7 @@ export function checkPlacement(options: object, target: 'agent' | 'thread') {
   }
 }
 export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
-export type PlanResolver<C extends object = object> = (context: C) => UserPlan | Promise<UserPlan>;
-export interface UserPlan {
-  budget: RunBudget;
-  limits?: InvocationLimits;
-}
+type Context<C> = C | (() => C | null | Promise<C | null>);
 export type ExecutionOptions<C extends object = object> = NoStartupOptions &
   WithoutRequest &
   NoTopLevelLimits & {
@@ -109,7 +101,7 @@ export type ExecutionOptions<C extends object = object> = NoStartupOptions &
     ephemeral?: Readonly<Record<string, JsonValue>>;
     output?: ModelSchema;
     signal?: AbortSignal;
-  } & (object extends C ? { context?: C } : { context: C });
+  } & (object extends C ? { context?: Context<C> } : { context: Context<C> });
 export type ThreadRunOptions<C extends object = object> = ExecutionOptions<C> & {
   output?: never;
   threadId?: never;
@@ -139,6 +131,7 @@ export interface ResolvedRequest {
   limits?: InvocationLimits;
   output?: OutputContract;
   context?: object;
+  refresh?: () => Promise<object | null>;
   activeNames?: readonly string[];
   instructions?: string;
   onEvent?: import('../types/events.js').Observer;
@@ -156,14 +149,19 @@ export function owner(options: OwnerOptions) {
   return scope;
 }
 
+function checkContext(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new TypeError('Expected a private request context');
+}
+
 export function requestScope(options: {
   limits?: InvocationLimits;
   storage?: AssistantStorage;
   budget?: unknown;
   managed?: boolean;
-  accounts?: import('../usage/budget-store.js').BudgetStore;
+  accounts: BudgetStore;
 }) {
-  const accounts = options.accounts ?? memoryBudgetStore();
+  const { accounts } = options;
   const startup = options.budget;
   const startupScope =
     startup && typeof startup === 'object' && !('reserve' in startup)
@@ -209,14 +207,22 @@ export function requestScope(options: {
     if (instructions !== undefined && typeof instructions !== 'string')
       throw new TypeError('Expected instructions text');
     if (onEvent !== undefined && typeof onEvent !== 'function') throw new TypeError('Expected an event observer');
-    if ('context' in session && (!context || typeof context !== 'object' || Array.isArray(context)))
-      throw new TypeError('Expected a private request context');
+    const refresh =
+      typeof context === 'function'
+        ? async () => {
+            const value = await context();
+            if (value !== null) checkContext(value);
+            return value;
+          }
+        : undefined;
+    if ('context' in session && !refresh) checkContext(context);
     if ('allowedTools' in session) throw new TypeError('Use enabled on the tool instead of allowedTools');
     const limits = mergeLimits(options.limits, session.limits);
     const timeout = limits?.timeoutMs === undefined ? undefined : AbortSignal.timeout(limits.timeoutMs);
     const output = session.output;
     return {
-      context,
+      context: refresh ? undefined : context,
+      refresh,
       calendar: calendarAnchor(session.calendar),
       ephemeral: temporary(session.ephemeral),
       signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
@@ -227,5 +233,5 @@ export function requestScope(options: {
       output: output === undefined ? undefined : outputContract(output),
     };
   }
-  return { resolve, spending };
+  return resolve;
 }

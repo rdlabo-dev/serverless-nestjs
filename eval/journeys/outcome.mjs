@@ -1,8 +1,6 @@
-import { authorizedTools } from '@agent-inside/core';
 import { isDeepStrictEqual } from 'node:util';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createAgent } from '@agent-inside/core';
-import { createAuth } from '@agent-inside/auth';
 import { tool, createToolCatalog } from '@agent-inside/core';
 import { z } from 'zod';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
@@ -167,17 +165,12 @@ export async function run(id, channel, live) {
     };
     const thread = createAgent({
       model: connection.model ?? aiSdk(connection.provider),
-      tools: authorizedTools(
-        createAuth({
-          authorize: async () => ({ context: {}, accessVersion: '1' }),
-        }),
-        createToolCatalog({
-          reserve: { tool: reserve, preview: { enabled: true } },
-        }),
-      ),
+      tools: createToolCatalog({
+        reserve: { tool: reserve, preview: { enabled: true } },
+      }),
     })
-      .threads({ conversations: lockedStore() }, { interrupts: true, version: '1' })
-      .startThread({ principal: { tenantId: 'shop', userId: 'member', scopeId: 'booking' } });
+      .threads({ conversations: lockedStore() }, { version: '1' })
+      .startThread({ scope: ['shop', 'member', 'booking'] });
     const prompt = capture(
       await thread.run(request, {
         instructions: JSON.stringify({ store, calendar }),

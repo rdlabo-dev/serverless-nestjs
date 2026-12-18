@@ -425,9 +425,9 @@ try {
       );
     const answer = execFileSync(process.execPath, [example], { cwd, encoding: 'utf8' });
     assert.match(answer, /\b12\b/);
-    // Standalone examples must run without Auth. The type fixtures also cover protected tools.
+    // Only the MCP fixture needs Auth for its bearer configuration.
     assert.ok(!existsSync(join(cwd, 'node_modules/@agent-inside/auth')));
-    install(tarball('auth'), ...(name === 'agent' ? [pinned('@cloudflare/workers-types')] : []));
+    install(name === 'agent' ? pinned('@cloudflare/workers-types') : tarball('auth'));
     copyFileSync('test/typescript/' + name + '.mts', join(cwd, 'consumer.mts'));
     // AI SDK 6 fails its own declaration checks with exact optional properties.
     // Check all declarations in strict mode, then the consumer in exact mode as well.

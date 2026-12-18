@@ -1162,13 +1162,15 @@ test('checkpoints alone never authorize or persist a confirmation', async () => 
   );
   assert.equal(reads, 1);
   for (const execution of [
-    { version: '1' },
     { version: '1', interrupts: false, checkpoints: false },
     { version: '1', checkpoints: true, interrupts: 1 },
   ])
     assert.throws(() => createAgent({ ...options, execution }), TypeError);
   assert.throws(() => createAgent({ ...options, interrupts: { version: '1' } }), TypeError);
-  const result = await createAgent({ ...options, execution: { version: '1', checkpoints: true } }).run('reserve', {
+  const result = await createAgent({
+    ...options,
+    execution: { version: '1', checkpoints: true, interrupts: false },
+  }).run('reserve', {
     scope,
   });
   assert.equal(result.errorCode, 'forbidden');

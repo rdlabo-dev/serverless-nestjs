@@ -24,7 +24,7 @@ without changing the fixture. Incompatible contracts get a new version.
 ## Other boundaries
 
 - [Permission and approval tests](shared.test.mjs) exercise the same action
-  through an authenticated agent, thread, standalone binding and MCP.
+  through a scoped agent, thread, standalone binding and MCP.
 - [Thread snapshot v1](../sdk/typescript/core/test/snapshot.v1.json) is the
   persistence fixture. [Durability tests](../sdk/typescript/core/test/durable.test.mjs)
   cover rejection, expiry, reconciliation and abandoned streams.

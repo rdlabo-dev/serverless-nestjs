@@ -1,4 +1,3 @@
-import { authorizedTools } from '@agent-inside/core';
 // One signed-in guest, one booking, no network. The model is scripted.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rmdir, rm } from 'node:fs/promises';
@@ -69,10 +68,12 @@ function change(guests, expectedVersion, key) {
   return { guests };
 }
 
+const owner = { scope: [principal.tenantId, principal.userId] };
+const context = { current, change };
 const auth = localAuth(async ({ tenantId, userId, scopeId }) => {
   if (tenantId !== principal.tenantId || userId !== principal.userId || scopeId !== null) return null;
   return {
-    context: { current, change },
+    context,
     scopes: ['booking.view', 'booking.change', 'tokens.issue'],
     accessVersion: '1',
   };
@@ -119,8 +120,8 @@ async function openAgent() {
         input: '{"guests":3}',
       })),
     ),
-    tools: authorizedTools(auth, tools),
-  }).threads({ conversations }, { interrupts: true, version: 'booking-v1' });
+    tools,
+  }).threads({ conversations }, { version: 'booking-v1' });
 }
 
 async function requestChange() {
@@ -139,7 +140,7 @@ async function requestChange() {
           { data: { message: 'Select a booking first.' }, meta: { threadId: null, usage: { totalTokens: 0 } } },
           { headers: { 'cache-control': 'no-store' } },
         );
-      return (await agent.startThread({ principal }).run(message)).toResponse();
+      return (await agent.startThread(owner).run(message, { context })).toResponse();
     },
   });
   const early = await client.send('Change it to three.');
@@ -165,8 +166,8 @@ try {
     db.close();
     db.open();
     const agent = await openAgent();
-    const thread = agent.resumeThread(meta.threadId, { principal });
-    const confirmed = await thread.resume({ interruptId: interrupt.interruptId, approved: true });
+    const thread = agent.resumeThread(meta.threadId, owner);
+    const confirmed = await thread.resume({ interruptId: interrupt.interruptId, approved: true }, { context });
     assert.equal(confirmed.finishReason, 'completed');
     assert.equal(confirmed.usage.totalTokens, 0);
     assert.equal(current().version, 2);

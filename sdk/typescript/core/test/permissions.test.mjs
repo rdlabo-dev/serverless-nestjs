@@ -3,7 +3,6 @@ import { bindOperation } from '../dist/tools/define.js';
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAuth } from '@agent-inside/auth';
 import { scopeGrant, ToolKind } from '@agent-inside/core';
 import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
@@ -28,7 +27,6 @@ const { stock } = createToolCatalog({
 const tools = { stock };
 const policy = {
   context: { count: 92, canRead: true, canSeeCost: true },
-  accessVersion: 'membership-1',
 };
 
 test('enabled requires all business conditions before an operation runs', async () => {
@@ -39,57 +37,36 @@ test('enabled requires all business conditions before an operation runs', async 
   assert.equal((await operation.execute(args, policy)).count, 92);
 });
 
-test('principal, membership version and effective grants isolate even previously shared history', async () => {
-  let access = policy;
-  const seen = [];
-  const auth = createAuth({
-    async authorize(p) {
-      seen.push(p);
-      return access;
-    },
-  });
-  const agent = createAgent({ provider, tools, auth });
-  const first = await agent.run('red', { principal });
+test('trusted scope, membership version and enabled tools partition history', async () => {
+  const agent = createAgent({ provider, tools });
+  const scope = ['org', 'alice', 'A', 'membership-1'];
+  const first = await agent.run('red', { scope, context: policy.context });
   assert.match(first.text, /92/);
-  const threadId = first.threadId;
-  for (const changed of [{ userId: 'bob' }, { tenantId: 'other' }, { scopeId: 'B' }]) {
-    const turn = await agent.run('red', { principal: { ...principal, ...changed }, threadId });
+  for (const index of scope.keys()) {
+    const changed = scope.with(index, 'other');
+    const turn = await agent.run('red', { scope: changed, threadId: first.threadId, context: policy.context });
     assert.equal(turn.errorCode, 'thread_not_found');
     assert.equal(turn.usage.totalTokens, 0);
   }
-  const thread = agent.resumeThread(threadId, { principal });
-  access = null;
-  assert.equal((await thread.run('red')).errorCode, 'forbidden');
-  access = { ...policy, context: { ...policy.context, canSeeCost: false } };
-  assert.equal((await thread.runStreamed('red').result).errorCode, 'thread_not_found');
-  access = { ...policy, accessVersion: 'membership-2' };
-  assert.equal((await agent.runStreamed('red', { principal, threadId }).result).errorCode, 'thread_not_found');
-  assert.equal(seen.length, 8); // Seven turns and one live read.
-  await assert.rejects(agent.run('red'), TypeError);
-  for (const override of [
-    { context: {} },
-    { allowedTools: ['stock'] },
-    { scope: ['other'] },
-    { permissions: ['cost.read'] },
-  ])
-    await assert.rejects(agent.run('red', { principal, ...override }), TypeError);
+  const thread = agent.resumeThread(first.threadId, { scope });
+  assert.equal((await thread.run('red', { context: async () => null })).errorCode, 'forbidden');
+  assert.equal(
+    (await thread.runStreamed('red', { context: { ...policy.context, canSeeCost: false } }).result).errorCode,
+    'thread_not_found',
+  );
 });
 
 test('authorize after acquiring the thread lock and refresh services for each turn', async () => {
   let count = 4;
   let locked = false;
   const rows = new Map();
-  const auth = createAuth({
-    async authorize(p) {
-      assert.ok(locked);
-      assert.equal(p.scopeId, 'A');
-      return { ...policy, context: { ...policy.context, count } };
-    },
-  });
+  const context = async () => {
+    assert.ok(locked);
+    return { ...policy.context, count };
+  };
   const agent = createAgent({
     provider,
     tools,
-    auth,
     storage: {
       conversations: {
         async withLock(key, work) {
@@ -110,25 +87,18 @@ test('authorize after acquiring the thread lock and refresh services for each tu
       },
     },
   });
-  const owner = { ...principal };
-  const thread = agent.startThread({ principal: owner });
-  owner.scopeId = 'B';
-  const [first, second] = await Promise.all([thread.run('red'), thread.run('red')]);
+  const scope = ['alice', 'A'];
+  const thread = agent.startThread({ scope });
+  scope[1] = 'B';
+  const [first, second] = await Promise.all([thread.run('red', { context }), thread.run('red', { context })]);
   assert.match(first.text, /5 bottles/);
   assert.match(second.text, /6 bottles/);
   assert.equal(rows.size, 1);
 });
 
 test('custom identity defaults billing to the owner and keeps unrelated owners separate', async () => {
-  const auth = {
-    session: user => ({
-      scope: [user],
-      ...(user === 'bob' && { billingScope: undefined }),
-      authorize: async () => ({ ...policy, credentialVersion: '1' }),
-    }),
-  };
-  const agent = createAgent({ provider, tools, auth });
-  const run = principal => agent.run('red', { principal, budget: { limitTokens: 999 } });
+  const agent = createAgent({ provider, tools });
+  const run = user => agent.run('red', { scope: [user], context: policy.context, budget: { limitTokens: 999 } });
   const first = await run('alice');
   assert.match(first.text, /92/);
   assert.ok(first.usage.totalTokens > 0);
@@ -136,31 +106,21 @@ test('custom identity defaults billing to the owner and keeps unrelated owners s
   assert.equal((await run('bob')).budget.usedTokens, first.usage.totalTokens);
 });
 
-test('only Auth resolves a missing credential version before handing access to Core', async () => {
-  const auth = createAuth({ authorize: async () => policy });
-  const session = auth.session(principal);
-  assert.equal((await session.authorize()).credentialVersion, policy.accessVersion);
-  const custom = { session: () => ({ ...session, authorize: async () => policy }) };
-  const turn = await createAgent({ provider, tools, auth: custom }).run('red', { principal });
-  assert.equal(turn.errorCode, 'internal_error');
-  assert.equal(turn.usage.totalTokens, 0);
-});
-
 test('rejoining with the same local access version isolates history without resetting spending', async () => {
   let membership = 'first';
-  const auth = createAuth({
-    authorize: async () => ({ ...policy, accessVersion: '1', credentialVersion: membership }),
+  const agent = createAgent({ provider, tools });
+  const settings = () => ({
+    scope: ['alice', membership],
+    context: policy.context,
+    budget: { accountId: 'alice', limitTokens: 999 },
   });
-  const agent = createAgent({ provider, tools, auth });
-  const budget = { limitTokens: 999 };
-  const first = await agent.run('red', { principal, budget });
+  const first = await agent.run('red', settings());
   assert.match(first.text, /92/);
-  const thread = agent.resumeThread(first.threadId, { principal });
   membership = 'second';
-  const stale = await thread.run('red', { budget });
+  const stale = await agent.run('red', { ...settings(), threadId: first.threadId });
   assert.equal(stale.errorCode, 'thread_not_found');
   assert.equal(stale.usage.totalTokens, 0);
-  const next = await agent.run('red', { principal, budget });
+  const next = await agent.run('red', settings());
   assert.match(next.text, /92/);
   assert.equal(next.budget.usedTokens, first.usage.totalTokens + next.usage.totalTokens);
 });
@@ -170,10 +130,13 @@ test('changing scope or access version does not renew a budget', async () => {
   const agent = createAgent({
     provider,
     tools,
-    auth: createAuth({ authorize: async () => ({ ...policy, accessVersion }) }),
   });
   const run = (scopeId, accountId) =>
-    agent.run('red', { principal: { ...principal, scopeId }, budget: { accountId, limitTokens: 999 } });
+    agent.run('red', {
+      scope: ['alice', scopeId, accessVersion],
+      context: policy.context,
+      budget: { accountId: accountId ?? 'alice', limitTokens: 999 },
+    });
   const one = await run('A');
   accessVersion = '2';
   const two = await run('B');
@@ -196,9 +159,9 @@ test('low-level builders never discard permission declarations', () => {
   assert.throws(() => defineAction('stock', 'Stock', restricted.inputSchema, action), /enabled/);
 });
 
-test('only createAgent accepts an auth policy, including inherited configuration', async () => {
+test('reject misplaced auth, including inherited configuration', async () => {
   const { createStructuredAgent } = await import('../dist/agent/response.js');
-  const auth = createAuth({ authorize: async () => null });
+  const auth = {};
   {
     const create = createStructuredAgent;
     for (const access of [{ auth }, { principal }, { scope: ['private'] }, { allowedTools: [] }, { permissions: [] }]) {
@@ -273,20 +236,6 @@ test('structured threads and HTTP delivery cannot silently drop ceilings', async
   }
 });
 
-test('a custom session owns the validity of a numeric principal', async () => {
-  const seen = [];
-  const auth = {
-    session(value) {
-      seen.push(value);
-      return { scope: ['member'], billingScope: ['team'], authorize: async () => null };
-    },
-  };
-  const agent = createAgent({ provider, tools: { stock }, auth });
-  assert.equal((await agent.run('red', { principal: 0 })).errorCode, 'forbidden');
-  for (const missing of [null, undefined]) await assert.rejects(agent.run('red', { principal: missing }), TypeError);
-  assert.deepEqual(seen, [0]);
-});
-
 test('structured definitions reject unsupported paging on registration', () => {
   const options = {
     name: 'stock',
@@ -316,9 +265,7 @@ for (const when of ['generation', 'approval', 'resume']) {
       if (when === 'generation') granted = false;
       return generate(request);
     };
-    const auth = createAuth({
-      authorize: async () => ({ ...policy, context: { granted } }),
-    });
+    const context = async () => ({ granted });
     const reserve = tool({
       enabled: ctx => ctx.granted,
       kind: 'action',
@@ -337,15 +284,16 @@ for (const when of ['generation', 'approval', 'resume']) {
     });
     const agent = createAgent({
       provider,
-      auth,
       tools: { reserve },
       storage: { conversations: lockedStore() },
       execution: { version: '1', interrupts: true, checkpoints: true },
     });
-    const thread = agent.startThread({ principal });
-    const first = await thread.run('Reserve red');
+    const thread = agent.startThread({ scope: ['alice'] });
+    const first = await thread.run('Reserve red', { context });
     const result =
-      when === 'resume' ? await thread.resume({ interruptId: first.interrupt.interruptId, approved: true }) : first;
+      when === 'resume'
+        ? await thread.resume({ interruptId: first.interrupt.interruptId, approved: true }, { context })
+        : first;
     assert.equal(writes, 0);
     assert.equal(approvals, { generation: 0, approval: 1, resume: 2 }[when]);
     assert.equal(result.errorCode, 'forbidden');
@@ -356,7 +304,7 @@ test('a Workers read cannot use the membership that offered it after revocation'
   const { workersProvider } = await import('@agent-inside/core/cloudflare');
   let active = true,
     reads = 0;
-  const auth = createAuth({ authorize: async () => (active ? policy : null) });
+  const context = async () => (active ? policy.context : null);
   const tools = createToolCatalog({
     stock: {
       tool: tool({
@@ -389,7 +337,7 @@ test('a Workers read cannot use the membership that offered it after revocation'
     },
     'offline',
   );
-  const result = await createAgent({ provider, tools, auth }).run('Stock?', { principal });
+  const result = await createAgent({ provider, tools }).run('Stock?', { scope: ['alice'], context });
   assert.equal(active, false);
   assert.equal(reads, 0);
   assert.equal(result.errorCode, 'forbidden');
@@ -398,7 +346,7 @@ test('a Workers read cannot use the membership that offered it after revocation'
 test('a grant revoked during async input validation stops the underlying read', async () => {
   let granted = true,
     reads = 0;
-  const auth = createAuth({ authorize: async () => (granted ? policy : null) });
+  const context = async () => (granted ? policy.context : null);
   const stock = tool({
     enabled: true,
     kind: 'read',
@@ -411,7 +359,7 @@ test('a grant revoked during async input validation stops the underlying read', 
     }),
     execute: () => ++reads,
   });
-  const result = await createAgent({ provider, auth, tools: { stock } }).run('red', { principal });
+  const result = await createAgent({ provider, tools: { stock } }).run('red', { scope: ['alice'], context });
   assert.equal(granted, false);
   assert.equal(reads, 0);
   assert.equal(result.errorCode, 'forbidden');
@@ -424,7 +372,7 @@ for (const stage of ['preview', 'review', 'no reviewer'])
     const seen = [];
     const agent = createAgent({
       provider: actionSdk([]),
-      auth: createAuth({ authorize: async () => (active ? policy : null) }),
+
       tools: createToolCatalog({
         reserve: {
           tool: tool({
@@ -456,7 +404,9 @@ for (const stage of ['preview', 'review', 'no reviewer'])
         }),
       },
     });
-    const result = await agent.startThread({ principal }).run('Reserve red');
+    const result = await agent
+      .startThread({ scope: ['alice'] })
+      .run('Reserve red', { context: async () => (active ? policy.context : null) });
     assert.equal(active, false);
     assert.deepEqual(seen, []);
     assert.equal(result.errorCode, 'forbidden');
@@ -484,18 +434,17 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
     release: { ...policy, tool: change('Release') },
   });
   let write = false;
-  const auth = createAuth({ authorize: async () => ({ context: { write }, accessVersion: '1' }) });
+  const context = () => ({ write });
   const provider = skuProvider('preview_release', value => JSON.stringify(value));
   provider.jev = skuProvider('other', String).jev;
   const { lockedStore } = await import('./action-fixture.mjs');
   const agent = createAgent({
     provider,
     tools,
-    auth,
     storage: { conversations: lockedStore() },
     execution: { interrupts: true, requireApproval: true, version: '1' },
   });
-  const result = await agent.run('red', { principal });
+  const result = await agent.run('red', { scope: ['alice'], context });
   assert.deepEqual(seen, ['Release']);
   assert.match(result.text, /red/);
   assert.doesNotMatch(result.text, /private/);
@@ -504,7 +453,7 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
   assert.ok(calls[0].tools.every(t => !t.description.includes('directly')));
   write = true;
   const next = calls.length;
-  await agent.run('red', { principal });
+  await agent.run('red', { scope: ['alice'], context });
   assert.match(calls[next].tools.find(t => t.name === 'release').description, /required confirmation/);
   assert.match(calls[next].tools.find(t => t.name === 'preview_release').description, /call release directly/);
 });
@@ -523,9 +472,9 @@ test('authenticated chat uses fresh availability before executing a selected rea
       }),
     },
   });
-  const auth = createAuth({ authorize: async () => ({ ...policy, context: { open: ++checks === 1 } }) });
-  const agent = createAgent({ provider, tools: scoped, auth });
-  assert.equal((await agent.run('red', { principal })).errorCode, 'forbidden');
+  const context = async () => ({ open: ++checks === 1 });
+  const agent = createAgent({ provider, tools: scoped });
+  assert.equal((await agent.run('red', { scope: ['alice'], context })).errorCode, 'forbidden');
   assert.equal(calls, 0);
 });
 
@@ -567,8 +516,8 @@ test('nested grant checks cannot change the outer permission snapshot', () => {
   assert.equal(grant.allowsRequested, true);
 });
 
-test('authenticated tools require explicit availability and reject misspelled policy', () => {
+test('reject misplaced auth and misspelled tool policies', () => {
   const read = { kind: ToolKind.Read, description: 'Check', execute: () => 42 };
   assert.throws(() => tool({ ...read, enable: () => false }), /enabled/);
-  assert.throws(() => createAgent({ provider, tools: { check: tool(read) }, auth: { session() {} } }), /enabled/);
+  assert.throws(() => createAgent({ provider, tools: { check: tool(read) }, auth: {} }), /auth/);
 });

@@ -47,10 +47,7 @@ for (const workers of [false, true])
         },
       });
       function build() {
-        return createAgent({ model, tools: { update } }).threads(
-          { conversations: store },
-          { interrupts: true, version: '1' },
-        );
+        return createAgent({ model, tools: { update } }).threads({ conversations: store }, { version: '1' });
       }
       const options = { scope: ['tenant', 'member'] };
       let thread = build().startThread(options);

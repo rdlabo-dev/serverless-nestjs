@@ -375,10 +375,7 @@ test('a compatible reviewer cannot approve a portable write or reuse a changed p
     preview: () => ({ revision: 'private-r1', summary: 'Reserve red', changes: { fee: { after: fee } } }),
     execute: ({ sku }, { expectedVersion, idempotencyKey }) => writes.push({ sku, expectedVersion, idempotencyKey }),
   });
-  const agent = createAgent({ model, tools: { reserve } }).threads(
-    { conversations: lockedStore() },
-    { interrupts: true, version: '1' },
-  );
+  const agent = createAgent({ model, tools: { reserve } }).threads({ conversations: lockedStore() }, { version: '1' });
   const thread = agent.startThread({ scope: ['shop', 'alice'] });
   const first = await thread.run('Reserve red');
   assert.equal(first.finishReason, 'interrupted');

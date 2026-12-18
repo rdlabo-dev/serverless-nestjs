@@ -28,7 +28,7 @@ for (const phase of ['immediate', 'proposal', 'resume']) {
     });
     const agent = createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } }).threads(
       { conversations: lockedStore() },
-      { interrupts: true, version: '1' },
+      { version: '1' },
     );
     const thread = agent.startThread({ scope: ['owner'] });
     let turn = await thread.run('Reserve red');

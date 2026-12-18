@@ -133,12 +133,18 @@ Keep only `model` and `tools` on `createAgent`. Old keys are rejected even when 
 
 | Former option | Where it goes |
 | --- | --- |
-| `auth` | `tools: authorizedTools(auth, tools)` |
+| `auth` | Pass [scope and context](http.md#per-user-tool-permissions) on the server. Keep bearer authentication on MCP. |
 | `storage`, `execution` | Use the handle returned by `agent.threads({ conversations, artifacts }, execution)`. |
-| `budget`, `limits` | Bind a [user plan](usage.md#per-user-allowances) or pass them on every run. Move `storage.usage` to `budget.store`. Preserve an unnamed shared balance with `accountId: sharedAccount`. |
+| `budget`, `limits` | Pass [per-user allowances](usage.md#per-user-allowances) on every invocation. Move `storage.usage` to `budget.store`. |
 | `instructions`, `onEvent` | Pass them on each invocation, including continuations. |
 | `rates`, `modelInputBytes` | Set them alongside `modelHistory` on the model connection. |
-| `maxToolOutputBytes` | Set `limits.maxToolOutputBytes` per run or in the plan. |
+| `maxToolOutputBytes` | Set `limits.maxToolOutputBytes` per run. |
+
+Before switching ownership keys, settle pending writes with the original handlers.
+Start new threads under the new scope. Migrate an unnamed balance to a stable
+named account with the settled `usedTokens` for its period before accepting new runs.
+Versioned threads infer interrupts from portable actions. Remove the interrupts flag.
+Enable checkpoints explicitly to retain intermediate results.
 
 Pass `calendar.timeZone` per run. Move `models` and `reviewer` to the connection.
 Remove `contextBytes` and `recall`. Use application search for selected facts.
@@ -269,7 +275,7 @@ Keep `paginate` on reads. For streamed results the final yield becomes the resul
 
 1. Stop accepting new writes on the old deployment. Finish, decline or expire pending confirmations there. Reconcile claimed or uncertain writes against the business ledger with their original keys before retiring the old handlers. Preserve receipts and opaque storage records. Keep the original principal, tenant, budget account and business key. If a legacy claim key differs from the business key, reconcile manually.
 2. Drain old workers. Change `execution.version` for this incompatible deployment. Never upgrade a pending record by inventing a preview or reusing its decision. If an old approval remains, request a fresh operation and decision after establishing that no write occurred.
-3. Use `agent.threads({ conversations }, { interrupts: true, version: 'inventory-v2' })` with durable `storage.conversations` and a shared `withLock` across workers. Bind each request to the authenticated principal or trusted tenant and user scope. Refresh grants and services on resume.
+3. Use `agent.threads({ conversations }, { version: 'inventory-v2' })` with durable `storage.conversations` and a shared `withLock` across workers. Bind each request to the trusted tenant and user scope. Refresh grants and services on resume.
 4. Display the current summary, changes, warnings and expiry. Forward only `{ interruptId, approved }` from an explicit human decision. A changed preview can return another interruption with a new ID and the original expiry. Display it again. A model response cannot approve the operation.
 5. Treat a disconnect after dispatch as an uncertain outcome. Check the ledger with `reconcile` and return `'completed'`, `'not_executed'` or `'unknown'`. Keep uncertain claims blocked. Never repeat a write to repair a missing receipt or output formatting failure.
 

@@ -68,7 +68,7 @@ For manual access use `agent.run(message, { context })` and
 `mcp.handle(request, { context })`. With authentication,
 supply context through the existing access policy.
 
-In authenticated agents, MCP servers and scoped catalogs, set `enabled` explicitly. Use `true` for all authenticated members. For ordinary public tools, omission means enabled.
+In authenticated MCP servers and scoped catalogs, set `enabled` explicitly. Use `true` for all authenticated members. For ordinary public tools, omission means enabled.
 A synchronous predicate can run more than once. Keep it free of I/O and
 side effects. Disabled tools are hidden from the model and MCP list, and
 direct calls are blocked. Keep authorization and target checks in your service.
@@ -76,7 +76,7 @@ Availability can only narrow access.
 
 The effective tool set partitions conversation history. After an access change,
 hide the old transcript and start a new thread. If the same tools expose
-different records, also change the [scope or access version](http.md#per-user-tool-permissions).
+different records, also change the [scope](http.md#per-user-tool-permissions).
 
 Pass the same private `context` on each call to `run` or `handle`. Scope the history to the same
 authorized user. Availability is checked before classification and generation.
@@ -127,7 +127,7 @@ const bookingTools = createToolCatalog({
 });
 ```
 
-Pass `bookingTools` as `tools` with your [authentication policy](../../sdk/typescript/auth/README.md#in-app-conversations).
+Pass `bookingTools` as `tools` and supply [context](http.md#per-user-tool-permissions) on each turn.
 For “Change it to three,” [pause for confirmation](confirmation.md)
 and show the returned changes. Bind the revision to the booking and quoted
 price. On approval, `booking.change` must recheck access, verify that revision
@@ -516,8 +516,7 @@ Give a tool an optional `title` for people. Use `event.title ?? event.name` on
 the approval summary, changes and warnings. Keep using the map key for
 calls and permissions. MCP clients receive the same title in `tools/list`.
 
-For a normal conversation with the protected `stock` tool below, pass `auth` to
-`createAgent` and a trusted `principal` to `run`. See [in-app conversations](../../sdk/typescript/auth/README.md#in-app-conversations). A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
+Pass trusted services in `context` on each run. A screen can use portable reads when it needs a custom request schema, a typed reply or per-request authorization. The server supplies a trusted shop after authentication.
 
 ```ts
 import { createAgent } from '@agent-inside/core';

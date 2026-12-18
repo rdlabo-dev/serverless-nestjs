@@ -428,9 +428,8 @@ for (const kind of ['workers', 'sdk']) {
 test('a history-free request cannot bypass a revoked grant or opt out of durable execution', async () => {
   const { provider, requests } = setup('workers');
   const scope = ['shop'];
-  const auth = { session: () => ({ scope, billingScope: scope, authorize: async () => null }) };
-  const agent = createAgent({ provider, tools: {}, auth });
-  const denied = await agent.run('hi', { principal: 'user', threadId: null });
+  const agent = createAgent({ provider, tools: {} });
+  const denied = await agent.run('hi', { scope, context: async () => null, threadId: null });
   assert.equal(denied.errorCode, 'forbidden');
   assert.equal(denied.threadId, null);
   const storage = { conversations: { load: assert.fail, save: assert.fail, withLock: assert.fail } };

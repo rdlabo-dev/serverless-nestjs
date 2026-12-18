@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { createAgent, authorizedTools } from '@agent-inside/core';
-import { createAuth } from '@agent-inside/auth';
+import { createAgent } from '@agent-inside/core';
 import { createToolCatalog } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
@@ -63,17 +62,16 @@ async function setup(t) {
 }
 
 test('a chat approval cannot be consumed by MCP or reused after UI confirmation', async t => {
-  const { state, tools, session, call } = await setup(t);
+  const { state, tools, call } = await setup(t);
   const options = {
     model: replay({ next: () => ({ name: 'update', args }) }, true),
     tools,
-    auth: createAuth({ authorize: async () => session }),
     storage: { conversations: lockedStore() },
-    execution: { interrupts: true, version: '1' },
+    execution: { version: '1' },
   };
-  const thread = createAgent({ model: options.model, tools: authorizedTools(options.auth, tools) })
+  const thread = createAgent({ model: options.model, tools })
     .threads(options.storage, options.execution)
-    .startThread({ principal });
+    .startThread({ scope: [principal.tenantId, principal.userId, principal.scopeId] });
   const { interrupt } = await thread.run('予約を4人に変更して。');
   assert.equal(interrupt.changes.guests.after, 4);
   assert.equal((await call('update')).status, 'confirmation_required');

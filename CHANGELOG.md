@@ -7,9 +7,9 @@
 - [Try TypeScript or Python in the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/).
   Inspect the model request, review and MCP tool definitions without an API key.
 - **Breaking TypeScript change.** Register only `createAgent({ model, tools })`.
-  Bind authentication and per-user allowances with `authorizedTools`.
+  Supply trusted context, scope and per-user allowances from your app. Use `createAuth` for MCP.
   Attach durable conversations with `agent.threads`. Pass instructions,
-  limits, observers and unbound budgets per invocation.
+  limits, observers and budgets per invocation.
   [Migrate existing settings](docs/typescript/tool-migration.md)
 - **Breaking Python change.** Register every function in `tools`. Mark writes
   with `@action()` and drafts with `@proposal()` before moving them out of

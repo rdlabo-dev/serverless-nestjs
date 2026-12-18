@@ -76,28 +76,22 @@ export function snapshot({ userId, tenantId, scopeId }: Principal): Principal {
   return Object.freeze({ userId, tenantId, scopeId });
 }
 
-export function session<C extends object>(policy: Policy<C>, input: Principal) {
+export async function resolveAccess<C extends object>(policy: Policy<C>, input: Principal) {
   const principal = snapshot(input);
-  const { tenantId, userId, scopeId } = principal;
-  return {
-    scope: ['principal', tenantId, userId, JSON.stringify(scopeId)],
-    billingScope: ['principal', tenantId, userId],
-    async authorize() {
-      const access = await policy.authorize(principal);
-      if (!access) return null;
-      const { context, scopes = [], accessVersion, credentialVersion = accessVersion } = access;
-      if (
-        !context ||
-        typeof context !== 'object' ||
-        'permissions' in access ||
-        !validScopes(scopes) ||
-        !validId(accessVersion) ||
-        !validId(credentialVersion)
-      )
-        throw new TypeError('Invalid application access');
-      return { context, scopes: [...new Set(scopes)], accessVersion, credentialVersion };
-    },
-  };
+
+  const access = await policy.authorize(principal);
+  if (!access) return null;
+  const { context, scopes = [], accessVersion, credentialVersion = accessVersion } = access;
+  if (
+    !context ||
+    typeof context !== 'object' ||
+    'permissions' in access ||
+    !validScopes(scopes) ||
+    !validId(accessVersion) ||
+    !validId(credentialVersion)
+  )
+    throw new TypeError('Invalid application access');
+  return { context, scopes: [...new Set(scopes)], accessVersion, credentialVersion };
 }
 
 export async function grant<C extends object>(
@@ -115,7 +109,7 @@ export async function grant<C extends object>(
   const scopes = new Set(identity.scopes);
   if (!required.every(scope => scopes.has(scope))) return new Response('Forbidden', { status: 403 });
   try {
-    const access = await session(policy, identity.principal).authorize();
+    const access = await resolveAccess(policy, identity.principal);
     if (!access || access.credentialVersion !== identity.credentialVersion)
       return new Response('Forbidden', { status: 403 });
     const { scopes: effective } = scopeGrant({ current: access.scopes, scopes: identity.scopes });

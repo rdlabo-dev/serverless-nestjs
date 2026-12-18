@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBudget, asTool, ToolKind } from '@agent-inside/core';
-import { createAgent, authorizedTools } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
@@ -47,8 +47,8 @@ function fixture() {
     };
     return createAgent({
       model: aiSdk(actionSdk(calls, { message: 'Reserve red' })),
-      tools: auth ? authorizedTools(auth, tools) : tools,
-    }).threads({ conversations: store }, { interrupts: true, version });
+      tools,
+    }).threads({ conversations: store }, { version });
   }
   return { build, store, calls, writes, events };
 }
@@ -86,22 +86,10 @@ for (const reason of ['revoked', 'resource', 'handler', 'local', 'declined']) {
   test('reject changed delegated approval: ' + reason, async () => {
     const { build, writes } = fixture();
     let permissions = ['write'];
-    const auth =
-      reason === 'revoked'
-        ? {
-            session: () => ({
-              scope: ['a'],
-              billingScope: ['a'],
-              authorize: async () => ({
-                accessVersion: '1',
-                credentialVersion: '1',
-                context: { secret: 1, write: permissions.length > 0 },
-              }),
-            }),
-          }
-        : undefined;
-    const identity = auth ? { principal: 'staff' } : options;
-    const result = await build(undefined, undefined, auth).startThread(identity).run('Reserve red');
+    const auth = reason === 'revoked';
+    const settings = auth ? { context: () => ({ secret: 1, write: permissions.length > 0 }) } : {};
+    const identity = options;
+    const result = await build(undefined, undefined, auth).startThread(identity).run('Reserve red', settings);
     const { interruptId } = result.interrupt;
     permissions = [];
     const next = build(
@@ -111,8 +99,8 @@ for (const reason of ['revoked', 'resource', 'handler', 'local', 'declined']) {
       reason === 'local',
     );
     const thread = next.resumeThread(result.threadId, identity);
-    await thread.resume({ interruptId, approved: reason !== 'declined' });
-    await thread.resume({ interruptId, approved: true });
+    await thread.resume({ interruptId, approved: reason !== 'declined' }, settings);
+    await thread.resume({ interruptId, approved: true }, settings);
     assert.deepEqual(writes, []);
   });
 }

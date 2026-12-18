@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { createToolCatalog, tool, ToolKind } from '@agent-inside/core';
-import { createAgent, authorizedTools } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
@@ -41,6 +41,7 @@ test('a second permissioned read works offline without changing the model or MCP
   assert.equal(output.trim(), 'Chat: ' + expected + '\nMCP: ' + expected);
 });
 
+const ownerScope = { scope: [principal.tenantId, principal.userId] };
 async function setup(t, confirmation = false, skuSchema = z.string()) {
   const writes = [],
     log = [];
@@ -73,9 +74,9 @@ async function setup(t, confirmation = false, skuSchema = z.string()) {
       }),
     },
   });
-  const agent = createAgent({ model: aiSdk(actionSdk(log)), tools: authorizedTools(auth, tools) }).threads(
+  const agent = createAgent({ model: aiSdk(actionSdk(log)), tools }).threads(
     { conversations: lockedStore() },
-    { interrupts: true, version: '1' },
+    { version: '1' },
   );
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
   const client = await connect(mcp, auth, ['stock.write']);
@@ -83,6 +84,7 @@ async function setup(t, confirmation = false, skuSchema = z.string()) {
   const call = () => client.callTool({ name: 'reserve', arguments: { sku: 'red' } });
   return {
     agent,
+    settings: { context: async () => ({ shop: principal.tenantId, active }) },
     operation: bindTools(tools)[0],
     client,
     call,
@@ -95,8 +97,8 @@ async function setup(t, confirmation = false, skuSchema = z.string()) {
 }
 
 test('one protected action supplies a user receipt and a separate MCP projection', async t => {
-  const { agent, call, writes, log } = await setup(t);
-  const turn = await agent.run('Reserve red', { principal });
+  const { agent, settings, call, writes, log } = await setup(t);
+  const turn = await agent.run('Reserve red', { ...ownerScope, ...settings });
   assert.equal(turn.finishReason, 'completed');
   assert.equal(turn.text, 'Reserved. 11 remain.');
   assert.doesNotMatch(JSON.stringify(log), /remainingStock|11 remain/);
@@ -111,22 +113,22 @@ test('one protected action supplies a user receipt and a separate MCP projection
 });
 
 test('MCP cannot consume a pending chat confirmation', async t => {
-  const { agent, call, writes } = await setup(t, true);
-  const thread = agent.startThread({ principal });
-  const turn = await thread.run('Reserve red');
+  const { agent, settings, call, writes } = await setup(t, true);
+  const thread = agent.startThread(ownerScope);
+  const turn = await thread.run('Reserve red', settings);
   assert.equal(turn.finishReason, 'interrupted');
   assert.deepEqual((await call()).structuredContent, { status: 'confirmation_required' });
   assert.equal(writes.length, 0);
   const decision = { interruptId: turn.interrupt.interruptId, approved: true };
-  assert.equal((await thread.resume(decision)).finishReason, 'completed');
-  await thread.resume(decision);
+  assert.equal((await thread.resume(decision, settings)).finishReason, 'completed');
+  await thread.resume(decision, settings);
   assert.deepEqual(writes, [['shop', 'red']]);
 });
 
 test('permission removal hides a listed MCP tool and blocks the pending chat write', async t => {
-  const { agent, client, call, writes, revoke } = await setup(t, true);
-  const thread = agent.startThread({ principal });
-  const turn = await thread.run('Reserve red');
+  const { agent, settings, client, call, writes, revoke } = await setup(t, true);
+  const thread = agent.startThread(ownerScope);
+  const turn = await thread.run('Reserve red', settings);
   assert.equal(turn.finishReason, 'interrupted');
   assert.deepEqual(
     (await client.listTools()).tools.map(tool => tool.name),
@@ -135,17 +137,18 @@ test('permission removal hides a listed MCP tool and blocks the pending chat wri
   revoke();
   assert.deepEqual((await client.listTools()).tools, []);
   await assert.rejects(call(), /Unknown tool/);
-  const resumed = await thread.resume({ interruptId: turn.interrupt.interruptId, approved: true });
+  const resumed = await thread.resume({ interruptId: turn.interrupt.interruptId, approved: true }, settings);
   assert.equal(resumed.errorCode, 'thread_not_found');
   assert.equal(writes.length, 0);
 });
 
 for (const cancel of [false, true])
   test('saved approval after disconnect, explicit cancellation=' + cancel, async t => {
-    const { agent, writes, operation, client, log } = await setup(t, true);
+    const { agent, settings, writes, operation, client, log } = await setup(t, true);
     const controller = new AbortController();
-    const thread = agent.startThread({ principal });
+    const thread = agent.startThread(ownerScope);
     const run = thread.runStreamed('reserve red', {
+      ...settings,
       signal: controller.signal,
       onEvent(e) {
         if (e.type === 'interrupt.created') controller.abort();
@@ -161,30 +164,30 @@ for (const cancel of [false, true])
     assert.deepEqual(await operation.execute(args, access), { status: 'confirmation_required' });
     assert.equal((await client.callTool({ name: 'reserve', arguments: { sku: 1 } })).isError, true);
     assert.equal(writes.length, 0);
-    const device = agent.resumeThread(thread.id, { principal });
+    const device = agent.resumeThread(thread.id, ownerScope);
     const approval = { interruptId: interrupt.interruptId, approved: true };
     const calls = log.length;
-    if (cancel) await device.resume({ ...approval, approved: false });
-    const turn = await thread.resume(approval);
+    if (cancel) await device.resume({ ...approval, approved: false }, settings);
+    const turn = await thread.resume(approval, settings);
     assert.equal(turn.finishReason === 'completed', !cancel);
     assert.equal(log.length, calls);
     assert.deepEqual(writes, cancel ? [] : [['shop', 'red']]);
   });
 
 test('approval cannot rebuild the order from a changed selection', async t => {
-  const { agent, writes, log } = await setup(t, true);
-  const thread = agent.startThread({ principal });
-  const { interrupt } = await thread.run('reserve red');
+  const { agent, settings, writes, log } = await setup(t, true);
+  const thread = agent.startThread(ownerScope);
+  const { interrupt } = await thread.run('reserve red', settings);
   const saved = { interruptId: interrupt.interruptId, approved: true };
   const calls = log.length;
   assert.throws(() => thread.resume({ ...saved, args: { sku: 'blue' } }), TypeError);
   assert.equal(writes.length, 0);
-  await thread.resume(saved);
+  await thread.resume(saved, settings);
   assert.deepEqual(writes, [['shop', 'red']]);
   assert.equal(log.length, calls);
 });
 
-test('an authenticated tool without enabled fails at registration on both paths', () => {
+test('MCP requires explicit availability even for an otherwise public chat tool', () => {
   const auth = localAuth(async () => null);
   const tools = createToolCatalog({
     stock: {
@@ -199,7 +202,7 @@ test('an authenticated tool without enabled fails at registration on both paths'
   });
   assert.equal([tools, tools].map(bindTools).length, 2);
   assert.throws(() => bindTools(tools, { authenticated: true }), /enabled/);
-  assert.throws(() => createAgent({ model: aiSdk(actionSdk([])), tools: authorizedTools(auth, tools) }), /enabled/);
+  assert.doesNotThrow(() => createAgent({ model: aiSdk(actionSdk([])), tools }));
   assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /enabled/);
 });
 
@@ -210,9 +213,9 @@ test('async validation runs once per dispatch and again on the saved input at ap
     calls++;
     return valid && value === 'red';
   });
-  const { agent, client, writes, call } = await setup(t, true, sku);
-  const thread = agent.startThread({ principal });
-  const pending = await thread.run('reserve red');
+  const { agent, settings, client, writes, call } = await setup(t, true, sku);
+  const thread = agent.startThread(ownerScope);
+  const pending = await thread.run('reserve red', settings);
   assert.equal(pending.finishReason, 'interrupted');
   assert.equal(calls, 1);
   const result = await call();
@@ -223,7 +226,7 @@ test('async validation runs once per dispatch and again on the saved input at ap
   assert.match(bad.content[0].text, /sku/);
   assert.equal(calls, 3);
   valid = false;
-  await thread.resume({ interruptId: pending.interrupt.interruptId, approved: true });
+  await thread.resume({ interruptId: pending.interrupt.interruptId, approved: true }, settings);
   assert.equal(calls, 4);
   assert.deepEqual(writes, []);
 });
@@ -234,8 +237,8 @@ test('shared async tool schemas admit valid calls once and reject invalid calls 
     checks++;
     return value === 'red';
   });
-  const { agent, call, writes } = await setup(t, false, sku);
-  assert.equal((await agent.run('reserve red', { principal })).finishReason, 'completed');
+  const { agent, settings, call, writes } = await setup(t, false, sku);
+  assert.equal((await agent.run('reserve red', { ...ownerScope, ...settings })).finishReason, 'completed');
   assert.equal(checks, 1);
   assert.equal((await call()).structuredContent.status, 'completed');
   assert.equal(checks, 2);
@@ -245,7 +248,7 @@ test('shared async tool schemas admit valid calls once and reject invalid calls 
     false,
     z.string().refine(async () => false),
   );
-  await denied.agent.run('reserve red', { principal });
+  await denied.agent.run('reserve red', { ...ownerScope, ...denied.settings });
   assert.deepEqual(denied.writes, []);
 });
 

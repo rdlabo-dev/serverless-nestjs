@@ -3,7 +3,14 @@ import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/worke
 import { createWorkersOAuthProvider, workersGrant } from './workers-oauth.js';
 import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
 import { ownsToken, personalTokens } from './tokens.js';
-import { validSelection, type Restrictions, storedVersion, session, type Access, type Principal } from './policy.js';
+import {
+  validSelection,
+  type Restrictions,
+  storedVersion,
+  resolveAccess,
+  type Access,
+  type Principal,
+} from './policy.js';
 
 import {
   WorkspaceScope,
@@ -76,7 +83,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
   const authorizeEndpoint = routes.authorize;
 
   async function manage(request: Request, api: OAuthHelpers, principal: Principal) {
-    const access = await session({ authorize }, principal).authorize();
+    const access = await resolveAccess({ authorize }, principal);
     if (!access) return forbidden();
     const choices = (requested: readonly string[]) =>
       restrictions ? { choices: restrictions.choices(access.context, requested) } : {};

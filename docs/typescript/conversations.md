@@ -19,7 +19,7 @@ if (first.finishReason === 'completed') {
 }
 ```
 
-When configuring `storage.conversations`, supply an authenticated principal or a trusted scope.
+When configuring `storage.conversations`, supply a trusted scope.
 On a shared server pass `{ scope: [tenantId, userId] }` to both handle
 factories or directly to `agent.run`. Keep handles private. Bind the current
 `context`, `budget` and `signal` on each run. An unknown

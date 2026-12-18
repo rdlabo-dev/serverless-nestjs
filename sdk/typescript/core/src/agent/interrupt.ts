@@ -22,7 +22,7 @@ import {
   RenewApproval,
   type Pause,
 } from '../tools/confirmation.js';
-import type { ExecutionConfig, InterruptDecision } from '../types/approval.js';
+import type { ExecutionMode, InterruptDecision } from '../types/approval.js';
 import type { Runtime } from '../types/runtime.js';
 import type { TurnAccounting } from '../types/result.js';
 import { AccessRevoked } from './authorization.js';
@@ -58,10 +58,10 @@ export const executionKeys = {
   checkpoints: true,
   requireApproval: true,
   reviewPreview: true,
-} satisfies Record<keyof ExecutionConfig, true>;
+} satisfies Record<keyof ExecutionMode, true>;
 
 export function executionFor(
-  settings: ExecutionConfig | undefined,
+  settings: ExecutionMode | undefined,
   { catalog, names, recentCount }: Runtime,
   store?: StateStore,
   budget?: unknown,
@@ -72,14 +72,19 @@ export function executionFor(
   for (const key of Object.keys(settings)) {
     if (!Object.hasOwn(executionKeys, key)) throw new TypeError('Unknown execution setting: ' + key);
   }
-  const { version, ttlMs = 300000, interrupts = false, checkpoints: enabled = false } = settings;
+  const {
+    version,
+    ttlMs = 300000,
+    interrupts = catalog.some(tool => resumable.has(tool)),
+    checkpoints: enabled = false,
+  } = settings;
   const { requireApproval = false, reviewPreview } = settings;
   if (reviewPreview !== undefined && typeof reviewPreview !== 'function')
     throw new TypeError('Expected a preview reviewer');
   if (typeof requireApproval !== 'boolean' || (requireApproval && !interrupts))
-    throw new TypeError('requireApproval requires execution.interrupts');
+    throw new TypeError('requireApproval requires a portable action');
   if (typeof interrupts !== 'boolean' || typeof enabled !== 'boolean' || !(interrupts || enabled))
-    throw new TypeError('Enable execution.checkpoints or execution.interrupts');
+    throw new TypeError('Enable checkpoints for a read-only thread');
   if (
     typeof version !== 'string' ||
     !version.trim() ||

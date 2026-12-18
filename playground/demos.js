@@ -1,4 +1,4 @@
-import { tools as shared, auth } from './shared.js';
+import { tools as shared, context } from './shared.js';
 import { tools as walkthrough } from './walkthrough.js';
 import { tools as restaurant } from './tables.js';
 import { tools as inventory } from './stock.js';
@@ -70,7 +70,7 @@ export const demos = {
   },
   shared: {
     tools: shared,
-    auth,
+    context,
     source: 'shared',
     question: 'Stock red',
     placeholder: 'Stock or shortage by SKU…',

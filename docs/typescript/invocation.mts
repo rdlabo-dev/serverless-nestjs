@@ -26,7 +26,7 @@ const reserve = tool({
   },
 });
 const common = createAgent({ model, tools: { reserve } });
-export const agent = common.threads({ conversations }, { interrupts: true, version: 'v1' });
+export const agent = common.threads({ conversations }, { version: 'v1' });
 // @ts-expect-error Durable execution requires a trusted owner.
 agent.startThread();
 const owner = { scope: ['tenant', 'user'] as const };
@@ -37,14 +37,7 @@ thread.resume(decision, { context });
 thread.run('stock', { context, output: z.object({ total: z.number() }) });
 // @ts-expect-error No recovery in approval-only mode.
 thread.recover('r', { context });
-const recovery = common.threads({ conversations }, { checkpoints: true, version: '1' }).startThread(owner);
-recovery.recover('r', { context });
-recovery.discard('r', { context });
-// @ts-expect-error No approvals in checkpoint-only mode.
-recovery.resume(decision, { context });
-const both = common
-  .threads({ conversations }, { interrupts: true, checkpoints: true, version: '1' })
-  .startThread(owner);
+const both = common.threads({ conversations }, { checkpoints: true, version: '1' }).startThread(owner);
 both.resume(decision, { context });
 both.recover('r', { context });
 // @ts-expect-error Text only while checkpointing.

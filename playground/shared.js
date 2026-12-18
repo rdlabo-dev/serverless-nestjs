@@ -11,18 +11,7 @@ function canRead({ canReadInventory = false } = {}) {
 const inputSchema = z.strictObject({ sku: z.string() });
 
 // Simulated staff session, local data only.
-export const auth = {
-  session(user = 'alice') {
-    return {
-      scope: ['shop', user],
-      async authorize() {
-        return user === 'alice'
-          ? { context: { canReadInventory: true }, accessVersion: '1', credentialVersion: '1' }
-          : null;
-      },
-    };
-  },
-};
+export const context = { canReadInventory: true };
 
 export const tools = {
   stock: tool({

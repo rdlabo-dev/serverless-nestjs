@@ -7,7 +7,7 @@ Here you can look up how to register tools, run a turn and read its result.
 
 Import `createAgent` from `@agent-inside/core` for direct connections,
 including [Chat Completions](providers/chat-completions.md), custom transports
-and Workers AI. The root also exports the `AgentOptions`, `AuthenticatedAgentOptions`
+and Workers AI. The root also exports the `AgentOptions`
 and `Provider` types. For a single [AI SDK model](providers/README.md#ai-sdk),
 keep the root factory and pass `model: aiSdk(languageModel)`. For hosted tools or tiered routing, pass `model: aiSdk(provider, models)`. Presets include default tiers.
 
@@ -27,7 +27,7 @@ and accounting only. For a screen, pass private services in the second argument 
 Declare services where a tool uses them. For example, annotate its handler as
 `execute: ({ sku }, { context }: ToolContext<Inventory>) => context.count(sku)`.
 The agent infers the required context and tool names from the registry. Pass
-the services at execution time or supply them through authorization. See the
+the services at execution time. See the
 [typed approval example](invocation.mts).
 
 Both methods also accept an authenticated [Fetch Request](http.md) as the first argument.
@@ -56,13 +56,12 @@ current caller on each run.
 | `agent.resumeThread(id, { scope }?)`    | `Thread`        | Bind a saved ID and check ownership on the next run |
 | `thread.run(message, options?)`         | `Promise<RunResult>` | Continue with the handle's owner and ID             |
 | `thread.runStreamed(message, options?)` | `StreamedRun`  | Continue with progress events                       |
-| `thread.resume(decision, options?)` | `Promise<RunResult>` | With interrupts enabled. [Approve or decline a stored action](confirmation.md) |
+| `thread.resume(decision, options?)` | `Promise<RunResult>` | With a versioned portable action. [Approve or decline a stored action](confirmation.md) |
 | `thread.recover(runId, options?)` | `Promise<RunResult>` | With checkpoints enabled. [Recover a saved execution](execution.md) |
 | `thread.discard(runId, options?)` | `Promise<boolean>` | With checkpoints enabled. Discard an eligible read checkpoint. |
 
 When you configure `storage.conversations` or use a [manual tool catalog](tools.md#share-a-catalog-across-requests), supply a server-derived
 `scope` when you start or resume a thread, or on each direct agent run.
-Authenticated agents derive the owner from `principal` instead.
 A thread ID selects a conversation. A scope identifies who may use it.
 
 Use `satisfies AgentOptions` to retain the tool names. Attach persistent history with
@@ -70,23 +69,8 @@ Use `satisfies AgentOptions` to retain the tool names. Attach persistent history
 
 ## Authenticated agents
 
-Use [auth](../../sdk/typescript/auth/README.md) to load trusted context. Each tool in an authenticated agent must declare `enabled`.
-Pass a trusted principal on each agent run or bind it once with
-`agent.startThread({ principal })`. The policy supplies the current services,
-scope and grants on each turn. Callers cannot override them.
-
-For dependency injection, validate extracted settings with `satisfies`.
-Keep the inferred tool keys and service types.
-
-```ts
-import { authorizedTools, createAgent, type AuthenticatedAgentOptions, type AuthenticatedRunOptions } from '@agent-inside/core';
-import type { Principal } from '@agent-inside/auth';
-
-const options = { model, tools: authorizedTools(auth, tools) } satisfies AuthenticatedAgentOptions<typeof tools, Principal>;
-const agent = createAgent(options);
-const request = { principal, threadId } satisfies AuthenticatedRunOptions<Principal>;
-const turn = await agent.run(message, request);
-```
+Your application authenticates the caller. Supply [trusted context and scope](http.md#per-user-tool-permissions)
+on the server. Each tool uses its `enabled` predicate to decide availability.
 
 A separate MCP service can use `AuthenticatedMcpServerOptions<typeof tools>`
 from `@agent-inside/mcp`. Its auth must verify bearer credentials. An in-app
@@ -94,9 +78,6 @@ session policy alone cannot do that.
 
 ## Run options
 
-The following options describe an agent without an auth policy. For an
-authenticated agent, pass `principal` plus optional `threadId`, `budget`,
-`limits`, `output` and `signal`. A bound authenticated thread already owns its identity.
 Use `ephemeral: { screen: 'inventory' }` for up to 16 KiB of JSON data
 on run, streaming, recovery or continuation. Only generation and its review
 receive this data. Resupply it on each invocation. It is never directly stored
@@ -104,21 +85,21 @@ in history, summaries, checkpoints or events. A model may copy it into a
 saved answer or tool argument. Keep secrets in private `context`.
 
 When resuming an approval or recovering a checkpoint, use the same budget account.
-A bound plan supplies it automatically. Read recovery meters new model calls.
+Read recovery meters new model calls.
 
 Send one nonempty string. The runtime restores history. TypeScript infers
 the tool names and required service context from the registered tools.
-A thread handle accepts only its owner scope. Supply permissions, services and
+A thread handle accepts only its owner scope. Supply access facts, services and
 cancellation on every run. Passing these to the constructor or putting a budget
 on the thread handle throws before any model or tool is called.
 
 | Option         | Default                                    | Meaning                                                                                                          |
 | -------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `threadId`     | New UUID                                   | Agent only. Save the completed turn's ID per chat.                                                               |
-| `scope`        | Optional for local, non-durable chat | Required for configured conversation stores, manual catalogs and durable execution without auth. Use trusted IDs such as `[tenantId, userId]`.           |
-| `context`      | No services                                | Private object passed to tool handlers. Required for tools typed with a required context.                        |
-| `budget`       | User plan if bound | Supply a token allowance per run when the server has no plan. Use `{ limitTokens, usedTokens, accountId }` to share a balance. |
-| `limits` | User plan or runtime defaults | [Narrow steps, tokens, retries, output or timeout](invocation.md) for this call. |
+| `scope`        | Optional for local, non-durable chat | Required for configured conversation stores, manual catalogs and durable execution. Use trusted IDs such as `[tenantId, userId]`.           |
+| `context`      | No services                                | Private object or function returning the current context or null. Required for tools typed with a required context.                        |
+| `budget`       | None | Supply a token allowance per run. Use `{ limitTokens, usedTokens, accountId }` to share a balance. |
+| `limits` | Runtime defaults | [Narrow steps, tokens, retries, output or timeout](invocation.md) for this call. |
 | `output` | Text | Supply a Standard Schema with a JSON Schema input converter for a [typed result](invocation.md#get-a-typed-result). |
 | `instructions` | None | Trusted guidance for this invocation. |
 | `onEvent` | None | Observe events for this invocation. |
@@ -126,7 +107,7 @@ on the thread handle throws before any model or tool is called.
 
 The [budget](usage.md) can also specify `maxTurnTokens`, a transactional
 `store`, [`holdTtlMs`](usage.md#abandoned-reservations), or `monthlyTokens` instead of `limitTokens`. Without an account ID
-a per-run allowance follows the owner scope. Use `accountId: sharedAccount` to share one balance. Changing a conversation ID never resets an account.
+a per-run allowance follows the owner scope. Use the same nonempty `accountId` to share one balance. Changing a conversation ID never resets an account.
 
 Never spread user JSON into run options. Derive permissions on the server
 and enforce access inside each tool. See [permission changes](http.md#per-user-tool-permissions).

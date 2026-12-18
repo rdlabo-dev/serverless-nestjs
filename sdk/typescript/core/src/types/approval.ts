@@ -6,11 +6,9 @@ export interface InterruptDecision {
   readonly approved: boolean;
 }
 
-/** Enable at least one durable capability with a shared version and lifetime. */
-export type ExecutionConfig = (
-  | { readonly checkpoints: true; readonly interrupts?: boolean }
-  | { readonly interrupts: true; readonly checkpoints?: boolean }
-) & {
+export type ExecutionConfig = {
+  /** Persist intermediate results for recovery. */
+  readonly checkpoints?: true;
   /** Change on incompatible handler or schema updates. */
   readonly version: string;
   readonly ttlMs?: number;
@@ -19,6 +17,8 @@ export type ExecutionConfig = (
   /** Optional host model review. Continuing never satisfies human approval. */
   readonly reviewPreview?: PreviewReview;
 };
+
+export type ExecutionMode = ExecutionConfig & { readonly interrupts?: boolean };
 
 export interface Pending extends Interrupt {
   delegated?: true;

@@ -542,7 +542,6 @@ test('HTTP configuration preserves non-enumerable budget and message before infe
 
 for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
   test(name + ' requires all declared business permissions on every invocation', async () => {
-    const { createAuth } = await import('@agent-inside/auth');
     const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
     const calls = [];
     let canRead = false;
@@ -560,14 +559,13 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         }),
       },
     });
-    const auth = createAuth({
-      authorize: async owner => ({ context: { ...owner, canRead }, accessVersion: '1' }),
-    });
-    const create = () => createAgent({ provider: connect(), tools: { stock }, auth });
-    await create().run('red', { principal });
+    const context = () => ({ ...principal, canRead });
+    const scope = ['shop', 'alice', 'A'];
+    const create = () => createAgent({ provider: connect(), tools: { stock } });
+    await create().run('red', { scope, context });
     assert.deepEqual(calls, []);
     canRead = true;
-    const result = await create().runStreamed('red', { principal }).result;
+    const result = await create().runStreamed('red', { scope, context }).result;
     assert.equal(result.finishReason, 'completed');
     assert.deepEqual(calls, ['A']);
   });
@@ -576,15 +574,12 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
   for (const route of ['run', 'runStreamed', 'startThread', 'resumeThread']) {
     test(transport + ' ' + route + ' checks live access before history, tools or billing', async () => {
-      const { createAuth } = await import('@agent-inside/auth');
-      const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
+      const scope = ['shop', 'alice', 'A'];
       const effects = [];
-      const auth = createAuth({
-        async authorize() {
-          effects.push('authorize');
-          return null;
-        },
-      });
+      const context = async () => {
+        effects.push('authorize');
+        return null;
+      };
       const { stock } = createToolCatalog({
         stock: {
           tool: portable({
@@ -607,17 +602,16 @@ for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => 
       const agent = createAgent({
         provider: connect(),
         tools: { stock },
-        auth,
         storage,
         onEvent: e => observed.push(e),
       });
       const budget = { limitTokens: 50000 };
       const invoke = {
-        run: () => agent.run('red', { principal, budget }),
-        runStreamed: () => agent.runStreamed('red', { principal, budget }).result,
-        startThread: () => agent.startThread({ principal }).run('red', { budget }),
+        run: () => agent.run('red', { scope, context, budget }),
+        runStreamed: () => agent.runStreamed('red', { scope, context, budget }).result,
+        startThread: () => agent.startThread({ scope }).run('red', { budget, context }),
         resumeThread: () =>
-          agent.resumeThread(crypto.randomUUID(), { principal }).runStreamed('red', { budget }).result,
+          agent.resumeThread(crypto.randomUUID(), { scope }).runStreamed('red', { budget, context }).result,
       };
       const turn = await invoke[route]();
       assert.deepEqual(
@@ -1069,15 +1063,15 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
   test(
     name + ' confirmation requires live membership and binds the original owner and permission version',
     async () => {
-      const { createAuth } = await import('@agent-inside/auth');
       const conversations = lockedStore();
       const principal = { tenantId: 'shop', userId: 'alice', scopeId: 'A' };
       let writes = 0,
         active = true,
         credentialVersion = 'v1',
         accessVersion = '1';
-      const auth = createAuth({
-        authorize: async owner => (active ? { context: { owner }, credentialVersion, accessVersion } : null),
+      const context = async () => (active ? { owner: principal } : null);
+      const owner = (user = principal.userId) => ({
+        scope: [principal.tenantId, user, principal.scopeId, credentialVersion, accessVersion],
       });
       const { reserve } = createToolCatalog({
         reserve: {
@@ -1101,27 +1095,32 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
         provider: connect([]),
         storage: { conversations },
         execution: { interrupts: true, version: 'v1' },
-        auth,
       });
-      const thread = agent.startThread({ principal });
-      const first = await thread.run('reserve');
+      const thread = agent.startThread(owner());
+      const first = await thread.run('reserve', { context });
       assert.equal(first.finishReason, 'interrupted');
       const input = { interruptId: first.interrupt.interruptId, approved: true };
       active = false;
-      assert.equal((await thread.resume(input)).errorCode, 'forbidden');
+      assert.equal((await agent.resumeThread(thread.id, owner()).resume(input, { context })).errorCode, 'forbidden');
       active = true;
       credentialVersion = 'v2';
-      assert.equal((await thread.resume(input)).errorCode, 'thread_not_found');
+      assert.equal(
+        (await agent.resumeThread(thread.id, owner()).resume(input, { context })).errorCode,
+        'thread_not_found',
+      );
       credentialVersion = 'v1';
       accessVersion = '2';
-      assert.equal((await thread.resume(input)).errorCode, 'thread_not_found');
+      assert.equal(
+        (await agent.resumeThread(thread.id, owner()).resume(input, { context })).errorCode,
+        'thread_not_found',
+      );
       accessVersion = '1';
       assert.equal(
-        (await agent.resumeThread(thread.id, { principal: { ...principal, userId: 'bob' } }).resume(input)).errorCode,
+        (await agent.resumeThread(thread.id, owner('bob')).resume(input, { context })).errorCode,
         'thread_not_found',
       );
       assert.equal(writes, 0);
-      const result = await agent.resumeThread(thread.id, { principal }).resume(input);
+      const result = await agent.resumeThread(thread.id, owner()).resume(input, { context });
       assert.equal(result.finishReason, 'completed');
       assert.equal(writes, 1);
     },

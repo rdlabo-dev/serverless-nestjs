@@ -5,7 +5,7 @@ import { modules } from './python/mount.js';
 import { demos } from './demos.js';
 
 const definitions = {};
-for (const [name, { tools, auth }] of Object.entries(demos)) {
+for (const [name, { tools, context }] of Object.entries(demos)) {
   const server = createMcpServer({ name, version: '1.0.0', tools });
   const request = new Request('https://example.invalid/mcp', {
     method: 'POST',
@@ -13,7 +13,7 @@ for (const [name, { tools, auth }] of Object.entries(demos)) {
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   });
   const response = await server.handle(request, {
-    context: auth ? (await auth.session().authorize()).context : {},
+    context: context ?? {},
   });
   const body = await response.text();
   const message = JSON.parse(body.match(/^data: *(.*)$/m)?.[1] ?? body);

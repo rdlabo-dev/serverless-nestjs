@@ -1,8 +1,6 @@
-import { authorizedTools } from '@agent-inside/core';
 // One inventory screen per warehouse. A clerk can access every warehouse,
 // but the app knows which one is open before it sees the question.
 import { createAgent } from '@agent-inside/core';
-import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog, tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
@@ -118,17 +116,16 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
         ),
       );
     }),
-    tools: authorizedTools(createAuth({ authorize: async () => ({ context: { sites }, accessVersion: '1' }) }), tools),
-  }).threads({ conversations: lockedStore() }, { interrupts: true, version: '1' });
-  const result = await agent
-    .startThread({ principal: { tenantId: 'warehouse', userId: 'clerk', scopeId: warehouse } })
-    .run(question, {
-      instructions: '現在の倉庫は ' + warehouse + '。金額は円、数量は本。日本語で答えてください。',
-      limits: { maxSteps: 4 },
-      onEvent(e) {
-        if (e.type === 'tool.started' && Object.hasOwn(tools, e.name)) calls.push(e.name);
-      },
-    });
+    tools,
+  }).threads({ conversations: lockedStore() }, { version: '1' });
+  const result = await agent.startThread({ scope: ['warehouse', 'clerk', warehouse] }).run(question, {
+    context: { sites },
+    instructions: '現在の倉庫は ' + warehouse + '。金額は円、数量は本。日本語で答えてください。',
+    limits: { maxSteps: 4 },
+    onEvent(e) {
+      if (e.type === 'tool.started' && Object.hasOwn(tools, e.name)) calls.push(e.name);
+    },
+  });
   const approvedTarget = result.interrupt?.changes;
   const exact =
     goal === 'stop'

@@ -1,10 +1,8 @@
-import { authorizedTools } from '@agent-inside/core';
 // Both tools stay available. Only the offline proposal is scripted.
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { createAgent } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
-import { createAuth } from '@agent-inside/auth';
 import { createToolCatalog } from '@agent-inside/core';
 import { lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { fixture } from './effect-fixture.mjs';
@@ -53,28 +51,18 @@ async function probe([question, expected], session, gateway, scripted) {
       );
   const agent = createAgent({
     model,
-    tools: authorizedTools(
-      createAuth({
-        authorize: async () => ({
-          context: {},
-          accessVersion: '1',
-        }),
-      }),
-      createToolCatalog({
-        update: { tool: update, preview: { enabled: true } },
-      }),
-    ),
-  }).threads({ conversations: lockedStore() }, { interrupts: true, version: '1' });
+    tools: createToolCatalog({
+      update: { tool: update, preview: { enabled: true } },
+    }),
+  }).threads({ conversations: lockedStore() }, { version: '1' });
   const start = performance.now();
-  const result = await agent
-    .startThread({ principal: { tenantId: 'shop', userId: 'member', scopeId: 'booking' } })
-    .run(question, {
-      instructions: '12月24日の2名の予約を扱います。日本語で応答してください。',
-      limits: { maxSteps: 4, maxTokens: 12000 },
-      onEvent(event) {
-        if (event.type === 'tool.started' && event.name !== 'answer_question') dispatched.push(event.name);
-      },
-    });
+  const result = await agent.startThread({ scope: ['shop', 'member', 'booking'] }).run(question, {
+    instructions: '12月24日の2名の予約を扱います。日本語で応答してください。',
+    limits: { maxSteps: 4, maxTokens: 12000 },
+    onEvent(event) {
+      if (event.type === 'tool.started' && event.name !== 'answer_question') dispatched.push(event.name);
+    },
+  });
   const { usage, interrupt, errorCode } = result;
   const selected = proposals[0]?.length === 1 ? proposals[0][0] : undefined;
   const correctFirst = selected === (expected ?? 'answer_question');

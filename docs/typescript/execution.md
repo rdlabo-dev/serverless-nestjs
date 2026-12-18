@@ -8,12 +8,12 @@ Use a normal `agent.run()` for short requests. For multi-step work, enable
 checkpoints on a trusted thread with a persistent, locking conversation store.
 
 ```ts
-import { authorizedTools, createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
 
-const agent = createAgent({ model, tools: authorizedTools(auth, tools) })
+const agent = createAgent({ model, tools })
   .threads({ conversations }, { version: 'inventory-v1', checkpoints: true });
-const thread = agent.startThread({ principal });
-const execution = thread.runStreamed('Analyze red wine inventory');
+const thread = agent.startThread({ scope });
+const execution = thread.runStreamed('Analyze red wine inventory', { context });
 for await (const event of execution.events) {
   if (event.type === 'run.started') await remember(thread.id, event.runId);
 }
@@ -21,11 +21,11 @@ const turn = await execution.result;
 ```
 
 Keep the IDs on the server. To restore the last saved checkpoint in another
-worker, bind the same principal and use the original run ID.
+worker, derive the current scope and use the original run ID.
 
 ```ts
-const thread = agent.resumeThread(threadId, { principal });
-const turn = await thread.recover(runId);
+const thread = agent.resumeThread(threadId, { scope });
+const turn = await thread.recover(runId, { context });
 ```
 
 Every server-side run includes `turn.threadId` and `turn.runId`, including
@@ -36,9 +36,8 @@ The public HTTP response excludes the execution ID.
 
 Cancellation stops work but preserves saved evidence. After cancellation or
 disconnect, pass the same trusted context to `await thread.discard(turn.runId, { context })` to abandon a read-only
-checkpoint. A named budget can move between agent and run configuration
-when the account ID, period type and backing store stay the same. The host
-must keep the store consistent. Supply the original budget account. With authentication, the agent resolves the context. It returns true only when the matching checkpoint was removed.
+checkpoint. Supply the original budget account and fresh context. Discard returns
+true only when the matching checkpoint was removed.
 It preserves conversation history and settled charges. A stale ID, different
 owner, approval or write receipt prevents removal. Store failures reject.
 
@@ -70,9 +69,10 @@ until its TTL expires.
 
 ## Continue after confirmation
 
-Threads expose `resume` when interrupts are enabled and `recover` and `discard` when checkpoints are enabled. TypeScript infers the methods from the configuration.
-
-To use both, pass `{ version: "inventory-v1", checkpoints: true, interrupts: true }` as the second argument to `threads`.
+Versioned threads with portable actions support `resume` automatically.
+Opt into saving intermediate results with `checkpoints: true` for `recover`
+and `discard`. Read-only threads need this flag for durable execution.
+To use both, pass `{ version: "inventory-v1", checkpoints: true }` as the second argument to `threads`.
 Pass the original budget account on resume. Approval rechecks the command,
 executes it once and returns the [Action reply](confirmation.md). Approval,
 decline and receipt replay use no model calls.

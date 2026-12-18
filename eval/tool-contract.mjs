@@ -1,4 +1,3 @@
-import { authorizedTools } from '@agent-inside/core';
 // Scripted requests only. Report compact UTF-8 JSON bytes, never synthetic usage as token counts.
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
@@ -6,7 +5,6 @@ import { createToolCatalog, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
-import { localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
 import { replay } from './replay.mjs';
 
 const inputSchema = z.strictObject({ sku: z.string() });
@@ -15,10 +13,6 @@ const privateFields =
   /internal-revision|private-warning|inventory\.private|idempotencyKey|expectedVersion|"approval"|"preview"|"revision"/;
 
 async function measure(workers, size, policy, target, restricted = false) {
-  const auth = localAuth(async () => ({
-    context: { restricted },
-    accessVersion: '1',
-  }));
   const executions = [];
   const previews = [];
   const entries = {};
@@ -95,9 +89,9 @@ async function measure(workers, size, policy, target, restricted = false) {
       };
   const agent = createAgent({
     model: workers ? provider : aiSdk(provider),
-    tools: authorizedTools(auth, createToolCatalog(entries)),
+    tools: createToolCatalog(entries),
   });
-  const turn = await agent.run('Check inventory', { principal });
+  const turn = await agent.run('Check inventory', { scope: ['shop', 'alice'], context: { restricted } });
   assert.equal(turn.finishReason, 'completed');
   const read = target === 'stock_0';
   const blocked = !read && policy === 'required';

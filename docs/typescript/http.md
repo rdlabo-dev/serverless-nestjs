@@ -113,21 +113,26 @@ return `X-Thread-Id`. An approval prompt carries `data.text` and `meta.interrupt
 
 ## Per-user tool permissions
 
-For the [shared authorization policy](../../sdk/typescript/auth/README.md), supply a verified
-`principal` instead of manual context, scope or tool names. The server resolves
-available tools after acquiring the thread lock. It partitions stored history by
-principal, membership version, access version and available tools. Use a new access
-version after revoking and restoring membership. The lock key is stable across
-versions. A per-run budget defaults to the same tenant and user across scopes.
+Derive `scope` from the authenticated session on every request, including
+approval and recovery. Include tenant, user, selected resource and a membership
+revision that changes on revocation or reissue. Bind a new handle for each request.
 
-With your own `AgentAuth`, use a stable owner key such as
-`scope: [user.id]`. This also identifies the default billing account. Supply
-`billingScope` only when a different account should pay. Return the current
-`accessVersion` and `credentialVersion` from `authorize` on every request.
-Change the credential version when the identity is revoked and reissued,
-even if the permissions are identical.
+Pass a private object for a snapshot or a function for changing access.
+Core calls the function after acquiring the lock, then rechecks availability
+before dispatch. Return `null` to deny the turn, including when the same tools
+would now operate on different records. The original services stay bound for
+the turn.
 
-For manual authorization, pass trusted services and access facts in `context`.
+```ts
+const { tenantId, userId, shopId, revision } = session;
+const scope = [tenantId, userId, shopId, revision];
+const context = async () => {
+  const member = await membership(tenantId, userId, shopId);
+  return member?.revision === revision ? member.services : null;
+};
+return agent.handle(request, { scope, context });
+```
+
 Set `enabled: (ctx: Shop) => ctx.canReadStock` on the stock tool. A disabled
 tool is excluded from discovery and direct execution. Enforce record ownership
 and recheck changing access in the service before committing a write.
@@ -237,7 +242,7 @@ already provide authentication, use `createReplyDecoder` with the existing HTTP 
 ## Return an HTTP response
 
 For a standard conversation, `agent.handle(request, { context })` negotiates
-JSON or SSE. Supply the same trusted scope or principal as for `run`. Use
+JSON or SSE. Supply the same trusted scope as for `run`. Use
 `run` and an explicit output projection for typed data.
 
 For custom bodies, validate input in your handler and pass the message to

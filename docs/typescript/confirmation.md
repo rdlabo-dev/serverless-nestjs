@@ -18,28 +18,25 @@ passes the approved revision and idempotency key to `booking.change`.
 ## Register once, decide per request
 
 ```ts
-import { authorizedTools, createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
 
-const agent = createAgent({ model, tools: authorizedTools(auth, bookingTools) })
-  .threads({ conversations }, { interrupts: true, version: 'booking-v1', ttlMs: 300_000 });
-const thread = agent.startThread({ principal });
-let turn = await thread.run('Change my booking to three');
+const agent = createAgent({ model, tools: bookingTools })
+  .threads({ conversations }, { version: 'booking-v1', ttlMs: 300_000 });
+const thread = agent.startThread({ scope });
+let turn = await thread.run('Change my booking to three', { context });
 while (turn.finishReason === 'interrupted') {
   const { interruptId, summary, changes, warnings, expiresAt } = turn.interrupt;
   const approved = await showConfirmation({ summary, changes, warnings, expiresAt });
-  turn = await thread.resume({ interruptId, approved });
+  turn = await thread.resume({ interruptId, approved }, { context });
 }
 console.log(turn.finishReason, turn.text);
 ```
 
-Derive `principal` from the authenticated session. The `auth` policy resolves
-current services and grants on both requests. On HTTP
-servers save the thread ID on interruption, then bind the same authenticated
-thread with `agent.resumeThread(threadId, { principal })`. Forward only
-`{ interruptId, approved }` from the explicit decision UI. The runtime
-rejects extra fields. Never treat a free-text reply as approval. Manual
-scopes must be derived from the trusted session and include membership and
-access versions. Supply the same server-derived tool restrictions on resume.
+Derive [scope and context](http.md#per-user-tool-permissions) from the current
+server session. On a separate approval request, reopen the saved thread with
+`agent.resumeThread(threadId, { scope })` and pass fresh context to `resume`.
+Forward only `{ interruptId, approved }` from the explicit decision UI. The runtime
+rejects extra fields. Never treat a free-text reply as approval.
 
 The default TTL is five minutes. Change `execution.version` when the
 tool implementation or schema changes incompatibly. Arguments must round-trip

@@ -9,7 +9,6 @@ Public
 - ActionAgent
 - ActionContext
 - Agent
-- AgentAuth
 - AgentErrorCode
 - AgentEvent
 - AgentInput
@@ -20,11 +19,6 @@ Public
 - AgentTools
 - ApprovalRequirement
 - ArtifactStore
-- AuthenticatedAgent
-- AuthenticatedAgentOptions
-- AuthenticatedRunOptions
-- AuthenticatedThread
-- AuthorizedTools
 - Budget
 - BudgetLimit
 - BudgetOptions
@@ -73,10 +67,8 @@ Public
 - Usage
 - UsageRecord
 - UsageStatus
-- UserPlan
 - agentError
 - asTool
-- authorizedTools
 - createAgent
 - createBudget
 - createToolCatalog
@@ -88,7 +80,6 @@ Public
 - readAgentRequest
 - reservedTokens
 - scopeGrant
-- sharedAccount
 - summarizeRun
 - tool
 
@@ -310,35 +301,19 @@ export type HostAuthorized = {
     [K in (typeof accessKeys)[number]]?: never;
 };
 
-// agent/authorization.d.ts
-export interface AgentAuth<P, C extends object> {
-    session(principal: P): {
-        scope: readonly string[];
-        billingScope?: readonly string[];
-        authorize(): Promise<{
-            context: C;
-            accessVersion: string;
-            credentialVersion: string;
-        } | null>;
-    };
-}
-
 // agent/create.d.ts
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
-import { type PortableAction, type PortableRead } from '../tools/registry.js';
+import { actionDefinition, type PortableAction, type PortableRead } from '../tools/registry.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { type AssistantStorage } from '../conversation/store.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { type DirectAssistantOptions, type DirectEntry } from './direct.js';
-import type { AgentAuth } from './authorization.js';
-import type { ScopedAgent, Agent, AuthenticatedAgent } from '../types/agent.js';
-import { type BudgetOptions, type PlanResolver } from './request.js';
+import type { ScopedAgent, Agent } from '../types/agent.js';
 import type { TokenAllowance, TurnBudget } from '../usage/budget.js';
 import type { StructuredPreset as Provider } from './structured.js';
 type Approval = ExecutionConfig & {
-    interrupts: true;
-    checkpoints?: false;
+    checkpoints?: never;
 };
 export declare const connectModel: unique symbol;
 export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
@@ -355,7 +330,6 @@ type Services<T extends Catalog> = [
 ] extends [
     never
 ] ? object : ToolServices<Record<string, PortableEntry<T>>>;
-type ProtectedTools = Record<string, AgentOperation<never>>;
 type SingleName<N extends string, All = N> = N extends unknown ? [
     All
 ] extends [
@@ -384,26 +358,10 @@ export interface ModelOptions<C extends object, N extends string> {
     portable: Definition<Provider | AdapterModel, C, N, AgentOperation<C>>;
 }
 export type AgentOptions<C extends object = object, N extends string = string> = ModelOptions<C, N>[keyof ModelOptions<C, N>];
-declare const protectedSet: unique symbol;
-export interface AuthorizedTools<T, P> {
-    readonly [protectedSet]: {
-        tools: T;
-        principal: P;
-    };
-}
-export type AuthenticatedAgentOptions<T extends ProtectedTools, P> = {
-    model: AgentOptions['model'];
-    tools: AuthorizedTools<T, P>;
-};
-export declare function authorizedTools<T extends ProtectedTools, P, C extends object>(auth: AgentAuth<P, C & ToolServices<NoInfer<T>>>, tools: T, plan?: PlanResolver<NoInfer<C>>): AuthorizedTools<T, P>;
 type Entries<O> = O extends {
-    tools: AuthorizedTools<infer T extends Catalog, unknown>;
-} ? T : O extends {
     tools: infer T extends Catalog;
 } ? T : Record<never, never>;
-type Persistent<O, E extends ExecutionConfig | undefined> = O extends {
-    tools: AuthorizedTools<unknown, infer P>;
-} ? AuthenticatedAgent<P, E> : ScopedAgent<Entries<O> extends OwnedCatalog<infer C> ? C & Services<Entries<O>> : Services<Entries<O>>, E>;
+type ThreadContext<O> = Entries<O> extends OwnedCatalog<infer C> ? C & Services<Entries<O>> : Services<Entries<O>>;
 export type ThreadStorage = Pick<AssistantStorage, 'artifacts'> & {
     conversations: import('../conversation/thread-store.js').ThreadStore;
 };
@@ -416,8 +374,11 @@ type HasWrite<O> = Extract<Delegates<O>, {
         action: string;
     };
 }>;
+type Action<O> = Extract<Delegates<O>, {
+    readonly [actionDefinition]: true;
+}>;
 type Threads<O> = {
-    threads(storage: ThreadStorage): Persistent<O, undefined>;
+    threads(storage: ThreadStorage): ScopedAgent<ThreadContext<O>, undefined>;
     threads<const E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & ([
         Extract<Delegates<O>, {
             readonly [delegated]: true;
@@ -426,21 +387,30 @@ type Threads<O> = {
         never
     ] ? E extends {
         checkpoints: true;
-    } ? Entries<O> extends Record<string, DirectEntry<never>> ? unknown : never : unknown : never)): Persistent<O, E>;
+    } ? Entries<O> extends Record<string, DirectEntry<never>> ? unknown : never : [
+        Action<O>
+    ] extends [
+        never
+    ] ? never : unknown : never)): ScopedAgent<ThreadContext<O>, [
+        Action<O>
+    ] extends [
+        never
+    ] ? E : E & {
+        interrupts: true;
+    }>;
 };
-type Definitions<O> = O extends {
-    tools: AuthorizedTools<unknown, infer P>;
-} ? AuthenticatedAgent<P> : CatalogAgent<Entries<O>>;
 export type AgentOf<O> = ([
     HasWrite<O>
 ] extends [
     never
-] ? Definitions<O> : object) & ([
+] ? CatalogAgent<Entries<O>> : object) & ([
     HasWrite<O>
 ] extends [
     never
 ] ? Threads<O> : {
-    threads(storage: LockedStorage, execution: Approval): Persistent<O, Approval>;
+    threads(storage: LockedStorage, execution: Approval): ScopedAgent<ThreadContext<O>, Approval & {
+        interrupts: true;
+    }>;
 });
 type MatchingNames<T> = {
     [K in keyof T]: T[K] extends {
@@ -453,7 +423,7 @@ type MatchingNames<T> = {
         K
     ] ? T[K] : never) : T[K];
 };
-type AnyDefinition = AgentOptions | AgentOptions<never> | AuthenticatedAgentOptions<ProtectedTools, unknown>;
+type AnyDefinition = AgentOptions | AgentOptions<never>;
 export declare function createAgent<const O extends {
     model: AgentOptions['model'];
     tools?: object;
@@ -466,9 +436,7 @@ export declare function createAgent<const O extends {
     HasWrite<O>
 ] extends [
     never
-] ? unknown : O extends {
-    tools: AuthorizedTools<unknown, unknown>;
-} ? unknown : {
+] ? unknown : {
     tools: MatchingNames<Entries<O>>;
 })): AgentOf<O>;
 
@@ -533,9 +501,8 @@ import { type TokenAllowance, type ReservedBudget, type TurnBudget } from '../us
 type JsonValue = string | number | boolean | null | JsonValue[] | {
     [key: string]: JsonValue;
 };
-export declare const sharedAccount: unique symbol;
 type AccountOptions<T> = T extends TokenAllowance ? Omit<T, 'scope'> & {
-    accountId?: string | typeof sharedAccount;
+    accountId?: string;
     scope?: never;
 } : never;
 export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
@@ -559,11 +526,7 @@ export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRe
     allowedTools?: never;
 }
 export type RunBudget = BudgetOptions | ReservedBudget | TurnBudget;
-export type PlanResolver<C extends object = object> = (context: C) => UserPlan | Promise<UserPlan>;
-export interface UserPlan {
-    budget: RunBudget;
-    limits?: InvocationLimits;
-}
+type Context<C> = C | (() => C | null | Promise<C | null>);
 export type ExecutionOptions<C extends object = object> = NoStartupOptions & WithoutRequest & NoTopLevelLimits & {
     principal?: never;
     permissions?: never;
@@ -578,9 +541,9 @@ export type ExecutionOptions<C extends object = object> = NoStartupOptions & Wit
     output?: ModelSchema;
     signal?: AbortSignal;
 } & (object extends C ? {
-    context?: C;
+    context?: Context<C>;
 } : {
-    context: C;
+    context: Context<C>;
 });
 export type ThreadRunOptions<C extends object = object> = ExecutionOptions<C> & {
     output?: never;
@@ -1414,11 +1377,10 @@ export type { InterruptDecision, ExecutionConfig } from './types/approval.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './types/events.js';
-export { createAgent, authorizedTools } from './agent/create.js';
-export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, AuthorizedTools, Provider } from './agent/create.js';
-export type { AgentAuth } from './agent/authorization.js';
-export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedRun, RunEvent, } from './types/agent.js';
-export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions, RunBudget, UserPlan, } from './agent/request.js';
+export { createAgent } from './agent/create.js';
+export type { AgentOf, AgentOptions, Provider } from './agent/create.js';
+export type { Agent, ScopedAgent, Thread, StreamedRun, RunEvent } from './types/agent.js';
+export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions, RunBudget } from './agent/request.js';
 export { summarizeRun } from './usage/summary.js';
 export type { Rates, UsageRecord } from './types/usage.js';
 export { type RunResult, type Usage, type Budget } from './types/result.js';
@@ -1429,7 +1391,6 @@ export { scopeGrant } from './access.js';
 export type { UsageStatus } from './types/provider.js';
 export type { CompactionOptions } from './context/compaction.js';
 export { ToolKind } from './tools/define.js';
-export { sharedAccount } from './agent/request.js';
 export { monthlyBudget, reservedTurnTokens as reservedTokens } from './usage/budget.js';
 export { memoryBudgetStore } from './usage/budget-store.js';
 export type { BudgetStore } from './usage/budget-store.js';
@@ -2257,13 +2218,11 @@ export type ReplySchema<R> = StandardSchemaV1<unknown, R> & (Extract<R, PromiseL
 
 // types/agent.d.ts
 import type { AgentInput } from './input.js';
-import type { NoStartupOptions } from '../agent/settings.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';
 import type { ExecutionConfig, InterruptDecision } from './approval.js';
 import type { StreamEvent } from './events.js';
-import type { NoTopLevelLimits } from '../usage/invocation.js';
-import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from '../agent/request.js';
+import type { RunOptions, ThreadOptions, ThreadRunOptions } from '../agent/request.js';
 import type { Projection, RunResult } from './result.js';
 type Identified<T, I> = RunResult<T> & {
     threadId: I;
@@ -2361,38 +2320,6 @@ export type ScopedAgent<C extends object, E extends Mode = ExecutionConfig> = Ru
     startThread: (options: ThreadOptions & Scoped) => Thread<C, E>;
     resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, E>;
 };
-type ProtectedRun = NoStartupOptions & NoTopLevelLimits & Pick<ExecutionOptions, 'budget' | 'instructions' | 'onEvent' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral'> & {
-    output?: never;
-    scope?: never;
-    context?: never;
-    allowedTools?: never;
-    permissions?: never;
-};
-type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & {
-    principal: P;
-    scope?: never;
-};
-type ProtectedThreadRun = ProtectedRun & {
-    principal?: never;
-    threadId?: never;
-};
-export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun & Ledger<E>, E> & ThreadMethods<object, ProtectedThreadRun & Ledger<E>, E>;
-export type AuthenticatedRunOptions<P> = ProtectedRun & {
-    principal: P;
-    threadId?: string | null | undefined;
-};
-export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<{
-    principal: P;
-}, AuthenticatedRunOptions<P> & Ledger<E> & (E extends undefined ? unknown : {
-    threadId?: string | undefined;
-}), E> & Http<{
-    principal: P;
-}, AuthenticatedRunOptions<P> & Ledger<E> & (E extends undefined ? unknown : {
-    threadId?: string;
-})> & {
-    startThread: (options: Owner<P>) => AuthenticatedThread<E>;
-    resumeThread: (threadId: string, options: Owner<P>) => AuthenticatedThread<E>;
-};
 
 // types/ai-sdk.d.ts
 import type { ModelMessage } from 'ai';
@@ -2425,13 +2352,8 @@ export interface InterruptDecision {
     readonly interruptId: string;
     readonly approved: boolean;
 }
-export type ExecutionConfig = ({
-    readonly checkpoints: true;
-    readonly interrupts?: boolean;
-} | {
-    readonly interrupts: true;
-    readonly checkpoints?: boolean;
-}) & {
+export type ExecutionConfig = {
+    readonly checkpoints?: true;
     readonly version: string;
     readonly ttlMs?: number;
     readonly requireApproval?: boolean;

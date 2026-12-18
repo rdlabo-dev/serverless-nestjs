@@ -99,9 +99,8 @@ const configured = {
   auth,
 } satisfies AuthenticatedMcpServerOptions<typeof protectedTools>;
 const protectedServer = createMcpServer(configured);
-const local = createAuth({ authorize: async () => ({ context, scopes: [], accessVersion: '1' }) });
-// @ts-expect-error Only credential-verifying auth may handle external requests.
-createMcpServer({ ...configured, auth: local });
+// @ts-expect-error Authentication requires a credential verifier.
+createAuth({ authorize: async () => ({ context, scopes: [], accessVersion: '1' }) });
 
 protectedServer.handle(request);
 // @ts-expect-error Bearer approval callbacks must come from the authenticated grant.

@@ -1,6 +1,6 @@
 import { scopeGrant } from '@agent-inside/core';
 import {
-  session,
+  resolveAccess,
   restrict,
   validSelection,
   storedVersion,
@@ -105,7 +105,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         expiresAt,
       };
       if (!validRequest(input)) throw new TypeError('Invalid personal token');
-      const access = await session(policy, input.principal).authorize();
+      const access = await resolveAccess(policy, input.principal);
       if (!access || !scopeGrant({ current: access.scopes, scopes: access.scopes, requested: input.scopes }).canIssue)
         throw new TypeError('Invalid token scopes');
       if (!validSelection(policy.restrictions, access.context, restriction, input.scopes))
@@ -181,7 +181,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         expiresAt: body.expiresAt,
       };
       if (!validRequest(input)) return denied();
-      const access = await session(policy, principal).authorize();
+      const access = await resolveAccess(policy, principal);
       if (!access || access.credentialVersion !== identity.credentialVersion) return denied();
       const activeScopes = await options.activeScopes(parent);
       if (!validScopes(activeScopes)) return denied();

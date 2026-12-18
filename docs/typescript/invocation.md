@@ -1,7 +1,7 @@
 # Run options
 
 A lookup from a booking screen may need a shorter deadline than a background
-report. Set limits for the current request. A [user plan](usage.md#per-user-allowances) can cap them.
+report. Set limits for the current request. Apply [user limits](usage.md#per-user-allowances) in your app.
 See the [type-checked example](invocation.mts) for the full setup.
 
 ## Set ceilings once, narrow them for a request
@@ -40,7 +40,7 @@ Parallel reads can execute concurrently after individual reviews. Those
 reviews run sequentially and also consume tokens.
 
 Output caps and timeouts are positive safe integers. Timeouts must
-fit a signed 32-bit timer. See [parallel reads](execution.md) for the positive integer `maxParallelReads`. `maxToolOutputBytes` requires at least 128 bytes. Use `limits.maxSteps` and `limits.maxTokens` in the plan or per request. Misplaced limits are rejected before inference. A limit never
+fit a signed 32-bit timer. See [parallel reads](execution.md) for the positive integer `maxParallelReads`. `maxToolOutputBytes` requires at least 128 bytes. Use `limits.maxSteps` and `limits.maxTokens` per request. Misplaced limits are rejected before inference. A limit never
 increases a smaller reservation. Cancellation cannot roll back a write.
 The runtime waits for outstanding work and settlement, even when a handler
 ignores the signal. Pass the signal to downstream operations. Unrelated
@@ -141,7 +141,7 @@ const stock = createAgent({ model, tools: { reserve } });
 const parent = createAgent({
   model,
   tools: { reserve: asTool(stock, { action: 'reserve', description: 'Reserve stock' }) },
-}).threads({ conversations }, { interrupts: true, version: 'stock-v1' });
+}).threads({ conversations }, { version: 'stock-v1' });
 const thread = parent.startThread({ scope: [userId] });
 const result = await thread.run('Reserve one bottle of red');
 ```

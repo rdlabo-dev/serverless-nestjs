@@ -1,11 +1,9 @@
 import type { AgentInput } from './input.js';
-import type { NoStartupOptions } from '../agent/settings.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';
 import type { ExecutionConfig, InterruptDecision } from './approval.js';
 import type { StreamEvent } from './events.js';
-import type { NoTopLevelLimits } from '../usage/invocation.js';
-import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from '../agent/request.js';
+import type { RunOptions, ThreadOptions, ThreadRunOptions } from '../agent/request.js';
 import type { Projection, RunResult } from './result.js';
 type Identified<T, I> = RunResult<T> & { threadId: I };
 export type RunEvent<T = never, I extends Id = Id> = StreamEvent<Identified<T, I>>;
@@ -96,36 +94,4 @@ export type ScopedAgent<C extends object, E extends Mode = ExecutionConfig> = Ru
   Http<C & Scoped, RunOptions<C> & Scoped & Ledger<E> & (E extends undefined ? unknown : { threadId?: string })> & {
     startThread: (options: ThreadOptions & Scoped) => Thread<C, E>;
     resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, E>;
-  };
-type ProtectedRun = NoStartupOptions &
-  NoTopLevelLimits &
-  Pick<
-    ExecutionOptions,
-    'budget' | 'instructions' | 'onEvent' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral'
-  > & {
-    output?: never;
-    scope?: never;
-    context?: never;
-    allowedTools?: never;
-    permissions?: never;
-  };
-type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & { principal: P; scope?: never };
-type ProtectedThreadRun = ProtectedRun & { principal?: never; threadId?: never };
-export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun & Ledger<E>, E> &
-  ThreadMethods<object, ProtectedThreadRun & Ledger<E>, E>;
-export type AuthenticatedRunOptions<P> = ProtectedRun & {
-  principal: P;
-  threadId?: string | null | undefined;
-};
-export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<
-  { principal: P },
-  AuthenticatedRunOptions<P> & Ledger<E> & (E extends undefined ? unknown : { threadId?: string | undefined }),
-  E
-> &
-  Http<
-    { principal: P },
-    AuthenticatedRunOptions<P> & Ledger<E> & (E extends undefined ? unknown : { threadId?: string })
-  > & {
-    startThread: (options: Owner<P>) => AuthenticatedThread<E>;
-    resumeThread: (threadId: string, options: Owner<P>) => AuthenticatedThread<E>;
   };

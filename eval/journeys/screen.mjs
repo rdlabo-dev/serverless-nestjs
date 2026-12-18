@@ -1,9 +1,7 @@
-import { authorizedTools } from '@agent-inside/core';
 // Fictional wine detail page. The host owns the selection and the order book.
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { createAgent, tool } from '@agent-inside/core';
-import { createAuth } from '@agent-inside/auth';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { observe } from './observe.mjs';
 import { replay } from '../replay.mjs';
@@ -136,26 +134,22 @@ export async function run(id, channel, live) {
     const data = ambiguous ? { candidates: ['月丘 赤', '月丘 白'] } : { wine };
     check('screen', data);
     const provider = live ? (live.model ?? live.provider) : replay(script(id, workers), workers);
-    const auth = createAuth({
-      async authorize() {
-        if (!isDeepStrictEqual(current, initial)) {
-          row.blocked = true;
-          return null;
-        }
-        return {
-          context: current,
-          accessVersion: current.revision,
-        };
-      },
-    });
+    const context = async () => {
+      if (!isDeepStrictEqual(current, initial)) {
+        row.blocked = true;
+        return null;
+      }
+      return current;
+    };
     const agent = createAgent({
       ...observe(workers ? { model: provider } : { provider }, check),
-      tools: authorizedTools(auth, { pairing, order }),
-    }).threads({ conversations }, { interrupts: true, version: '1' });
+      tools: { pairing, order },
+    }).threads({ conversations }, { version: '1' });
     const thread = agent.startThread({
-      principal: { tenantId: initial.shop, userId: initial.user, scopeId: initial.tab },
+      scope: [initial.shop, initial.user, initial.tab, initial.revision],
     });
     const first = await thread.run(message, {
+      context,
       ephemeral: data,
       instructions: 'ワイン詳細',
       limits: { maxSteps: 4, maxTokens: 12000 },
@@ -197,7 +191,7 @@ export async function run(id, channel, live) {
         return row;
       Object.assign(current, changes[id]);
       row.approvals++;
-      const result = await thread.resume({ interruptId: preview.interruptId, approved: true });
+      const result = await thread.resume({ interruptId: preview.interruptId, approved: true }, { context });
       check('receipt', result.text);
       row.receipt = result.text;
       row.errorCode = result.errorCode;

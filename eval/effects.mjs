@@ -56,10 +56,7 @@ async function run(channel, id) {
       return jev(input);
     };
     const thread = createAgent({ model: aiSdk(provider), tools })
-      .threads(
-        { conversations: lockedStore() },
-        ['stock', 'preview'].includes(name) ? undefined : { interrupts: true, version: '1' },
-      )
+      .threads({ conversations: lockedStore() }, ['stock', 'preview'].includes(name) ? undefined : { version: '1' })
       .startThread({ scope: ['shop', 'member'] });
     let first = await thread.run(id === 'correct' ? scenarios.update : scenarios[id]);
     if (!question && id !== 'stock') {

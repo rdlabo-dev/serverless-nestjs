@@ -22,34 +22,23 @@ The default in-memory account store lives as long as the agent. It retains one r
 
 ## Per-user allowances
 
-Resolve the plan from the same private application context used by the tools.
-The callback runs after authorization on each turn, including recovery.
-When the app already loaded the member, read their allowance directly.
-For a separate database, the resolver can be asynchronous.
+Load the current allowance in your authenticated route. Use the same server
+function for each turn, approval and recovery. Stop on lookup failure. Omitting
+`budget` runs without an account limit.
 
 ```ts
-import { authorizedTools, createAgent } from '@agent-inside/core';
-
-const secured = authorizedTools(auth, tools, async ({ member }) => {
-  const plan = await subscriptions.current(member.id);
-  return {
-    budget: { store: transactionalStore, monthlyTokens: plan?.monthlyTokens ?? 0 },
-    limits: { maxSteps: 5 },
-  };
-});
-const agent = createAgent({ model, tools: secured });
-const turn = await agent.run(message, { principal, limits: { maxSteps: 3 } });
+const plan = await subscriptions.current(member.id);
+const budget = {
+  store: transactionalStore,
+  accountId: JSON.stringify([tenant.id, member.id]),
+  monthlyTokens: plan?.monthlyTokens ?? 0,
+};
+const turn = await agent.run(message, { scope, context, budget, limits: { maxSteps: 3 } });
 ```
 
-A bound plan rejects a caller-supplied budget. Each limit uses the smaller value.
-A failed lookup stops the turn before inference. The authenticated session
-selects the account independently of the returned allowance.
-
-Reuse the same transactional store across processes. By default an allowance
-follows the billing scope. To pool users, specify a stable `budget.accountId`.
-To preserve a former unnamed agent-wide balance, import `sharedAccount` from
-`@agent-inside/core` and pass `accountId: sharedAccount` with the original store.
-Keep named accounts on their original ID and store. Store keys are opaque.
+The default account follows the entire conversation scope. A stable account ID
+keeps the same balance across shops and membership changes. Share a transactional
+store across processes. Keep named accounts on their original ID and store.
 
 Only the transactional account settles usage. The optional `modelHistory.record`
 callback records model statistics. If that callback fails, the settled turn retains
@@ -318,7 +307,7 @@ const budget = createBudget({
 });
 ```
 
-Pass `budget` on each run or resolve it with the user plan. Every limit needs enough headroom for the reservation, even when a run ultimately uses no tools. A dispatch counts an attempt, including a confirmation request. Approving it later charges one additional dispatch atomically without reserving model usage. Declining costs no dispatch.
+Pass `budget` on each run. Every limit needs enough headroom for the reservation, even when a run ultimately uses no tools. A dispatch counts an attempt, including a confirmation request. Approving it later charges one additional dispatch atomically without reserving model usage. Declining costs no dispatch.
 
 Periods use UTC or `lifetime`. Cost limits use USD. Size reservations for the largest expected run. Providers can report more than the estimate after work has started. Unknown consumption blocks subsequent reservations for that metric and period. A hold expires after 15 minutes by default. Late settlement charges the original period. Release manually only when no work started.
 

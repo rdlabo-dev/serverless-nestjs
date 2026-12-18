@@ -5,7 +5,7 @@ import { readTurn } from '../transport/input.js';
 import { children } from './delegation.js';
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
-import { checkLimitPlacement, mergeLimits } from '../usage/invocation.js';
+import { checkLimitPlacement } from '../usage/invocation.js';
 import { Pause } from '../tools/confirmation.js';
 import type { InterruptDecision } from '../types/approval.js';
 import { decision, type ExecutionServices } from './interrupt.js';
@@ -15,9 +15,11 @@ import { RunContext } from './run-context.js';
 import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from './transition.js';
 import { start } from './input.js';
 import type { AgentInput } from '../types/input.js';
-import { AccessRevoked, loadAuthorized, bindIdentity, type AgentAuth, type AuthorizedThread } from './authorization.js';
+
+import { AccessRevoked, loadAuthorized } from './authorization.js';
 import {
   enqueue,
+  historyKey,
   memoryThreadStore,
   stateStore,
   serialize,
@@ -33,6 +35,7 @@ import { responseCode } from '../transport/errors.js';
 import {
   checkPlacement,
   requestScope,
+  owner,
   type ResolvedRequest,
   type ExecutionOptions,
   type RunOptions,
@@ -60,8 +63,7 @@ export function bindAgent(
   options: {
     eligible: boolean;
     managed?: boolean;
-    plan?: import('./request.js').PlanResolver;
-    accounts?: import('../usage/budget-store.js').BudgetStore;
+    accounts: import('../usage/budget-store.js').BudgetStore;
     reservationExecution?: (budget: object) => ExecutionServices;
     childAction?: { name: string };
     delegates: boolean;
@@ -72,36 +74,16 @@ export function bindAgent(
     execution?: ExecutionServices;
     storage?: AssistantStorage;
     budget?: unknown;
-    auth?: AgentAuth<unknown, object>;
     availableTools: ReturnType<typeof import('../tools/access.js').toolAvailability>;
   },
 ) {
   const store = stateStore(options.storage?.conversations ?? memoryThreadStore());
-  const { resolve, spending } = requestScope(options);
+  const resolve = requestScope(options);
   const titles = new Map(runtime.catalog.flatMap(t => (t.title ? [[t.name, t.title] as const] : [])));
 
-  function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
-    const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.availableTools);
-    function resolveTurn(settings: ExecutionOptions) {
-      if (options.plan && 'budget' in settings) throw new TypeError('The server owns the budget');
-      return resolve(settings, billingScope);
-    }
-    async function applyPlan(request: ResolvedRequest, session: AuthorizedThread) {
-      if (!options.plan) return;
-      if (!session.context) throw new InvalidAdmission('Missing authorized context');
-      const plan = await options.plan(session.context);
-      request.signal?.throwIfAborted();
-      const budget = plan?.budget;
-      if (!budget) throw new InvalidAdmission('Missing user budget');
-      Object.assign(request, spending(budget, billingScope));
-      session.budgetScope = request.budgetScope;
-      const limits = mergeLimits(request.limits, plan.limits);
-      if (limits?.timeoutMs !== undefined && limits.timeoutMs !== request.limits?.timeoutMs) {
-        const timeout = AbortSignal.timeout(limits.timeoutMs);
-        request.signal = session.signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
-      }
-      request.limits = limits;
-    }
+  function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[] }) {
+    if ('principal' in identity) throw new TypeError('Use scope and context instead of principal');
+    const scope = owner(identity);
     function executionForTurn(request: ResolvedRequest, kind: Submission['kind']) {
       if (
         request.limits?.maxOutputTokens !== undefined &&
@@ -116,8 +98,7 @@ export function bindAgent(
       }
       return options.execution;
     }
-    if (options.requiresScope && !scope)
-      throw new TypeError('Supply a trusted scope or authenticated principal for this conversation');
+    if (options.requiresScope && !scope) throw new TypeError('Supply a trusted scope for this conversation');
     if (id !== null) threadKey(id, scope);
     else if (options.execution) throw new TypeError('Durable execution requires a thread');
     async function submit(
@@ -127,12 +108,11 @@ export function bindAgent(
       control?: Control,
       parent?: RunContext['observation'],
     ): Promise<RunResult> {
-      if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
-        throw new TypeError('The authorization policy owns tool selection and context');
-      if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');
+      if ('permissions' in settings) throw new TypeError('Use enabled on the tool');
+      if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope');
       if (options.execution?.checkpoints && settings.output !== undefined)
         throw new InvalidAdmission('Durable execution requires a text turn');
-      const request = resolveTurn(settings);
+      const request = resolve(settings, scope);
       if (options.delegates || parent) request.limits = { ...request.limits, maxParallelReads: 1 };
       // Capture grants and limits before awaiting an untrusted request body.
       if (input.kind === 'http') {
@@ -158,7 +138,7 @@ export function bindAgent(
       control?: Control,
       parent?: RunContext['observation'],
     ): Promise<RunResult> {
-      let execution = options.plan ? options.execution : executionForTurn(request, input.kind);
+      const execution = executionForTurn(request, input.kind);
       let command: RunCommand;
       if (input.kind === 'http') {
         const parsed = await readTurn(input.request, request.signal ?? input.request.signal);
@@ -194,16 +174,11 @@ export function bindAgent(
         const session = await loadAuthorized(
           lock ? store : undefined,
           lock ?? run.runId,
-          authorize,
           request,
           options.availableTools,
           execution?.checkpoints ? 'checkpoint' : undefined,
         );
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
-        if (options.plan) {
-          await applyPlan(request, session);
-          execution = executionForTurn(request, input.kind);
-        }
         observation.limits = request.limits;
         observation.maxParallelReads = request.limits?.maxParallelReads;
         const { signal } = run;
@@ -211,11 +186,13 @@ export function bindAgent(
         if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         // Do not let an in-flight model response reuse a grant after membership changes.
-        if (authorize)
+        const refresh = request.refresh;
+        if (refresh)
           observation.reauthorize = async () => {
-            const current = await authorize(lock ?? run.runId);
+            const current = await refresh();
             signal.throwIfAborted();
-            if (current?.key !== session.history) throw new AccessRevoked();
+            if (!current || historyKey(lock ?? run.runId, options.availableTools(current)) !== session.history)
+              throw new AccessRevoked();
           };
         const policy = execution?.checkpoints;
         run.restoreIdentity(session.state);
@@ -357,16 +334,16 @@ export function bindAgent(
         ].some(key => key in settings)
       )
         throw new TypeError('Invalid discard options');
-      if (authorize && 'context' in settings) throw new TypeError('The authorization policy owns tool selection');
-      const request = resolveTurn(settings);
+
+      const request = resolve(settings, scope);
       const { signal } = request;
       const lock = threadKey(id, scope);
       return serialize(store, lock, async () => {
         signal?.throwIfAborted();
         if (fresh) return false;
-        const session = await loadAuthorized(store, lock, authorize, request, options.availableTools, 'discard');
+        const session = await loadAuthorized(store, lock, request, options.availableTools, 'discard');
         if (!session) return false;
-        await applyPlan(request, session);
+
         return discardCheckpoint(policy, store, session, runId);
       });
     }

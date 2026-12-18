@@ -47,7 +47,7 @@ for (const interrupt of [false, true]) {
       },
     });
     const thread = createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } })
-      .threads({ conversations: lockedStore() }, { interrupts: true, checkpoints: true, version: '1' })
+      .threads({ conversations: lockedStore() }, { checkpoints: true, version: '1' })
       .startThread({ scope: ['tenant', 'user'] });
     const first = await thread.run('reserve');
     if (interrupt) {
@@ -87,7 +87,7 @@ for (const approval of ['required', 'not_required']) {
       },
     });
     const thread = createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } })
-      .threads({ conversations: lockedStore() }, { interrupts: true, checkpoints: true, version: '1' })
+      .threads({ conversations: lockedStore() }, { checkpoints: true, version: '1' })
       .startThread({ scope: ['tenant', 'user'] });
     const first = await thread.run('reserve');
     const renewed =

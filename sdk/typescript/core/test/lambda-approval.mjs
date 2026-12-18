@@ -3,9 +3,8 @@
 import { appendFile, mkdir, readFile, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createAuth } from '@agent-inside/auth';
 import { tool } from '@agent-inside/core';
-import { authorizedTools, createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
 import { fileThreads } from '../../../../examples/typescript/file-threads.mjs';
@@ -32,15 +31,6 @@ conversations.withLock = async (_, work) => {
     await rmdir(lock);
   }
 };
-const auth = createAuth({
-  authorize: async principal => ({
-    context: {
-      principal,
-      canReserve: JSON.parse(await readFile(join(directory, 'permissions'), 'utf8')).includes('reserve'),
-    },
-    accessVersion: '1',
-  }),
-});
 const reserve = tool({
   kind: 'action',
   enabled: ctx => ctx.canReserve,
@@ -56,13 +46,18 @@ const reserve = tool({
     );
   },
 });
-const agent = createAgent({ model: aiSdk(actionSdk([])), tools: authorizedTools(auth, { reserve }) }).threads(
+const agent = createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } }).threads(
   { conversations },
-  { interrupts: true, version: '1' },
+  { version: '1' },
 );
 
 async function handler(event) {
   const principal = event.requestContext.authorizer;
+  const scope = [principal.tenantId, principal.userId, JSON.stringify(principal.scopeId)];
+  const context = async () => ({
+    principal,
+    canReserve: JSON.parse(await readFile(join(directory, 'permissions'), 'utf8')).includes('reserve'),
+  });
   const request = new Request('https://inventory.example' + event.path, {
     method: event.httpMethod,
     headers: event.headers,
@@ -71,9 +66,9 @@ async function handler(event) {
   let response;
   if (event.path === '/resume') {
     const { threadId, ...decision } = await request.json();
-    response = (await agent.resumeThread(threadId, { principal }).resume(decision)).toResponse();
+    response = (await agent.resumeThread(threadId, { scope }).resume(decision, { context })).toResponse();
   } else {
-    response = (await agent.run(request, { principal })).toResponse();
+    response = (await agent.run(request, { scope, context })).toResponse();
   }
   return { statusCode: response.status, body: await response.text() };
 }

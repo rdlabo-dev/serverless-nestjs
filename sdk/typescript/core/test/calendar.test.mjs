@@ -74,7 +74,7 @@ test('an approved date cannot drift across midnight', async t => {
   });
   const agent = createAgent({ model: aiSdk(actionSdk([], { date: 'tomorrow' })), tools: { reserve } }).threads(
     { conversations: lockedStore() },
-    { interrupts: true, version: 'v1', ttlMs: 172800000 },
+    { version: 'v1', ttlMs: 172800000 },
   );
   const thread = agent.startThread({ scope: ['user'] });
   const first = await thread.run('reserve tomorrow', { calendar: { timeZone: 'Asia/Tokyo' } });

@@ -1,17 +1,16 @@
-import { authorizedTools } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createMcpServer } from '@agent-inside/mcp';
-import { auth, tools, Scope, principal, offlineRead } from './support/staff.mjs';
+import { auth, tools, Scope, scope, context, offlineRead } from './support/staff.mjs';
 import { connect } from './support/local-auth.mjs';
 
 const name = process.argv[2] ?? 'stock';
 const { provider, format } = offlineRead(name);
 
-const agent = createAgent({ model: aiSdk(provider), tools: authorizedTools(auth, tools) });
+const agent = createAgent({ model: aiSdk(provider), tools });
 const mcp = createMcpServer({ name: 'inventory', version: '1', tools, auth });
 
-const turn = await agent.run('red', { principal });
+const turn = await agent.run('red', { scope, context });
 if (turn.finishReason !== 'completed') throw new Error(turn.finishReason);
 console.log('Chat:', turn.text);
 

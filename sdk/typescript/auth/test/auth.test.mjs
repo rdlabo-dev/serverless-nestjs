@@ -227,7 +227,8 @@ test('personal tokens cannot cross membership lifetimes or omit their issuance v
 test('application sessions cannot masquerade as Bearer verifiers', () => {
   const { authorize, storage } = fixture();
   const oauth = { issuer: resource, verify: async () => null };
-  assert.equal('authenticate' in createAuth({ authorize }), false);
+  assert.throws(() => createAuth({ authorize }), TypeError);
+  assert.equal('session' in createAuth({ resource, storage, authorize }), false);
   for (const options of [{ oauth }, { storage }, { resource }, { resource, oauth, activeScopes: async () => [] }])
     assert.throws(() => createAuth({ authorize, ...options }), TypeError);
 });

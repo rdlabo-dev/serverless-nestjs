@@ -19,7 +19,6 @@ npm install @agent-inside/auth @agent-inside/core @agent-inside/mcp 'zod@^4.5.4'
 
 | Use case | Required options in addition to `authorize` | Result |
 | --- | --- | --- |
-| In-app session | None | `Auth` |
 | Personal tokens | `resource`, `storage` | `ResourceAuth` with `tokens` |
 | OAuth | `resource`, `oauth` | `ResourceAuth` |
 | Both | `resource`, `storage`, `oauth` | `ResourceAuth` with `tokens` |
@@ -37,7 +36,7 @@ inventory, model access and storage. See the [offline example](https://github.co
 import { createToolCatalog, tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createAuth, type Principal } from '@agent-inside/auth';
 import { z } from 'zod';
-import { membership, inventoryFor, provider, storage, oauth, activeScopes } from './app';
+import { membership, inventoryFor, model, storage, oauth, activeScopes } from './app';
 
 const Scope = { InventoryRead: 'inventory.read', IssueTokens: 'tokens.issue' } as const;
 
@@ -71,61 +70,26 @@ For in-app chat, return the user’s services and access flags in `context`.
 Use `enabled: true` only when every authenticated member may use the tool.
 Bearer tokens also need the tool's declared scopes in both the current membership
 and the credential. A token cannot expose a tool with no declared scopes.
-`createAuth` resolves the credential version once. Custom `AgentAuth` adapters
-must supply both versions in the resolved access object.
+Keep ownership checks and write approval in your service.
 
-For in-app use alone, `createAuth({ authorize })` and `tools: { stock }` are sufficient. Keep record ownership checks and write approval in the service.
+### Share tools across chat and MCP
 
-### Share one policy across chat and MCP
-
-For both entry points, use the same resource-enabled auth object. Here
-`storage` is a [personal token store](#personal-tokens-and-existing-oauth-servers).
-The [offline example](https://github.com/rdlabo-dev/agent-inside/blob/main/examples/typescript/shared.mjs) includes a local implementation.
+Use your app session for chat and a credential verifier for MCP. Both entry
+points can call the same membership lookup and evaluate the same tool predicates.
 
 ```ts
-import { authorizedTools, createAgent } from '@agent-inside/core';
+import { createAgent } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 
-const resource = 'https://shop.example/mcp';
-const auth = createAuth({ authorize, resource, storage });
-const agent = createAgent({ model, tools: authorizedTools(auth, tools) });
+const agent = createAgent({ model, tools });
+const auth = createAuth({ authorize, resource: 'https://shop.example/mcp', storage });
 const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools, auth });
 ```
 
 ### In-app conversations
 
-```ts
-import { authorizedTools, createAgent } from '@agent-inside/core';
-const agent = createAgent({ model, tools: authorizedTools(createAuth({ authorize }), tools) });
-const principal = { userId: user.id, tenantId: tenant.id, scopeId: project.id };
-const budget = { limitTokens, accountId: tenant.id };
-const turn = await agent.run(message, { principal, threadId, budget });
-const thread = agent.resumeThread(turn.threadId, { principal });
-await thread.run('How many would remain after selling two?', { budget });
-```
-
-Supply a per-run budget on each call, including resumed threads.
-Use a trusted server session to select the principal. Use `scopeId: null` only
-for intentional tenant-wide access. Reject an unknown tenant, scope or membership.
-Never substitute a currently selected scope for the one in a grant.
-
-A thread binds the principal. Each turn resolves membership after obtaining the
-thread lock. History, including compacted summaries, is partitioned by principal,
-tool list, `credentialVersion` and `accessVersion`. Change
-`accessVersion` whenever visibility changes within a membership. A new
-membership with a fresh `credentialVersion` may restart its local access
-counter. When using a single version, never reuse it after re-enrollment.
-A role name alone cannot distinguish these events.
-A changed partition at turn start returns `thread_not_found`. Start a fresh conversation.
-Chat calls `authorize` again before tool execution and after a write is
-approved and claimed. If access expires or the partition changes during the
-turn, the operation stops with `forbidden`. Keep `authorize` safe to call
-repeatedly and concurrently. The original services remain scoped to the turn.
-Old records remain subject to the host's retention policy.
-
-A per-run budget defaults to the tenant and user across scopes and membership
-versions. Set a stable `budget.accountId` for another billing unit. Use shared
-transactional storage for shared balances. An optional callback on `authorizedTools` resolves the current budget from the authorized context. It can await the application’s subscription service.
+Chat needs only Core. Pass the [current context and owner scope](../../../docs/typescript/http.md#per-user-tool-permissions)
+from the authenticated route. Set [allowances](../../../docs/typescript/usage.md#per-user-allowances) independently.
 
 ## Personal tokens and existing OAuth servers
 

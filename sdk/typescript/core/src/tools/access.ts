@@ -17,13 +17,13 @@ export function requirements(value: readonly string[]) {
 }
 
 // Capture definitions once, never a caller or the result of a predicate.
-export function toolAvailability(tools: Record<string, object>, authenticated = false) {
+export function toolAvailability(tools: Record<string, object>) {
   const checks = new Map<string, Availability>();
   for (const [name, entry] of Object.entries(tools)) {
     const source =
       !('kind' in entry) && 'tool' in entry && entry.tool && typeof entry.tool === 'object' ? entry.tool : entry;
     const enabled = availabilityOf(source);
-    if (authenticated && enabled === undefined) throw new TypeError('Declare enabled on authenticated tool: ' + name);
+
     if (enabled !== undefined) checks.set(name, enabled);
   }
 
