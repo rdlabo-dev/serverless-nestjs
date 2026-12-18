@@ -232,6 +232,13 @@ const adapter = {
 };
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 export const sdkModel = aiSdk('example/model');
+const retained = createAgent({
+  model: sdkModel,
+  tools: { stock: { tool: plain.tools.stock, retain: () => undefined }, reserve: tool(action) },
+});
+retained.threads(storage, interrupts).startThread(owner).resume(decision);
+// @ts-expect-error Retained SDK reads are not checkpointable.
+retained.threads(storage, checkpoints);
 declare const useSdk: boolean;
 const scopedSdk = createAgent({ ...options, model: useSdk ? sdkModel : provider });
 await scopedSdk.run('stock?', { ...settings });

@@ -309,7 +309,9 @@ type Action<O> = Extract<Entries<O>[keyof Entries<O>], {
 }>;
 type Threads<O> = {
     threads(storage: ThreadStorage): ScopedAgent<ThreadContext<O>, undefined>;
-    threads<const E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & (keyof Entries<O> extends never ? never : Entries<O> extends Record<string, DirectEntry<never>> ? unknown : never) & ([
+    threads<const E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & (keyof Entries<O> extends never ? never : unknown) & (E extends {
+        checkpoints: true;
+    } ? Entries<O> extends Record<string, DirectEntry<never>> ? unknown : never : unknown) & ([
         Action<O>
     ] extends [
         never
@@ -341,12 +343,7 @@ import { type ToolOperation } from '../tools/registry.js';
 import type { bindOperation } from '../tools/define.js';
 import { type TextPlan } from './response.js';
 export type DirectEntry<C extends object> = ToolOperation<C> | ReturnType<typeof bindOperation>;
-export declare const modelSettings: readonly [
-    'rates',
-    'modelInputBytes',
-    'modelHistory'
-];
-export type ModelFacts = Pick<TextPlan, (typeof modelSettings)[number]>;
+export type ModelFacts = Pick<TextPlan, 'rates' | 'modelInputBytes' | 'modelHistory'>;
 
 // agent/output.d.ts
 import { type ModelSchema } from '../schema.js';

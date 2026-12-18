@@ -42,7 +42,7 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
 });
 
 import { memoryBudgetStore, ToolKind, tool } from '@agent-inside/core';
-import { createAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { z } from 'zod';
 for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'save failed'])
@@ -107,7 +107,7 @@ function setup({ title, checkpoints = false, approval = true, reconcile, execute
   const agent = createAgent({
     tools: { reserve },
     provider: actionSdk(log),
-    execution: { interrupts: true, version: 'v1', checkpoints },
+    execution: { version: 'v1', checkpoints },
     storage: { conversations: store },
   });
   const thread = agent.startThread({ scope });
@@ -183,7 +183,7 @@ test('old approval cannot resolve a newer request and duplicate submissions do n
   const again = createAgent({
     provider: actionSdk(log),
     storage: { conversations: store },
-    execution: { interrupts: true, version: 'v1' },
+    execution: { version: 'v1' },
     tools: {
       reserve: tool({
         kind: ToolKind.Action,
@@ -421,7 +421,7 @@ test('a v1 pending action survives a change in schema field order', async () => 
     return createAgent({
       provider: actionSdk([]),
       tools: { reserve },
-      execution: { version: '1', interrupts: true },
+      execution: { version: '1' },
       storage: { conversations: store },
     });
   }
@@ -577,7 +577,7 @@ test('a cheaper quote needs fresh consent and cannot replace the original spendi
   const agent = createAgent({
     provider: actionSdk([]),
     tools: { reserve },
-    execution: { interrupts: true, version: 'v1' },
+    execution: { version: 'v1' },
     storage: { conversations: lockedStore() },
   });
   const thread = agent.startThread({ scope });

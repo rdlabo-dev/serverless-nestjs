@@ -3,7 +3,7 @@ import test from 'node:test';
 import { tool as sdkTool } from 'ai';
 import { z } from 'zod';
 import { ToolKind, tool } from '@agent-inside/core';
-import { createAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
@@ -62,7 +62,7 @@ function register(provider, tools, conversations, options = {}) {
     provider,
     tools,
     storage: { conversations },
-    execution: { interrupts: !!tools.reserve, version: '1', checkpoints: true },
+    execution: { version: '1', checkpoints: true },
     ...options,
   });
 }
@@ -1131,7 +1131,7 @@ test('discard only the exact authorized read checkpoint after cancellation', asy
   assert.equal((await thread.run('red')).finishReason, 'completed');
 });
 
-test('checkpoints alone never authorize or persist a confirmation', async () => {
+test('an explicit interrupt override cannot disable required approval', async () => {
   const store = lockedStore();
   let calls = 0;
   const options = {
@@ -1169,13 +1169,14 @@ test('checkpoints alone never authorize or persist a confirmation', async () => 
   ])
     assert.throws(() => createAgent({ ...options, execution }), TypeError);
   assert.throws(() => createAgent({ ...options, interrupts: { version: '1' } }), TypeError);
-  const result = await createAgent({
-    ...options,
-    execution: { version: '1', checkpoints: true, interrupts: false },
-  }).run('reserve', {
-    scope,
-  });
-  assert.equal(result.errorCode, 'forbidden');
+  assert.throws(
+    () =>
+      createAgent({
+        ...options,
+        execution: { version: '1', checkpoints: true, interrupts: false },
+      }),
+    /Interrupts/,
+  );
   assert.equal(calls, 0);
   assert.equal(store.rows.size, 0);
 });
@@ -1260,9 +1261,11 @@ test('threads expose only configured execution methods and reject incompatible o
     };
     const agent = createAgent({
       provider: localProvider,
-      tools,
+      tools: interrupts
+        ? tools
+        : { stock: tool({ kind: ToolKind.Read, inputSchema, description: 'stock', execute: () => 1 }) },
       storage: { conversations },
-      ...((interrupts || checkpoints) && { execution: { version: '1', interrupts, checkpoints } }),
+      ...((interrupts || checkpoints) && { execution: { version: '1', checkpoints } }),
     });
     const thread = agent.startThread({ scope: ['owner'] });
     assert.equal('resume' in thread, interrupts);

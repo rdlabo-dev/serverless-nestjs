@@ -33,11 +33,8 @@ type BoundPlan = Omit<
 >;
 export type TextPlan = Pick<BoundPlan, 'provider' | 'models' | 'modelInputBytes' | 'rates' | 'modelHistory'>;
 
-export function resolveModels(
-  provider: StructuredProvider,
-  overrides?: Partial<Record<Tier, string>>,
-): Record<Tier, string> {
-  const { routine, reasoning, advanced } = { ...provider.models, ...overrides };
+export function resolveModels(provider: StructuredProvider): Record<Tier, string> {
+  const { routine, reasoning, advanced } = provider.models ?? {};
   if (!routine?.trim() || !reasoning?.trim() || !advanced?.trim()) throw new TypeError('Missing structured models');
   return { routine, reasoning, advanced };
 }

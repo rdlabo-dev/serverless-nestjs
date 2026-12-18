@@ -2,7 +2,7 @@ import { createAgentClient } from '@agent-inside/core/client';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
-import { createAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
 
 function setup(configure = () => {}) {
@@ -205,7 +205,7 @@ for (const mode of ['valid', 'missing', 'changed', 'expired', 'denied', 'decline
         provider,
         tools: { reserve },
         storage: { conversations, artifacts },
-        execution: { version: 'v1', interrupts: true, checkpoints: true },
+        execution: { version: 'v1', checkpoints: true },
       });
     }
     const scope = ['tenant', 'user'];
@@ -306,7 +306,7 @@ for (const phase of ['proposal', 'save', 'write', 'immediate write']) {
           },
         },
       },
-      execution: { interrupts: true, checkpoints: true, version: 'v1', ttlMs: 60000 },
+      execution: { checkpoints: true, version: 'v1', ttlMs: 60000 },
     }).startThread({ scope: ['owner'] });
     const result = await thread.run({ content: [image()] }, { onEvent: e => events.push(e.type) });
     if (phase === 'proposal' || phase === 'save') {

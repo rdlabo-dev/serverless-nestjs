@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { messageHistory } from '@agent-inside/core';
-import { createAgent } from './runtime-fixture.mjs';
+import { managedRuntime } from '../dist/providers/ai-sdk/managed.js';
+import { threadSnapshot } from '../dist/context/snapshot.js';
 import { actionSdk } from './action-fixture.mjs';
 
 async function render(turns, question, checkpoint, contextBytes, recall) {
@@ -18,16 +19,10 @@ async function render(turns, question, checkpoint, contextBytes, recall) {
       warnings: [],
     };
   };
-  const agent = createAgent({
-    provider,
-    contextBytes,
-    recall,
-    tools: {},
-
-    storage: { conversations: history.conversations },
-  });
-  const reply = await agent.run(question, { threadId: history.threadId, scope: ['test'] });
-  assert.equal(reply.finishReason, 'completed');
+  const runtime = managedRuntime({ provider, contextBytes, recall, tools: {} });
+  const state = threadSnapshot.decode(await history.conversations.load(history.threadId));
+  const reply = await runtime.run(question, state);
+  assert.equal(reply.errorCode, undefined);
   return prompt;
 }
 

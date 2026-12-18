@@ -4,7 +4,6 @@ import { snapshot } from '../context/conversation.js';
 import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
 import { toolEntries, type ToolOperation } from '../tools/registry.js';
-import { checkNoRequest, type WithoutRequest } from './admission.js';
 import type { Runtime } from '../types/runtime.js';
 import type { bindOperation } from '../tools/define.js';
 import { responseRunner, textPlan, resolveModels, type TextPlan } from './response.js';
@@ -12,20 +11,11 @@ import type { StructuredPreset } from './structured.js';
 
 export type DirectEntry<C extends object> = ToolOperation<C> | ReturnType<typeof bindOperation>;
 
-export const modelSettings = ['rates', 'modelInputBytes', 'modelHistory'] as const;
-const supported = new Set<string>(modelSettings);
-
-export type ModelFacts = Pick<TextPlan, (typeof modelSettings)[number]>;
-export type DirectAssistantOptions = WithoutRequest &
-  ModelFacts & {
-    provider: StructuredPreset;
-    models?: Partial<StructuredPreset['models']>;
-    tools?: Record<string, DirectEntry<object>>;
-    jev?: never;
-    system?: never;
-    context?: never;
-    memory?: never;
-  };
+export type ModelFacts = Pick<TextPlan, 'rates' | 'modelInputBytes' | 'modelHistory'>;
+type DirectAssistantOptions = ModelFacts & {
+  provider: StructuredPreset;
+  tools?: Record<string, DirectEntry<object>>;
+};
 
 export function isDirect(options: { provider?: unknown }): options is DirectAssistantOptions {
   const provider = options.provider;
@@ -37,12 +27,8 @@ export function isDirect(options: { provider?: unknown }): options is DirectAssi
 }
 
 export function directAssistant(options: DirectAssistantOptions): Runtime {
-  checkNoRequest(options);
   if ('model' in options.provider) throw new TypeError('Choose one model provider or direct transport');
-  const { tools, provider, models, ...plan } = options;
-  for (const [key, value] of Object.entries(plan)) {
-    if (value !== undefined && !supported.has(key)) throw new TypeError('Unsupported direct assistant option: ' + key);
-  }
+  const { tools, provider, ...plan } = options;
   const catalog = toolEntries(tools === undefined ? {} : tools).map(({ entry, operation }) => {
     const definition = operation ?? entry;
     if (!('parameters' in definition) || 'inputSchema' in definition)
@@ -50,7 +36,7 @@ export function directAssistant(options: DirectAssistantOptions): Runtime {
     return definition;
   });
   const names = catalog.map(tool => tool.name).sort();
-  const settings = textPlan({ ...plan, provider, models: resolveModels(provider, models) }, catalog);
+  const settings = textPlan({ ...plan, provider, models: resolveModels(provider) }, catalog);
 
   const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings);
   const typedTools = [...jsonReplies(), ...settings.tools.filter(tool => !replyKind(tool))];

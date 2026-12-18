@@ -5,7 +5,7 @@ import { createAgent as createScreen } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
-import { createAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { modelHistory } from '@agent-inside/core/structured';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -220,7 +220,7 @@ function testAgentContract(name, connect) {
           provider: connect([]),
           tools: { reserve },
           storage: { conversations: lockedStore() },
-          execution: { interrupts: true, checkpoints: true, version: '1' },
+          execution: { checkpoints: true, version: '1' },
         });
         const thread = agent.startThread({ scope: ['owner'] });
         const first = await thread.run('Reserve red');
@@ -808,7 +808,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     createAgent({
       provider: connect([]),
       tools: { reserve },
-      execution: { interrupts: true, version: '1' },
+      execution: { version: '1' },
       storage: { conversations: lockedStore() },
     });
     assert.equal(defaults, 1);
@@ -1080,7 +1080,7 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
         tools: { reserve },
         provider: connect([]),
         storage: { conversations },
-        execution: { interrupts: true, version: 'v1' },
+        execution: { version: 'v1' },
       });
       const thread = agent.startThread(owner());
       const first = await thread.run('reserve', { context });
@@ -1127,7 +1127,7 @@ test('direct approval needs no model output capability', async () => {
     provider: Object.assign(actionWorkers([]), { supportsMaxOutputTokens: false }),
     tools: { reserve },
     storage: { conversations: lockedStore() },
-    execution: { interrupts: true, version: '1', checkpoints: true },
+    execution: { version: '1', checkpoints: true },
   });
   const thread = agent.startThread({ scope: ['tenant'] });
   const turn = await thread.run('Reserve red');
@@ -1183,7 +1183,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       'maxOutputTokens',
     ]) {
       const misplaced = { [key]: 0 };
-      assert.throws(() => createAgent({ ...options, ...misplaced }), /limits/);
+      assert.throws(() => createAgent({ provider: options.provider, tools, ...misplaced }), new RegExp(key));
       assert.throws(() => agent.startThread(misplaced), /limits/);
       await assert.rejects(agent.run('red', misplaced), /limits/);
       await assert.rejects(agent.startThread().runStreamed('red', misplaced).result, /limits/);

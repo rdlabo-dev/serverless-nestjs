@@ -30,7 +30,7 @@ import { applyGrant, withSettlement } from '../../usage/settlement.js';
 import type { Rates } from '../../types/usage.js';
 
 /** Options for an assistant bound to explicit models and a Jev decision function. */
-export interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'recall'> {
+interface ManagedOptions extends WithoutRequest, Pick<AiAssistantOptions<Observation>, 'recall'> {
   tools?: AssistantTools;
   sdkTools?: never;
   system?: never;
@@ -331,19 +331,9 @@ function managedAssistant(
   return { catalog, names, run, recentCount: count, mediaTiers: mediaRouter(models, media, reviewer) };
 }
 
-// Both connection styles use the same managed runtime.
-// Single-model sessions and custom delivery protocols have separate entry points.
-export type AssistantOptions = ConnectedOptions | ManagedOptions;
-
-export function managedRuntime(options: AssistantOptions): Runtime {
+export function managedRuntime(options: ConnectedOptions): Runtime {
   if ('model' in options || 'routing' in options || 'infer' in options)
     throw new TypeError('Use the agent model connection aiSdk(model) with createAgent({ model }).');
-  if (options.provider === undefined) {
-    if (!options.models || typeof options.jev !== 'function')
-      throw new TypeError('Supply a provider or models and jev.');
-    if (options.system !== undefined) throw new TypeError('Use instructions for system guidance.');
-    return managedAssistant(options);
-  }
   if (
     !options.provider ||
     typeof options.provider !== 'object' ||

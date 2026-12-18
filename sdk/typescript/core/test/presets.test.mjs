@@ -2,7 +2,7 @@ import { bindOperation } from '../dist/tools/define.js';
 import { handleAgent } from '../../../../examples/typescript/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { tool } from '@agent-inside/core';
@@ -290,18 +290,18 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
     assert.throws(() => createAgent({ provider, tools }), /tool|portable read/i);
   }
   assert.throws(() => createAgent({ provider, sdkTools: { reserve: raw } }), /tool/i);
-  assert.throws(() => createAgent({ model: 'single' }), /agent/);
-  assert.throws(() => createAgent({ provider: { transport() {} } }), /structured/);
+  assert.throws(() => createAgent({ model: 'single' }), /aiSdk/);
+  assert.throws(() => createAgent({ provider: { transport() {} } }), /direct model/);
 });
 
 test('rejects ambiguous reviewer and instruction sources before a turn', () => {
   const provider = openRouter('test');
   const jev = () => assert.fail('unexpected request');
-  assert.throws(() => createAgent({ provider, jev }), /own jev/);
-  assert.throws(() => createAgent({ provider, system: 'Keep private' }), /instructions/);
+  assert.throws(() => createAgent({ provider, jev }), /setting: jev/);
+  assert.throws(() => createAgent({ provider, system: 'Keep private' }), /setting: system/);
   assert.throws(() => createAgent({ provider: { ...provider, jev: undefined } }), /provider.jev/);
-  assert.throws(() => createAgent({ models: {}, jev }), /routine/);
-  assert.throws(() => createAgent({ models: { routine: 'r', reasoning: 'm' }, jev }), /advanced/);
+  assert.throws(() => createAgent({ provider: { models: {}, jev } }), /routine/);
+  assert.throws(() => createAgent({ provider: { models: { routine: 'r', reasoning: 'm' }, jev } }), /advanced/);
   assert.throws(() => createAgent({ provider, models: { routine: {} } }), /routine/);
   assert.throws(
     () =>

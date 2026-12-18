@@ -3,7 +3,7 @@ import test from 'node:test';
 import { z } from 'zod';
 import { MockLanguageModelV3 } from 'ai/test';
 import { createAgent, tool } from '@agent-inside/core';
-import { createAgent as createAiSdkAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAiSdkAgent } from './runtime-fixture.mjs';
 import { defineProvider } from '@agent-inside/core/provider';
 import { createAgentClient } from '@agent-inside/core/client';
 import { decisions } from '../dist/loop/decisions.js';
@@ -46,8 +46,7 @@ test('invalid review mode throws TypeError on construction', () => {
   assert.throws(
     () =>
       createAiSdkAgent({
-        models: { routine: sdk, reasoning: sdk, advanced: sdk },
-        jev: async () => undefined,
+        provider: { models: { routine: sdk, reasoning: sdk, advanced: sdk }, jev: async () => undefined },
         review: null,
       }),
     /review/,
@@ -166,14 +165,16 @@ test('AI SDK reviews the write proposal before dispatch', async () => {
     execute: async ({ sku }) => ({ booked: sku }),
   });
   const agent = createAiSdkAgent({
-    models: { routine: model, reasoning: model, advanced: model },
-    async jev({ questions }) {
-      if ('review' in questions) reviewCalls++;
-      const answers = {};
-      for (const [key, q] of Object.entries(questions)) {
-        answers[key] = { type: 'choice', choice: pickChoice(q), confidence: 1 };
-      }
-      return { answers, tokens: 1, inputTokens: 1, outputTokens: 0 };
+    provider: {
+      models: { routine: model, reasoning: model, advanced: model },
+      async jev({ questions }) {
+        if ('review' in questions) reviewCalls++;
+        const answers = {};
+        for (const [key, q] of Object.entries(questions)) {
+          answers[key] = { type: 'choice', choice: pickChoice(q), confidence: 1 };
+        }
+        return { answers, tokens: 1, inputTokens: 1, outputTokens: 0 };
+      },
     },
     tools: { book },
   });

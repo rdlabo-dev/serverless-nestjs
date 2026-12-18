@@ -4,7 +4,7 @@ import { bindOperation } from '../dist/tools/define.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeGrant, ToolKind } from '@agent-inside/core';
-import { createAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { createAgent as createPublicAgent, tool } from '@agent-inside/core';
 import { previewOf } from '@agent-inside/core/tools';
 import { bindTools } from '@agent-inside/core/tools';
@@ -249,7 +249,7 @@ for (const when of ['generation', 'approval', 'resume']) {
       provider,
       tools: { reserve },
       storage: { conversations: lockedStore() },
-      execution: { version: '1', interrupts: true, checkpoints: true },
+      execution: { version: '1', checkpoints: true },
     });
     const thread = agent.startThread({ scope: ['alice'] });
     const first = await thread.run('Reserve red', { context });
@@ -352,7 +352,6 @@ for (const stage of ['preview', 'review', 'no reviewer'])
       },
       storage: { conversations: lockedStore() },
       execution: {
-        interrupts: true,
         version: '1',
         ...(stage !== 'no reviewer' && {
           async reviewPreview(display) {
@@ -404,7 +403,7 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
     provider,
     tools,
     storage: { conversations: lockedStore() },
-    execution: { interrupts: true, requireApproval: true, version: '1' },
+    execution: { requireApproval: true, version: '1' },
   });
   const result = await agent.run('red', { scope: ['alice'], context });
   assert.deepEqual(seen, ['Release']);

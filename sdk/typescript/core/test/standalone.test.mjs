@@ -61,7 +61,7 @@ test('Node: AI SDK tool feedback, usage and restored state without Workers bindi
 });
 
 test('public ask API checks actions and replies, then returns a metered conversation', async () => {
-  const { createAgent } = await import('./runtime-fixture.mjs');
+  const { fixtureAgent: createAgent } = await import('./runtime-fixture.mjs');
   const { openRouterJev } = await import('@agent-inside/core/openrouter');
   const { tools } = await import('../../../../examples/typescript/support/inventory.mjs');
   const checks = [];
@@ -106,8 +106,7 @@ test('public ask API checks actions and replies, then returns a metered conversa
         },
       },
     },
-    models: { routine: model, reasoning: model, advanced: model },
-    jev,
+    provider: { models: { routine: model, reasoning: model, advanced: model }, jev },
     tools,
   });
   const { text: reply, usage } = await assistant.run('stock?', { scope: ['local'] });
