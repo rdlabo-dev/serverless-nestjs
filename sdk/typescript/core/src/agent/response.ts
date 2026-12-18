@@ -59,19 +59,17 @@ export type ResponsePlan<Reply extends object> = Omit<BoundPlan<Reply>, 'budget'
 // Resolve storage and the shared allowance here. Each turn reserves and settles its own usage.
 function bindBudget<R extends object>(plan: ResponsePlan<R>): BoundPlan<R> {
   const { budget, storage, ...rest } = plan;
-  checkBudget(budget);
   return {
     ...rest,
     threads: rest.threads ?? storage?.conversations,
     modelHistory: rest.modelHistory ?? storage?.modelHistory,
-    budget: budget && ('reserve' in budget ? budget : tokenAllowance(accountStore(budget, storage))),
+    budget: responseBudget({ budget, storage }),
   };
 }
 
-function checkRequestBudget({ budget, storage }: Pick<ResponsePlan<object>, 'budget' | 'storage'>) {
+export function responseBudget<R extends object>({ budget, storage }: Pick<ResponsePlan<R>, 'budget' | 'storage'>) {
   checkBudget(budget);
-  if (budget && !('reserve' in budget) && !storage?.usage && !budget.store && budget.usedTokens === undefined)
-    throw new TypeError('Per-request budgets require a shared store or current usedTokens');
+  return budget && ('reserve' in budget ? budget : tokenAllowance(accountStore(budget, storage)));
 }
 
 /** A plan for plain-text replies: the built-in reply tools plus optional evidence reads. */
@@ -369,73 +367,4 @@ function connect<Reply extends object>(
     },
     prepared,
   );
-}
-
-// The host owns the authenticated turn. handleAssistant supplies the provider.
-/** A `ResponsePlan` built per request by `configure` — the user message plus the authorized turn. */
-export type RequestPlan<Reply extends object> = Omit<ResponsePlan<Reply>, 'provider'> & { message: string };
-/** A `TextPlan` built per request. */
-export type TextRequestPlan = Omit<TextPlan, 'provider'> & { message: string };
-
-export interface AssistantHandlerOptions<Input, Reply extends object = object> extends Omit<Delivery, 'signal'> {
-  /** Wire schema validating the request body before anything runs. */
-  schema: { safeParse(value: unknown): { success: false } | { success: true; data: Input } };
-  /** Connection; `undefined` answers `unavailable` without inference. */
-  provider: StructuredProvider | undefined;
-  /** Admission gate after validation — rate limiting belongs here. */
-  allow?(): Promise<boolean>;
-  /** Override the default `invalid_request`, `unavailable` and `rate_limited` messages. */
-  errors?: { invalid?: string; unavailable?: string; limited?: string };
-  /**
-   * Build the authorized plan from validated input — never spread the request into it.
-   * Return a ready `Response` for an immediate reply.
-   */
-  configure(input: Input): Promise<Response | RequestPlan<Reply> | TextRequestPlan>;
-}
-
-export async function requestBody(request: Request, invalid?: string): Promise<unknown> {
-  if (request.method !== 'POST') return agentError('method_not_allowed');
-  try {
-    return await request.json();
-  } catch {
-    return agentError('invalid_request', invalid);
-  }
-}
-
-export async function admitRequest<Input, Reply extends object>(
-  body: unknown,
-  options: AssistantHandlerOptions<Input, Reply>,
-): Promise<Response | { message: string; settings: ResponsePlan<Reply> | TextPlan }> {
-  const { schema, provider, allow, errors, configure } = options;
-  const unavailable = () => agentError('unavailable', errors?.unavailable);
-  const result = schema.safeParse(body);
-  if (!result.success) return agentError('invalid_request', errors?.invalid);
-  if (!provider) return unavailable();
-  if (allow !== undefined && (typeof allow !== 'function' || (await allow.call(options)) !== true))
-    return agentError('rate_limited', errors?.limited);
-  const config = await configure.call(options, result.data);
-  if (config instanceof Response) return config;
-  const { message, ...plan } = snapshotPlan(config);
-  if (typeof message !== 'string' || !message.trim()) return agentError('invalid_request', errors?.invalid);
-  checkRequestBudget(plan);
-  return { message, settings: { unavailable, ...plan, provider } };
-}
-
-// Bind an application's wire schema and authenticated configuration to the
-// same delivery path as createStructuredAgent. Never spread a request into a plan.
-/** Serve a `POST` request against `AssistantHandlerOptions` — validates the body, applies `allow`, then runs the configured plan. */
-export async function handleAssistant<Input, Reply extends object = object>(
-  request: Request,
-  options: AssistantHandlerOptions<Input, Reply>,
-): Promise<Response> {
-  checkDelivery(options);
-  const { schema, provider, allow, errors, configure, ...delivery } = options;
-  const body = await requestBody(request, errors?.invalid);
-  if (body instanceof Response) return body;
-  const admitted = await admitRequest(body, options);
-  if (admitted instanceof Response) return admitted;
-  return resolveResponse<Reply>(admitted.settings).handle(request, {
-    ...delivery,
-    message: admitted.message,
-  });
 }

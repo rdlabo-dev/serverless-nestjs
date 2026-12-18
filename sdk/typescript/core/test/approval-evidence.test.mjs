@@ -49,7 +49,7 @@ for (const workers of [false, true])
       function build() {
         return createAgent({
           instructions: 'Use the current shop.',
-          recentCount: 0,
+
           model,
           tools: { update },
           storage: { conversations: store },
@@ -83,8 +83,8 @@ for (const workers of [false, true])
         assert.ok(input.includes('visible-item'));
         // Resolve the prior approval and apply app guidance before untrusted screen data.
         assert.ok(input.indexOf('Use the current shop.') >= 0);
-        assert.ok(input.includes('pendingTurns'));
-        assert.ok(input.indexOf('Use the current shop.') < input.indexOf('pendingTurns'));
+        assert.ok(input.includes('Update it'));
+        assert.ok(input.indexOf('Use the current shop.') < input.indexOf('Update it'));
         assert.ok(input.indexOf('Use the current shop.') < input.indexOf('visible-item'));
         for (const secret of [interruptId, 'private-sku', 'private-version', 'private-title'])
           assert.equal(input.includes(secret), false);

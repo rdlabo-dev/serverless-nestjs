@@ -48,7 +48,7 @@ const model = defineProvider({
 
 const agent = createAgent({
   model,
-  review: 'writes',
+
   tools: { readStock },
   storage: { conversations: memoryThreadStore() },
 });

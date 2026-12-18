@@ -1,7 +1,7 @@
 import { ToolKind } from '../tools/define.js';
 import { prepareReads } from './reads.js';
 import { requestPlan } from './plan.js';
-import { bindRequestHandler } from './handler.js';
+
 import { tool } from '../tools/registry.js';
 import type { ToolContext } from '../types/tool.js';
 import { preparePlan } from '../agent/structured-plan.js';
@@ -12,7 +12,7 @@ import { createStructuredAgent } from '../agent/response.js';
 import { ReplyTool } from '../structured.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import { defineProposal } from '../tools/terminal.js';
-import { handleAssistant } from '../agent/response.js';
+
 import type { JevDecision, StructuredTransport } from '../types/provider.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
@@ -146,18 +146,19 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
   const jev = vi.fn(decide);
   const transport = vi.fn(generate);
   function post(scope: string, shared = true, usedTokens?: number) {
-    return handleAssistant(new Request('https://app.test', { method: 'POST', body: '{}' }), {
-      provider: { jev, transport },
-      schema: z.object({}),
-      configure: async () => ({
-        models,
-        message: 'Stock?',
-        ...requestPlan({ reads: [stock] }),
-        budget: { scope, limitTokens: 10, usedTokens, store: shared ? store : undefined },
-      }),
+    const agent = createAgent({
+      model: { models, jev, transport },
+      request: z.object({ message: z.string() }),
+      tools: {
+        stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => '7' }),
+      },
+      budget: { scope, limitTokens: 10, usedTokens, store: shared ? store : undefined },
     });
+    return agent.handle(
+      new Request('https://app.test', { method: 'POST', body: JSON.stringify({ message: 'Stock?' }) }),
+      { context: {} },
+    );
   }
-  await expect(post('one', false)).rejects.toThrow('shared store');
   expect((await post('one')).status).toBe(200);
   // The first refusal spends the last token classifying. The next is denied before inference.
   expect((await post('one')).status).toBe(429);
@@ -183,19 +184,16 @@ it('rejects a proposal registered as a grounded read', () => {
 
 it('derives reads, screen actions, models and accounting from a validated request', async () => {
   const transport = vi.fn(generate);
-  const tools = vi.fn(({ message }: { message: string }) => ({
-    message,
-    tools: [{ ...stock, read: true }],
-    budget: { limitTokens: 100, usedTokens: 4 },
-  }));
-  const assistant = bindRequestHandler({
-    provider: { models, jev: decide, transport },
+  const tools = vi.fn(() => '7');
+  const assistant = createAgent({
+    model: { models, jev: decide, transport },
     models: { routine: 'override' },
-    schema: z.object({ message: z.string().min(1) }),
-    tools,
+    request: z.object({ message: z.string().min(1) }),
+    tools: { stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: tools }) },
+    budget: { limitTokens: 100, usedTokens: 4 },
   });
   const post = (body: object) =>
-    assistant.handle(new Request('https://app.test', { method: 'POST', body: JSON.stringify(body) }));
+    assistant.handle(new Request('https://app.test', { method: 'POST', body: JSON.stringify(body) }), { context: {} });
   expect((await post({ message: '' })).status).toBe(400);
   expect(tools).not.toHaveBeenCalled();
   const response = await post({
@@ -209,7 +207,9 @@ it('derives reads, screen actions, models and accounting from a validated reques
     meta: { usage: { totalTokens: 9 }, budget: { usedTokens: 13, remainingTokens: 87 } },
   });
   expect(transport.mock.calls[0]?.[0]).toMatchObject({ model: 'override', required: 'stock' });
-  expect(tools).toHaveBeenCalledWith({ message: 'Stock?' }, null);
+  expect(tools).toHaveBeenCalledOnce();
+  const second = await post({ message: 'Stock?' });
+  expect(await second.json()).toMatchObject({ meta: { budget: { usedTokens: 22, remainingTokens: 78 } } });
 });
 
 it('isolates history on a selected record', async () => {
@@ -217,41 +217,24 @@ it('isolates history on a selected record', async () => {
     message: z.string(),
     controls: z.array(z.object({ id: z.number(), kind: z.literal('press') })),
   });
-  const assistant = bindRequestHandler({
-    provider: { models, jev: decide, transport: generate },
-    schema,
-    tools: ({ message }) => ({
-      message,
-      tools: [stock],
-      data: { record: 42 },
-    }),
+  const assistant = createAgent({
+    model: { models, jev: decide, transport: generate },
+    request: schema,
+    tools: {
+      stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => '7' }),
+    },
   });
   const input = {
     message: 'How many?',
     controls: [{ id: 1, kind: 'press' as const }],
     memory: { checkpoint: { through: 't1', summary: 'private' } },
   };
-  const plan = await assistant.plan(input);
+  const plan = await assistant.plan(input, { context: {}, ephemeral: { record: 42 } });
   if (plan instanceof Response) throw Error('Expected a screen plan');
-  expect(plan.memory).toBeUndefined();
-  expect(JSON.stringify(plan.dialogue)).not.toContain('private');
-  expect(plan.hasPriorContext).toBe(true);
-  expect(plan.directReads?.tools.map(t => t.name)).toEqual(['stock']);
+  expect(plan).not.toHaveProperty('memory');
+  expect(JSON.stringify(plan)).not.toContain('private');
+  expect(plan.tools.map(t => t.name)).toContain('stock');
   expect(plan.tools.map(t => t.name)).toContain('choose_control');
-});
-
-it('stops before collecting domain tools when access is denied', async () => {
-  const tools = vi.fn(() => ({ message: 'blocked', tools: [] }));
-  const assistant = bindRequestHandler({
-    schema: z.object({ message: z.string() }),
-    provider: { models, jev: decide, transport: generate },
-    tools,
-    allow: async () => false,
-  });
-  expect(
-    (await assistant.handle(new Request('https://app.test', { method: 'POST', body: '{"message":"test"}' }))).status,
-  ).toBe(429);
-  expect(tools).not.toHaveBeenCalled();
 });
 
 it('keeps scoped services private, forwards progress and preserves errors and cancellation', async () => {
@@ -299,31 +282,18 @@ it('binds only enabled reads and projects the visible dialogue', async () => {
   const assistant = createAgent({
     model: { models, jev: decide, transport: generate },
     tools: { stock },
-    request: {
-      schema: z.object({ shop: z.string(), allowed: z.boolean() }),
-      reply: message => ({ message }),
-
-      prepare: ctx => ({
-        message: 'stock?',
-        history,
-        data: ctx.allowed ? { record: 42 } : undefined,
-        context: ctx,
-      }),
-    },
+    request: z.object({ message: z.string() }),
   });
-  const denied = await assistant.plan({ shop: 'south', allowed: false });
+  const denied = await assistant.plan({ message: 'stock?' }, { context: { shop: 'south', allowed: false } });
   if (denied instanceof Response) throw Error('Expected plan');
-  expect(denied.directReads?.tools).toEqual([]);
-  expect(denied.hasPriorContext).toBe(false);
-  const plan = await assistant.plan({
-    shop: 'north',
-    allowed: true,
-  });
+  expect(denied.tools.map(t => t.name)).not.toContain('stock');
+  const plan = await assistant.plan(
+    { message: 'stock?' },
+    { context: { shop: 'north', allowed: true }, ephemeral: { record: 42 }, history },
+  );
   if (plan instanceof Response) throw Error('Expected plan');
-  expect(plan.hasPriorContext).toBe(true);
-  expect(plan.memory).toBeUndefined();
-  expect(JSON.stringify(plan.dialogue)).not.toContain('private');
-  expect(plan.directReads?.tools.map(t => t.name)).toEqual(['stock']);
+  expect(JSON.stringify(plan)).not.toContain('private');
+  expect(plan.tools.map(t => t.name)).toContain('stock');
   await plan.read('stock', {});
   expect(run).toHaveBeenCalledWith('north');
 });
@@ -345,17 +315,9 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
         execute,
       }),
     },
-    request: {
-      schema: z.object({ message: z.string().min(1) }),
-      budget: { limitTokens: 20, usedTokens: 2 },
-
-      reply: message => ({ message }),
-      prepare: ({ message }) => ({
-        message,
-        instructions: 'Read inventory',
-        context: message === 'no access' ? null : { user: 'private-owner' },
-      }),
-    },
+    request: z.object({ message: z.string().min(1) }),
+    budget: { limitTokens: 20, usedTokens: 2 },
+    instructions: 'Read inventory',
   });
   const denied = await assistant.plan({ message: 'no access' });
   if (denied instanceof Response) throw Error('Expected plan');
@@ -365,6 +327,7 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
       method: 'POST',
       body: JSON.stringify({ message: 'stock?', context: { user: 'other' }, budget: { limitTokens: 0 } }),
     }),
+    { context: { user: 'private-owner' } },
   );
   const body = await res.json();
   expect(body).toMatchObject({
@@ -389,20 +352,10 @@ it('projects prior dialogue before routing and generation without interpreting a
         execute: () => '7',
       }),
     },
-    request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      prepare: () => ({
-        message: 'stock?',
-        context: {},
-        history: [
-          { role: 'assistant' as const, content: 'earlier', internal: 'private-key' },
-          { role: 'user' as const, content: 'stock?', internal: 'private-key' },
-        ],
-      }),
-    },
+    request: z.object({ message: z.string() }),
   });
-  await assistant.handle(new Request('https://app.test', { method: 'POST', body: '{}' }));
+  const history = [{ role: 'assistant' as const, content: 'earlier', internal: 'private-key' }];
+  await assistant.run({ message: 'stock?' }, { context: {}, history });
   for (const calls of [jev.mock.calls, transport.mock.calls]) {
     expect(JSON.stringify(calls)).toContain('earlier');
     expect(JSON.stringify(calls)).not.toContain('private-key');
@@ -435,16 +388,15 @@ it.each(['selected', 'unselected', 'denied', 'retry'])('sends only public screen
         execute: secret,
       }),
     },
-    request: {
-      schema: z.object({}),
-      prepare: () => ({
-        message: 'stock?',
-        context: mode === 'denied' ? null : { credential: 'private-key' },
-        data: { screen: 'Shop', ...(mode === 'selected' && { label: 'public-wine' }) },
-      }),
-    },
+    request: z.object({ message: z.string() }),
   });
-  await agent.run({});
+  await agent.run(
+    { message: 'stock?' },
+    {
+      context: mode === 'denied' ? null : { credential: 'private-key' },
+      ephemeral: { screen: 'Shop', ...(mode === 'selected' && { label: 'public-wine' }) },
+    },
+  );
   expect(transport).toHaveBeenCalled();
   const sent = JSON.stringify([jev.mock.calls, transport.mock.calls]);
   expect(sent).not.toMatch(/private[-_]/);

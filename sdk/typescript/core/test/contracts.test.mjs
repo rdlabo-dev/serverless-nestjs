@@ -1,6 +1,6 @@
 import { bindOperation } from '../dist/tools/define.js';
 import { createAgent as createScreen } from '@agent-inside/core';
-import { immediateReply } from '@agent-inside/core';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
@@ -412,7 +412,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         name === 'sdk' ? { ...provider, model: modelId => ({ ...provider.models.routine, modelId }) } : provider,
       models,
       tools,
-      modelHistory: history,
+      storage: { modelHistory: history },
       rates: { small: { input: 1, output: 2 }, medium: { input: 2, output: 4 } },
     });
     const turn = await agent.run('red');
@@ -472,36 +472,10 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
   });
 }
 
-test('screen admission runs before prepare for class and plain configurations', async () => {
-  class Policy {
-    enabled = false;
-    allow() {
-      return this.enabled;
-    }
-  }
-  for (const policy of [new Policy(), { allow: () => false }, { allow: null }]) {
-    let prepared = 0;
-    const screen = createScreen({
-      model: workers(),
-      tools: {},
-      request: Object.assign(policy, {
-        schema: z.object({}),
-        reply: message => ({ message }),
-        prepare() {
-          prepared++;
-          return immediateReply({ message: 'prepared' });
-        },
-      }),
-    });
-    const send = () => screen.handle(new Request('https://app.test', { method: 'POST', body: '{}' }));
-    assert.equal((await send()).status, 429);
-    assert.equal(prepared, 0);
-    if (policy instanceof Policy) {
-      policy.enabled = true;
-      assert.equal((await send()).status, 200);
-      assert.equal(prepared, 1);
-    }
-  }
+test('rejects retired screen admission on plain objects and prototypes', () => {
+  const retired = { allow: () => false, prepare: assert.fail, schema: z.object({}) };
+  for (const request of [retired, Object.create(retired)])
+    assert.throws(() => createScreen({ model: workers(), tools: {}, request }), /Standard Schema/);
 });
 
 test('structured entry points never drop inherited limits or accept misplaced grants', async () => {
@@ -549,19 +523,16 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
   });
 }
 
-test('screen isolation survives a class-based turn and reads the gate only once', async () => {
+test('a class schema validates once without importing private state', async () => {
   let reads = 0;
   const screen = createScreen({
     model: workers(),
     tools: {},
     request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      get allow() {
+      get '~standard'() {
         reads++;
-        return async () => true;
+        return { version: 1, vendor: 'example', validate: () => ({ value: { message: 'stock' } }) };
       },
-      prepare: async () => Object.assign(Object.create({ message: 'stock' }), { context: {} }),
     },
   });
   const plan = await screen.plan({ memory: { checkpoint: 'private' } });
@@ -570,15 +541,13 @@ test('screen isolation survives a class-based turn and reads the gate only once'
 });
 
 test('HTTP configuration preserves non-enumerable budget and message before inference', async () => {
-  const { handleAssistant } = await import('../dist/agent/response.js');
-  const provider = workers();
-  const plan = Object.create({ message: 'red', models: provider.models });
-  Object.defineProperty(plan, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });
-  const response = await handleAssistant(new Request('https://app.test', { method: 'POST', body: '{}' }), {
-    schema: z.object({}),
-    provider,
-    configure: async () => plan,
-  });
+  const config = {
+    model: workers(),
+    tools: {},
+    request: z.object({}).transform(() => Object.create({ message: 'red' })),
+  };
+  Object.defineProperty(config, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });
+  const response = await createScreen(config).handle(new Request('https://app.test', { method: 'POST', body: '{}' }));
   assert.equal(response.status, 429);
 });
 
@@ -631,19 +600,11 @@ test('screen plans filter portable reads on every request', async () => {
   const screen = createScreen({
     model: workers(),
     tools: { stock },
-    request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      prepare: () => ({ context: { allowed: !!permissions?.length }, message: 'stock' }),
-    },
+    request: z.object({ message: z.string() }),
   });
   for (const grants of [undefined, ['stock.read'], []]) {
     permissions = grants;
-    const plan = await screen.plan({});
-    assert.deepEqual(
-      plan.directReads.tools.map(t => t.name),
-      grants?.length ? ['stock'] : [],
-    );
+    const plan = await screen.plan({ message: 'stock' }, { context: { allowed: !!permissions?.length } });
     assert.equal(
       plan.tools.some(entry => entry.name === 'stock'),
       !!grants?.length,
@@ -845,12 +806,8 @@ test('screen observes execution only after HTTP admission', async () => {
   const screen = createScreen({
     model: workers(),
     tools: {},
-    request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      prepare: () => ({ message: 'private', context: {} }),
-      onEvent: e => events.push(e),
-    },
+    request: z.object({}).transform(() => ({ message: 'private' })),
+    onEvent: e => events.push(e),
   });
   assert.throws(() => screen.handle(new Request('https://app.test/'), { onEvent() {} }), /onEvent/);
   await screen.handle(new Request('https://app.test/'));
@@ -1322,40 +1279,33 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 
 test('custom requests share validation, admission, execution and safe delivery', async () => {
   const events = [];
-  let calls = 0;
-  let allowed = false;
+
   const agent = createScreen({
     model: workers(),
     tools: {},
-    request: {
-      schema: z.strictObject({ message: z.string().trim().min(1) }),
-      allow: async () => allowed,
-      reply: message => ({ message }),
-      prepare({ message }) {
-        calls++;
-        return { message, context: { secret: 'hidden' }, budget: { limitTokens: 1000, usedTokens: 2 } };
-      },
-      onEvent: event => events.push(event),
-    },
+    request: z.strictObject({ message: z.string().trim().min(1) }),
+    budget: { limitTokens: 1000, usedTokens: 2 },
+    onEvent: event => events.push(event),
   });
   const input = { message: 'hello' };
   const post = body =>
     agent.handle(new Request('https://example.test/', { method: 'POST', body: JSON.stringify(body) }));
   for (const send of [post, body => agent.run(body)]) {
     assert.equal((await send({ ...input, permissions: ['all'] })).status, 400);
-    assert.equal((await send(input)).status, 429);
   }
-  assert.equal(calls, 0);
+
   assert.equal(events.length, 0);
-  allowed = true;
-  const turn = await agent.run(input);
+  const turn = await agent.run(input, { context: { secret: 'hidden' } });
   assert.equal(turn.finishReason, 'completed');
   assert.equal(turn.runId, events[0].runId);
   assert.equal(turn.text, turn.output.message);
   const json = await turn.toResponse().json();
-  assert.deepEqual(await (await post(input)).json(), json);
+  assert.deepEqual(json.meta.budget, { limitTokens: 1000, usedTokens: 9, remainingTokens: 991 });
+  assert.deepEqual(await (await post(input)).json(), {
+    ...json,
+    meta: { ...json.meta, budget: { limitTokens: 1000, usedTokens: 16, remainingTokens: 984 } },
+  });
   assert.doesNotMatch(JSON.stringify(json), /hidden|runId|trace/);
-  assert.equal(calls, 2);
 });
 
 test('run rejects misplaced authorization and limits before preparing a request', async () => {
@@ -1363,14 +1313,10 @@ test('run rejects misplaced authorization and limits before preparing a request'
   const agent = createScreen({
     model: workers(),
     tools: {},
-    request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      prepare() {
-        prepared++;
-        return { message: '  ', context: {} };
-      },
-    },
+    request: z.object({}).transform(() => {
+      prepared++;
+      return { message: '  ' };
+    }),
   });
   for (const bad of [
     { allowedTools: [] },
@@ -1386,23 +1332,21 @@ test('run rejects misplaced authorization and limits before preparing a request'
   assert.equal((await agent.run({})).status, 400);
   assert.equal((await agent.handle(new Request('https://test', { method: 'POST', body: '{}' }))).status, 400);
 });
-test('built-in replies use the host formatter and preserve verified proposals', async () => {
+test('built-in replies use the screen format and preserve verified proposals', async () => {
   const agent = createScreen({
     model: workers(),
     tools: {},
-    request: {
-      schema: z.object({}),
-      reply: message => ({ custom: message }),
-      prepare: () => ({ message: 'hello', context: {} }),
-    },
+    request: z.object({ controls: z.array(z.any()).optional() }).transform(body => ({ ...body, message: 'hello' })),
   });
   const turn = await agent.run({});
-  assert.deepEqual(turn.output, { custom: 'done' });
+  assert.deepEqual(turn.output, { message: 'done', fields: [], action: null });
   assert.deepEqual((await turn.toResponse().json()).data, turn.output);
   const plan = await agent.plan({ controls: [{ id: 1, kind: 'open' }] });
   const choose = plan.tools.find(t => t.name === 'choose_control');
   assert.deepEqual(await choose.execute({ name: choose.name, args: { action: 1, message: 'open' } }, {}), {
-    custom: 'open',
+    message: 'open',
+    action: 1,
+    fields: [],
   });
   assert.equal(await choose.execute({ name: choose.name, args: { action: 2, message: 'open' } }, {}), undefined);
 });
@@ -1411,11 +1355,7 @@ test('host replies retain validated edits and clarification choices', async () =
   const agent = createScreen({
     model: workers(),
     tools: {},
-    request: {
-      schema: z.object({}),
-      reply: (message, details) => ({ message, ...details }),
-      prepare: () => ({ message: 'hello', context: {} }),
-    },
+    request: z.object({ controls: z.array(z.any()) }).transform(body => ({ ...body, message: 'hello' })),
   });
   const plan = await agent.plan({ controls: [{ id: 1, kind: 'input' }] });
   const execute = (name, args) => plan.tools.find(t => t.name === name).execute({ name, args }, {});

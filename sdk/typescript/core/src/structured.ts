@@ -1,5 +1,5 @@
 // Structured replies and terminal operations without the AI SDK.
-export type { StructuredResult, RequestPlan } from './agent/response.js';
+export type { StructuredResult } from './agent/response.js';
 export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
 export type { ToolDefinition, ToolDeclaration, ReadTool, ToolCall } from './types/tool.js';
 export { screenReply } from './tools/controls.js';

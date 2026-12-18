@@ -79,7 +79,7 @@ hide the old transcript and start a new thread. If the same tools expose
 different records, also change the [scope or access version](http.md#per-user-tool-permissions).
 
 For a [custom screen](screen.md), pass
-the same host context to `prepare`. For a reply plan, supply the same
+the same host context to `handle`. For a reply plan, supply the same
 `context` on each call to `run` or `handle`. Scope the history to the same
 authorized user. Availability is checked before classification and generation.
 
@@ -544,18 +544,16 @@ const stock = tool({
 type CurrentAccess = () => Promise<{ shop: Shop } | null>;
 
 export function inventory(ai: WorkersProviderBinding, gateway: string, currentAccess: CurrentAccess) {
-  return createAgent({
+  const agent = createAgent({
     model: workersProvider(ai, gateway),
     tools: { stock },
-    request: {
-      schema: z.object({ message: z.string().trim().min(1) }),
-      async prepare({ message }) {
-        const access = await currentAccess();
-        if (!access) return new Response('Forbidden', { status: 403 });
-        return { message, context: access.shop };
-      },
-    },
+    request: z.strictObject({ message: z.string().trim().min(1) }),
   });
+  return async (request: Request) => {
+    const access = await currentAccess();
+    if (!access) return new Response('Forbidden', { status: 403 });
+    return agent.handle(request, { context: access.shop });
+  };
 }
 ```
 
@@ -564,8 +562,8 @@ current shop is the intended target. If the request can name another shop,
 use the application's existing target check before returning stock.
 
 The screen uses the validated `{ stock: 12 }` as evidence for a reviewed
-answer. The same tool returns the record directly over MCP. Return fresh
-context from `prepare` on every turn. See [custom requests](screen.md#custom-requests).
+answer. The same tool returns the record directly over MCP. Pass fresh
+context to `handle` on every turn. See [custom requests](screen.md#custom-requests).
 
 ### Reviewing related reads
 

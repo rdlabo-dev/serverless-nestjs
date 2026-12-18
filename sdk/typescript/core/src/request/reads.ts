@@ -23,10 +23,7 @@ export interface BoundRead<Reply extends object> {
   ): Promise<Reply | Evidence<Reply> | undefined>;
 }
 
-/**
- * Compile-time tool registration for a custom request: the tool map plus the
- * reply format shared across requests. Capture no user or conversation state here — `prepare` supplies that per request.
- */
+// Only the validated input and the host's private services reach a read.
 export type ReadRegistry<C extends object, R extends object> = {
   /** Portable reads; executions receive the request's authorized `context`. */
   tools: Record<string, ChatRead<C, NoInfer<R>>>;

@@ -26,7 +26,6 @@ export type DirectAssistantOptions = WithoutRequest &
     system?: never;
     context?: never;
     memory?: never;
-    prepare?: never;
 
     reply?: never;
   };

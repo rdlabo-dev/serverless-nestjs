@@ -3,6 +3,7 @@ import { evidenceInstructions } from '../tools/reads.js';
 import type { DialogueMessage } from '../types/structured-plan.js';
 import type { TurnTool } from '../types/turn.js';
 import { ReplyTool } from '../tools/replies.js';
+export { InvalidControls } from '../tools/screen-tools.js';
 import { screenTools } from '../tools/screen-tools.js';
 
 type ScreenDefinition = Pick<TurnTool<never, unknown>, 'name' | 'execute'> & {
@@ -39,7 +40,7 @@ function guidance(controls: boolean, domain?: string): string {
 
 /** Build the read/proposal/reply tool set and instructions for a screen turn without wiring a request handler. */
 export function requestPlan<Read extends ScreenDefinition = never>(options: RequestPlanOptions<Read>) {
-  const screen = screenTools(options.controls ?? [], options);
+  const screen = screenTools(options.controls === undefined ? [] : options.controls, options);
   const reads = options.reads ?? [];
   const tools = [...screen.tools, ...reads];
   if (new Set(tools.map(tool => tool.name)).size !== tools.length || tools.some(tool => !tool.name.trim()))
@@ -57,7 +58,7 @@ export function requestPlan<Read extends ScreenDefinition = never>(options: Requ
   };
 }
 
-// Screens see only the dialogue authorized by prepare, never a broader client checkpoint.
+// Screens see only the dialogue provided by the host, never a broader client checkpoint.
 export function conversationContext({
   history,
   data,

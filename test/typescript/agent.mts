@@ -489,12 +489,7 @@ stockChoices.startThread().runStreamed('Stock?', { context: { shop: 42 } });
 const customScreen = createAgent({
   model: provider,
   tools: {},
-  request: {
-    schema: z.object({ sku: z.string() }),
-    prepare(input) {
-      return { message: input.sku, context: {} };
-    },
-  },
+  request: z.object({ sku: z.string() }).transform(({ sku }) => ({ message: sku })),
 });
 customScreen.run({ sku: 'red' });
 // @ts-expect-error Validate typed requests before calling prepare.
@@ -505,19 +500,5 @@ agent.handle(incoming, { principal });
 const _taggedScreen = createAgent({
   model: provider,
   tools: {},
-  request: {
-    schema: z.object({ text: z.string() }),
-    transcript: {
-      read(input) {
-        return { latest: input.text, history: [], selected: true };
-      },
-    },
-    prepare(input, question) {
-      input.text.toUpperCase();
-      const selected: boolean = question.selected;
-      // @ts-expect-error Never expose fields missing from the reader output.
-      void question.unknown;
-      return { context: { selected } };
-    },
-  },
+  request: z.object({ text: z.string() }).transform(({ text }) => ({ message: text })),
 });

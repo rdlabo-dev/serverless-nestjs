@@ -406,28 +406,19 @@ it('advances reviewed memory separately from the six most recent messages and do
   expect(save).toHaveBeenCalledOnce();
 });
 
-it('validates and admits custom requests before resolving tools and never trusts client settings', async () => {
-  const { handleAssistant } = await import('./response.js');
+it('checks the HTTP method and body before calling the model', async () => {
+  const { createAgent } = await import('../index.js');
   const { z } = await import('zod');
-  const { config, execute } = plan();
-  const { provider, ...settings } = config;
-  const configure = vi.fn(async ({ text }: { text: string }) => ({ ...settings, message: text }));
-  const allow = vi.fn(async () => true);
-  const options = { provider, schema: z.object({ text: z.string() }), configure, allow };
-  const post = (body: string) => new Request('https://app.test', { method: 'POST', body });
-  expect((await handleAssistant(new Request('https://app.test'), options)).status).toBe(405);
-  expect((await handleAssistant(post('!'), options)).status).toBe(400);
-  expect((await handleAssistant(post('{}'), options)).status).toBe(400);
-  const body = JSON.stringify({ text: 'Which?', tools: [], provider: null });
-  expect((await handleAssistant(post(body), { ...options, provider: undefined })).status).toBe(503);
-  expect(allow).not.toHaveBeenCalled();
-  allow.mockResolvedValueOnce(false);
-  expect((await handleAssistant(post(body), options)).status).toBe(429);
-  expect(configure).not.toHaveBeenCalled();
-  const result = await handleAssistant(post(body), options);
-  expect(((await result.json()) as { data: unknown }).data).toEqual({ message: '7' });
-  expect(configure).toHaveBeenCalledWith({ text: 'Which?' });
-  expect(execute).toHaveBeenCalledTimes(1);
+  const transport = vi.fn<StructuredTransport>();
+  const agent = createAgent({
+    model: { jev, models, transport },
+    tools: {},
+    request: z.object({ message: z.string() }),
+  });
+  expect((await agent.handle(new Request('https://app.test'))).status).toBe(405);
+  for (const body of ['!', '{}'])
+    expect((await agent.handle(new Request('https://app.test', { method: 'POST', body }))).status).toBe(400);
+  expect(transport).not.toHaveBeenCalled();
 });
 
 it('offers only visible controls and validates field ids before dispatch', async () => {

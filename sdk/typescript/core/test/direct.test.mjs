@@ -428,7 +428,7 @@ test('direct connection and limits are resolved once at registration', async () 
   assert.equal(calls, 1);
 });
 
-test('direct async read validation is reused for execution and zero recent does not erase history', async () => {
+test('direct async read validation is reused for execution and retains history', async () => {
   const { provider } = workers([['stock', { sku: 'red' }], answer]);
   let saved;
   const conversations = {
@@ -443,7 +443,7 @@ test('direct async read validation is reused for execution and zero recent does 
     reads = 0;
   const agent = createAgent({
     model: provider,
-    recentCount: 0,
+
     storage: { conversations },
     tools: {
       stock: tool({
@@ -465,7 +465,7 @@ test('direct async read validation is reused for execution and zero recent does 
   assert.equal((await agent.run('red stock?', { scope: ['local'] })).text, '12 bottles');
   assert.equal(checks, 1);
   assert.equal(reads, 1);
-  assert.deepEqual(JSON.parse(saved).state.recent, []);
+  assert.deepEqual(JSON.parse(saved).state.recent, ['red stock?', '12 bottles']);
   assert.equal(JSON.parse(saved).state.history.messages.length, 2);
 });
 

@@ -90,7 +90,7 @@ test('display the same action title during execution and approval without changi
 });
 
 const scope = ['tenant', 'member'];
-function setup({ title, recentCount, checkpoints = false, approval = true, onEvent, reconcile, execute } = {}) {
+function setup({ title, checkpoints = false, approval = true, onEvent, reconcile, execute } = {}) {
   const store = lockedStore(),
     log = [];
   const reserve = tool({
@@ -106,7 +106,6 @@ function setup({ title, recentCount, checkpoints = false, approval = true, onEve
   const agent = createAgent({
     tools: { reserve },
     provider: actionSdk(log),
-    recentCount,
     execution: { interrupts: true, version: 'v1', checkpoints },
     storage: { conversations: store },
     onEvent,
@@ -126,7 +125,7 @@ for (const [approval, checkpoints] of [
       let status = 'unknown';
       const { agent, thread, store, log } = setup({
         approval,
-        recentCount: 0,
+
         checkpoints,
         execute(_, ctx) {
           keys.push(ctx.idempotencyKey);
@@ -164,7 +163,11 @@ for (const [approval, checkpoints] of [
       const [turn] = await Promise.all([retry(), retry()]);
       assert.match(turn.text, outcome === 'completed' ? /completed/ : /not executed/);
       assert.equal(log.length, count);
-      assert.deepEqual([...store.rows.values()][0].recent, []);
+      assert.deepEqual([...store.rows.values()][0].recent, [
+        'reserve',
+        ...(approval && !checkpoints ? ['Awaiting confirmation. No action taken.', 'Confirmed.'] : []),
+        turn.text,
+      ]);
       assert.equal(keys.length, 1);
       assert.ok(keys[0]);
       assert.deepEqual(lookups, Array(4).fill(keys[0]));
@@ -234,12 +237,13 @@ for (const route of ['sdk', 'workers'])
   test(route + ' keeps user corrections through two compactions and a restart', async () => {
     const store = lockedStore(),
       threadId = crypto.randomUUID();
+    const { compact } = await import('../dist/context/conversation.js');
     const messages = [
       'France only',
-      'Initial '.repeat(60),
+      'Initial '.repeat(600),
       'Correction: Italy only',
       'Corrected '.repeat(60),
-      'later',
+      'later'.repeat(900),
       'reply',
       'other',
       'answer',
@@ -249,12 +253,12 @@ for (const route of ['sdk', 'workers'])
     await store.save(
       historyKey(threadKey(threadId, ['local']), []),
       codec.encode({
-        history: { messages, observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
+        history: { messages: messages.map(compact), observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
+        pending: messages.slice(0, -6),
         recent: messages.slice(-6),
       }),
     );
-    const seen = [],
-      models = [];
+    const seen = [];
     const choice = choice => ({ type: 'choice', choice, confidence: 1 });
     function decide({ questions }) {
       return {
@@ -310,23 +314,17 @@ for (const route of ['sdk', 'workers'])
     for (let i = 0; i < 2; i++) {
       const agent = createAgent({
         provider: route === 'sdk' ? sdk : workers,
-        compaction: {
-          turns: 1,
-          countTokens(s, m) {
-            models.push(m);
-            return s.length;
-          },
-        },
+
         storage: { conversations: store },
       });
       const turn = await agent.run('continue ' + i, { scope: ['local'], threadId });
       assert.equal(turn.finishReason, 'completed');
       const entry = turn.trace.find(t => t.stage === 'compact');
       assert.equal(entry.compaction.accepted, true);
-      assert.ok(entry.compaction.beforeTokens > entry.compaction.afterTokens);
+      assert.ok(entry.compaction.beforeBytes > entry.compaction.afterBytes);
       assert.doesNotMatch(JSON.stringify(turn.trace), /Italy|internal-7/);
     }
-    assert.equal(models.length, 4);
+
     const state = codec.decode(await store.load(historyKey(threadKey(threadId, ['local']), [])));
     assert.deepEqual(state.checkpoint.constraints.slice(0, 2), ['France only', 'Correction: Italy only']);
     assert.deepEqual(state.history.observations.find(r => r.turn === 1).references, [{ id: 'internal-7' }]);
@@ -346,18 +344,17 @@ test('transcript projections reject a tokenizer with no model binding', async ()
   assert.throws(() => openTranscript([], { project: () => '', compaction: { countTokens: () => 1 } }), /countTokens/);
 });
 
-for (const recentCount of [0, 2, undefined])
-  for (const approved of [true, false]) {
-    test('display window survives confirmation ' + JSON.stringify({ recentCount, approved }), async () => {
-      const { thread, store } = setup({ recentCount });
-      const first = await thread.run('reserve');
-      const recent = () => [...store.rows.values()][0].recent;
-      assert.equal(recent().length, Math.min(2, recentCount ?? 6));
-      await thread.resume({ interruptId: first.interrupt.interruptId, approved });
-      assert.equal(recent().length, Math.min(4, recentCount ?? 6));
-      assert.equal([...store.rows.values()][0].history.messages.length, 4);
-    });
-  }
+for (const approved of [true, false]) {
+  test('display window survives confirmation ' + JSON.stringify({ approved }), async () => {
+    const { thread, store } = setup();
+    const first = await thread.run('reserve');
+    const recent = () => [...store.rows.values()][0].recent;
+    assert.equal(recent().length, 2);
+    await thread.resume({ interruptId: first.interrupt.interruptId, approved });
+    assert.equal(recent().length, 4);
+    assert.equal([...store.rows.values()][0].history.messages.length, 4);
+  });
+}
 
 test('recover looks up the business receipt after a committed action loses its response', async () => {
   const { approvedAction } = await import('@agent-inside/core/tools');

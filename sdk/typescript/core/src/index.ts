@@ -13,7 +13,6 @@ export type { InterruptDecision, ExecutionConfig } from './types/approval.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './types/events.js';
-export type { RequestContext } from './types/request.js';
 export type { RequestAgent } from './request/handler.js';
 export { createAgent } from './agent/factory.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
@@ -57,7 +56,6 @@ export type { ThreadStore } from './conversation/thread-store.js';
 
 export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
 export { readAgentRequest } from './transport/input.js';
-export { immediateReply, type ImmediateReply } from './request/immediate.js';
 
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';

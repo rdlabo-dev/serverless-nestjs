@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, immediateReply, tool } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { ReplyTool } from '@agent-inside/core/structured';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
@@ -70,34 +70,14 @@ test('typed clarification keeps choices and review across direct and HTTP calls'
 });
 
 test('validated screen input cannot supply authority or force a model call', async () => {
-  let preparations = 0;
   const agent = createAgent({
     model: { jev: assert.fail, transport: assert.fail, models },
     tools: {},
-    request: {
-      schema: z.object({ shop: z.string() }),
-      prepare(input, context) {
-        preparations++;
-        return context?.shop === input.shop
-          ? immediateReply({ message: 'Selected' })
-          : new Response(null, { status: 403 });
-      },
-    },
+    request: z.strictObject({ message: z.string() }),
   });
-  const context = { shop: 'a' };
-  const responses = await Promise.all([
-    agent.handle(post({ shop: 'a' }, 'text/event-stream'), { context }),
-    agent.handle(post({ shop: 'a', context })),
-    agent.handle(post({ shop: false }), { context }),
-  ]);
-  assert.deepEqual(
-    responses.map(r => r.status),
-    [200, 403, 400],
-  );
-  assert.equal((await responses[0].json()).meta.usage.totalTokens, 0);
-  assert.equal(preparations, 2);
+  for (const body of [{ message: 'x', context: {} }, { message: false }])
+    assert.equal((await agent.handle(post(body))).status, 400);
 });
-
 test('provider tiers resolve once with overrides before the first turn', async () => {
   const ids = [];
   const model = aiSdk(
@@ -202,12 +182,11 @@ test('class-based admission keeps its receiver and stops denied requests before 
       return !this.denied;
     }
     prepare() {
-      return immediateReply({ message: 'unexpected' });
+      assert.fail();
     }
   }
   const model = { models, jev: assert.fail, transport: assert.fail };
-  const agent = createAgent({ model, tools: {}, request: new Screen() });
-  assert.equal((await agent.handle(post({}))).status, 429);
+  assert.throws(() => createAgent({ model, tools: {}, request: new Screen() }), TypeError);
   class Invalid extends Screen {
     get limits() {
       return { maxTokens: 0 };

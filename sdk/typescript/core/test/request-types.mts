@@ -18,7 +18,7 @@ import { ReplyTool, replyTools, type StructuredProvider } from '@agent-inside/co
 declare const provider: StructuredProvider;
 const assistant = createAgent({
   model: provider,
-  replies: { compaction },
+  replies: {},
   models: { routine: 's', reasoning: 'm', advanced: 'l' },
 });
 const { reply } = await assistant.run('Hello');
@@ -58,10 +58,9 @@ if (!(stock instanceof Response)) {
   void stock.count;
 }
 
-import { bindRequestHandler } from '../dist/request/handler.js';
 import { requestPlan } from '../dist/request/plan.js';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
-import { handleAssistant } from '../dist/agent/response.js';
+
 const models = { routine: 's', reasoning: 'm', advanced: 'l' };
 const count = defineTerminalTool('count', 'Current stock', z.strictObject({}), () => ({
   message: '7',
@@ -91,14 +90,6 @@ const custom = createAgent<{ text: string }>({
 const customReply = (await custom.run('Hello')).reply;
 if (!(customReply instanceof Response)) customReply.text.toUpperCase();
 declare const request: Request;
-handleAssistant(request, {
-  provider,
-  schema: z.object({ question: z.string() }),
-  async configure({ question }) {
-    return { message: question, models, ...requestPlan({ controls: [], reads: [count] }) };
-  },
-});
-
 import type { StructuredThread, StructuredTurnEvent, StructuredTurn, TextReply } from '@agent-inside/core/structured';
 const thread: StructuredThread<TextReply> = shop.startThread();
 const resumed = shop.resumeThread(thread.id);
@@ -110,24 +101,11 @@ turn.reply.message.toUpperCase();
 // @ts-expect-error StructuredThread replies do not expose the server-side conversation.
 void turn.state;
 
-import type { RequestPlan, StructuredResult } from '@agent-inside/core/structured';
-import type { AssistantHandlerOptions } from '../dist/agent/response.js';
+import type { StructuredResult } from '@agent-inside/core/structured';
 
 type ScreenReply = { message: string; fields: { id: number; value: string }[]; action: number | null };
-const handler: AssistantHandlerOptions<{ question: string }, ScreenReply> = {
-  provider,
-  schema: z.object({ question: z.string() }),
-  async configure({ question }): Promise<RequestPlan<ScreenReply> | Response> {
-    if (!question) return new Response(null, { status: 400 });
-    return { message: question, models, ...requestPlan({ reads: [count] }) };
-  },
-};
-(await handleAssistant(request, handler)) satisfies Response;
 const screenResult: StructuredResult<ScreenReply> = await metered.run('stock?');
 if (!(screenResult.reply instanceof Response)) screenResult.reply.fields.map(field => field.id);
-// @ts-expect-error The provider is supplied by the handler, not the per-request plan.
-void ({ message: 'stock?', models, provider, ...requestPlan({}) } satisfies RequestPlan<ScreenReply>);
-
 import { workersProvider, type JevBinding, type ResponsesBinding } from '@agent-inside/core/cloudflare';
 declare const binding: JevBinding & ResponsesBinding;
 const preset = workersProvider(binding, 'gw');
@@ -135,13 +113,7 @@ createAgent({ model: preset, replies: {}, tools: [count] }).startThread();
 createAgent({ model: preset, replies: {}, models: { advanced: 'other' } }).run('hello');
 // @ts-expect-error A bare connection does not know its tier names.
 createAgent({ model: provider, replies: {}, tools: [count] });
-const endpoint = bindRequestHandler({
-  provider: preset,
-  schema: z.object({ message: z.string() }),
-  tools({ message }) {
-    return { message, tools: [{ ...count, read: true }], data: { shop: 'central' } };
-  },
-});
+const endpoint = createAgent({ model: preset, tools: {}, request: z.object({ message: z.string() }) });
 const injected = { budget: { limitTokens: 20 }, prepare: () => ({ tools: [] }) };
 // @ts-expect-error Reply settings cannot replace the registered tools.
 createAgent({ model: preset, tools: [count], replies: injected });
@@ -154,10 +126,10 @@ createAgent({ model: preset, tools: [count], replies: { required: 'count' } });
 // @ts-expect-error Preview input follows the validated schema.
 endpoint.plan({ message: 3 });
 
-const customBody = bindRequestHandler({
-  provider: preset,
-  schema: z.object({ question: z.string() }),
-  tools: ({ question }) => ({ message: question, tools: [count] }),
+const customBody = createAgent({
+  model: preset,
+  tools: {},
+  request: z.object({ question: z.string() }).transform(({ question }) => ({ message: question })),
 });
 customBody.plan({ question: 'stock?' });
 // @ts-expect-error A custom question schema must not lose its required fields.
@@ -175,14 +147,9 @@ tool(actionOptions);
 // @ts-expect-error A terminal tool cannot silently discard an approval policy supplied via a variable.
 defineTerminalTool({ ...actionOptions, name: 'reserve' });
 
-const withAuth = {
-  provider: preset,
-  auth: {},
-  schema: z.object({ message: z.string() }),
-  tools: () => new Response(),
-};
-// @ts-expect-error Auth belongs to createAgent, even when supplied via a variable.
-bindRequestHandler(withAuth);
+const withAuth = { model: preset, tools: {}, request: z.object({ message: z.string() }), auth: {} };
+// @ts-expect-error The host authorizes a screen.
+createAgent(withAuth);
 const structuredAccess = { model: preset, replies: {}, auth: {} };
 // @ts-expect-error A structured agent cannot enforce an agent session policy.
 createAgent(structuredAccess);
@@ -196,14 +163,8 @@ assistant.handle(request, misplacedDelivery);
 // @ts-expect-error A screen request is authorized by its host.
 endpoint.handle(request, misplacedDelivery);
 
-const invalidTurn = { message: 'red', tools: [], auth: {} };
-const invalidHandler = {
-  provider: preset,
-  schema: z.object({ message: z.string() }),
-  tools: () => invalidTurn,
-};
-// @ts-expect-error A raw handler receives an already authorized catalog.
-bindRequestHandler(invalidHandler);
+// @ts-expect-error No grants on a host call.
+endpoint.plan({ message: 'red' }, { auth: {} });
 
 const invalidCeiling = { scope: ['user'], limits: { maxTokens: 0 } };
 // @ts-expect-error Structured plans own invocation ceilings.

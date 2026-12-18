@@ -24,7 +24,7 @@ async function render(turns, question, checkpoint, contextBytes, recall) {
     contextBytes,
     recall,
     tools: {},
-    compaction: { bytes: 50000 },
+
     storage: { conversations: history.conversations },
   });
   const reply = await agent.run(question, { threadId: history.threadId, scope: ['test'] });

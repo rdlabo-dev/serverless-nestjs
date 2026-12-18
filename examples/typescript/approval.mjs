@@ -8,9 +8,9 @@ import { z } from 'zod';
 import { ToolKind, createToolCatalog, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { workersProvider } from '@agent-inside/core/cloudflare';
+
 import { createAgentClient } from '@agent-inside/core/client';
-import { immediateReply, readAgentRequest } from '@agent-inside/core';
+import { readAgentRequest } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { fileThreads } from './file-threads.mjs';
 import { connect, localAuth, principal } from './support/local-auth.mjs';
@@ -127,23 +127,20 @@ async function openAgent() {
 
 async function requestChange() {
   const agent = await openAgent();
-  const selection = createAgent({
-    model: workersProvider({ run: async () => assert.fail('Unexpected inference') }, 'offline'),
-    tools: {},
-    request: {
-      reply: message => ({ message }),
-      schema: z.object({ message: z.string() }),
-      prepare: () => immediateReply({ message: 'Select a booking first.' }),
-    },
-  });
   let selected = false;
   const client = createAgentClient({
     endpoint: 'https://example.test/booking',
     replySchema: z.strictObject({ message: z.string() }),
     async fetch(url, init) {
       const request = new Request(url, init);
-      if (!selected) return selection.handle(request);
-      const { message } = await readAgentRequest(request);
+      const input = await readAgentRequest(request);
+      if (input instanceof Response) return input;
+      const { message } = input;
+      if (!selected)
+        return Response.json(
+          { data: { message: 'Select a booking first.' }, meta: { threadId: null, usage: { totalTokens: 0 } } },
+          { headers: { 'cache-control': 'no-store' } },
+        );
       return (await agent.startThread({ principal }).run(message)).toResponse();
     },
   });

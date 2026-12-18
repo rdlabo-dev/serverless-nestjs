@@ -12,8 +12,7 @@ Set `maxTurnTokens` inside the budget to change this ceiling. Each new call
 checks the grant. A call already underway may exceed it. All reported tokens
 are charged. A depleted allowance returns HTTP 429 before inference.
 If a structured turn reaches the ceiling before the next step, the default
-handler returns 429 or sends an error event for an open stream. A custom
-`exhausted(reason)` handler receives `'budget'` in this case.
+handler returns 429 or sends an error event for an open stream.
 
 `limitTokens` has no calendar reset. The default counter lives on one
 assistant and covers all its threads. Optional `usedTokens` starts it at
@@ -80,7 +79,7 @@ import { modelHistory } from '@agent-inside/core/structured';
 
 const budget = monthlyBudget({ scope: tenantId, monthlyTokens: 500_000, maxTurnTokens: 12_000 });
 const history = modelHistory();
-const agent = createAgent({ model, tools, budget, modelHistory: history });
+const agent = createAgent({ model, tools, budget, storage: { modelHistory: history } });
 ```
 
 Reuse these objects across turns within the same scope. The default store
@@ -111,7 +110,7 @@ External reservation adapters manage their own expiry and deduplication.
 
 ## Model usage and reviewer decisions
 
-Pass `modelHistory()` to collect generation tokens, costs and review counts
+Pass `modelHistory()` as `storage.modelHistory` to collect generation tokens, costs and review counts
 by difficulty and model. Persist `history.snapshot()` and pass it back to
 `modelHistory(snapshot)` to restore it. The reviewer decides whether to accept
 a generation. Measure task success independently. These statistics never

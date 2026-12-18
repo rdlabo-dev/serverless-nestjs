@@ -14,9 +14,9 @@ import {
 } from '../usage/invocation.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor } from './interrupt.js';
-import { resolveStorage, checkModelHistory } from '../conversation/store.js';
+import { resolveStorage } from '../conversation/store.js';
 import { registrationKeys } from './settings.js';
-import { snapshotOptions, type HostAuthorized } from './admission.js';
+import { checkOrchestration, snapshotOptions, type HostAuthorized } from './admission.js';
 import { toolAvailability } from '../tools/access.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
@@ -63,7 +63,6 @@ type PublicSettings =
       'threads' | 'tools' | 'budget' | 'maxSteps' | 'maxTurnTokens' | 'limits' | 'execution' | 'onEvent' | 'auth'
     >
   | keyof import('./admission.js').WithoutRequest
-  | 'prepare'
   | 'reply';
 export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends {
   tools?: unknown;
@@ -71,7 +70,6 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
 }
   ? NoTopLevelLimits &
       HostAuthorized &
-      import('./admission.js').NoOrchestration &
       Pick<O, Extract<keyof O, PublicSettings>> & {
         limits?: InvocationLimits;
         onUsage?: never;
@@ -151,7 +149,7 @@ type SingleName<N extends string, All = N> = N extends unknown
 // Only stateless children with public reads or a single named action may be delegated.
 type LocalAgent<O, T extends Catalog, N extends string = keyof T & string> = [keyof T] extends [never]
   ? Agent<Services<T>>
-  : Extract<keyof O, 'budget' | 'storage' | 'modelHistory'> extends never
+  : Extract<keyof O, 'budget' | 'storage'> extends never
     ? T extends Record<string, PortableRead<object, unknown>>
       ? ReadAgent
       : T extends Record<string, PortableAction<object>>
@@ -276,13 +274,13 @@ function registerAgent<Connection extends { budget?: unknown }>(
     | AgentOptions
     | AgentOptions<never>
     | (OmitAuth<AgentOptions<never>> & { tools: ProtectedTools; auth: AgentAuth<unknown, object> });
+  checkOrchestration(options);
   checkPlacement(options, 'agent');
   if ('onUsage' in options) throw new TypeError('Use turn.usage or the run.completed event');
   if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');
-  if (options.prepare !== undefined || options.reply !== undefined)
-    throw new TypeError('Supply schema, prepare and reply together');
+  if (options.reply !== undefined) throw new TypeError('Unsupported reply setting');
   const snapshot = snapshotOptions(options, registrationKeys);
   const { auth, onEvent, limits, execution, timeZone, ...config } = snapshot;
   if ('auth' in snapshot && typeof auth?.session !== 'function') throw new TypeError('Invalid agent auth');
@@ -291,7 +289,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
   const ceilings = validateLimits(limits);
   const availableTools = toolAvailability(config.tools ?? {}, !!auth);
   if (config.storage !== undefined) config.storage = resolveStorage(config.storage);
-  checkModelHistory(config.modelHistory, 'modelHistory');
+
   const { budget, storage } = config;
   if (budget && typeof budget === 'object') {
     checkLimitPlacement(budget, 'budget');
@@ -333,7 +331,6 @@ function registerAgent<Connection extends { budget?: unknown }>(
       !storage &&
       !execution &&
       !account &&
-      !config.modelHistory &&
       !delegates &&
       tools.length > 0 &&
       (!!childAction ||

@@ -1,73 +1,44 @@
 # Use a custom request and propose screen actions
 
-“Put four on the form” should leave the guest on the booking screen with
-the party size filled in. They can still change it or leave without saving.
-
-Use this path when the app needs validated proposals for visible controls.
-Core proposes a control or fields. The app owns the page, visibility,
-permissions, localization, confirmation and submission. Plain conversation
-and structured text replies require no screen configuration.
-
-Use `tool({ kind: ToolKind.Proposal, description, inputSchema })` for a proposal
-without a handler. A proposed form value grants no permission to write.
-For a [confirmed action](confirmation.md), show the interrupt summary,
-changes and warnings again whenever its ID changes. Keep the approval
-button separate from model-generated controls.
-
-Start with the [inventory screen](../../examples/typescript/screen.mjs) to reuse a shared MCP read.
-Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
-
-If middleware already loaded the current shop, pass it as `{ context }` to
-`run(input, { context })`, `handle(request, { context })` or the server-side
-`plan(input, { context })`. The handler calls `prepare(input, context)`, or
-`prepare(input, question, context)` with a transcript. The last argument is
-`null` when omitted. A field in the request body cannot supply it.
-
-Return the authorized context for this turn to share the app's existing
-checks with `enabled` and the lookup. For example, a staff-only
-screen can use this callback.
-
-```ts
-prepare({ message }, context) {
-  if (!context || !canViewStock(context)) return new Response(null, { status: 403 });
-  return { message, context };
-}
-```
-
-You can still load services inside `prepare`. Only return public routing
-hints in `facts`. Never copy a private context into model-visible fields.
-
-For an answer that needs no model call, import `immediateReply` from
-`@agent-inside/core` and return `immediateReply(data)` from `prepare`.
-Supply the public reply fields your client expects. The handler sends JSON
-with `meta.threadId` set to `null` and zero tokens, even when the client
-accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
-
-- `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. Portable reads can report display-safe progress with `await progress?.('inventory')` inside `execute(args, { context, progress })`.
-- Set `timeZone` once for calendar-aware requests. A trusted `calendar.today` or `calendar.timeZone` in `prepare` overrides the defaults for this turn. Tools and model input use the same date anchor. Keep `today` and `timeZone` out of your data to use these defaults.
-- Keep only public fields in `data`. Every generation can see these fields, including retries.
-- Return only authorized `history`, ending with the current question. With a [transcript](context.md), the reader supplies the question and history. Project public event fields into `data` explicitly. Screen requests ignore broader checkpoints.
-- Set `enabled: ctx => ctx.canRead` on the stock tool. Any enabled read can be selected directly or offered after an uncertain classification.
-- Return domain instructions from `prepare` when the model needs them. The same instructions and public data guide automatic answers and their review.
-- Supply `budget: { limitTokens, usedTokens }` on the assistant or return it from `prepare` for a known balance, or
-  `budget: { store, scope, period, limitTokens }` for atomic reservations.
-  The server supplies these values. The restaurant app
-  uses one reservation for the entire turn.
-- To inspect routing without inference, call `assistant.plan(validatedInput)`
-  in a server test. It runs the application callback, including any database
-  reads. It skips HTTP validation and rate limiting. Keep the plan private.
+Start with `createAgent({ model, tools })` for ordinary chat. Add a request
+schema when your app needs a custom body or a proposal to edit a screen.
+The [inventory example](../../examples/typescript/screen.mjs) shares a read with MCP.
 
 ## Register a catalog once
 
-Register the same read on the screen and over MCP. Supply the authenticated
-principal through each host. Keep private services in `context`.
-
 ```ts
-const tools = { inventory };
-const agent = createAgent({ model, tools, request: { schema, prepare } });
-const mcp = createMcpServer({ name: 'shop', version: '1', tools });
-app.all('/mcp', requireMcpAuth, c => mcp.handle(c.req.raw, { context: c.get('principal') }));
+import { createAgent } from '@agent-inside/core';
+import { z } from 'zod';
+
+const agent = createAgent({
+  model,
+  tools: { stock },
+  request: z.strictObject({ message: z.string().trim().min(1) }),
+});
 ```
+
+Authorize the caller in your route. If access is denied or the app can
+answer without a model, return a response there. Otherwise call
+`agent.handle(request, { context: session.shop })`. Each read evaluates
+`enabled` against those private services. Omitting context or passing
+`null` disables all application reads.
+
+## Custom requests
+
+Install `zod@^4.5.4` for the built-in screen controls and replies, even if your request uses another validator.
+Supply a Standard Schema v1 that produces `{ message, controls? }`. For
+example, use `z.object({ q: z.string() }).transform(({ q }) => ({ message: q }))`
+to accept a search form. Core awaits validation once. Invalid input and
+blank messages return HTTP 400.
+
+- `agent.run(body, { context })` returns a turn or an error response.
+- `agent.handle(request, { context })` delivers JSON or server-sent events.
+- `agent.plan(body, { context })` lets the host inspect available tools
+  without calling the model. Keep the plan on the server.
+
+Pass only authorized prior messages in `history`. Core appends the current
+question. Supply a trusted `calendar` for relative dates. The body cannot
+set these options. An allowance accumulates across calls on this agent. Use a shared budget store across instances and separate accounts by trusted scope.
 
 For a [read with an output schema](tools.md#restrict-a-screen-to-the-current-shop),
 MCP returns the validated record. The screen uses that record as evidence
@@ -79,48 +50,9 @@ validated result together with public turn data. If their combined size exceeds 
 `exhausted` without repeating the read or sending its contents to the model.
 It never drafts from a partial page.
 
-For a screen read without an output schema, a string goes through `reply`
-and an application reply is returned directly. A missing result requests
-a retry. Return `maxLength` from `prepare` for a shorter reply limit.
-
-## Custom requests
-
-The `@agent-inside/core/context/schema` entry provides `readTurn` for an
-observation index and `choiceSelections(fields, { groups, items })` for bounded
-one-based positions. Resolve them against the original authorized offers
-with `resolveChoices`. Use `nextCalendarDay` from `@agent-inside/core/tools`
-for a civil day increment. The application determines opening days.
-
-Use `createAgent({ model, tools })` from the root entry for text and managed threads. For an
-app with its own authorized transcript, pass `request: { schema, prepare, transcript }` to
-`createAgent`. Core uses `screenReply` by default. Supply `reply` when your
-response requires additional fields. This mode uses a structured
-provider. It accepts a typed request object, and the host owns authorization
-and history. Do not supply `auth`, server thread storage or durable execution
-in this mode.
-
-```ts
-const turn = await agent.run({ message: 'How much stock is left?' });
-if (turn instanceof Response) return turn;
-if (turn.finishReason === 'completed') console.log(turn.output);
-return turn.toResponse();
-```
-
-Validation, admission or the host can return a Response before inference.
-For JSON or SSE delivery, use `agent.handle(request)`. Both paths validate the
-same input and use the same authorized tools, budget and reviewed reply.
-A request without controls needs no UI configuration.
+A plain string becomes a screen reply. A missing result requests a retry.
 
 ## Optional controls
-
-The second argument of `reply` carries validated proposals and clarification
-choices. Preserve those fields if your app renders them. The callback also
-formats plain text returned by a read, where the second argument is absent.
-
-```ts
-reply: (message, details) => ({ message, fields: [], action: null, ...details }),
-```
-
 
 Supply visible controls with unique nonnegative integer IDs, a `kind`
 (`input`, `open`, `press` or `manual`) and model-safe labels. This adds
@@ -129,8 +61,6 @@ answer, clarification and blocker tools, plus `choose_control` and
 or edits to distinct inputs. The UI confirms proposals and enforces
 authorization on submission. The `screenStep()` schema from
 `@agent-inside/core/context/schema` describes the reply shape.
-
-Return a 4xx or 5xx `Response` from `prepare` to stop before inference.
 
 ## Structured replies in the restaurant app
 
@@ -173,16 +103,17 @@ A transactional quota store can import `mergeOutcomes` and the `Outcomes` type f
 
 ## Ground an answer in the selected record
 
-Use the application's existing access check in `prepare`. If the record
-is unavailable, stop before inference. Return only fields safe for the model.
+Load the selected invoice with the caller's existing access check. Project
+only the fields the model needs.
 
 ```ts
-async prepare({ message, id }, context) {
-  const invoice = await context?.invoices.findVisible(id);
-  if (!invoice) return new Response(null, { status: 403 });
-  const { dueDate, total } = invoice;
-  return { message, context, data: { invoice: { dueDate, total } } };
-}
+const invoice = await session.invoices.findVisible(id);
+if (!invoice) return new Response(null, { status: 403 });
+const { dueDate, total } = invoice;
+return agent.handle(request, {
+  context: session.shop,
+  ephemeral: { invoice: { dueDate, total } },
+});
 ```
 
 The classifier sees recent dialogue and whether there is prior context.

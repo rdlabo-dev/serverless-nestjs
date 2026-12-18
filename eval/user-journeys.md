@@ -103,8 +103,13 @@ intact. Do not merge a failing default suite.
 
 ### 2. Check identity, references and disclosure
 
+- **Shared screen input.** Run a shop lookup through a Standard Schema validator
+  and the same read through MCP. Only the authenticated host can supply services.
+  Reject malformed input before model calls. A posted context, instruction,
+  history or budget must never change a turn. Verify JSON and streamed replies.
+
 - **Invoice screen.** Ask “What is the total?” after switching accounts. Use only
-  the invoice authorized in `prepare` and the projected dialogue. Never send a
+  the invoice authorized by the host and the projected dialogue. Never send a
   wider checkpoint or private services to a model. Missing records must stop
   before inference. Check both the draft and its review.
 

@@ -12,28 +12,12 @@ page may only mention delivery.
 | `state.checkpoint` | A reviewed summary of earlier turns and the last reply it covers.                                                                          |
 | Model input        | Restore the verbatim tail, select recent turns and dated observations, then pack the combined history under 16 KiB.                       |
 
-Set `recentCount` to choose how many messages to keep in `state.recent`.
-It also affects which recent turns the model sees verbatim. With
-`recentCount: 0`, the array is empty, but the model can still receive
-pending messages, summaries and relevant past observations. Start a new
+Start a new
 thread when you need a conversation without prior context.
 
 [Compaction](../../sdk/typescript/core/src/context/compaction.ts) keeps the newest three turns outside the
 summary by default. Compaction starts at six older turns or 4 KiB of
-serialized older text, whichever comes first. To change either threshold,
-set `compaction` on `createAgent` or `replies.compaction` for
-stored conversations and threads.
-
-```ts
-const agent = createAgent({
-  model,
-  tools,
-  compaction: { turns: 12, bytes: 8192 },
-});
-```
-
-Both fields are optional positive integers. Omitted fields retain their
-defaults. For client-owned history, set the same option on `transcriptFormat`
+serialized older text, whichever comes first. For client-owned history, set thresholds on `transcriptFormat`
 or `openTranscript` where the batch is planned. Corrections count with
 their original question. The byte count includes UTF-8 JSON string encoding
 and one delimiter per entry. Changing these thresholds leaves the recent
@@ -234,11 +218,7 @@ selection and keep their existing summary review. Transcript helpers
 accept byte and turn thresholds only.
 
 The runtime compares the UTF-8 bytes of the escaped history message before
-and after compaction. With a local tokenizer, set
-`compaction.countTokens(message, model)` on a stored conversation agent.
-The callback receives private history. Keep it local and synchronous.
-A valid positive integer count must also decrease. An unavailable counter
-falls back to the byte check. This measures the history portion only.
+and after compaction. This measures the history portion only.
 Inspect `compaction` on the final compact trace entry for a reviewed
 candidate's sizes and acceptance. The runtime meters discarded work,
 tries each batch once per request and keeps the old boundary on rejection.
@@ -269,10 +249,8 @@ Keep the archive separate from scroll pagination.
 
 ### Follow up on a numbered list
 
-For typed requests, set `request.transcript` to `format` on `createAgent`. Core reads the
-validated input once, rejects a blank or missing final user message before
-`prepare(input, question)`, and supplies the message and history automatically.
-Return authorized tool context from `prepare` and omit `message` and `history`.
+Read authorized rows with `format.read(input)`. Pass the latest question as
+`message` and prior messages as `history`, excluding the current question.
 UI events stay in `question.events` and do not change reply indices.
 By default observation fields stay outside the model dialogue. To include
 verified reply evidence, configure `evidence(row)` on `transcriptFormat`.

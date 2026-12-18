@@ -8,13 +8,12 @@ own factory. `AgentOptions` and `AgentOf` describe ordinary conversations.
 
 
 For a typed list of booking times, pass [`output` to `run`](invocation.md#get-a-typed-result).
-Use `replies` with a direct model when the app also controls how the agent asks
-for missing details, routes a read or ends the turn. Put these options inside
-`replies`. Keep `model`, `models`, `instructions` and `tools` at the top level.
+Use `replies: {}` for a direct model with structured replies.
+Keep `model`, `models`, `instructions` and `tools` at the top level.
 Pass private services in `{ context }` on each call, including thread turns.
 
 Authorize tools in your host before building the plan. Structured plans and custom request schemas reject agent-level `auth` settings. With a custom request,
-return the current context from `prepare` so each read can evaluate `enabled`.
+pass the current context to `handle` so each read can evaluate `enabled`.
 
 Use `agent.thread({ scope })` to start a scoped conversation and
 `agent.thread({ scope, id })` to resume one. Derive the scope on the server.
@@ -29,8 +28,7 @@ metered errors uses the same `Usage` type as `agent.run()`. Import it from
 `@agent-inside/core`. An incomplete total is `null`. Input and output counts
 are independent. Detailed calls and entries stay on the server.
 
-If the app already knows the answer, return it directly. A [screen request](screen.md)
-can return `immediateReply(data)` from `prepare` without a model call.
+If the app already knows the answer, return it before invoking the agent.
 
 Use a named map of portable tools for reviewed text answers. Only include
 operations authorized for this request. The structured plan rejects tools

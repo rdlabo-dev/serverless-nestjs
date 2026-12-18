@@ -11,11 +11,9 @@ import {
   ToolKind,
   scopeGrant,
   readAgentRequest,
-  immediateReply,
   agentError,
   errorMessage,
   AgentErrorCode,
-  type ImmediateReply,
   type Usage,
 } from '@agent-inside/core';
 import { defineProvider } from '@agent-inside/core/provider';
@@ -112,8 +110,7 @@ const request = new Request('https://example.test/chat', {
   body: JSON.stringify({ message: 'Repeat the count.' }),
 });
 const { message } = await readAgentRequest(request.clone());
-const immediate: ImmediateReply<{ message: string }> = immediateReply({ message: 'Ready' });
-if (message !== 'Repeat the count.' || !immediate) throw Error('Root HTTP helpers failed');
+if (message !== 'Repeat the count.') throw Error('Root HTTP helpers failed');
 if (agentError(AgentErrorCode.Forbidden).status !== 403 || !errorMessage(AgentErrorCode.Forbidden))
   throw Error('Root error helpers failed');
 const response = (await agent.run(request, { threadId: null })).toResponse();

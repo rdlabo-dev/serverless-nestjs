@@ -12,13 +12,18 @@ export const ScreenTool = Object.freeze({
   Fill: 'fill_form',
 } as const);
 
+const controlKinds = ['input', 'open', 'press', 'manual'] as const;
+type Control = { id: number; kind: (typeof controlKinds)[number]; label?: string; filled?: boolean };
+const control = z.object({
+  id: z.number().int().nonnegative(),
+  kind: z.enum(controlKinds),
+  label: z.string().optional(),
+  filled: z.boolean().optional(),
+});
+const controlList = z.array(control).refine(items => new Set(items.map(item => item.id)).size === items.length);
+export class InvalidControls extends TypeError {}
 export function screenTools(
-  controls: readonly {
-    id: number;
-    kind: 'input' | 'open' | 'press' | 'manual';
-    label?: string;
-    filled?: boolean;
-  }[],
+  input: readonly Control[],
   options: {
     /** Character cap on reply messages. @default 1200 */
     maxLength?: number;
@@ -31,6 +36,9 @@ export function screenTools(
     descriptions?: Partial<Record<ReplyTool, string>>;
   } = {},
 ) {
+  const parsed = controlList.safeParse(input);
+  if (!parsed.success) throw new InvalidControls('Invalid or duplicate control id');
+  const controls = parsed.data;
   const step = screenStep(options);
   const { message, fields } = step.shape;
   const format = (value: Step) => (options.format ? options.format(value) : value);
@@ -38,14 +46,8 @@ export function screenTools(
     ...options,
     format: reply => format(step.parse({ fields: [], action: null, ...reply })),
   });
-  const actions = controls.filter(c => ['open', 'press', 'manual'].includes(c.kind)).map(c => c.id);
+  const actions = controls.filter(c => c.kind !== 'input').map(c => c.id);
   const inputs = controls.filter(c => c.kind === 'input').map(c => c.id);
-  if (
-    actions.length + inputs.length !== controls.length ||
-    new Set(controls.map(c => c.id)).size !== controls.length ||
-    controls.some(c => !Number.isSafeInteger(c.id) || c.id < 0)
-  )
-    throw new TypeError('Invalid or duplicate control id');
   function allowed(ids: number[]) {
     return z
       .number()

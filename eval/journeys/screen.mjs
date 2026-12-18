@@ -133,21 +133,18 @@ export async function run(id, channel, live) {
   try {
     // Request handlers support scoped reads. Pass only their public selection to
     // a durable thread, which can interrupt for approval and resume from the UI.
+    if (!current.allowed) return row;
     const plan = await createAgent({
       model: replay({}, true),
       tools: { pairing },
-      request: {
-        schema: z.object({ message: z.string() }),
-        prepare() {
-          if (!current.allowed) return new Response(null, { status: 403 });
-          return {
-            message,
-            context: current,
-            data: { screen: 'ワイン詳細', ...(ambiguous ? { candidates: ['月丘 赤', '月丘 白'] } : { wine }) },
-          };
-        },
+      request: z.object({ message: z.string() }),
+    }).plan(
+      { message },
+      {
+        context: current,
+        ephemeral: { screen: 'ワイン詳細', ...(ambiguous ? { candidates: ['月丘 赤', '月丘 白'] } : { wine }) },
       },
-    }).plan({ message });
+    );
     check('screen', plan);
     if (plan instanceof Response) return row;
     const canPair = plan.tools.some(tool => tool.name === 'pairing');

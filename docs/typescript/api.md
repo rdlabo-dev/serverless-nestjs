@@ -25,8 +25,7 @@ A run is one invocation, including a one-off call or a delegated operation.
 A turn is the question and answer stored together in conversation history.
 `StreamedRun` exposes `RunEvent` values. Read the final `event.result` or
 await `stream.result`. Server-side `AgentEvent` observers receive status
-and accounting only. The screen handler receives a separate `RequestContext`
-with permissions and services scoped to the current HTTP request.
+and accounting only. For a screen, pass private services in the second argument to `handle`.
 
 Declare services where a tool uses them. For example, annotate its handler as
 `execute: ({ sku }, { context }: ToolContext<Inventory>) => context.count(sku)`.
@@ -35,29 +34,15 @@ the services at execution time or supply them through authorization. See the
 [typed approval example](invocation.mts).
 
 Both methods also accept an authenticated [Fetch Request](http.md) as the first argument.
-For a [typed screen request](screen.md), supply `request: { schema, prepare }` to `createAgent`. It owns validation, preparation and reply delivery.
+For a [typed screen request](screen.md), pass the request schema directly as `request`.
 Ordinary text agents can return `turn.toResponse()` directly. A completed
 [structured result](invocation.md#get-a-typed-result) requires a serializer.
 
 ### Model review
 
-Keep the default for full review. To reduce model calls on read-heavy
-workloads, set `review` when creating a direct, AI SDK or structured agent.
-
-```ts
-const agent = createAgent({ model, tools, review: 'writes' });
-```
-
-| Mode | What the reviewer checks |
-| --- | --- |
-| `all` (default) | Lookups, operations, replies and conversation summaries |
-| `writes` | Operations other than known lookups or built-in replies, plus conversation summaries |
-| `off` | Nothing, including conversation summaries |
-
-Skipping review can let inaccurate replies reach users. A completed reply
-alone cannot establish that a booking succeeded. Use the app's execution
-record for that. Classification, authorization, required human
-approval, schema validation and budget limits still apply in every mode.
+Core reviews proposed operations, answers and conversation summaries.
+Use your application's execution record to confirm a booking. Authorization,
+required human approval, schema validation and budget limits apply independently.
 
 ## Create an agent
 
@@ -306,7 +291,7 @@ An unknown count makes only that sum null. This report never modifies
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Use the root `tool` builder with every model adapter. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
 | [`run(request)` and `runStreamed(request)`](http.md) | Serve JSON or SSE | Authenticate and limit request size first |
-| `createAgent({ model, tools, request })` | Portable tools scoped by `prepare`                        | `allow` runs after validation and before preparation                              |
+| `createAgent({ model, tools, request })` | Portable reads enabled for the current context | Authorize the caller before invoking the agent |
 | `createAgent({ model, tools, replies })` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
 
 SDK adapters accept tools created with the root `tool` builder. For a
@@ -365,7 +350,7 @@ Check the imports you use for additional dependencies.
 | Core import | Install alongside Core |
 | --- | --- |
 | Root, `/client`, `/provider`, `/testing`, `/context`, `/structured` | Nothing |
-| `/tools`, `/context/schema`, `/cloudflare` | `zod@^4.5.4` |
+| Screen requests, `/tools`, `/context/schema`, `/cloudflare` | `zod@^4.5.4` |
 | `/ai-sdk`, `/vercel` | `ai@^6.0.191` and `zod@^4.5.4` |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
 

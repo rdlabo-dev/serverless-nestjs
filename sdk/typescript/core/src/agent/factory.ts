@@ -1,13 +1,7 @@
 import { sharedSettings } from './settings.js';
-import { registerRequest, type RequestFactory } from '../request/register.js';
+import { registerRequest, type RequestFactory } from '../request/handler.js';
 import { checkDelivery } from '../transport/delivery.js';
-import {
-  checkOrchestration,
-  type NoOrchestration,
-  checkNoRequest,
-  snapshotOptions,
-  snapshotPlan,
-} from './admission.js';
+import { checkOrchestration, checkNoRequest, snapshotOptions, snapshotPlan } from './admission.js';
 import { createAgent as conversation } from './create.js';
 import { createStructuredAgent, type StructuredAgent, type TextPlan, type ResponsePlan } from './response.js';
 import type { StructuredPreset, StructuredProvider } from './structured.js';
@@ -23,17 +17,13 @@ const replySettings = [
   ...sharedSettings.filter(key => key !== 'instructions' && key !== 'threads'),
   'onEvent',
   'memory',
-  'dialogue',
   'data',
-  'maxAnswerLength',
-  'unavailable',
-  'exhausted',
 ] as const;
 type Named = Record<string, ToolOperation<never>>;
 type ReplyOptions<P> = Connection &
   import('./admission.js').HostAuthorized & {
     instructions?: string;
-    replies: NoOrchestration & { prepare?: never } & Pick<P, Extract<keyof P, (typeof replySettings)[number]>>;
+    replies: { prepare?: never } & Pick<P, Extract<keyof P, (typeof replySettings)[number]>>;
   };
 type WithContext<F, C> = F extends (input: infer I, settings?: infer S) => infer R
   ? (input: I, ...args: object extends C ? [options?: S] : [options: S & { context: C }]) => R
@@ -58,9 +48,9 @@ interface ReplyFactory {
 }
 
 function register(input: object) {
-  checkOrchestration(input);
   if ('request' in input) return registerRequest(input);
   if ('replies' in input) {
+    checkOrchestration(input);
     checkDelivery(input);
     checkNoRequest(input as Parameters<typeof checkNoRequest>[0]);
     const { model, models, tools, instructions, replies, ...rest } = snapshotOptions(
@@ -70,7 +60,7 @@ function register(input: object) {
     if (Object.keys(rest).length) throw new TypeError('Unsupported reply agent setting: ' + Object.keys(rest)[0]);
     checkOrchestration(replies);
     const plan = snapshotPlan(replies);
-    if ('prepare' in replies) throw new TypeError('Unsupported reply setting: prepare');
+
     for (const key of Object.keys(plan))
       if (!replySettings.some(name => name === key)) throw new TypeError('Unsupported reply setting: ' + key);
 

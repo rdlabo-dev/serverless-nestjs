@@ -62,17 +62,13 @@ test('screen reads use the request calendar', async () => {
   const agent = createAgent({
     model: { models: { routine: 'a', reasoning: 'b', advanced: 'c' } },
     tools,
-    request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      prepare: async () => ({ message: 'stock', context: {}, calendar: { today: '2028-02-28' } }),
-    },
+    request: z.object({ message: z.string() }),
   });
-  const plan = await agent.plan({});
+  const plan = await agent.plan({ message: 'stock' }, { context: {}, calendar: { today: '2028-02-28' } });
   const read = plan.tools.find(t => t.name === 'stock');
   const call = { name: 'stock', args: { date: 'tomorrow' } };
   assert.ok(await read.validate(call));
-  assert.deepEqual(await read.execute(call, {}), { message: '2028-02-29' });
+  assert.deepEqual(await read.execute(call, {}), { message: '2028-02-29', fields: [], action: null });
 });
 
 test('an approved date cannot drift across midnight', async t => {

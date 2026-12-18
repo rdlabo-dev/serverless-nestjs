@@ -41,10 +41,7 @@ export const replies = replyTools();
 export const screen = createAgent({
   model: provider,
   tools,
-  request: {
-    schema: z.object({ message: z.string() }),
-    prepare: ({ message }) => ({ message, context: { count: 12 } }),
-  },
+  request: z.object({ message: z.string() }),
 });
 const definition = { description: 'Inventory', inputSchema: z.object({ sku: z.string() }) };
 export const read = tool({ ...definition, kind: ToolKind.Read, execute: ({ sku }) => sku });

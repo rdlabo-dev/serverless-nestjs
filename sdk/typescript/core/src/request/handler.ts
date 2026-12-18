@@ -1,173 +1,148 @@
-import type { NoRunLimits } from '../usage/invocation.js';
-import { checkDelivery, type Delivery as DeliveryOptions } from '../transport/delivery.js';
-import { checkPlanLimits } from '../usage/invocation.js';
-import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
+import { validateInput } from '../utils/validate.js';
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import {
+  checkDelivery,
+  type Delivery as Transport,
+  deliveredReply,
+  acceptsEvents,
+  deliver,
+  type Progress,
+} from '../transport/delivery.js';
+import {
+  checkHostAccess,
+  checkNoRequest,
+  checkOrchestration,
+  snapshotOptions,
+  type HostAuthorized,
+} from '../agent/admission.js';
+import { checkPlanLimits, type NoRunLimits } from '../usage/invocation.js';
 import { finishTurn } from '../agent/turn.js';
 import type { RequestTurn } from '../types/result.js';
-import { deliveredReply, acceptsEvents, deliver, type Progress } from '../transport/delivery.js';
-import { responseCode } from '../transport/errors.js';
-import {
-  requestBody,
-  responseRunner,
-  admitRequest,
-  isTextPlan,
-  type AssistantHandlerOptions,
-  type RequestPlan,
-} from '../agent/response.js';
+import { agentError, responseCode } from '../transport/errors.js';
+import { responseRunner, responseBudget, resolveModels, type ResponsePlan } from '../agent/response.js';
 import type { RequestPlanOptions } from './plan.js';
 import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
-import type { Tier } from '../types/provider.js';
-import { resolveModels } from '../agent/response.js';
 import type { DialogueMessage } from '../types/structured-plan.js';
-import type { BoundRead } from './reads.js';
-import { checkBudget } from '../usage/limits.js';
-import { reservedResponseTokens, type ReservationOptions, type TokenAllowance } from '../usage/budget.js';
-import type { Rates } from '../types/usage.js';
-import { agentError } from '../transport/errors.js';
-import { immediate, type ImmediateReply } from './immediate.js';
-import { replyResponse } from '../transport/http.js';
+import { prepareReads, type BoundRead, type ReadRegistry } from './reads.js';
+import { screenReply, type Step } from '../tools/controls.js';
+import { calendarAnchor } from '../tools/calendar.js';
+import type { ExecutionOptions } from '../agent/request.js';
 
-export interface RequestCatalog<Reply extends object> extends Pick<
-  RequestPlanOptions<BoundRead<Reply>>,
-  'data' | 'maxLength' | 'maxFields' | 'maxValueLength' | 'instructions'
-> {
-  /** Tools offered this turn: reads, proposals and reply tools. */
-  tools: readonly BoundRead<Reply>[];
-  /** Authorized dialogue including the latest user message. Omit for a single-message turn. */
-  history?: readonly DialogueMessage[];
-}
-
-type RequestInput = {
-  controls?: RequestPlanOptions<never>['controls'];
-};
-
-/** One authorized turn: the catalog plus the user message and optional admission budget. */
-export interface AuthorizedTurn<Reply extends object, Scope = string>
-  extends RequestCatalog<Reply>, HostAuthorized, NoRunLimits {
-  /** The user's message for this turn. */
-  message: string;
-  /** Per-turn admission: `{ limitTokens, usedTokens? }` or atomic reservation options. */
-  budget?: TokenAllowance | (ReservationOptions<Scope> & { maxOutputTokens?: never; maxTurnTokens?: never });
-}
-
-/** The resolved plan `assistant.plan(input)` returns for server-side inspection. */
-export type PreparedRequest<Reply extends object> = RequestPlan<Reply> & {
-  /** Exercise one enabled application read in a server test. No inference, billing or presentation. */
-  read(name: string, args: unknown): ReturnType<BoundRead<Reply>['execute']>;
-};
-
-/** Wire schema, admission gate and provider for a custom request. */
-export type RequestModel =
-  | { provider: StructuredPreset | undefined; models?: Partial<Record<Tier, string>> }
-  | { provider: StructuredProvider; models: Record<Tier, string> };
-
-export type RequestConnection<Input extends object, Reply extends object> = HostAuthorized &
-  NoRunLimits & {
-    onEvent?: import('../types/events.js').Observer;
-  } & Pick<AssistantHandlerOptions<Input & RequestInput, Reply>, 'schema' | 'allow'> &
-  RequestModel & {
-    /** Per-model prices for cost-aware routing. */
-    rates?: Rates;
-    maxToolOutputBytes?: number;
-    modelInputBytes?: Readonly<Record<string, number>>;
+type ScreenInput = { message: string; controls?: RequestPlanOptions<never>['controls'] };
+type HostContext<C extends object> = HostAuthorized &
+  NoRunLimits &
+  Pick<ExecutionOptions, 'ephemeral' | 'calendar'> & {
+    /** Omitted or null disables application reads. Never taken from the body. */
+    context?: C | null;
+    /** Prior authorized messages, excluding the current question. */
+    history?: readonly DialogueMessage[];
   };
-
-export type RequestHandlerOptions<Input extends object, Reply extends object, Scope = string> = RequestConnection<
-  Input,
-  Reply
-> & {
-  budget?: never;
-  format?: (value: import('../tools/controls.js').Step) => Reply;
-  /**
-   * Build the authorized turn from validated input — never spread the request into it.
-   * Return immediateReply(data) for success or an HTTP error Response.
-   */
-  tools(
-    input: Input,
-    host: object | null,
-  ):
-    | AuthorizedTurn<Reply, Scope>
-    | ImmediateReply<Reply>
-    | Response
-    | Promise<AuthorizedTurn<Reply, Scope> | ImmediateReply<Reply> | Response>;
+type Delivery = Omit<Transport, 'signal'>;
+type RequestPlan = Omit<ResponsePlan<Step>, 'provider'> & { message: string };
+type PreparedRequest = Pick<RequestPlan, 'message' | 'tools' | 'data'> & {
+  read(name: string, args: unknown): ReturnType<BoundRead<Step>['execute']>;
 };
-
-type Delivery = Omit<DeliveryOptions, 'signal'> & { onEvent?: never };
-type HostContext<C extends object> = {
-  /** Trusted services for prepare. Never inferred from the request body or exposed as routing facts. */
-  context?: C | null;
-};
-export interface RequestAgent<Input, Reply extends object, C extends object = object> {
-  /** Validate and authorize a host request. Immediate HTTP replies skip inference. */
-  run(
-    input: Input,
-    options?: HostAuthorized & NoRunLimits & HostContext<C> & { signal?: AbortSignal; budget?: never; onEvent?: never },
-  ): Promise<RequestTurn<Reply> | Response>;
-  /** Serve a `POST` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
-  handle(request: Request, delivery?: Delivery & HostContext<C>): Promise<Response>;
-  /**
-   * Resolve the plan without inference — runs `tools(input)` including any database reads.
-   * For server-side tests; keep the result private.
-   */
-  plan(
-    input: Input & RequestInput,
-    options?: HostAuthorized & HostContext<C>,
-  ): Promise<PreparedRequest<Reply> | Response>;
+export interface RequestAgent<Input, C extends object = object> {
+  run(input: Input, options?: HostContext<C> & { signal?: AbortSignal }): Promise<RequestTurn<Step> | Response>;
+  handle(request: Request, options?: Delivery & HostContext<C>): Promise<Response>;
+  plan(input: Input, options?: HostContext<C>): Promise<PreparedRequest | Response>;
 }
 
-export function bindRequestHandler<Input extends object, Reply extends object, Scope = string>(
-  options: RequestHandlerOptions<Input, Reply, Scope>,
-): RequestAgent<Input, Reply> {
-  checkDelivery(options);
-  const { provider, schema, rates } = options;
-  const gate = options.allow;
-  const allow = typeof gate === 'function' ? gate.bind(options) : gate;
-  async function resolve(input: Input & RequestInput, { context: host = null }: HostContext<object>) {
-    if (!provider) return agentError('unavailable');
-    if (host !== null && (typeof host !== 'object' || Array.isArray(host)))
-      throw new TypeError('Expected a private request context or null');
-    const turn = await options.tools(input, host);
-    if (turn instanceof Response) {
-      if (turn.status < 400 || turn.status >= 600)
-        throw new TypeError('Return immediateReply(data) for success or a 4xx/5xx Response from prepare');
-      return turn;
-    }
-    if (immediate in turn) return replyResponse(turn[immediate], { usage: { totalTokens: 0 } });
-    checkHostAccess(turn);
-    checkPlanLimits(turn);
-    const { tools: sources, message, budget, history = [], ...screen } = turn;
-    checkBudget(budget);
-    const { requestPlan, conversationContext } = await import('./plan.js');
-    const settings: Omit<PreparedRequest<Reply>, 'read'> = {
-      message,
-      onEvent: options.onEvent,
-      models: resolveModels(provider, options.models),
-      maxToolOutputBytes: options.maxToolOutputBytes,
-      modelInputBytes: options.modelInputBytes,
-      rates,
-      budget: budget && 'period' in budget ? reservedResponseTokens(budget) : budget,
-      ...requestPlan({
-        ...screen,
-        controls: input.controls,
-        format: options.format,
-        reads: sources,
-      }),
-      ...conversationContext({ history, data: screen.data }),
-    };
-    return { settings, sources };
-  }
-  async function plan(
-    input: Input & RequestInput,
-    host: HostContext<object> = {},
-  ): Promise<PreparedRequest<Reply> | Response> {
+const settings = [
+  'model',
+  'models',
+  'tools',
+  'request',
+  'instructions',
+  'budget',
+  'onEvent',
+  'rates',
+  'maxToolOutputBytes',
+  'modelInputBytes',
+] as const;
+type Screen<I, C extends object> = HostAuthorized &
+  Pick<RequestPlan, Exclude<(typeof settings)[number], 'model' | 'models' | 'tools' | 'request'>> & {
+    tools: ReadRegistry<C, Step>['tools'];
+    request: StandardSchemaV1<I, ScreenInput>;
+  } & (
+    | { model: StructuredPreset; models?: Partial<StructuredPreset['models']> }
+    | { model: StructuredProvider; models: StructuredPreset['models'] }
+  );
+export interface RequestFactory {
+  <I, C extends object = object>(options: Screen<I, C>): RequestAgent<I, C>;
+}
+
+export function registerRequest(input: object): RequestAgent<unknown> {
+  checkOrchestration(input);
+  checkHostAccess(input);
+  checkPlanLimits(input, true);
+  checkNoRequest(input as Parameters<typeof checkNoRequest>[0]);
+  const options = snapshotOptions(input as Screen<unknown, object>, settings);
+  for (const key of Object.keys(options))
+    if (!settings.some(name => name === key)) throw new TypeError('Unsupported request agent setting: ' + key);
+  const {
+    model: provider,
+    models,
+    tools,
+    request,
+    instructions,
+    onEvent,
+    rates,
+    maxToolOutputBytes,
+    modelInputBytes,
+  } = options;
+  const schema = request?.['~standard'];
+  if (schema?.version !== 1 || typeof schema.validate !== 'function' || 'prepare' in request || 'allow' in request)
+    throw new TypeError('Use a Standard Schema for request. Remove prepare and allow.');
+  const budget = responseBudget<Step>(options);
+  const bind = prepareReads<object, Step>({ tools, reply: screenReply });
+  const tiers = resolveModels(provider, models);
+  async function resolve(body: unknown, host: HostContext<object>) {
     checkDelivery(host);
+    checkOrchestration(host);
+    checkNoRequest(host as Parameters<typeof checkNoRequest>[0]);
+    const { context, history = [], calendar, ephemeral } = host;
+    if (context != null && (typeof context !== 'object' || Array.isArray(context)))
+      throw new TypeError('Expected a private request context or null');
+    const result = await validateInput(request, body, schema);
+    if (result.issues || typeof result.value?.message !== 'string' || !result.value.message.trim())
+      return agentError('invalid_request');
+    const { message, controls } = result.value;
+    const anchor = calendarAnchor(calendar);
+    const data = calendar ? { ...ephemeral, today: anchor.today, timeZone: anchor.timeZone } : ephemeral;
+    const sources = context == null ? [] : bind(context, anchor, { instructions, data });
+    const { requestPlan, conversationContext, InvalidControls } = await import('./plan.js');
+    let screen;
+    try {
+      screen = requestPlan({ instructions, controls, data, reads: sources });
+    } catch (error) {
+      if (error instanceof InvalidControls) return agentError('invalid_request');
+      throw error;
+    }
+    const plan: RequestPlan = {
+      message,
+      models: tiers,
+      budget,
+      onEvent,
+      rates,
+      maxToolOutputBytes,
+      modelInputBytes,
+      ...screen,
+      ...conversationContext({ history: [...history, { role: 'user', content: message }], data }),
+    };
+
+    return { plan, sources };
+  }
+
+  async function plan(input: unknown, host: HostContext<object> = {}): Promise<PreparedRequest | Response> {
     const resolved = await resolve(input, host);
     if (resolved instanceof Response) return resolved;
-    const { settings, sources } = resolved;
     return {
-      ...settings,
+      message: resolved.plan.message,
+      tools: resolved.plan.tools,
+      data: resolved.plan.data,
       async read(name, args) {
-        const tool = sources.find(source => source.name === name);
+        const tool = resolved.sources.find(source => source.name === name);
         if (!tool) throw new TypeError('Unavailable read: ' + name);
         const call = { name, args };
         if (tool.validate && !(await tool.validate(call))) return;
@@ -175,33 +150,21 @@ export function bindRequestHandler<Input extends object, Reply extends object, S
       },
     };
   }
-  async function prepare(body: unknown, host: HostContext<object>) {
-    const request = await admitRequest<Input & RequestInput, Reply>(body, {
-      schema,
-      provider,
-      allow,
-      async configure(input) {
-        const resolved = await resolve(input, host);
-        return resolved instanceof Response ? resolved : resolved.settings;
-      },
-    });
-    if (request instanceof Response) return request;
-    const { message, settings } = request;
-    if (isTextPlan(settings)) throw new TypeError('Expected a reply tool');
-    const { invoke } = responseRunner<Reply>(settings);
+  async function execution(input: unknown, host: HostContext<object>) {
+    const resolved = await resolve(input, host);
+    if (resolved instanceof Response) return resolved;
+    const { message, ...plan } = resolved.plan;
+    const { invoke } = responseRunner<Step>({ ...plan, provider });
     return (signal?: AbortSignal, progress?: Progress) => invoke(message, signal, { progress });
   }
   return {
     plan,
     async run(input, options = {}) {
-      checkDelivery(options);
-      for (const key of ['calendar', 'threadId', 'onEvent', 'ephemeral', 'output', 'storage', 'execution', 'timeZone'])
-        if (key in options) throw new TypeError('Unsupported request setting: ' + key);
       const { signal } = options;
       if (signal !== undefined && typeof signal?.throwIfAborted !== 'function')
         throw new TypeError('Expected an AbortSignal');
       if (signal?.aborted) return agentError('cancelled');
-      const execute = await prepare(input, options);
+      const execute = await execution(input, options);
       if (execute instanceof Response) return execute;
       const result = await execute(signal);
       const { reply, runId } = result;
@@ -211,13 +174,13 @@ export function bindRequestHandler<Input extends object, Reply extends object, S
         return {
           ...finishTurn(id, result, { errorCode, maxStepsReached: result.maxStepsReached, denial: reply }),
           runId,
-        } as RequestTurn<Reply>;
+        } as RequestTurn<Step>;
       }
       const text = 'message' in reply && typeof reply.message === 'string' ? reply.message : '';
       const turn = finishTurn(id, result, { text, structured: { data: reply } });
       turn.runId = runId;
       turn.toResponse = () => deliveredReply(result);
-      return turn as RequestTurn<Reply>;
+      return turn as RequestTurn<Step>;
     },
     handle(request, delivery = {}) {
       checkDelivery(delivery);
@@ -225,10 +188,15 @@ export function bindRequestHandler<Input extends object, Reply extends object, S
       return serve(request, delivery);
     },
   };
-  async function serve(request: Request, { context, ...delivery }: Delivery & HostContext<object>) {
-    const input = await requestBody(request);
-    if (input instanceof Response) return input;
-    const execute = await prepare(input, { context });
+  async function serve(request: Request, delivery: Delivery & HostContext<object>) {
+    if (request.method !== 'POST') return agentError('method_not_allowed');
+    let input: unknown;
+    try {
+      input = await request.json();
+    } catch {
+      return agentError('invalid_request');
+    }
+    const execute = await execution(input, delivery);
     if (execute instanceof Response) return execute;
     return deliver(
       execute,

@@ -28,8 +28,7 @@ Remove `handleAgent` and its callback. In your authenticated HTTP route, return
 context and thread ownership in server-supplied options. See [HTTP](http.md)
 for session updates and error handling.
 
-The default [model review](api.md#model-review) remains `all`. Choosing
-`writes` or `off` leaves required human approvals in place. Check nested
+Core applies [model review](api.md#model-review) and keeps required human approvals in place. Check nested
 tool inputs for extra keys that Zod previously discarded. Declare accepted
 fields explicitly and keep app-owned identifiers in context.
 
@@ -56,7 +55,7 @@ from `@agent-inside/core`. Keep `bindTools` and `previewOf` in
 Move `scopeGrant` from `@agent-inside/core/access` to `@agent-inside/core`.
 Upgrade Auth and Core together. Auth uses the same Rust scope checks.
 
-The root also exports `readAgentRequest`, `immediateReply`, `ImmediateReply`,
+The root also exports `readAgentRequest`,
 `AgentErrorCode`, `agentError` and `errorMessage`. Remove imports from
 `/http` and `/errors`.
 
@@ -132,15 +131,25 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 Reply plans reject `branches` and `routes`. Each plan has one set of tools.
 
 For [screen requests](screen.md#ground-an-answer-in-the-selected-record), load
-the authorized record in `prepare` and return its public fields in `data`.
-Remove `selection`, `selected`, `isolated`, `facts` and `shareEvents`. Only authorized
-dialogue is retained. Project events explicitly and stop on missing access.
-Move `request.instructions` to the prepared turn. Replace `stepSchema` with
-the message limit in `maxLength`. Remove screen `descriptions`.
-The second argument of `RequestContext` now types the budget scope.
+the authorized record in the host and pass public fields as `ephemeral`.
+Replace `request: { schema, prepare }` with `request: schema`. The schema must
+produce a message and can include controls. Install `zod@^4.5.4` for screens.
+`RequestAgent<Input, Context>` now takes the private service type as its
+second parameter. Replace the old `RequestPlan` type with the inferred
+result of `agent.plan(body, { context })`. A successful inspection exposes
+only `message`, `data`, `tools` and `read`. Remove imports of `RequestContext`, `ImmediateReply` and
+`immediateReply`. Pass private services as
+`context` on each call. Move access checks, transcript projection and
+immediate HTTP responses into the application. Put instructions on the agent.
+Validate application limits in your schema.
+
+Remove `review`, `recentCount` and `compaction` from agent and reply settings.
+Core applies its review and history defaults. Move `modelHistory` into `storage`.
+Remove `replies.dialogue`, `replies.maxAnswerLength`, `replies.unavailable`
+and `replies.exhausted`. Handle error responses in the application.
 
 Remove `constraints`, `localizedConstraints` and `acknowledgement`. For a reply
-the application already knows, use `immediateReply`. Other replies go through
+the application already knows, respond directly. Other replies go through
 generation and review. Remove `required`, `directReads`, `classification`,
 `hasPriorContext`, `needsReasoning`, `reasoningSignal` and `retryInstructions`
 from agent settings. Core selects reads and manages retries. For a fixed

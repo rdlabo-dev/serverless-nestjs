@@ -12,6 +12,11 @@ export const retiredSettings = [
 
 // Public agent registration never accepts a caller-supplied execution plan.
 const orchestrationKeys = [
+  'modelHistory',
+  'recentCount',
+  'compaction',
+  'review',
+  'prepare',
   'facts',
   'selection',
   'selected',
@@ -34,7 +39,6 @@ const orchestrationKeys = [
   'topic',
   'shareEvents',
 ] as const;
-export type NoOrchestration = { [K in (typeof orchestrationKeys)[number]]?: never };
 export function checkOrchestration(input: object) {
   for (const key of orchestrationKeys) if (key in input) throw new TypeError('Unsupported agent setting: ' + key);
 }

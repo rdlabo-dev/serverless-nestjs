@@ -21,9 +21,6 @@ export function stockAssistant(
     model: { jev, transport },
     tools: { lookup },
     instructions: 'Check inventory using the requested SKU. Report the exact count.',
-    replies: {
-      unavailable: () => ({ message: 'Inventory is offline.' }),
-      exhausted: () => ({ message: 'Which SKU should I check?' }),
-    },
+    replies: {},
   });
 }

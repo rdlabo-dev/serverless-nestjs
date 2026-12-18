@@ -44,7 +44,7 @@ test('invalid review mode throws TypeError on construction', () => {
   });
   const sdk = new MockLanguageModelV3();
   const invalid = /review must be 'all', 'writes', or 'off'/;
-  assert.throws(() => createAgent({ model, review: 'never' }), invalid);
+  assert.throws(() => createAgent({ model, review: 'off' }), /review/);
   assert.throws(
     () =>
       createAiSdkAgent({
@@ -52,7 +52,7 @@ test('invalid review mode throws TypeError on construction', () => {
         jev: async () => undefined,
         review: null,
       }),
-    invalid,
+    /review/,
   );
   assert.throws(() => createStructuredAgent({ provider: model, review: 'never' }), invalid);
   const options = Object.create({
@@ -63,7 +63,7 @@ test('invalid review mode throws TypeError on construction', () => {
   assert.throws(() => createStructuredAgent(Object.assign(options, { provider: model })), invalid);
 });
 
-test('review modes select reads, answers and writes independently', async () => {
+test('reviews reads, answers and writes by default', async () => {
   const readStock = tool({
     kind: 'read',
     description: 'Read stock price',
@@ -82,7 +82,7 @@ test('review modes select reads, answers and writes independently', async () => 
     },
   });
 
-  async function runDirect(review, callTool, reject = false) {
+  async function runDirect(callTool, reject = false) {
     const decisionStages = [];
     let called = false;
     const model = makeDirectProvider({
@@ -107,29 +107,20 @@ test('review modes select reads, answers and writes independently', async () => 
         };
       },
     });
-    const agent = createAgent({ model, review, tools: { readStock, book } });
+    const agent = createAgent({ model, tools: { readStock, book } });
     const result = await agent.run('Check or book red');
     if (!reject) assert.equal(result.finishReason, 'completed');
     return decisionStages;
   }
 
-  const allRead = await runDirect('all', 'readStock');
-  assert.deepEqual(await runDirect(undefined, 'readStock'), allRead);
-  assert.ok(allRead.filter(s => s === 'review').length >= 2, 'review: all reviews reads and answers');
-
-  const writesRead = await runDirect('writes', 'readStock');
-  assert.equal(writesRead.filter(s => s === 'review').length, 0, 'review: writes skips review for reads and answers');
-
-  const writesAction = await runDirect('writes', 'book');
-  assert.equal(writesAction.filter(s => s === 'review').length, 1, 'review: writes reviews action proposals');
-
+  const read = await runDirect('readStock');
+  assert.ok(read.filter(s => s === 'review').length >= 2);
+  const approved = await runDirect('book');
+  assert.ok(approved.includes('review'));
   assert.equal(writes, 1);
-  const rejected = await runDirect('writes', 'book', true);
+  const rejected = await runDirect('book', true);
   assert.ok(rejected.includes('review'));
-  assert.equal(writes, 1, 'a rejected action cannot run');
-  const offAction = await runDirect('off', 'book');
-  assert.equal(writes, 2);
-  assert.equal(offAction.filter(s => s === 'review').length, 0, 'review: off skips all proposal reviews');
+  assert.equal(writes, 1);
 });
 
 test('review: off skips reviewer during history compaction', async () => {
@@ -150,7 +141,7 @@ test('review: off skips reviewer during history compaction', async () => {
   assert.equal(checkpoint?.summary, 'Stock was 12 bottles.');
 });
 
-test('AI SDK path respects review: writes (skips read/answer review, reviews writes)', async () => {
+test('AI SDK reviews the write proposal before dispatch', async () => {
   let reviewCalls = 0;
   let step = 0;
   const model = new MockLanguageModelV3({
@@ -178,7 +169,6 @@ test('AI SDK path respects review: writes (skips read/answer review, reviews wri
     execute: async ({ sku }) => ({ booked: sku }),
   });
   const agent = createAiSdkAgent({
-    review: 'writes',
     models: { routine: model, reasoning: model, advanced: model },
     async jev({ questions }) {
       if ('review' in questions) reviewCalls++;
@@ -192,69 +182,66 @@ test('AI SDK path respects review: writes (skips read/answer review, reviews wri
   });
   const result = await agent.run('Book red');
   assert.equal(result.finishReason, 'completed', JSON.stringify(result));
-  assert.equal(reviewCalls, 1, 'only the write proposal is reviewed, not the final text answer');
+  assert.ok(reviewCalls >= 1);
 });
 
 test('streaming publishes one reply after success and no draft on generation failure', async () => {
-  for (const review of ['all', 'writes', 'off']) {
-    for (const success of [true, false]) {
-      const model = makeDirectProvider({
-        onGenerate: async () =>
-          success
-            ? {
-                status: 'calls',
-                calls: [{ name: 'answer_question', args: { message: 'Stock is 12.' }, id: 'c1' }],
-                tokens: 2,
-              }
-            : { status: 'unavailable', tokens: 1 },
-      });
-      const response = await createAgent({ model, review }).runStreamed('How many?').toResponse();
-      const body = await response.text();
-      assert.equal(body.includes('event: delta'), false);
-      assert.equal(body.split('Stock is 12.').length - 1, success ? 1 : 0);
-      assert.ok(body.includes(success ? 'event: reply' : 'event: error'));
-    }
+  for (const success of [true, false]) {
+    const model = makeDirectProvider({
+      onGenerate: async () =>
+        success
+          ? {
+              status: 'calls',
+              calls: [{ name: 'answer_question', args: { message: 'Stock is 12.' }, id: 'c1' }],
+              tokens: 2,
+            }
+          : { status: 'unavailable', tokens: 1 },
+    });
+    const response = await createAgent({ model }).runStreamed('How many?').toResponse();
+    const body = await response.text();
+    assert.equal(body.includes('event: delta'), false);
+    assert.equal(body.split('Stock is 12.').length - 1, success ? 1 : 0);
+    assert.ok(body.includes(success ? 'event: reply' : 'event: error'));
   }
 });
 
-for (const review of ['writes', 'off'])
-  test(review + ' still requires human approval', async () => {
-    let writes = 0;
-    const book = tool({
-      kind: 'action',
-      description: 'Book table',
-      inputSchema: z.strictObject({ guests: z.number().int() }),
-      approval: 'required',
-      preview: ({ guests }) => ({
-        revision: 'v1',
-        summary: `Book for ${guests}`,
-        changes: { guests: { after: guests } },
-      }),
-      async execute() {
-        writes++;
-        return { ok: true };
-      },
-    });
-    const pendingModel = makeDirectProvider({
-      onGenerate: async () => ({
-        status: 'calls',
-        calls: [{ name: 'book', args: { guests: 4 }, id: 'c1' }],
-        tokens: 2,
-      }),
-    });
-    const pendingAgent = createAgent({
-      model: pendingModel,
-      review,
-      storage: { conversations: lockedStore() },
-      execution: { interrupts: true, version: '1', ttlMs: 60_000 },
-      tools: { book },
-    });
-    const pendingClient = createAgentClient({
-      endpoint: 'https://example.test/chat',
-      fetch: async () => pendingAgent.runStreamed('Book for 4', { scope: ['tenant-1'] }).toResponse(),
-    });
-    const pendingReply = await pendingClient.send('Book for 4');
-    assert.equal(writes, 0);
-    assert.equal(pendingReply.finishReason, 'interrupted');
-    assert.ok(pendingReply.interrupt);
+test('review does not replace human approval', async () => {
+  let writes = 0;
+  const book = tool({
+    kind: 'action',
+    description: 'Book table',
+    inputSchema: z.strictObject({ guests: z.number().int() }),
+    approval: 'required',
+    preview: ({ guests }) => ({
+      revision: 'v1',
+      summary: `Book for ${guests}`,
+      changes: { guests: { after: guests } },
+    }),
+    async execute() {
+      writes++;
+      return { ok: true };
+    },
   });
+  const pendingModel = makeDirectProvider({
+    onGenerate: async () => ({
+      status: 'calls',
+      calls: [{ name: 'book', args: { guests: 4 }, id: 'c1' }],
+      tokens: 2,
+    }),
+  });
+  const pendingAgent = createAgent({
+    model: pendingModel,
+
+    storage: { conversations: lockedStore() },
+    execution: { interrupts: true, version: '1', ttlMs: 60_000 },
+    tools: { book },
+  });
+  const pendingClient = createAgentClient({
+    endpoint: 'https://example.test/chat',
+    fetch: async () => pendingAgent.runStreamed('Book for 4', { scope: ['tenant-1'] }).toResponse(),
+  });
+  const pendingReply = await pendingClient.send('Book for 4');
+  assert.equal(writes, 0);
+  assert.equal(pendingReply.finishReason, 'interrupted');
+  assert.ok(pendingReply.interrupt);
+});

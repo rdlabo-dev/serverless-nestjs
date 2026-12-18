@@ -254,17 +254,20 @@ test('shared async tool schemas admit valid calls once and reject invalid calls 
 test('the screen example checks access before exposing a read and projects only public facts', async () => {
   const provider = workersProvider({ run: async () => assert.fail('unexpected inference') }, 'offline');
   let access;
-  const screen = inventoryScreen(provider, () => access);
+  const screen = inventoryScreen(provider);
   const input = { message: 'How many red bottles?' };
-  assert.equal((await screen.plan(input)).status, 403);
+  assert.equal(
+    (await screen.plan(input, access)).tools.some(t => t.name === 'stock'),
+    false,
+  );
   access = { context: { canReadInventory: false } };
   assert.equal(
-    (await screen.plan(input)).tools.some(t => t.name === 'stock'),
+    (await screen.plan(input, access)).tools.some(t => t.name === 'stock'),
     false,
   );
   access.context.canReadInventory = true;
   assert.equal(
-    (await screen.plan(input)).tools.some(t => t.name === 'stock'),
+    (await screen.plan(input, access)).tools.some(t => t.name === 'stock'),
     true,
   );
   const rows = [
@@ -324,13 +327,14 @@ test('screen and MCP share the same read and honor permission removal on the nex
       credentialVersion: 'member',
     };
   }
-  const screen = inventoryScreen(provider, access);
+  const screen = inventoryScreen(provider);
   const response = await screen.handle(
     new Request('https://example.test/screen', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ message: 'How many red bottles?' }),
     }),
+    { context: access().context },
   );
   assert.equal(response.status, 200);
   assert.deepEqual(reads, ['red']);
@@ -345,7 +349,7 @@ test('screen and MCP share the same read and honor permission removal on the nex
   assert.deepEqual(reads, ['red', 'red']);
 
   allowed = false;
-  const plan = await screen.plan({ message: 'Check again' });
+  const plan = await screen.plan({ message: 'Check again' }, { context: access().context });
   assert.equal(
     plan.tools.some(tool => tool.name === 'stock'),
     false,

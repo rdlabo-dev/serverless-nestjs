@@ -72,7 +72,7 @@ test('structured assistants, transport and tool types do not pull in the AI SDK'
     [...visited].every(url => !url.includes('/dist/request/')),
     'Structured text must not load screen planning',
   );
-  const screen = import.meta.resolve('../dist/request/register.js');
+  const screen = import.meta.resolve('../dist/request/handler.js');
   await visit(screen);
   await visit(screen.replace(/\.js$/, '.d.ts'));
 });

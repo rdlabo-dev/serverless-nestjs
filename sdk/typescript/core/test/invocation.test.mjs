@@ -262,9 +262,9 @@ for (const kind of ['sdk', 'workers']) {
     assert.equal(next.text, 'Done');
     assert.ok(!('output' in next));
   });
-  test(kind + ' validates output even with model review disabled', async () => {
+  test(kind + ' validates output before accepting a revision', async () => {
     const { provider, requests } = setup(kind, { answers: ['{"count":false}', '{"count":12}'] });
-    const result = await createAgent({ provider, review: 'off' }).run('quantity', {
+    const result = await createAgent({ provider }).run('quantity', {
       output: z.object({ count: z.number() }),
       limits: { maxSteps: 3 },
     });

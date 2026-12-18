@@ -178,7 +178,6 @@ async function journey(row, live) {
         authorize: async () => ({ context: {}, accessVersion: '1' }),
       }),
       instructions: view(),
-      ...(id === 'restart' && { recentCount: 0, compaction: { turns: 1 } }),
       limits: { maxSteps: 4, maxTokens: 12000 },
       onEvent(event) {
         if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
@@ -246,6 +245,13 @@ async function journey(row, live) {
     assert.equal(row.confirmations, 0);
   }
   quote(first, 4, 19500);
+  if (id === 'restart') {
+    // Restore a longer conversation with the original quote outside the recent window.
+    const saved = state();
+    for (let i = 0; i < 8; i++) saved.history.messages.push('金額に税は含まれますか？', '税込みです。');
+    saved.pending = saved.history.messages.slice(0, -6);
+    saved.recent = saved.history.messages.slice(-6);
+  }
   const resumeThread = id === 'restart' || id === 'reconnect';
   if (resumeThread) thread = reconnect();
   quote(await ask(messages.next), 3, 15500);

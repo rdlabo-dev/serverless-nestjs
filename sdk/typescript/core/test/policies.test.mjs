@@ -8,7 +8,6 @@ import { tool } from '@agent-inside/core';
 import { createModelAssistant } from '../dist/providers/ai-sdk/model-session.js';
 import { runTurn } from '../dist/loop/turn.js';
 import { createStructuredAgent } from '../dist/agent/response.js';
-import { handleAssistant } from '../dist/agent/response.js';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 async function unexpected() {
@@ -127,21 +126,13 @@ for (const mode of ['named', 'portable']) {
   });
 }
 
-test('only explicit admission allows an HTTP request to prepare a turn', async () => {
-  for (const allowed of [false, 'false', undefined, true]) {
-    let prepared = 0;
-    const res = await handleAssistant(new Request('https://app.test/', { method: 'POST', body: '{}' }), {
-      schema: z.object({}),
-      provider: structured,
-      allow: async () => allowed,
-      async configure() {
-        prepared++;
-        return new Response(null, { status: 204 });
-      },
-    });
-    assert.equal(res.status, allowed === true ? 204 : 429);
-    assert.equal(prepared, Number(allowed === true));
-  }
+test('screen registration never ignores an obsolete authorization callback', async () => {
+  const { createAgent } = await import('@agent-inside/core');
+  for (const allow of [false, () => false, async () => false])
+    assert.throws(
+      () => createAgent({ model: structured, tools: {}, request: z.object({ message: z.string() }), allow }),
+      TypeError,
+    );
 });
 
 test('managed and structured grants settle once even if the cap is invalid', async () => {

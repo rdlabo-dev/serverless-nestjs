@@ -86,7 +86,7 @@ operation({ kind: ToolKind.Action, description: 'Reserve', inputSchema: base.inp
 operation({ description: 'Reserve', inputSchema: base.inputSchema, approve: () => false, execute: () => 0 });
 
 const admission = { model: aiSdk(preset), allow: async () => false };
-// @ts-expect-error Request admission needs a schema.
+// @ts-expect-error Authorization belongs in the host.
 createAgent(admission);
 const responseAdmission = { model: provider, models, replies: { allow: async () => false } };
 // @ts-expect-error Plain response plans cannot apply request admission.
@@ -329,26 +329,18 @@ const misplacedAuth = { auth, scope: ['shop'] };
 agent.startThread(misplacedAuth);
 // @ts-expect-error A per-run policy would be ignored.
 agent.run(req, misplacedAuth);
-import { immediateReply } from '@agent-inside/core';
-const screenOptions = {
-  schema: z.object({ message: z.string() }),
-  prepare: ({ message }: { message: string }) => ({ context: {}, message }),
-  reply: (message: string) => ({ message }),
-};
+const screenOptions = z.object({ message: z.string() });
 const custom = createAgent({ model: direct, tools: {}, request: screenOptions });
 const requestResult = await custom.run({ message: 'test' });
 if (!(requestResult instanceof Response) && requestResult.finishReason === 'completed')
   requestResult.output.message.toUpperCase();
 const invalidRun = { signal: new AbortController().signal, allowedTools: [] };
-// @ts-expect-error The host determines access during prepare.
+// @ts-expect-error The host determines access before calling the agent.
 custom.run({ message: 'test' }, invalidRun);
-const invalidRequestPlanOptions = { ...screenOptions, auth };
-// @ts-expect-error Screen authorization belongs to prepare.
-createAgent({ model: direct, tools: {}, request: invalidRequestPlanOptions });
-
-const prepared = { message: 'red', context: {}, allowedTools: [] };
-// @ts-expect-error Screen preparation cannot override tool availability.
-createAgent({ model: direct, tools: {}, request: { ...screenOptions, prepare: () => prepared } });
+// @ts-expect-error The host owns authorization.
+createAgent({ model: direct, tools: {}, request: screenOptions, auth });
+// @ts-expect-error The old preparation callback has been retired.
+createAgent({ model: direct, tools: {}, request: { schema: screenOptions, prepare: () => ({ context: {} }) } });
 const misplacedData = { model: aiSdk(preset), ephemeral: { screen: 'home' } };
 // @ts-expect-error temporary data belongs to one invocation
 createAgent(misplacedData);
@@ -401,102 +393,11 @@ void decoded.data;
 const stock: number = decoded.finishReason === 'completed' ? decoded.data.stock : 0;
 void stock;
 
-import type { RequestContext } from '@agent-inside/core';
-const _screen: RequestContext<{ team: string }> = { context: { team: 'shop' }, data: { total: 42 } };
-// @ts-expect-error Screen data is supplied by the host without a selection loader.
-const _selection: RequestContext<object> = { context: {}, selection: { kind: 'order' } };
 // @ts-expect-error Routing cannot be supplied to createAgent.
 createAgent({ model: preset, tools: {}, routing: {} });
-const conversationOptions = {
-  schema: z.object({ messages: z.array(z.string()) }),
-  transcript: {
-    read(input: { messages: string[] }) {
-      return { latest: input.messages.at(-1) ?? '', history: [], events: ['clicked'] };
-    },
-  },
-  reply: (message: string) => ({ message }),
-};
-createAgent({
-  model: direct,
-  tools: {},
-  request: {
-    ...conversationOptions,
-    prepare(input, question) {
-      const event: string | undefined = question.events[0];
-      // @ts-expect-error Only fields from the reader are available.
-      void question.privateData;
-      return { context: { event, messages: input.messages } };
-    },
-  },
-});
-createAgent({
-  model: direct,
-  // @ts-expect-error The transcript owns the message.
-  tools: {},
-  request: { ...conversationOptions, prepare: () => ({ context: {}, message: 'replacement' }) },
-});
-createAgent({
-  model: direct,
-  // @ts-expect-error The transcript owns the history.
-  tools: {},
-  request: { ...conversationOptions, prepare: () => ({ context: {}, history: [] }) },
-});
-
-const { transcript: reader, ...plainOptions } = conversationOptions;
-createAgent({
-  model: direct,
-  tools: {},
-  request: { ...plainOptions, prepare: () => immediateReply({ message: 'ready' }) },
-});
-createAgent({
-  model: direct,
-  tools: {},
-  request: { ...conversationOptions, prepare: async () => immediateReply({ message: 'ready' }) },
-});
-createAgent({
-  model: direct,
-  tools: {},
-  request: { ...plainOptions, prepare: () => new Response(null, { status: 403 }) },
-});
-// @ts-expect-error Early replies match the configured public reply type.
-createAgent({ model: direct, tools: {}, request: { ...plainOptions, prepare: () => immediateReply({ count: 42 }) } });
-createAgent({
-  model: direct,
-  // @ts-expect-error A transcript cannot bypass the same reply type.
-  tools: {},
-  request: { ...conversationOptions, prepare: async () => immediateReply({ message: 42 }) },
-});
-// @ts-expect-error Resolve asynchronous work before selecting public data.
-immediateReply(Promise.resolve({ message: 'later' }));
-createAgent({
-  model: direct,
-  tools: {},
-  request: {
-    ...plainOptions,
-    prepare(input) {
-      // @ts-expect-error The schema has no secret field.
-      void input.secret;
-      return { context: {}, message: input.messages.join(' ') };
-    },
-  },
-});
-
-const privateReader = {
-  read(input: { messages: string[]; secret: string }) {
-    return { latest: input.secret.trim(), history: [] };
-  },
-};
-createAgent({
-  model: direct,
-  // @ts-expect-error The input schema does not guarantee secret.
-  tools: {},
-  request: { ...plainOptions, transcript: privateReader, prepare: () => ({ context: {} }) },
-});
-
-const standardRequest = {
-  schema: z.object({ message: z.string() }),
-  prepare: ({ message }: { message: string }) => ({ message, context: {} }),
-};
+const standardRequest = z.object({ message: z.string() });
+// @ts-expect-error An input schema must produce a message.
+createAgent({ model: direct, tools: {}, request: z.object({ text: z.string() }) });
 const inventoryScreen = createAgent({
   model: direct,
   tools: {
@@ -507,13 +408,7 @@ const inventoryScreen = createAgent({
       execute: ({ sku }, { context }: ToolContext<InventoryContext>) => String(context.inventory.count(sku)),
     }),
   },
-  request: {
-    ...standardRequest,
-    prepare({ message }, context) {
-      context?.inventory.count('red');
-      return { message, context };
-    },
-  },
+  request: standardRequest,
 });
 declare const inventoryHost: InventoryContext;
 inventoryScreen.run({ message: 'stock' }, { context: inventoryHost });
@@ -526,9 +421,8 @@ const standardTurn = await createAgent({ model: direct, tools: {}, request: stan
 if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'completed') {
   standardTurn.output.fields.map(field => field.id);
 }
-type TaggedAgent = import('@agent-inside/core').RequestAgent<{ message: string }, { message: string; tag: string }>;
-// @ts-expect-error Required app-specific reply fields need a formatter.
-createAgent({ model: direct, tools: {}, request: standardRequest }) satisfies TaggedAgent;
+// @ts-expect-error Legacy history tuning is not a public setting.
+createAgent({ model: direct, tools: {}, recentCount: 1 });
 
 import { createToolCatalog } from '@agent-inside/core';
 const readStock = tool({ ...base, kind: ToolKind.Read, execute: ({ sku }) => sku.length });
