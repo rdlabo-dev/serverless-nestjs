@@ -1,10 +1,10 @@
 """Tool fields shared by the MCP server and the offline Playground."""
 
 
-def tool_fields(agent, key):
-    spec = agent._tools[key]
+def tool_fields(operations, key):
+    spec = operations.specs[key]
     output = spec.get("outputSchema")
-    if output and getattr(agent._handlers[key], "__agent_read__", (None, False))[1]:
+    if output and getattr(operations.handlers[key], "__agent_read__", (None, False))[1]:
         output = {
             "anyOf": [
                 *output.get("anyOf", [output]),

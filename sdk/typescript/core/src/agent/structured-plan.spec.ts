@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { createStructuredAssistant } from './structured.js';
+import { structuredRuntime } from './structured.js';
 import { replyTools } from '../structured.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import type { AnswerStep } from './structured-plan.js';
@@ -48,7 +48,7 @@ it('selects instructions, data and tools together and repairs only the rejected 
     .mockResolvedValueOnce(call('lookup'))
     .mockResolvedValueOnce(call('answer_question', { message: '8' }))
     .mockResolvedValueOnce(call('answer_question', { message: ' 7 ' }));
-  const assistant = createStructuredAssistant<string>({
+  const assistant = structuredRuntime<string>({
     ...common,
     transport,
     jev: async input => {
@@ -112,7 +112,7 @@ it('never dispatches the original read again when the only drafts are invalid', 
   const transport = vi.fn<StructuredTransport>(async ({ required }) =>
     required ? call(required, { message: 'too long' }) : call('lookup'),
   );
-  const result = await createStructuredAssistant<string>({
+  const result = await structuredRuntime<string>({
     ...common,
     tools: [tool],
     transport,
@@ -127,7 +127,7 @@ it('uses the default tools for an unknown classification and adds retry instruct
     .fn<StructuredTransport>()
     .mockResolvedValueOnce(call('lookup'))
     .mockResolvedValueOnce(call('clarify'));
-  const result = await createStructuredAssistant<string>({
+  const result = await structuredRuntime<string>({
     ...common,
     transport,
     jev: async () => ({ tokens: 1, answers: { review: choice('accept') } }),
@@ -145,7 +145,7 @@ it('declines before classification, progress or inference', async () => {
   const decision = vi.fn(jev);
   const transport = vi.fn<StructuredTransport>();
   const progress = vi.fn();
-  const result = await createStructuredAssistant<string>({
+  const result = await structuredRuntime<string>({
     ...common,
     jev: decision,
     transport,
@@ -158,7 +158,7 @@ it('declines before classification, progress or inference', async () => {
 it.each(['abort', 'throw'])('settles one hold on %s', async mode => {
   const settle = vi.fn();
   const controller = new AbortController();
-  const assistant = createStructuredAssistant<string>({
+  const assistant = structuredRuntime<string>({
     ...common,
     budget: { maxOutputTokens: 10, reserve: async () => ({ settle }) },
     transport: async () => {
@@ -168,7 +168,7 @@ it.each(['abort', 'throw'])('settles one hold on %s', async mode => {
     },
   });
   const reply = assistant.ask('stock?', controller.signal);
-  if (mode === 'throw') await expect(reply).rejects.toThrow('offline');
+  if (mode === 'throw') await expect(reply).rejects.toMatchObject({ cause: new Error('offline') });
   else expect((await reply).reply).toBe('exhausted');
   expect(settle).toHaveBeenCalledOnce();
   expect(settle.mock.calls[0][0].totalTokens).toBe(mode === 'throw' ? 1 : 3);
@@ -198,7 +198,7 @@ it('rejects mixed configuration before a legacy query can bypass admission', () 
     budget: { maxOutputTokens: 32, reserve: async () => ({ reply: 'denied' }) },
   };
   // @ts-expect-error JavaScript callers can still supply both modes.
-  expect(() => createStructuredAssistant<string>(mixed)).toThrow(/budget/);
+  expect(() => structuredRuntime<string>(mixed)).toThrow(/budget/);
 });
 
 it('classifies with the six preceding projected messages and the current question once', async () => {
@@ -207,7 +207,7 @@ it('classifies with the six preceding projected messages and the current questio
     content: String(i),
   }));
   const decide = vi.fn(jev);
-  const assistant = createStructuredAssistant<string>({
+  const assistant = structuredRuntime<string>({
     ...common,
     dialogue,
     jev: decide,
@@ -237,7 +237,7 @@ it('derives read choices and replans a rejected lookup on a stronger model witho
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('retry') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
-  const assistant = createStructuredAssistant<string>({
+  const assistant = structuredRuntime<string>({
     ...common,
     tools: [fallback],
     directReads: { tools: reads },
@@ -276,7 +276,7 @@ it('keeps the default plan on an uncertain direct read and rejects reserved name
         }
       : jev(input);
   const lookup = defineTerminalTool('lookup', 'Lookup', z.object({}), () => 'read');
-  const assistant = createStructuredAssistant<string>({
+  const assistant = structuredRuntime<string>({
     ...common,
     transport,
     jev: decide,
@@ -285,7 +285,7 @@ it('keeps the default plan on an uncertain direct read and rejects reserved name
   expect((await assistant.ask('stock?')).reply).toBe('clarify');
   expect(transport.mock.calls[0]?.[0].tools.map(t => t.name)).toEqual(['clarify']);
   await expect(
-    createStructuredAssistant<string>({ ...common, transport, directReads: { tools: [lookup, lookup] } }).ask('stock?'),
+    structuredRuntime<string>({ ...common, transport, directReads: { tools: [lookup, lookup] } }).ask('stock?'),
   ).rejects.toThrow('unique');
 });
 
@@ -302,7 +302,7 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } });
-  const assistant = createStructuredAssistant<string | { message: string }>({
+  const assistant = structuredRuntime<string | { message: string }>({
     ...common,
     tools: [fallback, ask],
     directReads: { tools: [stock] },
@@ -330,7 +330,7 @@ it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', asyn
     })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } })
     .mockResolvedValueOnce({ tokens: 1, answers: {} });
-  const agent = createStructuredAssistant<string>({
+  const agent = structuredRuntime<string>({
     ...common,
     maxSteps,
     transport,
@@ -353,7 +353,7 @@ it('never executes rejected parameters repeated with reordered keys', async () =
     .fn<JevDecision>()
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } });
-  const assistant = createStructuredAssistant<string>({ ...common, tools: [stock], transport, jev: decide });
+  const assistant = structuredRuntime<string>({ ...common, tools: [stock], transport, jev: decide });
   expect((await assistant.ask('stock on day 2?')).reply).toBe('exhausted');
   expect(read).not.toHaveBeenCalled();
   expect(decide).toHaveBeenCalledTimes(2);
@@ -377,7 +377,7 @@ it.each(['clarify', 'blocked'] as const)('narrows a %s repair to a trusted reply
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice(reason) } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
-  const assistant = createStructuredAssistant<string | { message: string }>({
+  const assistant = structuredRuntime<string | { message: string }>({
     ...common,
     tools: [...replies.tools, fallback],
     directReads: { tools: [stock] },
@@ -404,7 +404,7 @@ it('charges action and draft against the same explicit step limit', async () => 
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('retry') } });
-  const result = await createStructuredAssistant<string>({
+  const result = await structuredRuntime<string>({
     ...common,
     tools: [defineTerminalTool('stock', 'Stock', z.object({}), read)],
     transport,
@@ -426,7 +426,7 @@ it('does not authorize a custom operation named ask_user during a restricted loo
     .fn<JevDecision>()
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } });
-  const result = await createStructuredAssistant<string>({
+  const result = await structuredRuntime<string>({
     ...common,
     tools: [custom],
     directReads: { tools: [stock] },
@@ -451,7 +451,7 @@ it('restricts a lookup repair to reads in the current selection', async () => {
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('other') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('lookup') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
-  const result = await createStructuredAssistant<string>({
+  const result = await structuredRuntime<string>({
     ...common,
     tools: [stock, action],
     directReads: { tools: [stock, hidden] },
@@ -477,7 +477,7 @@ it('keeps a revision of a clarification inside the reply path', async () => {
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('retry') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
-  const result = await createStructuredAssistant<string | { message: string }>({
+  const result = await structuredRuntime<string | { message: string }>({
     ...common,
     tools: [ask],
     directReads: { tools: [stock] },
@@ -505,7 +505,7 @@ it('keeps clarification available after a rejected direct read is replanned', as
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('lookup') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
-  const result = await createStructuredAssistant<string | { message: string }>({
+  const result = await structuredRuntime<string | { message: string }>({
     ...common,
     tools: [ask],
     directReads: { tools: reads },
@@ -520,7 +520,7 @@ it('keeps clarification available after a rejected direct read is replanned', as
 
 it.each(['answer', 'ask', 'blocker'] as const)('returns an approved %s at the exact token limit', async kind => {
   const tool = replyTools()[kind];
-  const result = await createStructuredAssistant<string | { message: string }>({
+  const result = await structuredRuntime<string | { message: string }>({
     ...common,
     tools: [tool],
     maxTurnTokens: 4,
@@ -534,7 +534,7 @@ it.each(['answer', 'ask', 'blocker'] as const)('returns an approved %s at the ex
 it('never treats an operation with a reply name as budget-free', async () => {
   const execute = vi.fn(() => 'unexpected');
   const tool = defineTerminalTool('answer_question', 'Write', z.object({}), execute);
-  const result = await createStructuredAssistant<string>({
+  const result = await structuredRuntime<string>({
     ...common,
     tools: [tool],
     maxTurnTokens: 4,
@@ -556,7 +556,7 @@ it.each([
     .fn(jev)
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice(reason) } });
-  const result = await createStructuredAssistant({
+  const result = await structuredRuntime({
     ...common,
     tools: [stock, collision],
     required: 'stock',
@@ -584,9 +584,7 @@ it('compares rejected calls after trimming, defaults and stripping unknown field
     .fn(jev)
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } });
-  const result = await createStructuredAssistant({ ...common, tools: [stock], transport, jev: decide }).ask(
-    'red stock?',
-  );
+  const result = await structuredRuntime({ ...common, tools: [stock], transport, jev: decide }).ask('red stock?');
   expect(result.reply).toBe('exhausted');
   expect(decide.mock.calls[1]![0].state.proposal).toEqual({
     calls: [{ name: 'stock', args: { sku: 'white', day: 1 } }],
@@ -602,7 +600,7 @@ it('uses the verified fallback instead of drafting from incomplete evidence', as
   );
   const stock = defineTerminalTool('stock', 'Stock', z.object({}), execute);
   const transport = vi.fn<StructuredTransport>(async () => call('stock'));
-  const result = await createStructuredAssistant({
+  const result = await structuredRuntime({
     ...common,
     tools: [stock],
     transport,
@@ -625,7 +623,7 @@ it('rebuilds only pending context after overflow and reviews the exact retry inp
     return call('clarify');
   };
   const decide = vi.fn(jev);
-  const result = await createStructuredAssistant({ ...common, transport, jev: decide, memory }).ask('current');
+  const result = await structuredRuntime({ ...common, transport, jev: decide, memory }).ask('current');
   expect(result.reply).toBe('clarify');
   expect(prompts[0]).toContain(older);
   expect(prompts[1]).not.toContain(older);
@@ -647,7 +645,7 @@ it('settles a charged transient failure without retrying beyond the grant', asyn
     retryAfterMs: 0,
   }));
   const settle = vi.fn();
-  const result = await createStructuredAssistant({
+  const result = await structuredRuntime({
     ...common,
     transport,
     budget: { maxOutputTokens: 10, reserve: async () => ({ grantedTokens: 4, settle }) },
@@ -665,7 +663,7 @@ it('refits pending turns when a repair selects a smaller model window', async ()
     requests.push({ model, input });
     return requests.length === 1 ? call('unknown') : call('clarify');
   };
-  const result = await createStructuredAssistant({
+  const result = await structuredRuntime({
     ...common,
     transport,
     memory,
@@ -681,7 +679,7 @@ it('refits pending turns when a repair selects a smaller model window', async ()
 });
 it('never removes mandatory input to force a fit', async () => {
   const transport = vi.fn<StructuredTransport>();
-  const result = await createStructuredAssistant({
+  const result = await structuredRuntime({
     ...common,
     transport,
     modelInputBytes: { small: 128 },
@@ -700,7 +698,7 @@ it('recovers only the failing draft and settles both attempts without re-running
     .mockResolvedValueOnce({ status: 'unavailable', reason: 'rate_limit', retryAfterMs: 0, tokens: 2 })
     .mockResolvedValueOnce(call('answer_question', { message: '12' }));
   const settle = vi.fn();
-  const result = await createStructuredAssistant({
+  const result = await structuredRuntime({
     ...common,
     tools: [read],
     transport,
@@ -731,7 +729,7 @@ it.each([undefined, 2])(
       .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
       .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('arguments') } })
       .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
-    const result = await createStructuredAssistant<string | { message: string }>({
+    const result = await structuredRuntime<string | { message: string }>({
       ...common,
       tools: [replyTools().ask],
       directReads: { tools: [read] },
@@ -752,7 +750,7 @@ it.each([true, false])('reports answer progress only for the active renderer (%s
     await selected?.('clarify');
     return call('clarify');
   };
-  const result = await createStructuredAssistant<string>({
+  const result = await structuredRuntime<string>({
     ...common,
     tools: [{ ...fallback, presentation: !presentation }],
     routes: [{ when: { stock: 'yes' }, tools: [{ ...fallback, presentation }] }],

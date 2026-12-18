@@ -1,6 +1,7 @@
 // Build only. Ask the SDK for the wire schemas without a listener, client or tool call.
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { createMcpServer } from '@agent-inside/mcp';
+import { modules } from './python/mount.js';
 import { demos } from './demos.js';
 
 const definitions = {};
@@ -27,7 +28,7 @@ const { pythonRuntime } = await import('./python-node.js');
 const create = await pythonRuntime();
 const python = {};
 for (const [id, demo] of Object.entries(demos)) {
-  const session = create(demo.source ?? Object.keys(demo.tools)[0]);
+  const session = create(demo.source);
   try {
     python[id] = JSON.parse(await session.definitions());
   } finally {
@@ -36,6 +37,7 @@ for (const [id, demo] of Object.entries(demos)) {
 }
 await writeFile(new URL('./src/python-definitions.json', import.meta.url), JSON.stringify(python));
 await mkdir('src/agent_inside', { recursive: true });
-for (const file of ['__init__.py', '_http.py', '_thread.py', '_mcp_tools.py']) {
+for (const name of modules) {
+  const file = name + '.py';
   await copyFile('../sdk/python/agent_inside/' + file, 'src/agent_inside/' + file);
 }

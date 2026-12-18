@@ -6,18 +6,11 @@ export function pythonSession(id, provider) {
   if (provider && id === 'walkthrough') throw Error('Scripted walkthrough only');
   const demo = demos[id];
   const thread = crypto.randomUUID();
-  const source = demo.source ?? Object.keys(demo.tools)[0];
   return {
     /** @returns {Promise<import('./src/trace').Trace | null>} */
     async ask(question) {
-      const args = provider ? null : demo.parse(question);
-      if (!provider && !args) return null;
-      const name =
-        id === 'walkthrough' && question === 'Reserve'
-          ? 'reserve'
-          : id === 'shared' && /^shortage /i.test(question)
-            ? 'shortage'
-            : Object.keys(demo.tools)[0];
+      const call = provider ? null : demo.parse(question);
+      if (!provider && !call) return null;
       worker ??= new globalThis.Worker('./python/worker.js', { type: 'module' });
       return new Promise((resolve, reject) => {
         const finish = () => {
@@ -43,7 +36,14 @@ export function pythonSession(id, provider) {
             else resolve(data.result);
           }
         };
-        worker.postMessage({ thread, source, question, args: JSON.stringify(args), name, live: !!provider });
+        worker.postMessage({
+          thread,
+          source: demo.source,
+          question,
+          args: JSON.stringify(call?.args ?? null),
+          name: call?.name ?? '',
+          live: !!provider,
+        });
       });
     },
   };

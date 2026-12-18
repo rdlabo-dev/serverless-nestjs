@@ -6,6 +6,8 @@ import json
 import uuid
 from contextlib import aclosing, asynccontextmanager
 
+from ._tools import _cancel_record, _invoke
+
 
 def approval_id(record):
     # Persist a comparison key, never approval evidence, in conversation storage.
@@ -39,8 +41,6 @@ class _RecoveryJournal:
         return getattr(self._journal, name)
 
     async def load(self):
-        from . import _invoke
-
         saved = await _invoke(self._journal.load)
         if not self._checkpoint.get("pending") and (saved is None or not self._checkpoint.get("next_pending")):
             return saved
@@ -51,8 +51,6 @@ class _RecoveryJournal:
         return saved
 
     async def pending(self, record):
-        from . import _invoke
-
         # Pin the candidate before the first write or a replacement.
         # Until the journal commits, its previous state may also be absent.
         key = approval_id(record)
@@ -70,8 +68,6 @@ class _ThreadSteering:
         self._persist = persist
 
     async def ack(self, text):
-        from . import _invoke
-
         self._turns.append(text)
         await self._persist()
         await _invoke(self._source.ack, text)
@@ -154,8 +150,10 @@ class Thread:
                     raise ValueError("Expected a question")
                 if options.get("output") is not None:
                     raise ValueError("Structured output cannot be checkpointed")
-                if self._agent._has_actions and (
-                    not self._agent._versioned or not options.get("operation") or options.get("journal") is None
+                if self._agent._operations.has_actions and (
+                    not self._agent._operations.versioned
+                    or not options.get("operation")
+                    or options.get("journal") is None
                 ):
                     raise ValueError("Durable actions require versioning, operation and journal")
                 run_id = options.setdefault("run_id", str(uuid.uuid4()))
@@ -222,8 +220,6 @@ class Thread:
             if operation is not None:
                 if journal is None:
                     return False
-                from . import _cancel_record, _invoke
-
                 record = await _invoke(journal.load)
                 # A previous attempt may have committed the cancellation but
                 # failed to save the thread. Accept only that exact cancellation.

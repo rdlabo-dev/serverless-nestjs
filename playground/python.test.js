@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pythonRuntime, localPythonSession } from './python-node.js';
 import { inspect, inspectDefinitions } from './src/trace.ts';
+import { demos } from './demos.js';
 import { infer } from './python-model.js';
 
 const py = await loadPyodide();
@@ -21,7 +22,7 @@ def change(guests: int, *, expected_version):
     raise AssertionError("A quote cannot write")
 
 agent = Agent(None, actions=[change], contract_version="1")
-json.dumps(await agent._read("preview_change", {"guests": 3}, None))
+json.dumps(await agent._operations.read("preview_change", {"guests": 3}, None))
 `);
   assert.deepEqual(JSON.parse(result), { summary: 'Change seats', changes: { guests: { after: 3 } } });
   await assert.rejects(py.runPythonAsync(`Turn.public_preview("{}")`), /invalid preview/);
@@ -36,8 +37,8 @@ def inventory() -> str:
     return "🍷" * 3000
 
 agent = Agent(None, tools=[inventory])
-first = await agent._read("inventory", {}, None)
-last = await agent._read("inventory", {"cursor": first["nextCursor"]}, None)
+first = await agent._operations.read("inventory", {}, None)
+last = await agent._operations.read("inventory", {"cursor": first["nextCursor"]}, None)
 json.loads(first["text"] + last["text"])
 `);
   assert.equal(restored, '🍷'.repeat(3000));
@@ -47,7 +48,7 @@ test('Python MCP preview includes the page envelope and hides disabled reads', a
   const definitions = JSON.parse(
     await py.runPythonAsync(`
 import types, sys
-from agent_inside import read
+from agent_inside import Agent, read
 
 @read(paginate=True)
 def report() -> str:
@@ -58,7 +59,7 @@ def private() -> str:
 
 sys.modules["paged"] = types.SimpleNamespace(tools=[report, private])
 session = Session("paged")
-session.thread._agent._enabled = lambda name, _: name == "report"
+session.thread = Agent(session, tools=[report, private], enabled=lambda name, _: name == "report").start_thread()
 await session.definitions()
 `),
   );
@@ -70,16 +71,18 @@ await session.definitions()
 });
 
 test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', async () => {
-  for (const [source, name, args, result] of [
-    ['tables', 'tables', { guests: 4 }, ['7 pm', '8 pm']],
-    ['stock', 'stock', { sku: 'red' }, { count: 12 }],
-    ['stock', 'stock', { sku: 'blue' }, { count: 8 }],
-    ['shared', 'shortage', { sku: 'blue' }, { sku: 'blue', missing: 12 }],
-    ['shared', 'stock', { sku: 'missing' }, { sku: 'missing', count: 0 }],
+  for (const [id, question, result] of [
+    ['restaurant', '4 guests', ['7 pm', '8 pm']],
+    ['inventory', 'Red', { count: 12 }],
+    ['inventory', 'Blue', { count: 8 }],
+    ['shared', 'Shortage blue', { sku: 'blue', missing: 12 }],
+    ['shared', 'missing', { sku: 'missing', count: 0 }],
   ]) {
+    const { source } = demos[id];
+    const { name, args } = demos[id].parse(question);
     const session = create(source);
     try {
-      const trace = JSON.parse(await session.ask('Lookup', JSON.stringify(args), name));
+      const trace = JSON.parse(await session.ask(question, JSON.stringify(args), name));
       assert.deepEqual(trace.result, result);
       assert.equal(trace.finishReason, 'completed');
       assert.deepEqual(trace.args, args);
@@ -98,8 +101,10 @@ test('Python SDK runs the displayed reads, typed outputs and reviews in WASM', a
 
 test('Python walkthrough keeps history, rejects blue and stops before writing or spending', async () => {
   const session = create('walkthrough');
-  const ask = async question =>
-    JSON.parse(await session.ask(question, '{"sku":"red"}', question === 'Reserve' ? 'reserve' : 'stock'));
+  const ask = async question => {
+    const { name, args } = demos.walkthrough.parse(question);
+    return JSON.parse(await session.ask(question, JSON.stringify(args), name));
+  };
   try {
     assert.equal(await ask('Use six'), null);
     const first = await ask('Check red');

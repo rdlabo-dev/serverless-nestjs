@@ -19,7 +19,7 @@ export async function localPythonSession(id, provider) {
   const demo = demos[id];
   if (!demo || id === 'walkthrough') throw Error('Unsupported live demo');
   const create = await (runtime ??= pythonRuntime());
-  const session = create(demo.source ?? Object.keys(demo.tools)[0], input => infer(provider, input));
+  const session = create(demo.source, input => infer(provider, input));
   return {
     async ask(question) {
       return JSON.parse(await session.ask(question, 'null', ''));

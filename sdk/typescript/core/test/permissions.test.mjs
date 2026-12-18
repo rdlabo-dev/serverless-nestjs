@@ -1,6 +1,6 @@
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { bindOperation } from '../dist/tools/define.js';
-import { createAgentHandler } from '../dist/request/register.js';
+import { createAgent as createScreen } from '@agent-inside/core';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuth } from '@agent-inside/auth';
@@ -219,16 +219,21 @@ test('permission catalogs check registration and preserve the runtime grant inte
 });
 
 test('only createAgent accepts an auth policy, including inherited configuration', async () => {
-  const { bindRequestHandler } = await import('../dist/request/index.js');
+  const { bindRequestHandler } = await import('../dist/request/handler.js');
   const { createStructuredAgent } = await import('../dist/agent/response.js');
   const auth = createAuth({ authorize: async () => null });
   for (const create of [
     createStructuredAgent,
-    config => createAgentHandler(Object.assign(Object.create(config), { schema: z.object({}), prepare() {} })),
+    config =>
+      createScreen({
+        model: provider,
+        tools: {},
+        request: config,
+      }),
     bindRequestHandler,
   ]) {
     for (const access of [{ auth }, { principal }, { scope: ['private'] }, { allowedTools: [] }, { permissions: [] }]) {
-      const config = { provider, ...access };
+      const config = { ...access };
       assert.throws(() => create(config), /Unsupported access/);
       assert.throws(() => create(Object.create(config)), /Unsupported access/);
     }
@@ -242,8 +247,7 @@ test('only createAgent accepts an auth policy, including inherited configuration
 
 test('delivery options cannot silently supply access to structured or screen requests', async () => {
   const { createStructuredAgent } = await import('../dist/agent/response.js');
-  const { bindRequestHandler } = await import('../dist/request/index.js');
-  const { structuredResponse } = await import('../dist/agent/response.js');
+  const { bindRequestHandler } = await import('../dist/request/handler.js');
   const request = new Request('https://example.test', { method: 'POST', body: '{}' });
   const screen = bindRequestHandler({
     schema: z.object({}),
@@ -258,21 +262,23 @@ test('delivery options cannot silently supply access to structured or screen req
   for (const delivery of [access, Object.create(access), Object.defineProperty({}, 'auth', { value: {} })]) {
     assert.throws(() => structured.handle(request, delivery), /Unsupported access/);
     assert.throws(() => screen.handle(request, delivery), /Unsupported access/);
-    await assert.rejects(structuredResponse('red', {}, delivery), /Unsupported access/);
   }
 });
 
 test('screen factories reject misplaced policies before preparing any reads', async () => {
-  const { bindRequestHandler } = await import('../dist/request/index.js');
+  const { bindRequestHandler } = await import('../dist/request/handler.js');
   const input = { message: 'red' };
   const config = { provider: {}, schema: z.object({ message: z.string() }) };
   for (const access of [{ auth: {} }, { allowedTools: [] }, { principal }, { scope: ['tenant'] }]) {
-    const screen = createAgentHandler({
-      ...config,
+    const screen = createScreen({
+      model: config.provider,
       tools: {},
-      reply: message => ({ message }),
-      prepare: () => Object.assign(Object.create(access), input, { context: {} }),
-      presentation: () => assert.fail('unexpected tool registration'),
+      request: {
+        schema: config.schema,
+        reply: message => ({ message }),
+        prepare: () => Object.assign(Object.create(access), input, { context: {} }),
+        presentation: () => assert.fail('unexpected tool registration'),
+      },
     });
     await assert.rejects(screen.plan(input), /Unsupported access/);
     const handler = bindRequestHandler({ ...config, tools: () => ({ ...input, ...access, tools: [] }) });
@@ -281,7 +287,7 @@ test('screen factories reject misplaced policies before preparing any reads', as
 });
 
 test('structured plans and screen preparation reject unsupported ceilings before inference', async () => {
-  const { bindRequestHandler } = await import('../dist/request/index.js');
+  const { bindRequestHandler } = await import('../dist/request/handler.js');
   const { createStructuredAgent } = await import('../dist/agent/response.js');
   let calls = 0;
   const provider = {
@@ -302,12 +308,23 @@ test('structured plans and screen preparation reject unsupported ceilings before
   ]) {
     const plan = { provider, tools: [], ...ceiling };
     assert.throws(() => createStructuredAgent(plan), /limit/i);
-    assert.throws(() => createAgentHandler({ ...config, prepare() {}, ...ceiling }), /limit/i);
-    const screen = createAgentHandler({
-      ...config,
+    assert.throws(
+      () =>
+        createScreen({
+          model: config.provider,
+          tools: {},
+          request: { schema: config.schema, prepare() {}, ...ceiling },
+        }),
+      /limit/i,
+    );
+    const screen = createScreen({
+      model: config.provider,
       tools: {},
-      reply: message => ({ message }),
-      prepare: () => ({ ...input, context: {}, ...ceiling }),
+      request: {
+        schema: config.schema,
+        reply: message => ({ message }),
+        prepare: () => ({ ...input, context: {}, ...ceiling }),
+      },
     });
     await assert.rejects(screen.plan(input), /limit/i);
     const handler = bindRequestHandler({ ...config, tools: () => ({ ...input, tools: [], ...ceiling }) });
@@ -318,7 +335,7 @@ test('structured plans and screen preparation reject unsupported ceilings before
 
 test('structured threads and HTTP delivery cannot silently drop ceilings', async () => {
   const { createStructuredAgent } = await import('../dist/agent/response.js');
-  const { bindRequestHandler } = await import('../dist/request/index.js');
+  const { bindRequestHandler } = await import('../dist/request/handler.js');
   const provider = {
     models: { routine: 'a', reasoning: 'b', advanced: 'c' },
     jev: assert.fail,

@@ -269,7 +269,8 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("private", str(reply))
             self.assertEqual(writes, [4])
 
-    async def test_isolation_and_direct_calls(self):
+    @patch.object(Agent, "__init__", side_effect=AssertionError("Direct reads need no chat agent"))
+    async def test_isolation_and_direct_calls(self, _agent_init):
         async with self.app.router.lifespan_context(self.app):
             self.assertEqual((await self.send("tools/list", {}, "bad")).json()["result"]["tools"], [])
             self.assertEqual((await self.send("tools/list", {}, Origin="https://other")).status_code, 403)

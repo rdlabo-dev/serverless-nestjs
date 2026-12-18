@@ -112,7 +112,7 @@ test('steering before the first generation invalidates the original read selecti
 });
 
 test('AI SDK decisions require high confidence to resolve a constraint before generation', async () => {
-  const { createStructuredAssistant } = await import('../dist/agent/structured.js');
+  const { structuredRuntime } = await import('../dist/agent/structured.js');
   for (const confidence of [0.9, 0.89, null]) {
     const jev = aiSdkDecisions(
       new MockLanguageModelV3({
@@ -131,7 +131,7 @@ test('AI SDK decisions require high confidence to resolve a constraint before ge
       }),
     );
     let generations = 0;
-    const assistant = createStructuredAssistant({
+    const assistant = structuredRuntime({
       models: { routine: 'local', reasoning: 'local', advanced: 'local' },
       jev,
       constraints: { closed: { description: 'Office is closed', reply: 'closed' } },

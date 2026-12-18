@@ -1,12 +1,13 @@
 import { ToolKind } from '../tools/define.js';
-import { bindReads, requestPlan, bindRequestHandler } from './index.js';
-import { createAgentHandler as appAssistant } from './register.js';
+import { bindReads } from '../tools/scoped-reads.js';
+import { requestPlan } from './plan.js';
+import { bindRequestHandler } from './handler.js';
 import { tool } from '../tools/registry.js';
 import type { ToolContext } from '../tools/terminal.js';
 import { preparePlan } from '../agent/structured-plan.js';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { memoryBudgetStore } from '../index.js';
+import { createAgent, memoryBudgetStore } from '../index.js';
 import { createStructuredAgent } from '../agent/response.js';
 import { ReplyTool } from '../structured.js';
 import { defineTerminalTool } from '../tools/terminal.js';
@@ -136,7 +137,7 @@ it('inherits general data only when the lookup omits its own projection', () => 
       sharedData: { sharedDate: '2027-01-01' },
       data: { generalOnly: true },
       controls: [{ id: 0, kind: 'input', label: 'Search' }],
-      lookup: { tools: [stock], ...projection },
+      lookups: [{ tools: [stock], ...projection }],
     });
     const input = JSON.stringify(preparePlan(plan, 'stock?').prepare(0, { lookup: 'lookup' }).input);
     expect(input).toContain('sharedDate');
@@ -157,7 +158,7 @@ it('builds lookup, fallback and general choices from one registration per tool',
       { tool: read('bookings') },
       { tool: guide, fallback: false, instructions: 'public' },
     ],
-    lookup: { tools: [stock] },
+    lookups: [{ tools: [stock] }],
     tools: [extra],
   });
   const names = (tools: readonly { name: string }[]) => tools.map(t => t.name);
@@ -214,8 +215,8 @@ it('shares the token allowance across HTTP requests and keeps tenant scopes sepa
 it('offers a proposal only as a general tool and never as a grounded read', () => {
   const draft = defineProposal('draft', 'Propose changes', z.strictObject({}));
   expect(() => requestPlan({ reads: [draft] })).toThrow(TypeError);
-  expect(() => requestPlan({ lookup: { tools: [draft] } })).toThrow(TypeError);
-  const plan = requestPlan({ lookup: { tools: [stock] }, tools: [draft] });
+  expect(() => requestPlan({ lookups: [{ tools: [draft] }] })).toThrow(TypeError);
+  const plan = requestPlan({ lookups: [{ tools: [stock] }], tools: [draft] });
   expect(plan.tools).not.toContain(draft);
   expect(plan.branches?.lookup?.choices.other!.tools).toContain(draft);
 });
@@ -341,13 +342,15 @@ it('keeps presentation tools off direct read paths by default', async () => {
     inputSchema: z.strictObject({}),
     execute: () => 'card',
   });
-  const assistant = appAssistant({
-    schema: z.object({ message: z.string() }),
-    provider: { models, jev: decide, transport: generate },
+  const assistant = createAgent({
+    model: { models, jev: decide, transport: generate },
     tools: { card },
-    reply: message => ({ message }),
-    policies: { card: { presentation: true } },
-    prepare: ({ message }) => ({ message, context: {} }),
+    request: {
+      schema: z.object({ message: z.string() }),
+      reply: message => ({ message }),
+      policies: { card: { presentation: true } },
+      prepare: ({ message }) => ({ message, context: {} }),
+    },
   });
   const plan = await assistant.plan({ message: 'display' });
   if (plan instanceof Response) throw Error('Expected a plan');
@@ -370,20 +373,22 @@ it('assembles a restricted lookup only when its primary is available, with the v
     },
   });
   const history = [{ role: 'user' as const, content: 'stock?', internal: 'private' }];
-  const assistant = appAssistant({
-    schema: z.object({ shop: z.string(), allowed: z.boolean() }),
-    provider: { models, jev: decide, transport: generate },
+  const assistant = createAgent({
+    model: { models, jev: decide, transport: generate },
     tools: { stock },
-    reply: message => ({ message }),
-    policies: { stock: { enabled: (ctx: Shop) => ctx.allowed, lookup } },
-    prepare: ctx => ({
-      message: 'stock?',
-      history,
-      facts: { selectedRecord: ctx.allowed ? 0 : [] },
-      selected: ctx.allowed ? true : undefined,
-      isolated: true,
-      context: ctx,
-    }),
+    request: {
+      schema: z.object({ shop: z.string(), allowed: z.boolean() }),
+      reply: message => ({ message }),
+      policies: { stock: { enabled: (ctx: Shop) => ctx.allowed, lookup } },
+      prepare: ctx => ({
+        message: 'stock?',
+        history,
+        facts: { selectedRecord: ctx.allowed ? 0 : [] },
+        selected: ctx.allowed ? true : undefined,
+        isolated: true,
+        context: ctx,
+      }),
+    },
   });
   const denied = await assistant.plan({ shop: 'south', allowed: false });
   if (denied instanceof Response) throw Error('Expected plan');
@@ -432,9 +437,8 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
     expect(request).not.toHaveProperty('messages');
     return '7';
   });
-  const assistant = appAssistant({
-    provider: { models, jev: decide, transport },
-    schema: z.object({ message: z.string().min(1) }),
+  const assistant = createAgent({
+    model: { models, jev: decide, transport },
     tools: {
       stock: tool({
         kind: ToolKind.Read,
@@ -443,13 +447,16 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
         execute,
       }),
     },
-    budget: { limitTokens: 20, usedTokens: 2 },
-    instructions: 'Read inventory',
-    reply: message => ({ message }),
-    prepare: ({ message }) => ({
-      message,
-      context: message === 'no access' ? null : { user: 'private-owner' },
-    }),
+    request: {
+      schema: z.object({ message: z.string().min(1) }),
+      budget: { limitTokens: 20, usedTokens: 2 },
+      instructions: 'Read inventory',
+      reply: message => ({ message }),
+      prepare: ({ message }) => ({
+        message,
+        context: message === 'no access' ? null : { user: 'private-owner' },
+      }),
+    },
   });
   const denied = await assistant.plan({ message: 'no access' });
   if (denied instanceof Response) throw Error('Expected plan');
@@ -477,20 +484,22 @@ it('offers only explicit renderers without scope and rejects collisions even wit
     inputSchema: z.strictObject({}),
     execute: () => 'display',
   });
-  const app = appAssistant({
-    schema: z.object({ message: z.string() }),
-    provider: { models, jev: decide, transport: generate },
+  const app = createAgent({
+    model: { models, jev: decide, transport: generate },
     tools: { stock: card },
-    reply: message => ({ message }),
-    prepare: ({ message }) => ({ message, context: null }),
-    presentation: ({ message }) => ({
-      [message]: tool({
-        kind: ToolKind.Read,
-        description: 'Display',
-        inputSchema: z.strictObject({}),
-        execute: () => 'display',
+    request: {
+      schema: z.object({ message: z.string() }),
+      reply: message => ({ message }),
+      prepare: ({ message }) => ({ message, context: null }),
+      presentation: ({ message }) => ({
+        [message]: tool({
+          kind: ToolKind.Read,
+          description: 'Display',
+          inputSchema: z.strictObject({}),
+          execute: () => 'display',
+        }),
       }),
-    }),
+    },
   });
   const plan = await app.plan({ message: 'card' });
   if (plan instanceof Response) throw Error('Expected plan');
@@ -505,7 +514,7 @@ it('keeps a partial classification and a rejected read within the safe fallback'
   const bookings = { ...stock, name: 'bookings' };
   const plan = requestPlan({
     reads: [{ tool: guide, fallback: false }, bookings],
-    lookup: { tools: [stock] },
+    lookups: [{ tools: [stock] }],
   });
   const prepared = preparePlan(plan, 'how many?');
   expect(prepared.prepare(0, { read: 'guide', lookup: 'other' }).required).toBe('guide');
@@ -550,9 +559,8 @@ it('asks a single question for independent lookups and keeps evidence and helper
 it('projects prior dialogue before routing and generation without interpreting application field names', async () => {
   const jev = vi.fn(decide);
   const transport = vi.fn(generate);
-  const assistant = appAssistant({
-    provider: { models, jev, transport },
-    schema: z.object({}),
+  const assistant = createAgent({
+    model: { models, jev, transport },
     tools: {
       stock: tool({
         kind: ToolKind.Read,
@@ -561,15 +569,18 @@ it('projects prior dialogue before routing and generation without interpreting a
         execute: () => '7',
       }),
     },
-    reply: message => ({ message }),
-    prepare: () => ({
-      message: 'stock?',
-      context: {},
-      history: [
-        { role: 'assistant' as const, content: 'earlier', internal: 'private-key' },
-        { role: 'user' as const, content: 'stock?', internal: 'private-key' },
-      ],
-    }),
+    request: {
+      schema: z.object({}),
+      reply: message => ({ message }),
+      prepare: () => ({
+        message: 'stock?',
+        context: {},
+        history: [
+          { role: 'assistant' as const, content: 'earlier', internal: 'private-key' },
+          { role: 'user' as const, content: 'stock?', internal: 'private-key' },
+        ],
+      }),
+    },
   });
   await assistant.handle(new Request('https://app.test', { method: 'POST', body: '{}' }));
   for (const calls of [jev.mock.calls, transport.mock.calls]) {
@@ -579,9 +590,8 @@ it('projects prior dialogue before routing and generation without interpreting a
 });
 
 it('shares the application reply format between acknowledgements and follow-up tools', async () => {
-  const assistant = appAssistant({
-    provider: { models, jev: decide, transport: generate },
-    schema: z.object({}),
+  const assistant = createAgent({
+    model: { models, jev: decide, transport: generate },
     tools: {
       stock: tool({
         kind: ToolKind.Read,
@@ -590,17 +600,20 @@ it('shares the application reply format between acknowledgements and follow-up t
         execute: () => '7',
       }),
     },
-    policies: { stock: { lookup: { key: 'inventory' } } },
-    reply: message => ({ message, kind: 'notice' }),
-    prepare: () => ({
-      message: 'thanks',
-      context: {},
-      acknowledgement: 'welcome',
-      history: [
-        { role: 'assistant' as const, content: '7' },
-        { role: 'user' as const, content: 'thanks' },
-      ],
-    }),
+    request: {
+      schema: z.object({}),
+      policies: { stock: { lookup: { key: 'inventory' } } },
+      reply: message => ({ message, kind: 'notice' }),
+      prepare: () => ({
+        message: 'thanks',
+        context: {},
+        acknowledgement: 'welcome',
+        history: [
+          { role: 'assistant' as const, content: '7' },
+          { role: 'user' as const, content: 'thanks' },
+        ],
+      }),
+    },
   });
   const plan = await assistant.plan({});
   if (plan instanceof Response) throw Error('Expected plan');

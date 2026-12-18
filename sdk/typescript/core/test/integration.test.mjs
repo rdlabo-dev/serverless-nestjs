@@ -1,9 +1,9 @@
 import { defineTerminalTool } from '../dist/tools/terminal.js';
-import { conversationContext } from '../dist/request/index.js';
+import { conversationContext } from '../dist/request/plan.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { memoryBudgetStore } from '@agent-inside/core';
+import { createAgent, memoryBudgetStore } from '@agent-inside/core';
 import { createStructuredAgent } from '../dist/agent/response.js';
 import { reservedResponseTokens, ReplyTool } from '@agent-inside/core/structured';
 import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
@@ -178,31 +178,27 @@ const envelope = (data, meta = {}) => ({
 });
 
 test('SSE progress treats a stage starting with a brace as text and preserves the final reply', async () => {
-  const { structuredResponse } = await import('../dist/agent/response.js');
   const stages = [];
   const client = createAgentClient({
     endpoint: 'https://example.test',
     replySchema: z.object({ message: z.string() }),
     fetch: () =>
-      structuredResponse(
-        'stock?',
-        {
-          models,
-          provider: provider(),
-          tools: [
-            {
-              name: ReplyTool.Answer,
-              description: 'Answer',
-              parameters: {},
-              async execute(_, { progress }) {
-                await progress('{Searching}');
-                return { message: 'done' };
-              },
+      createAgent({
+        model: provider(),
+        models,
+        replies: {},
+        tools: [
+          {
+            name: ReplyTool.Answer,
+            description: 'Answer',
+            parameters: {},
+            async execute(_, { progress }) {
+              await progress('{Searching}');
+              return { message: 'done' };
             },
-          ],
-        },
-        { stream: true },
-      ),
+          },
+        ],
+      }).handle(new Request('https://example.test', { method: 'POST' }), { message: 'stock?', stream: true }),
   });
   const result = await client.send('stock?', { onProgress: stage => stages.push(stage) });
   assert.ok(stages.includes('{Searching}'));

@@ -1,11 +1,21 @@
+import type { Delivery } from '../transport/delivery.js';
 import { ToolKind } from '../tools/define.js';
 import { createToolCatalog } from '../tools/permissions.js';
 import { defineRead } from '../tools/terminal.js';
 import { tool } from '../tools/registry.js';
 import { expect, it, vi } from 'vitest';
-import { createStructuredAgent, structuredResponse } from './response.js';
+import { createStructuredAgent, type ResponsePlan } from './response.js';
 import type { StructuredProvider } from '../structured.js';
 import type { StructuredTransport, JevDecision } from '../providers/contract.js';
+
+function send<Reply extends object>(plan: ResponsePlan<Reply>, options: Omit<Delivery, 'signal'> = {}) {
+  const request = new Request('https://example.test', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'stock?' }),
+  });
+  return createStructuredAgent(plan).handle(request, options);
+}
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const jev: JevDecision = async ({ questions }) => {
@@ -46,7 +56,7 @@ function plan(transport: StructuredTransport = run) {
 it('serializes the reply and checkpoint without exposing the ledger', async () => {
   const { config, settle } = plan();
   const checkpoint = { through: 'a', summary: 'saved' };
-  const response = await structuredResponse('stock?', { ...config, memory: { checkpoint } });
+  const response = await send({ ...config, memory: { checkpoint } });
   expect(await response.json()).toEqual({
     data: { message: '7' },
     meta: { threadId: null, usage: { totalTokens: 9 }, checkpoint },
@@ -57,8 +67,7 @@ it('keeps partial token counts out of JSON, SSE and completion events', async ()
   for (const stream of [false, true]) {
     const { config } = plan(async (...args) => ({ ...(await run(...args)), usageStatus: 'unknown' }));
     const totals: (number | null)[] = [];
-    const response = await structuredResponse(
-      'stock?',
+    const response = await send(
       {
         ...config,
         budget: undefined,
@@ -75,7 +84,7 @@ it('keeps partial token counts out of JSON, SSE and completion events', async ()
 });
 it('streams progress and one final reply using standard Web APIs', async () => {
   const { config } = plan();
-  const response = await structuredResponse('stock?', config, { stream: true });
+  const response = await send(config, { stream: true });
   expect(response.headers.get('Content-Type')).toBe('text/event-stream');
   const text = await response.text();
   expect(text).toContain('event: progress\ndata: {"stage":"interpret"}\n\n');
@@ -86,8 +95,7 @@ it('streams progress and one final reply using standard Web APIs', async () => {
 });
 it('returns a denied reservation before opening the event stream', async () => {
   const { config, execute } = plan();
-  const response = await structuredResponse(
-    'stock?',
+  const response = await send(
     {
       ...config,
       budget: {
@@ -116,7 +124,7 @@ it('settles in-flight usage on stream cancellation without dispatching a tool', 
     return run(query);
   });
   const deferred: Promise<void>[] = [];
-  const response = await structuredResponse('stock?', config, {
+  const response = await send(config, {
     stream: true,
     defer: task => deferred.push(task),
   });
@@ -151,7 +159,7 @@ it('maps a thrown error after progress to a status without exposing internal det
     throw new Error('private');
   });
   const onEvent = vi.fn();
-  const response = await structuredResponse('stock?', { ...config, onEvent }, { stream: true, errorStatus: () => 502 });
+  const response = await send({ ...config, onEvent }, { stream: true, errorStatus: () => 502 });
   const body = await response.text();
   expect(body).toContain('event: error\ndata: {"status":502,"code":"internal_error"');
   expect(body).not.toContain('private');
@@ -172,7 +180,7 @@ it('keeps provider methods bound to the connection for both provider forms', asy
   }
   for (const provider of [new Connection(), () => new Connection()]) {
     const { config } = plan();
-    const response = await structuredResponse('stock?', { ...config, provider });
+    const response = await send({ ...config, provider });
     expect(((await response.json()) as { data: unknown }).data).toEqual({ message: '7' });
   }
 });
@@ -423,7 +431,7 @@ it('validates and admits custom requests before resolving tools and never trusts
 });
 
 it('offers only visible controls and validates field ids before dispatch', async () => {
-  const { screenTools, ScreenTool } = await import('../request/index.js');
+  const { screenTools, ScreenTool } = await import('../tools/screen-tools.js');
   const field = { id: 3, kind: 'input' as const };
   expect(() => screenTools([field, field])).toThrow();
   const { tools } = screenTools([field], { maxValueLength: 2 });
@@ -550,7 +558,7 @@ it('settles already metered calls when a later provider returns a negative count
     tokens: -1,
     calls: [{ name: 'read', args: {} }],
   }));
-  const response = await structuredResponse('stock?', config);
+  const response = await send(config);
   expect(response.status).toBe(503);
   expect(execute).not.toHaveBeenCalled();
   expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 1, cost: null })]]);
@@ -655,7 +663,7 @@ it.each([false, true])(
     }));
     const onEvent = vi.fn();
     const { models, provider, tools } = config;
-    const response = await structuredResponse('stock?', { models, provider, tools, onEvent }, { stream });
+    const response = await send({ models, provider, tools, onEvent }, { stream });
     expect(response.ok).toBe(true);
     if (stream) {
       expect(response.headers.get('Content-Type')).toBe('text/event-stream');

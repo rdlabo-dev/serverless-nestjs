@@ -58,7 +58,8 @@ if (!(stock instanceof Response)) {
   void stock.count;
 }
 
-import { bindRequestHandler, requestPlan } from '../dist/request/index.js';
+import { bindRequestHandler } from '../dist/request/handler.js';
+import { requestPlan } from '../dist/request/plan.js';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { handleAssistant } from '../dist/agent/response.js';
 const models = { routine: 's', reasoning: 'm', advanced: 'l' };

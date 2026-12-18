@@ -19,7 +19,7 @@
             "styles": ["src/theme.scss", "style.css"],
             "assets": [
               { "glob": "{pyodide.mjs,pyodide.asm.mjs,pyodide.asm.wasm,pyodide-lock.json,python_stdlib.zip}", "input": "node_modules/pyodide", "output": "pyodide" },
-              { "glob": "{__init__,_thread,_http,_mcp_tools}.py", "input": "src/agent_inside", "output": "agent_inside" },
+              { "glob": "{__init__,_thread,_http,_tools,_mcp_tools}.py", "input": "src/agent_inside", "output": "agent_inside" },
               { "glob": "*.{js,wasm,py}", "input": "python", "output": "python" },
               { "glob": "{tables,stock,shared,walkthrough}.{js,py}", "input": ".", "output": "examples" },
               { "glob": "LICENSE", "input": "node_modules/@fontsource-variable/roboto-flex", "output": "roboto-flex" }

@@ -13,13 +13,12 @@ def start(model):
     return agent.start_thread()
 `;
 
-    return `from agent_inside import Agent
-from agent_inside.mcp import create_mcp_server
+    return `from agent_inside.mcp import create_mcp_server
 from tools import tools
 
 app = create_mcp_server(
     "${demo}",
-    tools=Agent(None, tools=tools),
+    tools=lambda request: tools,
     allowed_hosts=["127.0.0.1:*"],
 )
 `;

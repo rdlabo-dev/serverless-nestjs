@@ -114,7 +114,7 @@ test('the displayed TypeScript files type-check together for all demos', async t
   for (const [id, demo] of Object.entries(demos)) {
     const dir = mkdtempSync('check-' + id + '-');
     t.after(() => rmSync(dir, { recursive: true, force: true }));
-    copyFileSync((demo.source ?? Object.keys(demo.tools)[0]) + '.js', dir + '/tools.ts');
+    copyFileSync(demo.source + '.js', dir + '/tools.ts');
     for (const file of ['agent', 'mcp']) {
       const path = dir + '/' + file + '.ts';
       writeFileSync(path, setupExample(file, 'ts', id));

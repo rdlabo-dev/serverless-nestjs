@@ -605,12 +605,12 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
         agent = Agent(None, tools=[inventory])
         items = ["🍷"] * 1500
-        first = await agent._read("inventory", {}, items)
+        first = await agent._operations.read("inventory", {}, items)
         cursor = first["nextCursor"]
         self.assertTrue(cursor)
-        rest = await agent._read("inventory", {"cursor": cursor}, items)
+        rest = await agent._operations.read("inventory", {"cursor": cursor}, items)
         self.assertEqual(json.loads(first["text"] + rest["text"]), items)
-        changed = await agent._read("inventory", {"cursor": cursor}, ["new"])
+        changed = await agent._operations.read("inventory", {"cursor": cursor}, ["new"])
         self.assertTrue(changed["restarted"])
         self.assertNotIn("supplierCost", str(changed))
 

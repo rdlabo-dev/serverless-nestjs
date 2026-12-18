@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAssistant, openSession } from './session.js';
+import { type AssistantOptions, openSession } from './session.js';
 import type { Inference, TurnTool } from '../loop/turn.js';
 
 interface Ctx {
@@ -47,9 +47,9 @@ describe('openSession', () => {
   });
 
   it('encodes user text and the reply as entries on send', async () => {
-    const session = createAssistant<Obs, Reply>({
+    const session = openSession<Obs, Reply>({
       encode: { user: text => `User ${text}`, reply: reply => `Assistant ${reply.message}` },
-    }).open();
+    });
     const reply = await session.send('hi', {
       ...options,
       query: () => ({ tools: [toolDef('do', 'done')] }),
@@ -60,18 +60,18 @@ describe('openSession', () => {
   });
 
   it('defaults the user entry to the raw text without an encode policy', async () => {
-    const session = createAssistant<Obs, Reply>({}).open(['Assistant earlier']);
+    const session = openSession<Obs, Reply>({}, ['Assistant earlier']);
     await session.send('hi', { ...options, query: () => ({ tools: [toolDef('do', 'x')] }) });
     expect(session.entries).toEqual(['Assistant earlier', 'hi']);
   });
 
   it('round-trips entries through state and reopen', async () => {
-    const assistant = createAssistant<Obs, Reply>({
+    const policy: AssistantOptions<Obs, Reply> = {
       encode: { user: text => `User ${text}`, reply: r => `Assistant ${r.message}` },
-    });
-    const session = assistant.open();
+    };
+    const session = openSession(policy);
     await session.send('hi', { ...options, query: () => ({ tools: [toolDef('do', 'done')] }) });
-    const restored = assistant.open(session.state());
+    const restored = openSession(policy, session.state());
     expect(restored.entries).toEqual(['User hi', 'Assistant done']);
   });
 
@@ -84,12 +84,15 @@ describe('openSession', () => {
   });
 
   it('packs under a budget with the assistant pack policy', async () => {
-    const session = createAssistant<Obs, Reply>({
-      pack: {
-        maxTextLength: 1000,
-        startsTurn: text => text.startsWith('User '),
+    const session = openSession<Obs, Reply>(
+      {
+        pack: {
+          maxTextLength: 1000,
+          startsTurn: text => text.startsWith('User '),
+        },
       },
-    }).open(['User one', 'Assistant one', 'User two', 'Assistant two']);
+      ['User one', 'Assistant one', 'User two', 'Assistant two'],
+    );
     const packed = session.pack(20);
     expect(packed.messages.length).toBeLessThan(4);
   });
@@ -97,7 +100,7 @@ describe('openSession', () => {
 
 describe('turn boundaries', () => {
   it('resets the trajectory at the start of each send', async () => {
-    const session = createAssistant<Obs, Reply>({}).open();
+    const session = openSession<Obs, Reply>({});
     await session.send('one', { ...options, query: () => ({ tools: [toolDef('do', 'first')] }) });
     expect(session.items.map(({ kind }) => kind)).toEqual(['call', 'output']);
     await session.send('two', { ...options, query: () => ({ tools: [toolDef('do', 'second')] }) });
@@ -105,9 +108,12 @@ describe('turn boundaries', () => {
   });
 
   it('skips the user entry when encode.user returns undefined', async () => {
-    const session = createAssistant<Obs, Reply>({
-      encode: { user: () => undefined },
-    }).open(['Assistant earlier']);
+    const session = openSession<Obs, Reply>(
+      {
+        encode: { user: () => undefined },
+      },
+      ['Assistant earlier'],
+    );
     await session.send('ignored', { ...options, query: () => ({ tools: [toolDef('do', 'x')] }) });
     expect(session.entries).toEqual(['Assistant earlier']);
   });
@@ -115,17 +121,17 @@ describe('turn boundaries', () => {
 
 describe('send boundaries', () => {
   it('skips the reply entry when encode.reply returns undefined', async () => {
-    const session = createAssistant<Obs, Reply>({
+    const session = openSession<Obs, Reply>({
       encode: { user: text => `User ${text}`, reply: () => undefined },
-    }).open();
+    });
     await session.send('hi', { ...options, query: () => ({ tools: [toolDef('do', 'done')] }) });
     expect(session.entries).toEqual(['User hi']);
   });
 
   it('serializes concurrent sends so entries and the trajectory stay ordered', async () => {
-    const session = createAssistant<Obs, Reply>({
+    const session = openSession<Obs, Reply>({
       encode: { user: text => `User ${text}`, reply: r => `Assistant ${r.message}` },
-    }).open();
+    });
     const gates: (() => void)[] = [];
     const infer = async () => {
       await new Promise<void>(resolve => gates.push(resolve));
@@ -152,7 +158,7 @@ describe('send boundaries', () => {
   });
 
   it('throws when pack is used without the pack policy', () => {
-    const session = createAssistant<Obs, Reply>({}).open(['user hi']);
+    const session = openSession<Obs, Reply>({}, ['user hi']);
     expect(() => session.pack(100)).toThrow('pack policy');
   });
 });

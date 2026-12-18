@@ -9,6 +9,7 @@ from agent_inside._mcp_tools import tool_fields
 
 class Session:
     def __init__(self, source, infer=None):
+        self.has_stock = False
         self.source = source
         self.infer = infer
         module = importlib.import_module(source)
@@ -16,12 +17,12 @@ class Session:
         self.thread = agent.start_thread()
 
     async def definitions(self):
-        agent = self.thread._agent
+        operations = self.thread._agent._operations
         return json.dumps(
             [
-                dict(**tool_fields(agent, name), annotations={"readOnlyHint": True})
-                for name, spec in agent._tools.items()
-                if spec["kind"] == "read" and await agent._allowed(name, None)
+                dict(**tool_fields(operations, name), annotations={"readOnlyHint": True})
+                for name, spec in operations.specs.items()
+                if spec["kind"] == "read" and await operations.allowed(name, None)
             ]
         )
 
@@ -72,11 +73,7 @@ class Session:
         self.args, self.name = json.loads(args), name
         guide = self.source == "walkthrough"
         self.correct = guide and question in ("Check red", "How many red bottles are in stock?")
-        if (
-            guide
-            and question == "Use six"
-            and not any(answer == "12 red bottles in stock." for _, answer in self.thread.snapshot()["prior"])
-        ):
+        if guide and question == "Use six" and not self.has_stock:
             return "null"
         self.trace = dict(model=[], reviews=[], events=[])
         routing = {"needsReasoning": True} if guide and question == "Cases" else None
@@ -98,6 +95,8 @@ class Session:
             max_tokens=0 if guide and question == "Budget" else 12000,
             on_event=observe,
         )
+        if self.correct and reply.finish_reason == "completed":
+            self.has_stock = True
         for event in self.trace["events"]:
             if event["type"] == "run.completed":
                 event["totalTokens"] = reply.usage.total_tokens

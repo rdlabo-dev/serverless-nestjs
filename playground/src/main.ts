@@ -50,9 +50,6 @@ class Playground {
   readonly language = signal<Language>('ts');
   readonly demoId = signal<Demo>('restaurant');
   readonly demo = computed(() => demos[this.demoId()]);
-  readonly name = computed(() =>
-    ['shared', 'walkthrough'].includes(this.demoId()) ? this.demoId() : Object.keys(this.demo().tools)[0],
-  );
   readonly connection = signal('Mock model');
   readonly active = computed(() => (this.demoId() === 'walkthrough' ? 'Mock model' : this.connection()));
   private provider?: Connection['provider'];
@@ -74,7 +71,7 @@ class Playground {
   readonly files = files;
   readonly file = signal<FileName>('tools');
   readonly source = resource({
-    params: () => this.name() + (this.language() === 'py' ? '.py' : '.js'),
+    params: () => this.demo().source + (this.language() === 'py' ? '.py' : '.js'),
     loader: async ({ params, abortSignal }) => {
       const response = await fetch('./examples/' + params, { signal: abortSignal });
       if (!response.ok) throw Error('Unable to load this example.');

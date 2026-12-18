@@ -1,4 +1,3 @@
-import { createAgentHandler } from '../dist/request/register.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -59,13 +58,15 @@ test('nested dates preserve strictness and refinements. Literal fields stay lite
 });
 
 test('portable reads use the same calendar with screen guards', async () => {
-  const agent = createAgentHandler({
-    provider: { models: { routine: 'a', reasoning: 'b', advanced: 'c' } },
+  const agent = createAgent({
+    model: { models: { routine: 'a', reasoning: 'b', advanced: 'c' } },
     tools,
-    schema: z.object({}),
-    reply: message => ({ message }),
-    guard: { fields: { shop: z.string() }, check: ({ shop }) => (shop === 'north' ? undefined : 'denied') },
-    prepare: async () => ({ message: 'stock', context: {}, calendar: { today: '2028-02-28' } }),
+    request: {
+      schema: z.object({}),
+      reply: message => ({ message }),
+      guard: { fields: { shop: z.string() }, check: ({ shop }) => (shop === 'north' ? undefined : 'denied') },
+      prepare: async () => ({ message: 'stock', context: {}, calendar: { today: '2028-02-28' } }),
+    },
   });
   const plan = await agent.plan({});
   const read = plan.tools.find(t => t.name === 'stock');

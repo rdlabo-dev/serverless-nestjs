@@ -4,7 +4,7 @@ import { checkPlanLimits } from '../usage/invocation.js';
 import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import type { OutputContract } from './output.js';
 import { Observation } from '../conversation/observation.js';
-import { applyGrant, withSettlement, rethrowCause } from '../usage/settlement.js';
+import { applyGrant, withSettlement } from '../usage/settlement.js';
 import {
   checkNoRequest,
   checkHostAccess,
@@ -147,18 +147,6 @@ export type ConnectedPlan<Reply, Context extends object> = PlanBase<Reply, Conte
 };
 type Declarative<Reply, Context extends object> = PlanBase<Reply, Context> & Connection;
 
-// For applications where each accepted function produces a typed terminal
-// reply (including UI actions). The application owns rendering and storage.
-export function createStructuredAssistant<Reply, Context extends object = Record<never, never>>(
-  input: Options<Reply, Context> | Declarative<Reply, Context> | ConnectedPlan<Reply, Context>,
-) {
-  const { ask } = structuredRuntime<Reply, Context>(input);
-  return {
-    ask: (message: string, signal?: AbortSignal, emit?: (event: ThreadProgress) => void) =>
-      ask(message, signal, emit).catch(rethrowCause),
-  };
-}
-
 // Bind immutable provider settings once. Each request still owns its tools, history and allowance.
 export function prepareStructured(
   settings: {
@@ -190,7 +178,7 @@ export function prepareStructured(
   };
 }
 
-export function structuredRuntime<Reply, Context extends object>(
+export function structuredRuntime<Reply, Context extends object = Record<never, never>>(
   input:
     | Options<Reply, Context>
     | Declarative<Reply, Context>

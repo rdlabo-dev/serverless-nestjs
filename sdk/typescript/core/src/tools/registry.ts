@@ -395,40 +395,36 @@ function register(
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
     throw new TypeError('Only reads can paginate');
+  // Validate the public result once, before pagination. Catalog reads keep this
+  // handler without exposing the model's cursor to the application.
   if ('outputSchema' in options) {
     if (options.kind === ToolKind.Read && typeof options.execute === 'function' && options.outputSchema) {
       const { outputSchema, execute, ...rest } = options;
-      return register({ ...rest, execute: checkedOutput(outputSchema, execute) }, needed, () =>
-        outputShape(outputSchema),
-      );
-    }
-    if (options.kind === ToolKind.Action && typeof options.toModelOutput === 'function' && options.outputSchema) {
+      options = { ...rest, execute: checkedOutput(outputSchema, execute) };
+      output = () => outputShape(outputSchema);
+    } else if (
+      options.kind === ToolKind.Action &&
+      typeof options.toModelOutput === 'function' &&
+      options.outputSchema
+    ) {
       const { outputSchema, toModelOutput, ...rest } = options;
-      return register({ ...rest, toModelOutput: checkedOutput(outputSchema, toModelOutput) }, needed, () =>
-        outputShape(outputSchema),
-      );
-    }
-    throw new TypeError('Only reads and projected actions accept outputSchema');
+      options = { ...rest, toModelOutput: checkedOutput(outputSchema, toModelOutput) };
+      output = () => outputShape(outputSchema);
+    } else throw new TypeError('Only reads and projected actions accept outputSchema');
   }
-  if (options.kind === ToolKind.Read && options.paginate) {
-    const { inputSchema, execute, paginate, ...rest } = options;
+  const { paginate, outputSchema: _, ...definition } = options;
+  if (paginate && definition.kind === ToolKind.Read) {
+    const { inputSchema, execute } = definition;
     if (typeof execute !== 'function') throw new TypeError('A tool needs an execute handler');
     if (fieldNames(inputSchema).includes('cursor')) throw new TypeError('Use either paginate or a native cursor');
-    const paged = register(
-      {
-        ...rest,
-        inputSchema: extendInput(inputSchema, { cursor: pageCursor }, 'explicit paging'),
-        async execute(args: unknown, request: ToolContext<unknown>) {
-          const { cursor, ...input } = args as Record<string, unknown>;
-          return pageToolResult(await execute(input, request), typeof cursor === 'string' ? cursor : null);
-        },
-      },
-      needed,
-    );
-    definitions.set(paged, Object.freeze(options));
-    return paged;
+    definition.inputSchema = extendInput(inputSchema, { cursor: pageCursor }, 'explicit paging');
+    definition.execute = async (args: unknown, request: ToolContext<unknown>) => {
+      const { cursor, ...input } = args as Record<string, unknown>;
+      return pageToolResult(await execute(input, request), typeof cursor === 'string' ? cursor : null);
+    };
+    // A page can have a different shape from the validated full result.
+    output = undefined;
   }
-  const { paginate: _paginate, ...definition } = options;
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
   return definitionOf(
     {
