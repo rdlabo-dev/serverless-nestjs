@@ -115,7 +115,7 @@ async function run(scenario, workers, direct) {
       reply: receipt => receipt,
     }),
   };
-  const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2 };
+  const limits = { maxSteps: scenario.maxSteps, maxParallelReads: 2 };
   if (scenario.maxTokens !== undefined) limits.maxTokens = scenario.maxTokens;
   const tiers = new Map(Object.entries(provider.models).map(([tier, model]) => [model, tier]));
   if (direct) {
@@ -134,7 +134,7 @@ async function run(scenario, workers, direct) {
       },
       { models: provider.models },
     );
-    const { text, errorCode, usage } = await direct({
+    const { text, errorCode, finishReason, usage } = await direct({
       async routing(signal) {
         const { answers, ...usage } = await provider(provider.models).jev(
           {
@@ -172,10 +172,10 @@ async function run(scenario, workers, direct) {
       counts,
       generationEvidence,
       reviewEvidence,
-      outcome: errorCode ? { stop: errorCode } : { complete: text },
+      outcome: errorCode ? { stop: finishReason } : { complete: text },
       totalTokens: usage.totalTokens,
       cost: usage.cost,
-      finishReason: errorCode ?? 'completed',
+      finishReason,
       text: text ?? null,
     };
   }

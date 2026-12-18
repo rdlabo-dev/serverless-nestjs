@@ -82,14 +82,14 @@ function reviewInput(question, messages, request, tool, call) {
   return { state, questions: { review } };
 }
 
-/** @param {{ provider: Function, tools: object, instructions: string, limits: object,
+/** @param {{ provider: Function, tools: object, instructions: string, limits?: object,
  * question: string, signal: AbortSignal, selected?: Function, onRejected?: Function,
  * steering?: object, prior?: string[][], routing?: unknown, journal?: object, budget?: object, onEvent?: Function }} options */
 export async function direct({
   provider,
   tools: definitions,
   instructions,
-  limits,
+  limits = {},
   question,
   signal,
   selected,
@@ -104,7 +104,7 @@ export async function direct({
   // Non-numbers and non-finite values can disappear or become null in JSON.
   const { maxSteps, maxTokens, maxParallelReads } = limits;
   if (
-    !Number.isFinite(maxSteps) ||
+    (maxSteps !== undefined && !Number.isFinite(maxSteps)) ||
     (maxParallelReads !== undefined && !Number.isFinite(maxParallelReads)) ||
     (maxTokens !== undefined && !Number.isFinite(maxTokens))
   )
@@ -184,11 +184,12 @@ export async function direct({
     pending,
     history = [];
   try {
-    if (budget && !recovery) {
+    if (budget && !recovery && maxSteps !== 0) {
       const reservation = await update({ policy: budget.policy });
       if (!reservation.granted) {
         return {
           errorCode: 'budget_exceeded',
+          finishReason: 'budget_exceeded',
           usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, cost: 0 },
         };
       }
@@ -328,7 +329,8 @@ export async function direct({
       } else {
         return {
           text: request.complete,
-          errorCode: request.stop,
+          errorCode: request.errorCode ?? request.stop,
+          finishReason: request.stop ?? 'completed',
           usage: request.usage,
           ...(request.pending && { pending: request.pending }),
         };

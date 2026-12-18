@@ -7,7 +7,7 @@ import { inputLimits, type ModelInputBytes } from '../../context/live-history.js
 import { managedTools } from './managed-tools.js';
 import { sdkInference } from './inference.js';
 import { checkAdmission, checkBudget, turnTokenLimit } from '../../usage/limits.js';
-import { defaultReadSteps, turnLimits } from '../../loop/generation.js';
+import { stepLimit } from '../../usage/invocation.js';
 import { outputLimit } from '../../context/page-evidence.js';
 import { tokenAllowance, type TokenAllowance } from '../../usage/budget.js';
 import { recordModelUsage, type ModelHistory } from '../../routing/outcomes.js';
@@ -146,7 +146,7 @@ function managedAssistant(
   if (!Number.isSafeInteger(contextBytes) || contextBytes < 1)
     throw new RangeError('Expected a positive contextBytes limit');
   turnTokenLimit(options.maxTurnTokens, defaultAllowance?.maxTurnTokens);
-  turnLimits('managed', options.maxSteps);
+  stepLimit(options.maxSteps);
   async function run(
     question: string,
     state?: Conversation,
@@ -165,12 +165,10 @@ function managedAssistant(
     const hasHosted = Object.keys(activeHosted).length > 0;
     const reads = active.filter(isRead);
     const readQuestion = lookupQuestion(reads, !hasHosted && reads.length === active.length);
-    const readSteps = reads.length && !readQuestion ? defaultReadSteps : undefined;
     const guidance = [languageInstructions, (active.length || hasHosted) && evidenceInstructions, options.instructions]
       .filter(Boolean)
       .join(' ');
-    const configured = options.maxSteps ?? (invocation?.maxSteps === undefined ? readSteps : undefined);
-    const { steps: maxSteps, generations } = turnLimits('managed', configured, invocation?.maxSteps);
+    const maxSteps = stepLimit(options.maxSteps, invocation?.maxSteps);
     const maxTurnTokens = turnTokenLimit(invocation?.maxTokens, options.maxTurnTokens, allowance?.maxTurnTokens);
     const rates = prices ? Object.assign(Object.create(null) as Rates, options.rates) : options.rates;
     const {
@@ -194,6 +192,15 @@ function managedAssistant(
       signal,
       thread?.output,
     );
+    if (!maxSteps)
+      return {
+        reply: 'The assistant could not complete the request.',
+        errorCode: 'exhausted' as const,
+        maxStepsReached: true,
+        state: state ?? snapshot({ messages: [] }, count),
+        usage: ledger.total(),
+        trace: ledger.trace(),
+      };
     const admission = allowance && maxTurnTokens ? checkAdmission(await allowance.reserve(maxTurnTokens)) : undefined;
     if (admission && 'reply' in admission) throw new BudgetDenied(admission.reply);
     const { value: result, budget: balance } = await withSettlement<ConversationResult>(
@@ -243,7 +250,7 @@ function managedAssistant(
             : 'The assistant could not complete the request.';
         }
         const generation = createGeneration({
-          steps: generations,
+          steps: maxSteps,
           maxRetries: invocation?.maxRetries,
           live,
           limits,

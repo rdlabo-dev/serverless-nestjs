@@ -144,12 +144,10 @@ flowchart TD
   output, a misunderstood task, unsupported facts or faulty reasoning can
   promote one tier. A `lookup` verdict may request another authorized read
   before a write.
-- **Count every generation.** The managed AI SDK path defaults to four steps.
-  [Read-only catalogs with multiple reads and a public output schema](typescript/tools.md#reviewing-related-reads)
-  get five. When a required lookup has one generation left, the agent uses
+- **Count every generation.** Each turn defaults to five attempts, including
+  drafts, corrections and transport retries. Tool visibility does not change
+  this limit. When a required lookup has one generation left, the agent uses
   it to explain what is missing. The reviewer still checks that explanation.
-  Structured plans default to two proposals with room for a final draft.
-  An explicit `maxSteps` includes drafts and corrections.
 - **Fail safely.** A missing review ends the turn as unavailable. Repeating
   rejected arguments without new evidence ends the turn without dispatch.
   Throwing from a tool ends

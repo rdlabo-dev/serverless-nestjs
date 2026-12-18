@@ -232,7 +232,7 @@ test('invalid limits prevent even a metered classifier from starting', async () 
     { maxTokens: 2 ** 53 },
     { maxSteps: true },
     { maxSteps: 2 ** 32 },
-    { maxSteps: 0 },
+    { maxSteps: -1 },
     { maxSteps: 1.25 },
     { maxTokens: null },
   ]) {
@@ -256,4 +256,19 @@ test('invalid limits prevent even a metered classifier from starting', async () 
     );
   }
   assert.equal(calls, 0);
+});
+
+test('zero generations skip classification, reservation and model calls', async () => {
+  const result = await direct({
+    provider: workersProvider({ run: assert.fail }, 'qa'),
+    tools: {},
+    instructions,
+    question: 'Ready?',
+    signal: new AbortController().signal,
+    limits: { maxSteps: 0 },
+    budget: { update: assert.fail },
+    routing: assert.fail,
+  });
+  assert.equal(result.finishReason, 'max_steps');
+  assert.equal(result.errorCode, 'exhausted');
 });

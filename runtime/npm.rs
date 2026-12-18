@@ -97,7 +97,6 @@ binding! {
     fn budget(limit: f64, retries: f64) -> ();
     fn compose() -> ();
     fn composing() -> bool;
-    fn proposal(limit: f64, clarification: bool) -> ();
     fn raw_attempt(success: bool) -> u32;
     fn answer_scope(accepted: bool, evidence: bool) -> ();
     fn next(aborted: bool) -> Command;

@@ -46,13 +46,11 @@ ownership across the runtime and its hosts.
   receipt can narrow a configured limit. Hosts advertise parallel support
   to providers and execute approved calls. Delegation can require a
   stricter serial limit. The comparison harness explicitly enables pairs.
-- [Generation budgets](src/engine.rs) count retries and prevent work once
-  exhausted. Entry points still choose different starting budgets.
-  [TypeScript](../sdk/typescript/core/src/loop/generation.ts) defaults to
-  four managed steps or two structured steps plus a final generation.
-  [Python](../sdk/python/agent_inside/__init__.py) defaults to five and
-  permits zero for journal recovery. Workers require a positive step count.
-  Compare equal explicit budgets when testing equivalent turns.
+- [Generation budgets](src/engine.rs) count drafts, corrections and
+  transport retries against the same limit. [Rust](src/policy.rs) exports
+  the default of five and the unsigned 32-bit maximum to TypeScript.
+  The smaller of registration and request limits applies. Zero skips
+  model work and new reservations, while saved approvals can still resume.
 - Workers and Python construct the turn before reserving budget or
   classifying input. Rust validates limits. Adapters reject values that
   JSON would silently coerce. Native replay can supply limits on its

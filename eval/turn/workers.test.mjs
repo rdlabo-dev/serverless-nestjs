@@ -1016,7 +1016,7 @@ test('a correction at the step or token cap prevents completion and remains queu
       limits,
       steering,
     });
-    assert.equal(result.errorCode, stop);
+    assert.equal(result.finishReason, stop);
     assert.equal(result.text, undefined);
     assert.deepEqual(queue, ['Correction']);
   }

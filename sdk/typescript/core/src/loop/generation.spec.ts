@@ -1,6 +1,6 @@
 import { turnProgress } from './progress.js';
 import { it, expect, vi } from 'vitest';
-import { generationGate, turnLimits } from './generation.js';
+import { generationGate } from './generation.js';
 import { providerFailure } from '../providers/failure.js';
 import type { Inference } from '../types/provider.js';
 
@@ -26,13 +26,6 @@ it('cancels a bounded retry-after wait', async () => {
   controller.abort();
   await turn;
   expect(infer).toHaveBeenCalledOnce();
-});
-
-it('shares explicit generation caps', () => {
-  for (const mode of ['managed', 'structured'] as const) {
-    expect(turnLimits(mode, 2)).toEqual({ steps: 2, generations: 2 });
-    expect(() => turnLimits(mode, 0)).toThrow(RangeError);
-  }
 });
 
 it('never coerces an invalid provider reason into a replayable one', async () => {

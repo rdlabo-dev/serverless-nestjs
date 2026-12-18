@@ -1072,3 +1072,22 @@ fn three_reads_require_explicit_capacity() {
     let next = turn.advance(json!({"calls":calls})).unwrap();
     assert!(next.get("review").is_some(), "{next}");
 }
+
+#[test]
+fn default_and_explicit_step_caps_close_rejected_turns_identically() {
+    for (config, count) in [
+        (r#"{}"#, 5),
+        (r#"{"maxSteps":2}"#, 2),
+        (r#"{"maxSteps":0}"#, 0),
+    ] {
+        let mut turn = Turn::configured(config, "[]").unwrap();
+        let mut next = step(&mut turn, json!({"value":null}));
+        for _ in 0..count {
+            assert!(next.get("generate").is_some());
+            next = step(&mut turn, json!({"value":null,"rejection":"invalid_call"}));
+        }
+        assert_eq!(next["stop"], "max_steps");
+        assert_eq!(next["errorCode"], "exhausted");
+        assert!(turn.step_json(r#"{"value":null}"#).is_err());
+    }
+}

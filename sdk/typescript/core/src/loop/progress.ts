@@ -68,9 +68,6 @@ export function turnProgress(restoredReads = false) {
           ? ('exhausted' as const)
           : undefined;
     },
-    get clarifyingRejectedCall() {
-      return core.outcome() === Outcome.Clarify && !!proposal && repeated(proposal);
-    },
     repeated,
     get readFeedback() {
       return core.evidence() ? prompts.completedRead : undefined;

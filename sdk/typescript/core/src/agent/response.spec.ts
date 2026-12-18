@@ -281,7 +281,7 @@ it('keeps explicit tool lists closed and rejects invented reply fields', async (
     },
   });
   expect((await restricted.run('hi')).reply).toMatchObject({ status: 422 });
-  expect(seen).toEqual([[], []]);
+  expect(seen).toEqual([[], [], [], [], []]);
 });
 
 it('turns a single read into a reviewed reply, never returns the evidence or repeats a completed lookup', async () => {

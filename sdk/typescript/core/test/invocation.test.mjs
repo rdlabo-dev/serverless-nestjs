@@ -80,6 +80,16 @@ function setup(kind, options = {}) {
 }
 
 for (const kind of ['workers', 'sdk']) {
+  test(kind + ' shares the default and zero generation budgets', async () => {
+    for (const maxSteps of [undefined, 0, 2]) {
+      const { provider, requests } = setup(kind, { failures: 10 });
+      const agent = createAgent({ provider, limits: { maxRetries: 9, maxSteps } });
+      const turn = await agent.run('hi');
+      assert.equal(requests.length, maxSteps ?? 5);
+      if (maxSteps === 0) assert.equal(turn.finishReason, 'max_steps');
+    }
+  });
+
   test(kind + ' applies independent generation ceilings without mutating shared settings', async () => {
     const { provider, requests } = setup(kind);
     const limits = { maxOutputTokens: 88 };

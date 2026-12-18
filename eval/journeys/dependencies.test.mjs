@@ -230,7 +230,7 @@ for (const direct of [true, false])
 test('a hidden producer cannot increase the SDK generation budget', async () => {
   let count = 0;
   const provider = replay(
-    { next: () => (++count <= 4 ? { name: 'record', args: { value: String(count) } } : { text: 'done' }) },
+    { next: () => (++count <= 5 ? { name: 'record', args: { value: String(count) } } : { text: 'done' }) },
     false,
   );
   const tools = {
@@ -250,7 +250,7 @@ test('a hidden producer cannot increase the SDK generation budget', async () => 
     }),
   };
   await createAgent({ model: aiSdk(provider), tools }).run('Read records');
-  assert.equal(count, 4);
+  assert.equal(count, 5);
 });
 
 for (const direct of [true, false])

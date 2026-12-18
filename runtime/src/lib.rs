@@ -97,12 +97,15 @@ impl Turn {
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         struct Limits {
-            max_steps: u32,
+            max_steps: Option<u32>,
             max_tokens: Option<u64>,
             max_parallel_reads: Option<u64>,
         }
         let limits: Limits = serde_json::from_str(limits).map_err(|_| "invalid_limit")?;
-        let mut turn = start(limits.max_steps, definitions)?;
+        let mut turn = start(
+            limits.max_steps.unwrap_or(policy::DEFAULT_STEPS),
+            definitions,
+        )?;
         turn.set_limits(
             limits.max_tokens,
             Some(
@@ -155,6 +158,7 @@ impl Turn {
             self.correction = Some("blocked".into());
         }
         if !self.flow.admit(retry) {
+            self.phase = Phase::End;
             return json!({"stop":"max_steps"});
         }
         self.phase = Phase::Generate;
@@ -272,12 +276,7 @@ impl Turn {
     // A rejected proposal spends a generation, not a transport retry.
     // Preserve the current tool restrictions and any completed reads.
     fn reject(&mut self, reason: &str) -> Value {
-        let mut request = if self.flow.remaining == 0 {
-            self.phase = Phase::End;
-            json!({"stop":"exhausted"})
-        } else {
-            self.regenerate()
-        };
+        let mut request = self.regenerate();
         request["rejection"] = json!(reason);
         request
     }

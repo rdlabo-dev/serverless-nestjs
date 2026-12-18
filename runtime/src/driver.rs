@@ -230,11 +230,6 @@ impl State {
     pub fn composing(&mut self) -> bool {
         self.composing
     }
-    pub fn proposal(&mut self, limit: f64, clarification: bool) {
-        if self.steps > limit as u64 && !self.stopped() && !clarification {
-            self.outcome = Outcome::Exhausted;
-        }
-    }
     pub fn raw_attempt(&mut self, success: bool) -> u32 {
         if self.steps > 1 && !success {
             self.promotions += 1;

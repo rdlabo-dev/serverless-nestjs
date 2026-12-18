@@ -71,7 +71,7 @@ it('feeds a non-terminal result back and continues the turn', async () => {
   expect(steps[1]).toContain('"result":{"count":42}');
 });
 
-it('rejects maxSteps < 1', async () => {
+it('stops without inference at zero steps', async () => {
   await expect(
     runTurn({
       maxSteps: 0,
@@ -83,7 +83,7 @@ it('rejects maxSteps < 1', async () => {
       exhausted: () => 'clarify',
       unavailable: () => 'offline',
     }),
-  ).rejects.toThrow('at least one step');
+  ).resolves.toBe('clarify');
 });
 
 describe('trajectory completeness', () => {

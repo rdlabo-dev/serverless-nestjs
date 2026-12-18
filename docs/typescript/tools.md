@@ -466,9 +466,8 @@ The cursor detects content changes and grants no access.
 Use the input name `cursor` for automatic restart handling. Within a turn,
 a restart replaces earlier pages of the same tool and filters in model input
 and saved conversation evidence. The execution journal still records each read.
-The default managed loop can read three 8 KiB pages and answer in four steps.
-A read-only AI SDK catalog with multiple reads and at least one public output schema gets five steps
-by default, enough for four reads and an answer. Explicit limits still apply.
+Five steps allow four page requests and one answer when no retries are
+needed. The number of visible tools does not change the step limit.
 For larger comparisons, return a compact projection or aggregate from the tool.
 A missing page cannot support a complete total.
 

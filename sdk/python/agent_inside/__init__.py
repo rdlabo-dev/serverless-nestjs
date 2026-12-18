@@ -155,7 +155,7 @@ class Agent:
         *,
         context=None,
         output=None,
-        max_steps=5,
+        max_steps=None,
         routing=None,
         max_tokens=None,
         journal=None,
@@ -217,7 +217,7 @@ class Agent:
 
             return await _invoke(budget.update, change)
 
-        if budget is not None and saved is None:
+        if budget is not None and saved is None and max_steps != 0:
             key = str(uuid.uuid4())
             reservation = await update(policy=budget.policy)
             if not reservation["granted"]:
@@ -289,7 +289,11 @@ class Agent:
 
         def finish(reason):
             failure = receipt.get("failure") if reason == "unavailable" else None
-            code = None if reason in ("completed", "confirmation_required", "proposal") else reason
+            code = (
+                None
+                if reason in ("completed", "confirmation_required", "proposal")
+                else request.get("errorCode", reason)
+            )
             if failure:
                 code = Turn.failure_reason(_wire(failure)) or reason
             summary = request["usage"]

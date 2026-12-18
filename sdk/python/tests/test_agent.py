@@ -570,7 +570,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await resumed.run("Reserve", **args)).finish_reason, "thread_conflict")
         self.assertEqual(writes, [])
         journal.authorized = True
-        self.assertEqual((await resumed.run("Reserve", **args)).text, "Reserved")
+        self.assertEqual((await resumed.run("Reserve", max_steps=0, **args)).text, "Reserved")
         self.assertEqual((await resumed.run("Reserve", max_tokens=0, **args)).text, "Reserved")
         self.assertEqual(journal.claims, 2)
         self.assertEqual(writes, ["red"])
@@ -580,8 +580,20 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "missing token count"):
             await Agent(None).run("ready", max_tokens=1, routing={"classification": None})
 
+    async def test_default_generation_budget(self):
+        provider = Script(*[{"calls": [call("stock", sku=42)]} for _ in range(5)], {"text": "unexpected"})
+
+        def stock(sku: str):
+            self.fail("invalid call executed")
+
+        result = await Agent(provider, tools=[stock]).run("ready")
+        self.assertEqual(next(provider.steps), {"text": "unexpected"})
+        self.assertEqual(result.finish_reason, "max_steps")
+
     async def test_zero_generations_preserves_the_python_stop_reason(self):
-        result = await Agent(None).run("ready", max_steps=0)
+        account = Account()
+        result = await Agent(None).run("ready", max_steps=0, routing=self.fail, budget=account)
+        self.assertIsNone(account.snapshot)
         self.assertEqual(result.finish_reason, "max_steps")
 
     async def test_invalid_limits_stop_before_classification(self):
@@ -1071,7 +1083,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         ]:
             provider = Script({"calls": [call("count", qty=1), invalid]})
             result = await Agent(provider, tools=[count]).run("count", max_steps=1, max_parallel_reads=2)
-            self.assertEqual(result.finish_reason, "exhausted")
+            self.assertEqual(result.finish_reason, "max_steps")
+            self.assertEqual(result.error_code, "exhausted")
             self.assertEqual(provider.reviews, [])
             self.assertEqual(calls, [])
 

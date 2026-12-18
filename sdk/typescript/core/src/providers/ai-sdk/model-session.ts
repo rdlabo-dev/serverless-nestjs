@@ -1,3 +1,4 @@
+import { stepLimit } from '../../usage/invocation.js';
 import type { AssistantTool, ModelContext } from '../../types/ai-sdk.js';
 import { reviewHistory } from '../../conversation/control.js';
 import { turnProgress } from '../../loop/progress.js';
@@ -230,7 +231,7 @@ export function modelAssistant<T extends object>(
             text,
             {
               ...boundary.binding,
-              maxSteps: sendOptions?.maxSteps ?? options.maxSteps ?? 3,
+              maxSteps: stepLimit(options.maxSteps, sendOptions?.maxSteps),
               control: observation?.control,
               onRejected: observation?.rejected,
               calendar: observation?.calendar,

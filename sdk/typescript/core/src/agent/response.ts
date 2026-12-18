@@ -7,7 +7,6 @@ import { required, toolAvailability } from '../tools/access.js';
 import { delegated, toolEntries, type ToolOperation } from '../tools/registry.js';
 import type { bindOperation } from '../tools/define.js';
 import { recentWindow, type Conversation } from '../context/conversation.js';
-import { defaultReadSteps } from '../loop/generation.js';
 import { observeRun } from '../conversation/run.js';
 import type { Observer as EventObserver } from '../types/events.js';
 import { rethrowCause } from '../usage/settlement.js';
@@ -169,7 +168,7 @@ export function textPlan(
   plan: TextPlan,
   catalog: readonly ReturnType<typeof bindOperation>[],
 ): {
-  settings: ResponsePlan<TextReply> & { defaultSteps?: number };
+  settings: ResponsePlan<TextReply>;
   store?: ConversationStore;
 } {
   if (
@@ -220,7 +219,6 @@ export function textPlan(
       ...rest,
       memory: memory && !('load' in memory) ? memory : undefined,
       ...(reads.length && {
-        defaultSteps: defaultReadSteps,
         instructions: [plan.instructions, evidenceInstructions].filter(Boolean).join(' '),
         directReads: { tools: lookups },
       }),
@@ -231,7 +229,7 @@ export function textPlan(
 }
 
 export function responseRunner<Reply extends object>(
-  settings: ResponsePlan<Reply> & { defaultSteps?: number },
+  settings: ResponsePlan<Reply>,
   store?: ConversationStore,
   reviewer?: StructuredPreset,
   availableTools?: (context?: object, allowed?: readonly string[]) => readonly string[],
@@ -266,9 +264,6 @@ export function responseRunner<Reply extends object>(
       ...base,
       tools: allowed ? base.tools.filter(t => isBuiltinReply(t) || allowed.includes(t.name)) : base.tools,
       directReads,
-      maxSteps:
-        base.maxSteps ??
-        (request.limits?.maxSteps === undefined && directReads?.tools.length ? settings.defaultSteps : undefined),
       invocationLimits: request.limits,
       outputContract: request.output,
       instructions: request.output

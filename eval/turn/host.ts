@@ -17,7 +17,7 @@ export function replay(scenario: Scenario) {
 }
 
 export async function drive(scenario: Scenario, capture?: (receipt: string, reply: string) => void) {
-  const turn = new Turn(scenario.maxSteps ?? 5, catalog);
+  const turn = Turn.configured(JSON.stringify({ maxSteps: scenario.maxSteps, maxParallelReads: 2 }), catalog);
   let maxParallelReads: number | undefined = 2;
   const { calls, stock, reserve } = inventory();
   const tools = { stock, reserve };
@@ -66,8 +66,10 @@ export async function drive(scenario: Scenario, capture?: (receipt: string, repl
       } else {
         const {
           usage: { totalTokens, cost },
+          errorCode,
           ...outcome
         } = request;
+        if (outcome.stop === 'max_steps' && errorCode !== 'exhausted') throw Error('Unexpected step error');
         return {
           approvals,
           calls,

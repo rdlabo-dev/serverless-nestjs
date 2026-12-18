@@ -1,3 +1,4 @@
+import { stepLimit } from '../usage/invocation.js';
 import policy from './policy.js';
 import type { TurnTool, TurnOptions } from '../types/turn.js';
 import { Command, Verdict, Reason } from './abi.js';
@@ -42,12 +43,9 @@ export function invalidCallIds(ids: readonly (string | undefined)[]) {
 export async function runTurn<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }>(
   options: TurnOptions<Context, Reply, Query>,
 ): Promise<Reply> {
-  if (!Number.isSafeInteger(options.maxSteps) || options.maxSteps < 1) {
-    throw new Error('runTurn requires at least one step');
-  }
   const shared = (options as { [binding]?: ReturnType<typeof runtime> })[binding];
   const { core: host, id } = shared ?? runtime();
-  host.start(options.maxSteps);
+  host.start(stepLimit(options.maxSteps));
   const items = options.items ?? [];
   const canceled = () => options.signal?.aborted === true;
   const stale = () => options.control?.stale === true;
