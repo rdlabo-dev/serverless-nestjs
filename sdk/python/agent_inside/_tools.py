@@ -64,6 +64,13 @@ def tool_kind(fn):
     return getattr(fn, "__agent_kind__", "read")
 
 
+def _availability(fn):
+    enabled = getattr(fn, "__agent_enabled__", True)
+    if type(enabled) is not bool and not callable(enabled):
+        raise TypeError("Expected enabled to be a boolean or predicate")
+    return enabled
+
+
 def _mark(fn, kind, enabled):
     if getattr(fn, "__agent_kind__", kind) != kind:
         raise TypeError("Choose one tool role per function")
@@ -142,10 +149,7 @@ class Operations:
             name = fn.__name__
             if name in self._handlers:
                 raise ValueError(f"Duplicate tool: {name}")
-            enabled = getattr(fn, "__agent_enabled__", True)
-            if type(enabled) is not bool and not callable(enabled):
-                raise TypeError("Expected enabled to be a boolean or predicate")
-            self._enabled[name] = enabled
+            self._enabled[name] = (_availability(fn),)
             versioned = kind == "action" and self.versioned
             bound = _bind_read(fn) if kind == "read" else _Handler(fn, getattr(fn, "__agent_projection__", None))
             tool = _describe(bound, kind, versioned)
@@ -165,7 +169,7 @@ class Operations:
                     if key == name or key in self._handlers:
                         raise ValueError(f"Duplicate tool: {key}")
                     self._preview_reads.add(key)
-                    self._enabled[key] = visible
+                    self._enabled[key] = (visible, _availability(handler))
                     self._handlers[key] = _bind_read(handler)
                     self.specs[key] = {
                         "kind": "read",
@@ -194,8 +198,11 @@ class Operations:
         return values
 
     async def allowed(self, name, context):
-        check = self._enabled.get(name, False)
-        return check if type(check) is bool else await _invoke(check, context) is True
+        for check in self._enabled.get(name, (False,)):
+            allowed = check if type(check) is bool else await _invoke(check, context)
+            if allowed is not True:
+                return False
+        return True
 
     async def require(self, name, context):
         if not await self.allowed(name, context):

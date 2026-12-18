@@ -510,17 +510,15 @@ node eval/turn/pack-baseline.mjs "$out" &&
 ## Versioned tools in the Rust replay
 
 The private step protocol accepts a name, optional description, kind and
-closed input schema (`parameters` or legacy scalar `fields`). A read can
+closed input schema (`parameters`). A read can
 run after review. A proposal ends with `stop: "proposal"` and the reviewed
 call for display. It never dispatches a handler. Only actions require
 approval. If supplied, `capabilities.approval` must agree with the kind.
 Only an action can enable `capabilities.preview`.
 
-Supply `contractVersion` for previews or a host transform. A tool with
-`normalizedParameters` receives one `normalize` request per proposed call.
-The host returns its transformed arguments, including defaults. Rust checks
-that output schema before comparing duplicates or requesting review. Keep
-unsupported schemas on a compatible path selected before starting the turn.
+Supply `contractVersion` for previews. Apply defaults and transforms in
+the host before proposing a call. Rust checks the resulting arguments
+against `parameters` before comparing duplicates or requesting review.
 Increment the version whenever the meaning of a saved call changes.
 
 A versioned action requires an operation ID and trusted journal. Return a

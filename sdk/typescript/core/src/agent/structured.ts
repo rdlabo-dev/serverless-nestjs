@@ -40,7 +40,7 @@ export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Contex
     budget?: ReservedBudget<Reply>;
     unavailable(): Reply;
     exhausted(reason?: 'budget'): Reply;
-    aborted?(): Reply;
+    aborted(): Reply;
   };
 
 // A provisional concurrency allowance, never the charge. Use the same step
@@ -62,17 +62,16 @@ type Connection = { jev: JevDecision; transport: StructuredTransport; limitedMod
 /** Builds the `{jev, transport}` connection once per model-id set. */
 export type StructuredFactory = (models: Record<Tier, string>) => Connection;
 /** A direct `{jev, transport}` connection or a factory that builds one per model set. */
-export type StructuredProvider = (Connection | StructuredFactory) & {
-  models?: Record<Tier, string>;
+type Transport = (Connection | StructuredFactory) & {
   /** The transport enforces query.maxOutputTokens for every generation, including summaries. */
   supportsMaxOutputTokens?: true;
 };
 /** A provider that also ships default model ids per tier. */
-export type StructuredPreset = StructuredProvider & { models: Record<Tier, string> };
+export type Provider = Transport & { models: Record<Tier, string> };
 
 // Bind immutable provider settings once. Each request still owns its tools, history and allowance.
 export function prepareStructured(settings: {
-  provider: StructuredProvider;
+  provider: Transport;
   models: Record<Tier, string>;
   modelInputBytes?: ModelInputBytes;
 }) {
@@ -168,7 +167,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
         }
         function aborted() {
           observation.failure = 'cancelled';
-          return config.aborted ? config.aborted() : exhausted();
+          return config.aborted();
         }
         if (signal?.aborted) return aborted();
         if (!maxSteps || !ledger.canStart()) return exhausted();

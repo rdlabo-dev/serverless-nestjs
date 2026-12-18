@@ -540,6 +540,24 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate tool: quote"):
                 Agent(None, tools=tools, contract_version="1")
 
+    async def test_public_preview_respects_the_reads_own_availability(self):
+        async def member(ctx):
+            return ctx["member"]
+
+        @read(enabled=member)
+        def price(guests: int):
+            raise AssertionError("Listing tools must not execute a preview")
+
+        @action(preview=price, preview_enabled=lambda ctx: ctx["view"])
+        def change(guests: int, *, expected_version):
+            raise AssertionError("A quote must not write")
+
+        for joined, view in ((False, True), (True, False), (True, True)):
+            model = Model({"text": "No changes"})
+            agent = Agent(model, tools=[change], contract_version="1")
+            await agent.run("What if four?", context={"member": joined, "view": view})
+            self.assertEqual(list(model.requests[0]["tools"]), ["price"] if joined and view else [])
+
     async def test_preview_only(self):
         model = Model({"calls": [{"name": "quote", "args": {"guests": 4}}]}, {"text": "4 seats"})
         agent = Agent(model, tools=[update], contract_version="1")

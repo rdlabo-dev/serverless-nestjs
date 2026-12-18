@@ -129,9 +129,7 @@ impl Turn {
             return conflict;
         };
         let Some(tool) = self.catalog.iter().find(|tool| {
-            tool.kind == Kind::Action
-                && tool.name == call.name
-                && tool.accepts_normalized(&call.args)
+            tool.kind == Kind::Action && tool.name == call.name && tool.accepts(&call.args)
         }) else {
             return conflict;
         };

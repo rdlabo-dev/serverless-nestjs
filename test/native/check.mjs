@@ -34,13 +34,15 @@ for (const { scenario } of reference) {
 
 // A stopped process leaves the acquired claim behind. Replay it in a new
 // process, including the same scope, without another model or write request.
-const { tool, input, initialPreview } = JSON.parse(readFileSync('../test/fixtures/tool-contract/approval.v1.json'));
+const { tool, input, parameters, initialPreview } = JSON.parse(
+  readFileSync('../test/fixtures/tool-contract/approval.v1.json'),
+);
 const actions = JSON.stringify([
   {
     name: tool,
     kind: 'action',
     contractVersion: '1',
-    fields: { reservationId: 'string', guests: 'integer' },
+    parameters,
     capabilities: { approval: true, preview: true },
   },
 ]);

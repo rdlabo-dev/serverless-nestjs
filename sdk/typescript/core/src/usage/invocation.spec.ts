@@ -38,11 +38,9 @@ it.each([
   expect(() => validateLimits(value as InvocationLimits)).toThrow();
 });
 
-it('uses a single generation budget and rejects invalid ceilings before narrowing', () => {
+it('defaults the generation limit only when omitted and validates explicit limits', () => {
   expect(stepLimit()).toBe(5);
   expect(stepLimit(7)).toBe(7);
-  expect(stepLimit(undefined, 8)).toBe(8);
-  expect(stepLimit(2, 6)).toBe(2);
-  expect(stepLimit(2, 0)).toBe(0);
-  expect(() => stepLimit(2, 2 ** 32)).toThrow(RangeError);
+  expect(stepLimit(0)).toBe(0);
+  expect(() => stepLimit(2 ** 32)).toThrow(RangeError);
 });

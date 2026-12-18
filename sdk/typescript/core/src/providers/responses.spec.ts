@@ -38,6 +38,7 @@ describe('required tool execution', () => {
         return result;
       },
       answer: value => String(value),
+      aborted: () => 'stopped',
       exhausted: () => 'clarify',
       unavailable: () => 'unavailable',
     });

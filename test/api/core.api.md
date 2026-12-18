@@ -169,8 +169,6 @@ Public
 - Outcomes
 - ReadTool
 - ReplyTool
-- StructuredPreset
-- StructuredProvider
 - TokenHold
 - TokenReport
 - ToolCall
@@ -265,7 +263,7 @@ import { type AssistantStorage } from '../conversation/store.js';
 import { type DirectEntry } from './direct.js';
 import type { ModelFacts } from '../types/runtime.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
-import type { StructuredPreset as Provider } from './structured.js';
+import type { Provider } from './structured.js';
 export declare const connectModel: unique symbol;
 export type AdapterSettings = ModelFacts & {
     tools?: Record<string, ToolOperation<object>>;
@@ -411,11 +409,10 @@ type Connection = {
     limitedModels?: Record<Tier, string>;
 };
 export type StructuredFactory = (models: Record<Tier, string>) => Connection;
-export type StructuredProvider = (Connection | StructuredFactory) & {
-    models?: Record<Tier, string>;
+type Transport = (Connection | StructuredFactory) & {
     supportsMaxOutputTokens?: true;
 };
-export type StructuredPreset = StructuredProvider & {
+export type Provider = Transport & {
     models: Record<Tier, string>;
 };
 
@@ -1300,7 +1297,6 @@ import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/sp
 export type ModelSchema = StandardSchemaV1 & StandardJSONSchemaV1;
 
 // structured.d.ts
-export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
 export type { ToolDefinition, ToolDeclaration, ReadTool, ToolCall } from './types/tool.js';
 export { ReplyTool } from './tools/replies.js';
 export { reservedResponseTokens } from './usage/budget.js';

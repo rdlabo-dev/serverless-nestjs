@@ -6,7 +6,7 @@ import { runTurn } from './turn.js';
 import type { Item } from '../types/turn.js';
 
 function reviewedTurn() {
-  return { runtime: runtime(), review: async () => true };
+  return { runtime: runtime(), aborted: () => 'stopped', review: async () => true };
 }
 
 it('only executes an offered tool with valid arguments', async () => {
@@ -103,7 +103,6 @@ describe('trajectory completeness', () => {
       context: () => undefined,
       infer: async () => ({ status: 'answer', tokens: 1, answer: 'no tools needed' }),
       answer: () => 'answered',
-      aborted: () => 'stopped',
       exhausted: () => 'done',
       unavailable: () => 'unavailable',
     });
@@ -275,7 +274,6 @@ describe('cancellation', () => {
     context: () => undefined,
     query: () => ({ tools: [{ name: 'a', terminal: true, execute }] }),
     answer: () => 'answered',
-    aborted: () => 'stopped',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
   };
@@ -440,18 +438,6 @@ describe('cancellation edge cases', () => {
     exhausted: () => 'clarify',
   };
 
-  it('falls back to exhausted when aborted has no handler', async () => {
-    const abort = new AbortController();
-    abort.abort();
-    const reply = await runTurn({
-      ...reviewedTurn(),
-      ...base,
-      signal: abort.signal,
-      infer: async () => ({ status: 'unavailable', tokens: 0 }),
-    });
-    expect(reply).toBe('clarify');
-  });
-
   it('records the result but returns the aborted reply when a terminal tool races the abort', async () => {
     const abort = new AbortController();
     const items: Item[] = [];
@@ -473,7 +459,6 @@ describe('cancellation edge cases', () => {
         ],
       }),
       infer: async () => ({ status: 'calls', calls: [{ args: undefined, name: 'a' }], tokens: 1 }),
-      aborted: () => 'stopped',
     });
     expect(reply).toBe('stopped');
     expect(items).toEqual([
@@ -534,7 +519,6 @@ describe('invalid and aborted calls', () => {
       ...base,
       items,
       signal: abort.signal,
-      aborted: () => 'stopped',
       infer: async () => ({ status: 'calls', calls: [{ args: undefined, name: 'a' }], tokens: 1 }),
       query: () => ({
         tools: [
@@ -586,7 +570,6 @@ it.each(['resolve', 'reject'])('stops on cancellation during terminal execution 
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
-    aborted: () => 'stopped',
     signal: abort.signal,
     infer: async () => ({ status: 'calls', calls: [{ args: undefined, name: 'a' }], tokens: 1 }),
     query: () => ({
@@ -616,7 +599,6 @@ it.each(['resolve', 'reject'])('stops on cancellation during answer (%s)', async
     query: () => ({ tools: [] }),
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
-    aborted: () => 'stopped',
     signal: abort.signal,
     infer: async () => ({ status: 'answer', answer: 'text', tokens: 1 }),
     async answer() {
@@ -639,7 +621,6 @@ it('returns the aborted reply when infer rejects through cancellation', async ()
     answer: () => 'answered',
     unavailable: () => 'offline',
     exhausted: () => 'clarify',
-    aborted: () => 'stopped',
     signal: abort.signal,
     async infer() {
       abort.abort();

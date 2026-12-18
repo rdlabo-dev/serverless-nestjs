@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { StructuredProvider } from '@agent-inside/core/structured';
-declare const provider: StructuredProvider;
+import type { Provider } from '@agent-inside/core';
+declare const provider: Provider;
 const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
 import { type Agent } from '@agent-inside/core';
 import { createAgent, type AgentOptions } from '@agent-inside/core';
@@ -37,7 +37,7 @@ const guarded = { ...base, needsApproval: true, execute: () => 1 };
 tool({ ...guarded });
 // @ts-expect-error A custom model session has a dedicated entry.
 createAgent({ model: 'single' });
-// @ts-expect-error A bare transport without preset tiers needs the structured entry.
+// @ts-expect-error Model tiers belong to the provider.
 createAgent({ provider, models });
 
 const preset = openRouter('test');

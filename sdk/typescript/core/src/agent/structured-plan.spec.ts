@@ -20,6 +20,7 @@ const fallback = defineTerminalTool('clarify', 'Ask', z.object({}), () => 'clari
 const common = {
   tools: [fallback],
   instructions: 'base',
+  aborted: () => 'stopped',
   exhausted: () => 'exhausted',
   unavailable: () => 'offline',
 };
@@ -104,7 +105,7 @@ it.each(['abort', 'throw'])('settles one hold on %s', async mode => {
   });
   const reply = assistant.ask('stock?', controller.signal);
   if (mode === 'throw') await expect(reply).rejects.toMatchObject({ cause: new Error('offline') });
-  else expect((await reply).reply).toBe('exhausted');
+  else expect((await reply).reply).toBe('stopped');
   expect(settle).toHaveBeenCalledOnce();
   expect(settle.mock.calls[0][0].totalTokens).toBe(mode === 'throw' ? 1 : 3);
 });

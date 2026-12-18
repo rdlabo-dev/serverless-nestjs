@@ -66,7 +66,7 @@ class TurnReplayTests(unittest.TestCase):
                     "name": data["tool"],
                     "kind": "action",
                     "contractVersion": "1",
-                    "fields": {"reservationId": "string", "guests": "integer"},
+                    "parameters": data["parameters"],
                     "capabilities": {"approval": True, "preview": True},
                 }
             ]

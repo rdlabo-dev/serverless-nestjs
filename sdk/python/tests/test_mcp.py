@@ -198,7 +198,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.calls, [("North", 4, None)] * 2)
 
     async def test_versioned_action_requires_host_approval_and_recovers_after_disconnect(self):
-        from agent_inside import action
+        from agent_inside import action, read
 
         state = {"revision": "internal", "allowed": True, "approved": False}
         writes = []
@@ -230,6 +230,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
 
         journal = Journal()
 
+        @read(enabled=lambda ctx: ctx.get("view", True))
         def preview(guests: int, note, *, context):
             self.assertIsNone(note)
             return {
@@ -276,6 +277,10 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 {t["name"]: t["annotations"]["readOnlyHint"] for t in offered},
                 {"update": False, "preview": True},
             )
+            state["view"] = False
+            denied = await self.send("tools/call", {"name": "preview", "arguments": args})
+            self.assertEqual(denied.json()["error"], {"code": -32602, "message": "Unknown tool"})
+            state["view"] = True
             quote = await self.call("preview", args)
             self.assertEqual(quote["structuredContent"]["summary"], "Change")
             self.assertNotIn("internal", str(quote))

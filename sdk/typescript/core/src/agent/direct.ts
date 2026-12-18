@@ -7,12 +7,12 @@ import { toolEntries, type ToolOperation } from '../tools/registry.js';
 import type { ModelFacts, Runtime } from '../types/runtime.js';
 import type { bindOperation } from '../tools/define.js';
 import { responseRunner, textPlan, resolveModels } from './response.js';
-import type { StructuredPreset } from './structured.js';
+import type { Provider } from './structured.js';
 
 export type DirectEntry<C extends object> = ToolOperation<C> | ReturnType<typeof bindOperation>;
 
 type DirectAssistantOptions = ModelFacts & {
-  provider: StructuredPreset;
+  provider: Provider;
   tools?: Record<string, DirectEntry<object>>;
 };
 

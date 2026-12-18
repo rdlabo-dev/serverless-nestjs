@@ -13,9 +13,9 @@ packWithMemory(body, { maxBytes: 128, trimTail: 'point' });
 // @ts-expect-error A variadic tuple can still require its first element.
 packWithMemory(body, { maxBytes: 128, trimTail: 'required' });
 
-import { createAgent } from '@agent-inside/core';
-import { ReplyTool, type StructuredPreset } from '@agent-inside/core/structured';
-declare const provider: StructuredPreset;
+import { createAgent, type Provider } from '@agent-inside/core';
+import { ReplyTool } from '@agent-inside/core/structured';
+declare const provider: Provider;
 const assistant = createAgent({ model: provider, tools: {} });
 const resultTurn = await assistant.run('Hello');
 resultTurn.text.toUpperCase();

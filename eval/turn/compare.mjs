@@ -18,7 +18,7 @@ const { reference, runDirect } = await import('./baseline.mjs');
 const { direct } = await import('./direct.mjs');
 
 await build({ entryPoints: ['host.ts'], outfile: 'dist/host.js', format: 'esm', bundle: true });
-const { initSync, replay, Turn } = await import('./dist/host.js');
+const { initSync, replay, Turn, stockTool: stock } = await import('./dist/host.js');
 const wasm = readFileSync('dist/turn_probe_bg.wasm');
 const start = performance.now();
 const module = new WebAssembly.Module(wasm);
@@ -99,7 +99,6 @@ for (const n of [1, room, room + 1, 16384]) {
   });
 }
 
-const stock = { name: 'stock', kind: 'read', fields: { sku: 'string' } };
 const { core: evidenceCore } = turnRuntime();
 for (const result of [
   12,

@@ -11,7 +11,7 @@ import { directAssistant, isDirect, type DirectEntry } from './direct.js';
 import { bindAgent } from './conversation.js';
 import type { ModelFacts, Runtime } from '../types/runtime.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
-import type { StructuredPreset as Provider } from './structured.js';
+import type { Provider } from './structured.js';
 export type { Provider };
 // The adapter carries its runtime so the root never loads optional peers.
 export const connectModel = Symbol('connectModel');

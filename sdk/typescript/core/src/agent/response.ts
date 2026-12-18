@@ -16,7 +16,7 @@ import type { TextReply } from '../tools/replies.js';
 import type { TurnAccounting } from '../types/result.js';
 import { prepareStructured, structuredRuntime } from './structured.js';
 import type { Tier } from '../types/provider.js';
-import type { ConnectedPlan, StructuredProvider } from './structured.js';
+import type { ConnectedPlan, Provider } from './structured.js';
 
 type Context = Observer & { context?: object };
 
@@ -30,9 +30,9 @@ type BoundPlan = Omit<
   ConnectedPlan<TextReply | Response, Context>,
   'context' | 'unavailable' | 'aborted' | 'exhausted'
 >;
-type TextPlan = ModelFacts & { provider: StructuredProvider; models: Record<Tier, string> };
+type TextPlan = ModelFacts & { provider: Provider; models: Record<Tier, string> };
 
-export function resolveModels(provider: StructuredProvider): Record<Tier, string> {
+export function resolveModels(provider: Provider): Record<Tier, string> {
   const { routine, reasoning, advanced } = provider.models ?? {};
   if (!routine?.trim() || !reasoning?.trim() || !advanced?.trim()) throw new TypeError('Missing structured models');
   return { routine, reasoning, advanced };

@@ -41,16 +41,11 @@ struct Definition {
     kind: Kind,
     #[serde(default, rename = "description")]
     _description: String,
-    #[serde(default, deserialize_with = "supplied")]
-    fields: Option<BTreeMap<String, String>>,
-    #[serde(default, deserialize_with = "supplied")]
-    parameters: Option<Value>,
+    parameters: Value,
     #[serde(default, deserialize_with = "supplied")]
     capabilities: Option<Capabilities>,
     #[serde(default, deserialize_with = "supplied")]
     contract_version: Option<String>,
-    #[serde(default, deserialize_with = "supplied")]
-    normalized_parameters: Option<Value>,
     #[serde(flatten)]
     unknown: BTreeMap<String, serde::de::IgnoredAny>,
 }
@@ -63,7 +58,6 @@ pub struct Tool {
     pub preview: bool,
     pub contract_version: Option<String>,
     parameters: Schema,
-    normalized_parameters: Option<Schema>,
 }
 
 impl TryFrom<Definition> for Tool {
@@ -87,35 +81,19 @@ impl TryFrom<Definition> for Tool {
         };
         match &def.contract_version {
             Some(version) if version.trim().is_empty() => return Err("empty contract version"),
-            None if preview || def.normalized_parameters.is_some() => {
+            None if preview => {
                 return Err("missing contract version");
             }
             _ => {}
         }
-        fn closed(schema: Value) -> Result<Schema, &'static str> {
-            match Schema::parse(&schema) {
-                Some(object @ Schema::Object(_)) => Ok(object),
-                _ => Err("expected closed parameters"),
-            }
-        }
-        let parameters = match (def.fields, def.parameters) {
-            // Retain the compact catalog used by the original scalar replays.
-            (Some(fields), None) => {
-                let mut properties = BTreeMap::new();
-                for (key, ty) in fields {
-                    properties.insert(key, (true, Schema::scalar(&ty).ok_or("invalid field")?));
-                }
-                Schema::Object(properties)
-            }
-            (None, Some(schema)) => closed(schema)?,
-            _ => return Err("expected one schema"),
+        let Some(parameters @ Schema::Object(_)) = Schema::parse(&def.parameters) else {
+            return Err("expected closed parameters");
         };
         Ok(Self {
             name: def.name,
             kind: def.kind,
             preview,
             contract_version: def.contract_version,
-            normalized_parameters: def.normalized_parameters.map(closed).transpose()?,
             parameters,
         })
     }
@@ -128,17 +106,6 @@ impl Tool {
 
     pub fn needs_clarification(&self, args: &Value) -> bool {
         self.kind != Kind::Read && self.parameters.undeclared(args)
-    }
-
-    pub fn needs_normalization(&self) -> bool {
-        self.normalized_parameters.is_some()
-    }
-
-    pub fn accepts_normalized(&self, args: &Value) -> bool {
-        self.normalized_parameters
-            .as_ref()
-            .unwrap_or(&self.parameters)
-            .accepts(args)
     }
 }
 
@@ -189,6 +156,15 @@ impl Access {
 }
 
 #[cfg(test)]
+pub(crate) fn parameters(fields: &[(&str, &str)]) -> Value {
+    let properties: BTreeMap<_, _> = fields
+        .iter()
+        .map(|(name, ty)| (*name, serde_json::json!({"type":ty})))
+        .collect();
+    serde_json::json!({"type":"object","properties":properties,"required":properties.keys().collect::<Vec<_>>(),"additionalProperties":false})
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::{from_value, json};
@@ -196,62 +172,38 @@ mod tests {
     #[test]
     fn catalog_accepts_proposals_and_versioned_actions() {
         for kind in ["proposal", "read", "action"] {
-            let def = json!({"name":"stock","kind":kind,"description":"Check stock","fields":{},
+            let def = json!({"name":"stock","kind":kind,"description":"Check stock","parameters":parameters(&[]),
                 "capabilities":{"approval":kind == "action"}});
             let tool = from_value::<Tool>(def).unwrap();
             assert_eq!(tool.kind == Kind::Proposal, kind == "proposal");
             assert!(!tool.preview);
         }
-        let action = json!({"name":"reserve","kind":"action","fields":{"sku":"string"},
-            "capabilities":{"approval":true,"preview":true},"contractVersion":"v1",
-            "normalizedParameters":{"type":"object","additionalProperties":false,
-              "properties":{"id":{"type":"integer"}},"required":["id"]}});
+        let action = json!({"name":"reserve","kind":"action",
+            "parameters":parameters(&[("sku","string")]),
+            "capabilities":{"approval":true,"preview":true},"contractVersion":"v1"});
         let tool = from_value::<Tool>(action).unwrap();
-        assert!(tool.preview && tool.needs_normalization());
+        assert!(tool.preview);
         assert_eq!(tool.contract_version.as_deref(), Some("v1"));
-        let input = json!({"sku":"red"});
-        let output = json!({"id":7});
-        assert!(tool.accepts(&input) && !tool.accepts_normalized(&input));
-        assert!(!tool.accepts(&output) && tool.accepts_normalized(&output));
-        assert!(!tool.accepts_normalized(&json!({"id":7,"extra":true})));
+        assert!(tool.accepts(&json!({"sku":"red"})));
+        assert!(!tool.accepts(&json!({"sku":false})));
+        assert!(!tool.accepts(&json!({"sku":"red","extra":true})));
     }
 
     #[test]
-    fn omitted_capabilities_and_output_schema_keep_the_input_contract() {
-        for kind in ["action", "read", "proposal"] {
-            let tool =
-                from_value::<Tool>(json!({"name":"x","kind":kind,"fields":{"sku":"string"}}))
-                    .unwrap();
-            assert!(!tool.preview && !tool.needs_normalization());
-            assert!(tool.contract_version.is_none());
-            assert!(tool.accepts_normalized(&json!({"sku":"red"})));
-            assert!(!tool.accepts_normalized(&json!({"sku":false})));
-        }
-    }
-
-    #[test]
-    fn normalized_schema_requires_a_version_and_closed_object() {
-        let schema = json!({"type":"object","additionalProperties":false,"properties":{}});
-        let mut def =
-            json!({"name":"stock","kind":"read","fields":{},"normalizedParameters":schema});
+    fn catalog_requires_one_closed_input_schema() {
+        let mut def = json!({"name":"stock","kind":"read"});
         assert!(from_value::<Tool>(def.clone()).is_err());
-        for version in [json!(""), json!("  "), json!(42), Value::Null] {
-            def["contractVersion"] = version;
-            assert!(from_value::<Tool>(def.clone()).is_err());
-        }
-        def["contractVersion"] = json!("v1");
-        assert!(
-            from_value::<Tool>(def.clone())
-                .unwrap()
-                .needs_normalization()
-        );
         for invalid in [
-            Value::Null,
             json!({"type":"integer"}),
             json!({"type":"object","properties":{}}),
-            json!([schema]),
+            json!([parameters(&[])]),
         ] {
-            def["normalizedParameters"] = invalid;
+            def["parameters"] = invalid;
+            assert!(from_value::<Tool>(def.clone()).is_err());
+        }
+        def["parameters"] = parameters(&[]);
+        for version in [json!(""), json!("  "), json!(42), Value::Null] {
+            def["contractVersion"] = version;
             assert!(from_value::<Tool>(def.clone()).is_err());
         }
     }
@@ -260,7 +212,7 @@ mod tests {
     fn catalog_rejects_ambiguous_shapes_and_inconsistent_capabilities() {
         assert!(from_value::<Tool>(json!(["x", "read", {}])).is_err());
         assert!(serde_json::from_str::<Tool>(r#"["x","read","description",{}]"#).is_err());
-        let def = json!({"name":"stock","kind":"read","fields":{}});
+        let def = json!({"name":"stock","kind":"read","parameters":parameters(&[])});
         for key in [
             "fields",
             "parameters",
@@ -299,16 +251,16 @@ mod tests {
 
 #[cfg(test)]
 mod selection_tests {
-    use super::Access;
+    use super::{Access, parameters};
     use crate::tool::Tool;
     use serde_json::json;
 
     #[test]
     fn stopped_turn_cannot_offer_replies_or_operations() {
         let tools: Vec<Tool> = serde_json::from_value(json!([
-            {"name":"read","kind":"read","fields":{}},
-            {"name":"write","kind":"action","fields":{}},
-            {"name":"draft","kind":"proposal","fields":{}},
+            {"name":"read","kind":"read","parameters":parameters(&[])},
+            {"name":"write","kind":"action","parameters":parameters(&[])},
+            {"name":"draft","kind":"proposal","parameters":parameters(&[])},
         ]))
         .unwrap();
         assert_eq!(Access::Stop.replies(Some("read")), (false, None));

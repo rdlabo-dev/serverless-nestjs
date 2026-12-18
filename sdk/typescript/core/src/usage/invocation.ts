@@ -1,11 +1,9 @@
 import policy from '../loop/policy.js';
 
-export function stepLimit(configured?: number, requested?: number) {
-  for (const value of [configured, requested]) {
-    if (value !== undefined && (!Number.isInteger(value) || value < 0 || value > policy.maxSteps))
-      throw new RangeError('Invalid invocation limit: maxSteps');
-  }
-  return configured === undefined ? (requested ?? policy.defaultSteps) : Math.min(configured, requested ?? configured);
+export function stepLimit(maxSteps: number = policy.defaultSteps) {
+  if (!Number.isInteger(maxSteps) || maxSteps < 0 || maxSteps > policy.maxSteps)
+    throw new RangeError('Invalid invocation limit: maxSteps');
+  return maxSteps;
 }
 
 /** Ceilings for a single run. An in-flight call can cross the admission threshold. */
