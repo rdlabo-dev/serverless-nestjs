@@ -265,7 +265,13 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(await same.discard(pending.run_id, **{**options, "operation": "wrong"}))
                 with patch.object(journal, "cancel", return_value=False):
                     self.assertFalse(await same.discard(pending.run_id, **options))
-                self.assertTrue(await same.discard(pending.run_id, **options))
+                with patch.object(same, "_save", side_effect=ConnectionError), self.assertRaises(ConnectionError):
+                    await same.discard(pending.run_id, **options)
+                same = current.resume_thread(thread.id, scope="owner")
+                with patch.object(journal, "cancel", side_effect=AssertionError("already cancelled")):
+                    with patch.dict(journal.saved, question="other"):
+                        self.assertFalse(await same.discard(pending.run_id, **options))
+                    self.assertTrue(await same.discard(pending.run_id, **options))
                 self.assertEqual(journal.saved["state"], "cancelled")
                 with self.assertRaises(ValueError):
                     await thread.recover(pending.run_id, **options)
@@ -317,6 +323,11 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         options["operation"] = "unused"
         with self.assertRaises(ConnectionError):
             await new.run("four", run_id="offline", **options)
+        with patch.object(new, "_save", side_effect=ConnectionError), self.assertRaises(ConnectionError):
+            await new.discard("offline", **options)
+        new = unused.resume_thread(new.id, scope="tenant")
+        with patch.dict(journal.saved, question="other"):
+            self.assertFalse(await new.discard("offline", **options))
         self.assertTrue(await new.discard("offline", **options))
         self.assertEqual((await unused.run("four", **options)).status, "cancelled")
 

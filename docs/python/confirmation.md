@@ -79,6 +79,10 @@ If a thread stops before any journal entry exists, `discard` calls
 owner and insert the cancellation only if the operation ID is still unused.
 An existing pending record or claim must win over this insert.
 
+If the journal saves the cancellation but the thread store fails, retry
+`discard` with the same IDs. A matching cancellation lets the thread finish
+clearing its checkpoint without writing to the journal again.
+
 Keep the cancelled record under the original ID so retries return `cancelled`.
 A stale decision or a claim cannot be cancelled this way. Reconcile any
 claimed operation before starting a new one. Closing a stream or declining
