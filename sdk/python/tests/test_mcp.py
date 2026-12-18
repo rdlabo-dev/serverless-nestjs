@@ -104,6 +104,24 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([r["structuredContent"]["result"][0] for r in replies], ["North", "South"])
             self.assertEqual(len(self.calls), 2)
 
+    async def test_legacy_nullable_record_preserves_the_existing_wire_shape(self):
+        class Price(TypedDict):
+            value: int
+
+        def price(available: bool) -> Price | None:
+            return {"value": 12} if available else None
+
+        app = create_mcp_server("test", tools=lambda _: [price], allowed_hosts=["test"])
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="https://test") as client:
+            self.client = client
+            tool = (await self.send("tools/list", {})).json()["result"]["tools"][0]
+            record, missing = tool["outputSchema"]["anyOf"]
+            self.assertEqual(record["required"], ["value"])
+            self.assertEqual(missing["properties"]["result"], {"type": "null"})
+            self.assertEqual((await self.call("price", {"available": True}))["structuredContent"], {"value": 12})
+            self.assertEqual((await self.call("price", {"available": False}))["structuredContent"], {"result": None})
+
     async def test_mismatched_result_never_reaches_the_client(self):
         class Slot(TypedDict):
             time: str

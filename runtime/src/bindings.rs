@@ -161,11 +161,12 @@ fn read_summaries(input: &str) -> Option<String> {
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pyfunction]
-fn accepts_arguments(schema: &str, arguments: &str) -> bool {
+#[pyo3(signature = (schema, arguments, *, output=false))]
+fn accepts_arguments(schema: &str, arguments: &str, output: bool) -> bool {
     let Ok(node) = serde_json::from_str(schema) else {
         return false;
     };
-    let Some(shape) = crate::schema::Schema::parse(&node) else {
+    let Some(shape) = crate::schema::Schema::compile(&node, output) else {
         return false;
     };
     serde_json::from_str(arguments).is_ok_and(|args| shape.accepts(&args))

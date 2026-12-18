@@ -43,11 +43,35 @@ parameter such as `sku: str | None` is still required. Give it a default of
 
 ## Validate a read result
 
-Annotate the return value with the same types as the inputs. For example,
+Read results support the input types plus finite `float` measurements and
+`dict[str, T]` collections of public values. For example,
 `-> list[str]` checks each time returned by `tables`. Use a `TypedDict` to
 declare public fields. Select those fields in the function. Unexpected
 fields cause validation to fail before a result reaches the model or MCP.
 Chat raises `ValueError` and MCP returns a tool error.
+
+Before sharing an existing function, check the whole return annotation.
+MCP clients can see every declared field name, including optional fields,
+and every `Literal` choice even when no matching records are returned.
+Use a dedicated public type when an internal record contains private fields.
+
+```python
+from typing import TypedDict
+
+class PublicStock(TypedDict):
+    available: int
+    price: float
+
+def stock(sku: str) -> PublicStock:
+    """Check availability and price."""
+    row = inventory.get(sku)
+    return {"available": row.available, "price": row.price}
+```
+
+For a fixed record previously annotated as `dict` or `dict[str, Any]`,
+declare the public fields as above. For a collection such as per-store
+counts, use `dict[str, int]` only if every key and count can be disclosed.
+An unsupported annotation can prevent the whole MCP catalog from loading.
 
 A function with no parameters accepts only empty arguments. Omitting the
 return annotation keeps the existing JSON result behavior. An unsupported

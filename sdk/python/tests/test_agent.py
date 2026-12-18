@@ -102,6 +102,32 @@ class TurnReplayTests(unittest.TestCase):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_typed_price_maps_preserve_finite_decimals(self):
+        class Stock(TypedDict):
+            prices: dict[str, float]
+
+        for price in (12.5, 12, 2**70 + 1, True, "private", float("nan"), float("inf")):
+            def stock() -> list[Stock]:
+                return [{"prices": {"red": price}}]
+
+            provider = Script({"calls": [call("stock")]}, {"text": "OK"})
+            task = Agent(provider, tools=[stock]).run("Prices?")
+            if type(price) in (float, int) and price in (12.5, 12):
+                self.assertEqual((await task).text, "OK")
+            else:
+                with self.assertRaisesRegex(ValueError, "^Invalid read result$"):
+                    await task
+
+    def test_unsupported_return_annotation_points_to_public_fields(self):
+        class Stock(TypedDict):
+            detail: dict
+
+        def inventory() -> list[Stock]:
+            return []
+
+        with self.assertRaisesRegex(TypeError, r"inventory.*detail.*TypedDict"):
+            Agent(None, tools=[inventory])
+
     async def test_invalid_read_output_stays_out_of_history(self):
         def price() -> int:
             return "private"

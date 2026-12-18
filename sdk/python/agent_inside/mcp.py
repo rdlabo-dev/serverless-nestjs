@@ -13,10 +13,18 @@ from . import _describe, _invoke, _read, _wire
 from ._turn import accepts_arguments
 
 
-def _wrap_output(ctx, output, data=None):
-    if ctx.protocol_version in MODERN_PROTOCOL_VERSIONS:
-        return False
-    return output.get("type") != "object" if output else not isinstance(data, dict)
+def _output_schema(ctx, output):
+    if not output or ctx.protocol_version in MODERN_PROTOCOL_VERSIONS or output.get("type") == "object":
+        return output
+    # Older clients receive records directly, and all other values under result.
+    def wrapped(item):
+        return {"type": "object", "properties": {"result": item}, "required": ["result"]}
+
+    if "anyOf" in output:
+        return {"type": "object", "anyOf": [
+            item if item.get("type") == "object" else wrapped(item) for item in output["anyOf"]
+        ]}
+    return wrapped(output)
 
 
 def _error(message):
@@ -47,9 +55,7 @@ def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version
     async def list_tools(ctx, params):
         offered = []
         for key, (_, read) in (await catalog(ctx)).items():
-            output = read.get("outputSchema")
-            if output and _wrap_output(ctx, output):
-                output = {"type": "object", "properties": {"result": output}, "required": ["result"]}
+            output = _output_schema(ctx, read.get("outputSchema"))
             offered.append(types.Tool(name=key, description=read["description"], input_schema=read["parameters"],
                                       output_schema=output, annotations=types.ToolAnnotations(read_only_hint=True)))
         return types.ListToolsResult(tools=offered)
@@ -70,7 +76,7 @@ def create_mcp_server(name, *, tools, allowed_hosts, allowed_origins=(), version
             if not accepts_arguments(_wire(read["parameters"]), _wire(args)):
                 return _error("Invalid arguments")
             data = await _read(fn, read, args)
-            if _wrap_output(ctx, read.get("outputSchema"), data):
+            if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS and not isinstance(data, dict):
                 data = {"result": data}
             text = _wire(data)
             result = types.CallToolResult(content=[types.TextContent(type="text", text=text)],

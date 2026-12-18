@@ -67,7 +67,9 @@ Reject unauthenticated requests before dispatch. For a mounted app, run
   value. Select public fields in the lookup. The adapter rejects invalid
   inputs before dispatch and keeps handler exception details private.
 - Responses include JSON text and structured content. Older protocol versions
-  wrap non-object results under `result` and receive a matching schema. Results are limited to 1 MiB.
+  keep records at the top level and wrap non-object values under `result`.
+  For `PublicStock | None`, a missing record becomes `{"result": null}`.
+  Check [which fields are public](tools.md#validate-a-read-result) before enabling MCP. Results are limited to 1 MiB.
 - Set `allowed_hosts` to your HTTP hostnames including nonstandard ports.
   List trusted browser origins in `allowed_origins` when needed. The default
   limit is 100 tool calls per second per server instance. Configure
