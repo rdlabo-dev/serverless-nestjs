@@ -1,19 +1,26 @@
 # Agent Inside Playground
 
-Start with **Mock model**. Select TypeScript or Python to run the displayed tools with the corresponding SDK,
-scripted replies and simulated token counts. Changing the language or demo starts a new thread.
-Inspector shows the model tools, review decisions and SDK events for each turn.
-MCP is a static schema preview generated during the build. No MCP client runs in
-the browser. Python loads Pyodide and the shared Rust WebAssembly runtime on first use
-(about 14 MB before compression). The four read-only demo scenarios run in a
-worker. The walkthrough stops at confirmation and never writes.
+Choose TypeScript or Python, **Restaurant** and **Mock model**. Ask
+“A table for four tonight?” The restaurant offers 7 pm or 8 pm.
+Select **5 guests**. Only 8 pm remains.
 
-| Demo | Try |
+In **Inspector** below the chat, switch between **Run 1** and **Run 2**.
+Under **Model**, compare **Arguments** and **Tool result**. Select **JSON**
+to see the full data for the current tab.
+
+- **Model** shows the tools offered to the model, the arguments and the result. The `guests` argument changes from 4 to 5.
+- **Reviewer** shows which proposals were accepted or rejected.
+- **Events** shows what the SDK actually ran.
+- **MCP** previews schemas generated at build time. For actual client calls, see the [TypeScript](../examples/typescript/tables.mjs) and [Python](../examples/python/shared.py) examples.
+
+Changing the language or demo starts a new thread. The mock uses the selected
+SDK with scripted replies and simulated token counts. No API key is needed.
+
+| Demo | What to look for |
 | --- | --- |
-| Restaurant | Ask for a table for four tonight. |
-| Inventory | Check red (12), blue (8) or an unknown SKU (0). |
-| Shared | Compare Stock red and Shortage red with the same simulated staff permission. |
-| Walkthrough | Follow the five chips in order. Inspect the rejected blue SKU, history, reasoning, unapproved reservation and budget exhaustion. Mock only. |
+| Inventory | Compare **Red** (12 bottles), **Blue** (8) and **Rosé** (0). |
+| Shared | **Stock red** returns 12. **Shortage red** returns 8 more needed to reach 20. Both reads use the same staff permission. |
+| Walkthrough | Select **Check red** to see the reviewer reject blue before execution. **Use six** follows up on the previous answer. **Cases** shows reasoning. **Reserve** stops before saving. **Budget** exhausts the allowance. This demo uses the mock only. |
 
 ## Use an account
 
@@ -33,14 +40,14 @@ Use Node 24. From the repository root run:
 
 ```sh
 npm ci
-npm run build
 cd playground
 npm ci
 npm test
 npm start
 ```
 
-The browser runs the Python SDK sources from this checkout. To regenerate
+On first use, Python loads Pyodide and the shared Rust WebAssembly runtime
+(about 14 MB before compression). A worker runs the SDK from this checkout. To regenerate
 the Python bridge after a Rust change, install wasm-bindgen-cli 0.2.105 and
 the wasm32-unknown-unknown Rust target, then run `sh python/build.sh`.
 The checked-in WASM bridge covers the four demos, not the full native API.

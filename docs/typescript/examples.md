@@ -25,25 +25,8 @@ Try a second read with `npm run example:shared -- shortage`. Both paths
 return `{"sku":"red","missing":8}` for a target of 20 bottles.
 To try your own lookup, add a read beside `shortage` in
 [staff-tools.mjs](../../examples/typescript/support/staff-tools.mjs) and pass its name after `--`.
-The offline model sends `{ sku: 'red' }` to the selected read. Both reads require
+The scripted model sends `{ sku: 'red' }` to the selected read. Both reads require
 `inventory.read`. The MCP token grants only that permission.
-
-Use `npm run playground -- --shared shortage` to try the same read interactively
-with literal SKUs. For natural language, `npm run playground -- --shared --openrouter`
-or `npm run playground -- --shared --vercel` sends **paid requests** with the
-shared tools. Use synthetic data only. The example signs in as a demo user.
-For a separate project, install the [provider dependencies](providers/README.md) first.
-
-## Try the playground
-
-Run `npm run playground` and enter `red` or `blue`, then `/new` to start
-over or `/exit` to quit. The [offline fixture](../../examples/typescript/support/local-provider.mjs)
-accepts literal SKUs, always approves and simulates token counts.
-
-For natural language, set the corresponding server key and explicitly run
-`npm run playground -- --openrouter` or `npm run playground -- --vercel`.
-These modes **make paid requests**. Try “How many red bottles?” followed by
-“If we use six of those, how many remain?”
 
 ## Take the booking example to production
 
@@ -64,17 +47,9 @@ The chat decision belongs to the original thread.
 
 ## Inspect a correction
 
-Run `npm run demo` from the checkout. The scripted model proposes blue even though the question asks for red. The reviewer asks for a correction before the inventory tool runs.
-
-```text
-How many red bottles are in stock?
-routine (rejected arguments) → routine (accept) → called stock → routine (accept)
-12 red bottles in stock. · 25 tokens
-Rejected blue before execution. Inventory reads: red
-```
-
-The 25 simulated tokens include the rejected attempt. The demo then answers
-a follow-up, blocks an unconfirmed write and stops an over-budget request.
+In the [Playground](../../playground/README.md), choose **Walkthrough** and
+select **Check red**. In **Reviewer**, the first proposal uses blue and is
+rejected. In **Events**, only the corrected read runs.
 
 To follow a correction in your app, [observe a run](api.md#observing-a-run).
 For a complete integration, see how the [restaurant app](restaurant.md) shares
