@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import init, * as core from './python/turn.js';
 import { mount } from './python/mount.js';
 
-export async function pythonRuntime() {
-  const py = await loadPyodide();
+export async function pythonRuntime(py) {
+  py ??= await loadPyodide();
   await init({ module_or_path: await readFile('python/turn_bg.wasm') });
   await mount(py, core, path =>
     readFile(path.replace('agent_inside/', '../sdk/python/agent_inside/').replace('examples/', ''), 'utf8'),

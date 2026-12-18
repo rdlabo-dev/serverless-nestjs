@@ -232,6 +232,22 @@ pub fn accepts_arguments(schema: &str, arguments: &str, output: bool) -> bool {
     serde_json::from_str(arguments).is_ok_and(|args| shape.accepts(&args))
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "python"))]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+#[cfg_attr(
+    all(not(target_arch = "wasm32"), feature = "python"),
+    pyfunction(signature = (source, version, cursor=None))
+)]
+pub fn page_result(source: &str, version: &str, cursor: Option<String>) -> String {
+    let page = crate::page::page_result(source, version, cursor.as_deref());
+    json!({
+        "text": page.text,
+        "nextCursor": page.next_cursor,
+        "restarted": page.restarted,
+    })
+    .to_string()
+}
+
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pymodule]
 fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -239,5 +255,6 @@ fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(crate::access::can_delegate, module)?)?;
     module.add_function(wrap_pyfunction!(read_summaries, module)?)?;
     module.add_function(wrap_pyfunction!(accepts_arguments, module)?)?;
+    module.add_function(wrap_pyfunction!(page_result, module)?)?;
     module.add_class::<Turn>()
 }

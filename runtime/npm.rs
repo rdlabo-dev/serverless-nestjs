@@ -19,6 +19,9 @@ mod read_summaries;
 mod signals;
 #[path = "src/tiers.rs"]
 mod tiers;
+#[cfg(target_arch = "wasm32")]
+#[path = "src/page/window.rs"]
+mod window;
 use std::cell::RefCell;
 
 // Emit both sides of the numeric ABI from the same declarations.
@@ -45,6 +48,8 @@ macro_rules! binding {
             println!("  measure(): number;");
             println!("  failure_index(status: number): number;");
             println!("  retry_after(): number;");
+            println!("  page_slice(utf16_len: number): number;");
+            println!("  page_cursor(utf16_len: number): number;");
             $(let params:&[(&str,&str)] = &[$((stringify!($param),stringify!($ty))),*];
             println!("  {}({}): {};",stringify!($func),
                 params.iter().map(|(k,v)|format!("{}: {}",k,if *v=="bool" {"boolean"} else {"number"})).collect::<Vec<_>>().join(", "),

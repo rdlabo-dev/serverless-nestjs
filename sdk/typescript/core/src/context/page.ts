@@ -1,5 +1,13 @@
 import { jsonBytes, validateOutputLimit } from './outputs.js';
 
+function jsonCharBytes(cp: number) {
+  if (cp === 0x22 || cp === 0x5c || cp === 0x08 || cp === 0x0c || cp === 0x0a || cp === 0x0d || cp === 0x09) return 2;
+  if (cp < 0x20 || (cp >= 0xd800 && cp <= 0xdfff)) return 6;
+  if (cp < 0x80) return 1;
+  if (cp < 0x800) return 2;
+  return cp <= 0xffff ? 3 : 4;
+}
+
 /** Page a stable text source by UTF-16 offset. The budget includes JSON escaping and the cursor. */
 export function textPage(source: string, offset = 0, maxBytes = 8192) {
   validateOutputLimit(maxBytes);
@@ -11,13 +19,15 @@ export function textPage(source: string, offset = 0, maxBytes = 8192) {
   )
     throw new RangeError('Invalid text offset');
 
-  // Reserve room for the widest possible cursor. Only examine the requested slice.
   let remaining = maxBytes - jsonBytes({ text: '', nextOffset: source.length < 1000 ? null : source.length });
   let end = offset;
-  for (const char of source.slice(offset, offset + maxBytes)) {
-    remaining -= jsonBytes(char) - 2;
-    if (remaining < 0) break;
-    end += char.length;
+  const limit = Math.min(source.length, offset + maxBytes);
+  while (end < limit) {
+    const cp = source.codePointAt(end)!;
+    const width = jsonCharBytes(cp);
+    if (width > remaining) break;
+    remaining -= width;
+    end += cp > 0xffff ? 2 : 1;
   }
   return { text: source.slice(offset, end), nextOffset: end === source.length ? null : end };
 }

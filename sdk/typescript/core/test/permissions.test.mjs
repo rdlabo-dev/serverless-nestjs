@@ -4,7 +4,7 @@ import { createAgentHandler } from '../dist/request/register.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuth } from '@agent-inside/auth';
-import { ToolKind } from '@agent-inside/core';
+import { scopeGrant, ToolKind } from '@agent-inside/core';
 import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { definePermissions, createToolCatalog } from '@agent-inside/core';
@@ -618,4 +618,17 @@ test('standalone tools reject disabled or asynchronous predicates before dispatc
     await assert.rejects(op.execute({}, { context: {} }), /disabled|synchronous boolean|unavailable/);
   }
   assert.equal(calls, 0);
+});
+
+test('nested grant checks cannot change the outer permission snapshot', () => {
+  const grant = scopeGrant({
+    current: ['inventory.read'],
+    scopes: ['inventory.read'],
+    get requested() {
+      scopeGrant({ current: [], scopes: [] });
+      return ['inventory.read'];
+    },
+  });
+  assert.deepEqual(grant.permissions, ['inventory.read']);
+  assert.equal(grant.allowsRequested, true);
 });

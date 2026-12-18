@@ -1,5 +1,4 @@
-// Synchronous scratch space for numeric facts, public signatures and provider signals. No account identifiers,
-// callbacks, tool results or conversation state cross this boundary.
+// Synchronous scratch space. Page operations erase the cursor or serialized result window before returning.
 use crate::billing::*;
 use serde_json::Value;
 use std::cell::RefCell;
@@ -78,5 +77,31 @@ pub extern "C" fn retry_after() -> f64 {
             .ok()
             .and_then(crate::signals::retry_ms)
             .map_or(f64::NAN, |ms| ms as f64)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn page_slice(utf16_len: usize) -> usize {
+    BUFFER.with_borrow_mut(|bytes| {
+        let units = std::str::from_utf8(bytes)
+            .map(|slice| crate::window::slice_bytes(slice, utf16_len).1)
+            .unwrap_or(0);
+        bytes.fill(0);
+        bytes.clear();
+        units
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn page_cursor(utf16_len: usize) -> f64 {
+    BUFFER.with_borrow_mut(|bytes| {
+        let offset = std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|input| input.split_once('\n'))
+            .and_then(|(version, cursor)| crate::window::parse_cursor(cursor, version, utf16_len))
+            .map_or(f64::NAN, |value| value as f64);
+        bytes.fill(0);
+        bytes.clear();
+        offset
     })
 }

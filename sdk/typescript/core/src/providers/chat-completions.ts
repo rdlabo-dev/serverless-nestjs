@@ -27,6 +27,8 @@ export function chatCompletions({
   const url = new URL(baseURL);
   if (
     !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
     url.search ||
     url.hash ||
     !apiKey.trim() ||
