@@ -1,9 +1,9 @@
-<app-toolbar [active]="active()" (changeProvider)="changeProvider($event); draft().reset('')" [language]="language()" (languageChange)="changeLanguage($event); draft().reset('')" [demo]="demoId()" [busy]="!!pending()" (demoChange)="start($event); draft().reset('')" />
+<app-toolbar [mcp]="mcp()" [active]="active()" (changeProvider)="changeProvider($event); draft().reset('')" [language]="language()" (languageChange)="changeLanguage($event); draft().reset('')" [demo]="demoId()" [busy]="!!pending()" (demoChange)="start($event); draft().reset('')" />
 <main class="grid gap-3.5 px-[2vw] pb-[2vw] max-[901px]:flex max-[901px]:flex-col max-[901px]:px-3">
-  <section class="source" [class.expanded]="expanded() === 'code'">
+  <section #sourcePanel tabindex="-1" aria-label="Source code" class="source" [class.expanded]="expanded() === 'code'">
     <div class="bar">
       <mat-button-toggle-group aria-label="Source file" [hideSingleSelectionIndicator]="true"
-        [value]="file()" (change)="file.set($event.value)">
+        [value]="file()" (change)="selectFile($event.value)">
         @for (item of files; track item) {
           <mat-button-toggle [value]="item">{{ item === 'mcp' && language() === 'py' ? 'server' : item }}.{{ language() }}</mat-button-toggle>
         }
@@ -21,63 +21,100 @@
     }
   </section>
 
-  <section class="chat" aria-label="Chat">
+  <section class="chat" [class.preview]="mcp()" aria-label="Playground">
     <div class="bar">
-      <app-icon name="chat" /> Chat
-      @if (models().length) {
-        <mat-select class="ml-4 max-w-48" aria-label="ChatGPT model" [value]="slug()" [disabled]="!!pending()"
-          (selectionChange)="slug.set($event.value); clear()">
-          @for (item of models(); track item.slug) {
-            <mat-option [value]="item.slug">{{ item.display_name }}</mat-option>
-          }
-        </mat-select>
-      }
-      <button class="icon ml-auto" title="New conversation" aria-label="New conversation" [disabled]="!!pending()"
-        (click)="clear(); draft().reset(''); message.focus()"><app-icon name="reset" /></button>
-    </div>
-    <div #log role="log" class="flex-1 overflow-auto px-5 py-1 max-sm:px-3">
-      @for (turn of turns(); track turn) {
-        <div class="user">{{ turn.question }}</div>
-        <div class="reply"><strong>Agent Inside</strong><p>{{ turn.answer }}</p></div>
-      }
-      @if (pending()) {
-        <div class="user">{{ pending() }}</div>
-        @if (language() === 'py') {
-          <p class="text-sm py-2" role="status">Running Python…</p>
+      <mat-button-toggle-group aria-label="Playground view"
+        [value]="mode()" (change)="selectMode($event.value)">
+        <mat-button-toggle value="agent">Chat</mat-button-toggle>
+        <mat-button-toggle value="mcp">MCP</mat-button-toggle>
+      </mat-button-toggle-group>
+      @if (mcp()) {
+        <button matButton="text" class="ml-auto" (click)="selectFile(file() === 'mcp' ? 'tools' : 'mcp'); sourcePanel.focus()">
+          {{ file() === 'mcp' ? 'Tool source' : 'Server setup' }}
+        </button>
+      } @else {
+        @if (models().length && active() === 'ChatGPT') {
+          <mat-select class="ml-4 max-w-48" aria-label="ChatGPT model" [value]="slug()" [disabled]="!!pending()"
+            (selectionChange)="slug.set($event.value); clear()">
+            @for (item of models(); track item.slug) {
+              <mat-option [value]="item.slug">{{ item.display_name }}</mat-option>
+            }
+          </mat-select>
         }
-      } @else if (!turns().length) {
-        <div class="reply"><strong>Agent Inside</strong><p>{{ demo().prompt }}</p></div>
+        <button class="icon ml-auto" title="New conversation" aria-label="New conversation" [disabled]="!!pending()"
+          (click)="clear(); draft().reset(''); message.focus()"><app-icon name="reset" /></button>
       }
     </div>
-    <div class="px-3 pt-2 max-sm:px-1">
-      <div class="suggestions flex gap-2 mb-2 max-sm:gap-1">
-        @for (suggestion of demo().suggestions; track suggestion) {
-          <button type="button" [disabled]="!!pending()" (click)="active() === 'Mock model' ? ask(suggestion) : draft().value.set(suggestion)">
-            <app-icon [name]="demo().icon" />{{ suggestion }}
-          </button>
+    @if (mcp()) {
+      <div class="overflow-auto px-3 py-2 text-sm" tabindex="0" aria-label="MCP tools">
+        <p role="status">{{ language() === 'py' ? 'Read tools · Static Python preview' : 'tools/list · Captured at build time' }}</p>
+        @if (demoId() === 'shared') { <p>Sample permission · <code>inventory.read</code></p> }
+        @for (tool of preview().tools; track tool.name) {
+          <mat-card appearance="filled" role="article" class="my-3 p-4">
+            <h2 class="flex items-center gap-2"><code>{{ tool.name }}</code>
+              <small>{{ tool.readOnly ? 'Read only' : 'May write' }}</small>
+            </h2>
+            <p class="my-2">{{ tool.description }}</p>
+            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              <dt>Input</dt><dd>{{ tool.input }}</dd>
+              <dt>Output</dt><dd>{{ tool.output }}</dd>
+            </dl>
+          </mat-card>
         }
       </div>
-      <form class="flex items-center gap-2 rounded-full p-1" (submit)="$event.preventDefault(); ask(draft().value()); draft().reset(''); message.focus()">
-        <input #message [formField]="draft" class="min-w-0 flex-1 pl-4" aria-label="Message" autocomplete="off"
-          [placeholder]="demo().placeholder" [readOnly]="!!pending()">
-        <button class="size-10 rounded-full" type="submit" aria-label="Send" [disabled]="!!pending() || draft().invalid()"><app-icon name="send" /></button>
-      </form>
-      <footer class="text-center mt-1.5">{{ active() === 'Mock model' ? 'Scripted replies · Local data · No API key' : active() + ' · Send uses your account · Mock model disconnects' }}</footer>
+    }
+    <div [hidden]="mcp()" class="conversation">
+      <div #log role="log" class="flex-1 overflow-auto px-5 py-1 max-sm:px-3">
+        @for (turn of turns(); track turn) {
+          <div class="user">{{ turn.question }}</div>
+          <div class="reply"><strong>Agent Inside</strong><p>{{ turn.answer }}</p></div>
+        }
+        @if (pending()) {
+          <div class="user">{{ pending() }}</div>
+          @if (language() === 'py') {
+            <p class="text-sm py-2" role="status">Running Python…</p>
+          }
+        } @else if (!turns().length) {
+          <div class="reply"><strong>Agent Inside</strong><p>{{ demo().prompt }}</p></div>
+        }
+      </div>
+      <div class="px-3 pt-2 max-sm:px-1">
+        <div class="suggestions flex gap-2 mb-2 max-sm:gap-1">
+          @for (suggestion of demo().suggestions; track suggestion) {
+            <button type="button" [disabled]="!!pending()" (click)="active() === 'Mock model' ? ask(suggestion) : draft().value.set(suggestion)">
+              <app-icon [name]="demo().icon" />{{ suggestion }}
+            </button>
+          }
+        </div>
+        <form class="flex items-center gap-2 rounded-full p-1" (submit)="$event.preventDefault(); ask(draft().value()); draft().reset(''); message.focus()">
+          <input #message [formField]="draft" class="min-w-0 flex-1 pl-4" aria-label="Message" autocomplete="off"
+            [placeholder]="demo().placeholder" [readOnly]="!!pending()">
+          <button class="size-10 rounded-full" type="submit" aria-label="Send" [disabled]="!!pending() || draft().invalid()"><app-icon name="send" /></button>
+        </form>
+        <footer class="text-center mt-1.5">
+          @if (active() !== connection()) {
+            Walkthrough uses Mock model · Other demos use {{ connection() }}
+          } @else {
+            {{ active() === 'Mock model' ? 'Scripted replies · Local data · No API key' : active() + ' · Send uses your account · Mock model disconnects' }}
+          }
+        </footer>
+      </div>
     </div>
   </section>
 
   <section aria-label="Inspector" class="inspect" [class.expanded]="expanded() === 'inspector'">
     <div class="bar">
-      <span class="inspect-title"><app-icon name="inspect" /> Inspector</span>
-      <mat-button-toggle-group [hideSingleSelectionIndicator]="true" aria-label="Inspector view" [value]="tab()" (change)="tab.set($event.value)">
-        @for (view of tabs; track view) {
-          <mat-button-toggle [value]="view">{{ view }}</mat-button-toggle>
-        }
-      </mat-button-toggle-group>
-      <div class="ml-auto flex items-center" aria-live="polite">
-        @if (tab() === 'MCP') {
-          <small>Definition</small>
-        } @else {
+      @if (mcp()) {
+        <span>{{ language() === 'py' ? 'Read preview' : 'tools/list · result.tools' }}</span>
+        <small class="ml-auto">JSON</small>
+      } @else {
+        <span class="inspect-title"><app-icon name="inspect" /> Inspector</span>
+        <mat-button-toggle-group [hideSingleSelectionIndicator]="true" aria-label="Inspector view" [value]="tab()" (change)="tab.set($event.value)">
+          @for (view of tabs; track view) {
+            <mat-button-toggle [value]="view">{{ view }}</mat-button-toggle>
+          }
+        </mat-button-toggle-group>
+        <div class="ml-auto flex items-center" aria-live="polite">
           @if (selected()?.trace?.finishReason === 'completed') {
             <app-icon name="success" class="run-status" role="img" aria-label="Succeeded" />
           }
@@ -92,16 +129,18 @@
               }
             </mat-select>
           }
-        }
-      </div>
-      <button class="raw rounded-full px-3 text-sm h-11" [disabled]="!detail()" [attr.aria-pressed]="raw()"
-        (click)="raw.set(!raw())">JSON</button>
-      <app-copy label="Copy JSON" [text]="detail()?.json ?? ''" />
+        </div>
+        <button class="raw rounded-full px-3 text-sm h-11" [disabled]="!detail()" [attr.aria-pressed]="raw()"
+          (click)="raw.set(!raw())">JSON</button>
+      }
+      <app-copy label="Copy JSON" [text]="mcp() ? preview().json : detail()?.json ?? ''" />
       <button class="icon" [attr.aria-label]="expanded() === 'inspector' ? 'Restore split view' : 'Expand inspector'" (click)="expand('inspector')">
         <app-icon [name]="expanded() === 'inspector' ? 'shrink' : 'expand'" />
       </button>
     </div>
-    @if (detail(); as current) {
+    @if (mcp()) {
+      <app-code [text]="preview().json" [wrap]="true" />
+    } @else if (detail(); as current) {
       @if (raw()) {
         <app-code [text]="current.json" [wrap]="true" />
       } @else {

@@ -43,6 +43,7 @@ jobs:
           npm ci
           npm test
           npm run build
+          node --test views.test.js
       - uses: actions/cache@v4
         id: bindgen
         with:

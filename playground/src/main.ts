@@ -12,6 +12,8 @@ import {
 } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { MatSelectModule } from '@angular/material/select';
+import { MatButton } from '@angular/material/button';
+import { MatCard } from '@angular/material/card';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { demos } from '../demos.js';
 import { createSession } from '../run.js';
@@ -29,7 +31,7 @@ type Panel = 'code' | 'inspector';
 
 @Component({
   selector: 'app-root',
-  imports: [FormField, Toolbar, Code, Copy, Icon, MatSelectModule, MatButtonToggleModule],
+  imports: [FormField, Toolbar, Code, Copy, Icon, MatButton, MatCard, MatSelectModule, MatButtonToggleModule],
   templateUrl: './playground.html',
   host: { '(window:keydown.escape)': 'expanded.set(null)' },
 })
@@ -47,12 +49,13 @@ class Playground {
   readonly name = computed(() =>
     ['shared', 'walkthrough'].includes(this.demoId()) ? this.demoId() : Object.keys(this.demo().tools)[0],
   );
-  readonly active = signal('Mock model');
+  readonly connection = signal('Mock model');
+  readonly active = computed(() => (this.demoId() === 'walkthrough' ? 'Mock model' : this.connection()));
   private provider?: Connection['provider'];
   private localId = '';
   readonly models = signal<{ slug: string; display_name: string }[]>([]);
   readonly slug = signal('');
-  private session!: ReturnType<typeof createSession>;
+  private session?: ReturnType<typeof createSession>;
 
   changeProvider({ name, provider }: Connection) {
     if (this.localId) {
@@ -61,7 +64,7 @@ class Playground {
       this.models.set([]);
     }
     this.provider = provider;
-    this.active.set(name);
+    this.connection.set(name);
     this.clear();
   }
   readonly files = files;
@@ -87,12 +90,27 @@ class Playground {
   readonly selected = computed(() => this.runs()[this.runIndex()]);
   readonly tabs = tabs;
   readonly tab = signal<View>('Model');
+  readonly mode = signal<'agent' | 'mcp'>('agent');
+  readonly mcp = computed(() => this.mode() === 'mcp');
+  readonly preview = computed(() =>
+    inspectDefinitions((this.language() === 'py' ? pythonDefinitions : definitions)[this.demoId()]),
+  );
+
+  selectFile(file: FileName) {
+    this.file.set(file);
+    if (file !== 'tools') this.selectMode(file);
+  }
+
+  selectMode(mode: 'agent' | 'mcp') {
+    this.mode.set(mode);
+    if (this.file() !== 'tools') this.file.set(mode);
+    if (!this.mcp() && !this.session) this.start(this.demoId());
+  }
+
   readonly raw = signal(false);
   readonly expanded = signal<Panel | null>(null);
   readonly detail = computed(() => {
     const tab = this.tab();
-    if (tab === 'MCP')
-      return inspectDefinitions((this.language() === 'py' ? pythonDefinitions : definitions)[this.demoId()]);
     const entry = this.selected();
     return entry && inspect(entry.trace, tab);
   });
@@ -112,7 +130,7 @@ class Playground {
         this.localId = id;
         this.models.set(models);
         this.slug.set(models[0].slug);
-        this.active.set('ChatGPT');
+        this.connection.set('ChatGPT');
       } catch {
         this.clear();
         this.notice.set('ChatGPT session expired. Sign in again.');
@@ -132,36 +150,42 @@ class Playground {
   start(id: Demo) {
     this.demoId.set(id);
     this.clear();
-    if (this.active() === 'Mock model') void this.ask(this.demo().question);
+    if (!this.mcp() && this.active() === 'Mock model') void this.ask(this.demo().question);
   }
 
   clear() {
-    const thread = crypto.randomUUID();
-    this.session = this.localId
-      ? {
-          ask: async (question: string) => {
-            const response = await fetch('/ask', {
-              method: 'POST',
-              headers: { Authorization: 'Bearer ' + this.localId, 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                demo: this.demoId(),
-                language: this.language(),
-                slug: this.slug(),
-                thread,
-                question,
-              }),
-            });
-            if (!response.ok) throw Error();
-            return response.json();
-          },
-        }
-      : this.language() === 'py'
-        ? pythonSession(this.demoId(), this.provider)
-        : createSession(this.demoId(), this.provider);
     this.turns.set([]);
     this.runs.set([]);
     this.runIndex.set(-1);
     this.notice.set('');
+    if (this.mcp()) {
+      this.session = undefined;
+      return;
+    }
+    const provider = this.active() === 'Mock model' ? undefined : this.provider;
+    const thread = crypto.randomUUID();
+    this.session =
+      this.active() === 'ChatGPT'
+        ? {
+            ask: async (question: string) => {
+              const response = await fetch('/ask', {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + this.localId, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  demo: this.demoId(),
+                  language: this.language(),
+                  slug: this.slug(),
+                  thread,
+                  question,
+                }),
+              });
+              if (!response.ok) throw Error();
+              return response.json();
+            },
+          }
+        : this.language() === 'py'
+          ? pythonSession(this.demoId(), provider)
+          : createSession(this.demoId(), provider);
   }
 
   expand(panel: Panel) {
@@ -169,6 +193,7 @@ class Playground {
   }
 
   async ask(value: string) {
+    if (!this.session) return;
     const question = value.trim();
     this.pending.set(question);
     this.runIndex.set(-1);

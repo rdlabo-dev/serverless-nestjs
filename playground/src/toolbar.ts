@@ -19,6 +19,7 @@ export class Toolbar {
     required(field);
     pattern(field, /\S/);
   });
+  readonly mcp = input.required<boolean>();
   readonly active = input.required<string>();
   readonly changeProvider = output<Connection>();
   readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
