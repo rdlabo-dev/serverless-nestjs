@@ -14,6 +14,7 @@ import zipfile
 root = Path(__file__).resolve().parents[2]
 runtime = root / "runtime"
 out = Path(__file__).resolve().parent / "dist"
+modules = ("__init__.py", "_thread.py", "providers.py", "mcp.py")
 
 
 def built_wheel():
@@ -35,10 +36,13 @@ def assemble():
         "lib/" + native: runtime / "target/native/release" / native,
     }
     for name in ["runtime/Cargo.toml", "runtime/Cargo.lock", "runtime/npm.rs", "sdk/python/pyproject.toml",
-                 "sdk/python/LICENSE", "sdk/python/README.md", "sdk/python/agent_inside/__init__.py",
-                 "sdk/python/agent_inside/providers.py", "test/native/turn.h", "test/native/module.modulemap",
+                 "sdk/python/LICENSE", "sdk/python/README.md",
+                 "test/native/turn.h", "test/native/module.modulemap",
                  "test/native/main.rs", "test/native/main.swift", "test/native/Replay.kt",
                  "test/native/jni.c", "examples/python/inventory.py", "examples/python/recovery.py"]:
+        files[name] = root / name
+    for module in modules:
+        name = "sdk/python/agent_inside/" + module
         files[name] = root / name
     for source in sorted((runtime / "src").glob("*.rs")):
         files["runtime/src/" + source.name] = source
@@ -60,7 +64,7 @@ def smoke(unpacked):
     env = unpacked / ".venv"
     wheel, = unpacked.glob("*.whl")
     with zipfile.ZipFile(wheel) as built:
-        for module in ("__init__.py", "providers.py"):
+        for module in modules:
             source = unpacked / "sdk/python/agent_inside" / module
             if built.read("agent_inside/" + module) != source.read_bytes():
                 raise ValueError(f"Wheel contains a stale Python binding: {module}")
