@@ -1,5 +1,5 @@
 import { checkPlanLimits } from '../usage/invocation.js';
-// Request admission must run after schema validation and before preparing a turn.
+
 export const retiredSettings = [
   'policies',
   'lookup',
@@ -16,6 +16,9 @@ const orchestrationKeys = [
   'recentCount',
   'compaction',
   'review',
+  'request',
+  'replies',
+  'reply',
   'prepare',
   'facts',
   'selection',
@@ -48,10 +51,10 @@ export type WithoutRequest = {
   [K in (typeof retiredSettings)[number] | (typeof admissionKeys)[number]]?: never;
 };
 
-export function checkNoRequest(options: WithoutRequest) {
+export function checkNoRequest(options: object) {
   for (const key of retiredSettings) if (key in options) throw new TypeError('Unsupported setting: ' + key);
-  if (admissionKeys.some(key => options[key] !== undefined))
-    throw new TypeError('Request admission requires a request schema and a screen or HTTP handler');
+  if (admissionKeys.some(key => key in options))
+    throw new TypeError('Validate the request schema and authorize the caller in the host');
 }
 
 // Copy known options before destructuring so a class getter and a literal have

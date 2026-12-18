@@ -1,5 +1,5 @@
 import { defineTerminalTool } from '../dist/tools/terminal.js';
-import { conversationContext } from '../dist/request/plan.js';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
@@ -32,9 +32,9 @@ function provider(constraint) {
 }
 
 test('a classifier label cannot bypass generation or review', async () => {
-  const agent = createAgent({ model: provider(choice('offline')), models, replies: {} });
+  const agent = createAgent({ model: { ...provider(choice('offline')), models }, tools: {} });
   const result = await agent.run('status');
-  assert.equal(result.reply.message, 'ok');
+  assert.equal(result.text, 'ok');
   assert.equal(result.usage.totalTokens, 7);
 });
 
@@ -144,16 +144,6 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
   ]);
 });
 
-test('isolated context retains recent dialogue but cannot inherit a wider summary', () => {
-  const history = [{ role: 'user', content: 'here', internal: 'secret' }];
-  const result = conversationContext({ history });
-  assert.equal(result.memory, undefined);
-  assert.deepEqual(result.dialogue, [{ role: 'user', content: 'here' }]);
-  assert.equal(result.visibleTurnIds, undefined);
-  assert.equal(result.hasPriorContext, false);
-  assert.equal(conversationContext({ history, data: { invoice: 42 } }).hasPriorContext, true);
-});
-
 function envelope(data, meta = {}) {
   return {
     data,
@@ -167,10 +157,9 @@ test('SSE progress treats a stage starting with a brace as text and preserves th
     endpoint: 'https://example.test',
     replySchema: z.object({ message: z.string() }),
     fetch: () =>
-      createAgent({
-        model: provider(),
+      createStructuredAgent({
+        provider: provider(),
         models,
-        replies: {},
         tools: [
           {
             name: ReplyTool.Answer,
@@ -506,14 +495,12 @@ test('structured clients validate controls before application schemas over JSON 
   }
 });
 
-test('reply plans reject request settings on literals and class instances alike', () => {
-  class Settings {
-    get transcript() {
-      return assert.fail;
+test('removed settings are rejected before reading own or inherited accessors', () => {
+  for (const key of ['replies', 'request', 'models', 'reviewer', 'contextBytes', 'recall', 'timeZone']) {
+    const settings = Object.defineProperty({}, key, { enumerable: true, get: () => assert.fail('unexpected getter') });
+    for (const options of [settings, Object.create(settings)]) {
+      assert.throws(() => createAgent(Object.assign(options, { model: provider() })), new RegExp(key));
     }
-  }
-  for (const replies of [{ transcript: assert.fail }, new Settings()]) {
-    assert.throws(() => createAgent({ model: provider(), models, replies }), /Unsupported reply setting: transcript/);
   }
 });
 
@@ -538,9 +525,9 @@ test('read visibility does not change the default generation budget', async () =
         return { status: 'calls', tokens: 1, calls: [{ name: 'unknown', args: {} }] };
       },
     };
-    const agent = createAgent({ model, models, replies: { maxSteps }, tools: { stock } });
+    const agent = createAgent({ model: { ...model, models }, limits: { maxSteps }, tools: { stock } });
     const result = await agent.run('hello', { context: { visible } });
-    assert.equal(result.reply.status, 422);
+    assert.equal(result.finishReason, 'max_steps');
     assert.equal(offers[0].includes('stock'), visible);
     assert.equal(offers.length, expected);
   }

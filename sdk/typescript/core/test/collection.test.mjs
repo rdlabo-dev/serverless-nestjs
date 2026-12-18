@@ -969,19 +969,19 @@ test('structured plans reject owned maps and extracted entries before discovery'
     assert.throws(() => createStructuredAgent({ models, provider, tools }), /owner/);
 });
 
-test('screen reads cannot remove a catalog owner requirement', async () => {
-  const { prepareReads } = await import('../dist/request/reads.js');
-  const options = { authorize: assert.fail };
+test('an extracted read cannot drop a catalog owner requirement', async () => {
+  const { createAgent } = await import('@agent-inside/core');
   const secret = tool({
-    enabled: false,
     kind: 'read',
+    enabled: false,
     description: 'Private',
     inputSchema: z.object({}),
     execute: assert.fail,
   });
-  const catalog = createToolCatalog({ secret: { tool: secret } }, options);
-  const read = catalog.tools.secret;
-  assert.throws(() => prepareReads({ tools: { secret: read }, reply: assert.fail }), /owner/);
+  const catalog = createToolCatalog({ secret: { tool: secret } }, { authorize: assert.fail });
+  const model = { models: { routine: 'a', reasoning: 'b', advanced: 'c' }, jev: assert.fail, transport: assert.fail };
+  const agent = createAgent({ model, tools: { secret: catalog.tools.secret } });
+  await assert.rejects(agent.run('stock?'), /scope|owner/i);
 });
 
 test('an owner-bound catalog rejects a second receipt consumer at registration', () => {

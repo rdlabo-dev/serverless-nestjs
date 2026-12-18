@@ -11,6 +11,18 @@ export const sharedSettings = [
   'modelInputBytes',
   'maxToolOutputBytes',
 ] as const;
+export const connectionKeys = [
+  'provider',
+  'models',
+  'reviewer',
+  'timeZone',
+  'contextBytes',
+  'recall',
+  'system',
+  'jev',
+  'infer',
+  'sdkTools',
+] as const;
 // Snapshot once before either transport destructures options. Include class
 // accessors for supported settings and preserve unknown own fields for validation.
 export const registrationKeys = [
@@ -18,19 +30,10 @@ export const registrationKeys = [
   'limits',
   'execution',
   'onEvent',
-  'timeZone',
   'auth',
-  'provider',
-  'reviewer',
-  'models',
   'tools',
-  'jev',
-  'system',
-  'contextBytes',
-  'recall',
-  'sdkTools',
   'model',
-  'infer',
+  ...connectionKeys,
 ] as const;
 
 type StartupKey = Exclude<(typeof registrationKeys)[number], 'budget' | 'limits' | keyof NoTopLevelLimits>;

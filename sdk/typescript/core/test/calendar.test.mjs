@@ -58,19 +58,6 @@ test('nested dates preserve strictness and refinements. Literal fields stay lite
     assert.equal(await query(args), undefined);
 });
 
-test('screen reads use the request calendar', async () => {
-  const agent = createAgent({
-    model: { models: { routine: 'a', reasoning: 'b', advanced: 'c' } },
-    tools,
-    request: z.object({ message: z.string() }),
-  });
-  const plan = await agent.plan({ message: 'stock' }, { context: {}, calendar: { today: '2028-02-28' } });
-  const read = plan.tools.find(t => t.name === 'stock');
-  const call = { name: 'stock', args: { date: 'tomorrow' } };
-  assert.ok(await read.validate(call));
-  assert.deepEqual(await read.execute(call, {}), { message: '2028-02-29', fields: [], action: null });
-});
-
 test('an approved date cannot drift across midnight', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T15:05Z') });
   const seen = [];
@@ -88,12 +75,12 @@ test('an approved date cannot drift across midnight', async t => {
   const agent = createAgent({
     model: aiSdk(actionSdk([], { date: 'tomorrow' })),
     tools: { reserve },
-    timeZone: 'Asia/Tokyo',
+
     execution: { interrupts: true, version: 'v1', ttlMs: 172800000 },
     storage: { conversations: lockedStore() },
   });
   const thread = agent.startThread({ scope: ['user'] });
-  const first = await thread.run('reserve tomorrow');
+  const first = await thread.run('reserve tomorrow', { calendar: { timeZone: 'Asia/Tokyo' } });
   assert.equal(first.interrupt?.summary, '2027-01-02');
   t.mock.timers.tick(86400000);
   await thread.resume({ interruptId: first.interrupt.interruptId, approved: true });

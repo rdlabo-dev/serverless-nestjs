@@ -242,33 +242,9 @@ For a standard conversation, `agent.handle(request, { context })` negotiates
 JSON or SSE. Supply the same trusted scope or principal as for `run`. Use
 `run` and an explicit output projection for typed data.
 
-For custom reply choices and delivery hooks, use a direct model and `replies`.
-
-```ts
-import { createAgent } from '@agent-inside/core';
-
-const assistant = createAgent({ model: provider, models, tools, instructions, replies: {} });
-return assistant.handle(request, {
-  stream: true,
-  defer: (work) => ctx.waitUntil(work),
-});
-```
-
-The default POST body is `{ message }`. When a host already parsed and
-validated a custom request, pass `{ message: validatedText }` to `handle`.
-The request signal propagates through the whole turn. For programmatic
-calls, `assistant.run(question, { signal })` returns `{ reply, checkpoint, usage }`.
-The reply may be a Response for a denial or a failure.
-
-`assistant.handle` selects SSE when the request explicitly prefers
-`text/event-stream`. Otherwise it returns JSON. An explicit `stream`
-option overrides negotiation. The stream emits `progress`
-followed by `reply` or `error`. Each `progress` event carries a JSON object with
-a string `stage` and an optional string `detail`, for example
-`{"stage":"interpret"}`. Custom SSE clients should decode JSON even when
-there is no detail. Upgrade the server first. The new client requires JSON
-and rejects plain-text progress from older servers. A refusal before progress
-keeps its HTTP status and JSON body.
+For custom bodies, validate input in your handler and pass the message to
+`agent.run`. Use [typed output](structured.md) for custom replies or
+`agent.handle(request, { context })` for the standard JSON endpoint.
 
 ### Translate assistant errors
 

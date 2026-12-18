@@ -11,7 +11,6 @@ import {
 import type { ManagedEntry } from './registry.js';
 
 type Tiers = PresetProvider['models'];
-type ConnectionSettings = Pick<ManagedOptions, 'contextBytes' | 'recall'>;
 
 export interface AiSdkModel extends ModelProvider, AdapterModel {}
 export interface AiSdkConnection extends AdapterModel {
@@ -22,12 +21,10 @@ export interface AiSdkConnection extends AdapterModel {
 declare module '../../agent/create.js' {
   interface ModelOptions<C extends object, N extends string> {
     sdk: Config<
-      ConnectionSettings & {
+      {
         model: AiSdkConnection;
         tools?: Record<string, ManagedEntry<object>>;
         budget?: ManagedOptions['budget'];
-        models?: never;
-        reviewer?: never;
       } & Omit<AdapterSettings, 'tools' | 'budget'>,
       C,
       N,

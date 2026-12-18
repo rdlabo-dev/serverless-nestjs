@@ -16,7 +16,10 @@ import { openRouterJev, openRouterProvider } from '../openrouter/decisions.js';
 import type { JevDecision } from '../../types/provider.js';
 
 // Exercise the managed runtime directly with scripted tier and decision fixtures.
-type Settings<C extends object> = Config<AssistantOptions, C, string, ManagedEntry<C>>;
+type Settings<C extends object, O = AssistantOptions> = O extends AssistantOptions
+  ? Config<O, C, string, ManagedEntry<C>> &
+      Pick<O, Extract<keyof O, 'provider' | 'jev' | 'models' | 'contextBytes' | 'recall'>>
+  : never;
 const createAgent = agentFactory<Settings<object>, Settings<never>, AssistantOptions>(managedRuntime);
 
 // The engine also accepts explicit snapshots for compaction and accounting tests.

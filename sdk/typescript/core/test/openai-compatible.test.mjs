@@ -174,6 +174,15 @@ test('a budgeted run stops on unknown usage and never reports a free completion'
   assert.equal(result.finishReason, 'budget_exceeded');
 });
 
+function withReview(primary, reviewer) {
+  const connection = typeof primary === 'function' ? primary(primary.models) : primary;
+  const judge = reviewer(reviewer.models);
+  return {
+    ...connection,
+    models: primary.models,
+    jev: input => (input.questions.review ? judge.jev(input) : connection.jev(input)),
+  };
+}
 test('an independent reviewer receives only decision requests and streams no drafts', async t => {
   const { createAgent } = await import('@agent-inside/core');
   const model = openAICompatible({ baseURL: 'https://one.example', apiKey: 'one', model: 'gen' });
@@ -185,7 +194,7 @@ test('an independent reviewer receives only decision requests and streams no dra
       ? response('answer_question', '{"message":"reviewed reply"}')
       : response('decide', '{"review":{"choice":"accept"}}');
   });
-  const run = createAgent({ model, reviewer }).runStreamed('Stock?');
+  const run = createAgent({ model: withReview(model, reviewer) }).runStreamed('Stock?');
   const events = [];
   for await (const event of run.events) events.push(event);
   assert.deepEqual(sent, [
@@ -236,7 +245,7 @@ test('wrapping built-in decisions preserves routing and keeps classification on 
     inputSchema: z.object({}),
     execute: () => 1,
   });
-  await createAgent({ model, reviewer, tools: { stock } }).run('Hello');
+  await createAgent({ model: withReview(model, reviewer), tools: { stock } }).run('Hello');
   assert.deepEqual(sent, [['one.example', 'Bearer one', 'router', ['difficulty', 'read']], gen, review]);
 });
 
@@ -294,7 +303,9 @@ test('an independent reviewer preserves the generation preset output limit capab
     },
   };
   const send = t.mock.method(globalThis, 'fetch', async () => response('decide', '{"review":{"choice":"accept"}}'));
-  const result = await createAgent({ model, reviewer }).run('Stock?', { limits: { maxOutputTokens: 50 } });
+  const result = await createAgent({ model: withReview(model, reviewer) }).run('Stock?', {
+    limits: { maxOutputTokens: 50 },
+  });
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(
     result.usage.calls.map(c => c.stage),

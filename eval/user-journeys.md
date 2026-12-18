@@ -520,3 +520,12 @@ room for a reply within the original step limit.
 - Restart a scoped thread after interruption. Recover the same operation or reject the exact pending record. A stale cancellation must not erase a newer decision or a claim.
 - Serve the same authorized result over JSON and SSE. Reuse MCP metadata, resources and prompts without widening access to private tools.
 - Recover a metered read with the original account. Dropping the budget or switching accounts must not run a new inference or discard the checkpoint. On approval recovery, validate and use one journal snapshot. A competing decision must lose the atomic claim.
+
+### One agent for conversation and structured output
+
+A host asks for stock, then requests a typed screen proposal on the same
+agent. Verify the existing output schema, visible control IDs, per-turn
+access, history and accounting on the ordinary run path. A proposal must
+never press a button. Reject retired registration settings before inference
+even on inherited objects. Keep model choices on the connection and dates
+on the turn. Check HTTP delivery, cancellation, MCP and packaged consumers.

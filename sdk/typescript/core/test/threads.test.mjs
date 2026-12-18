@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStructuredAgent } from '../dist/agent/response.js';
-import { ReplyTool, StructuredThreadError } from '@agent-inside/core/structured';
+import { StructuredThreadError } from '../dist/conversation/thread-error.js';
+import { ReplyTool } from '@agent-inside/core/structured';
 import { structuredRuntime } from '../dist/agent/structured.js';
 import { defineAction, defineProposal, defineRead } from '../dist/tools/terminal.js';
 import { transcriptFormat } from '@agent-inside/core/context';

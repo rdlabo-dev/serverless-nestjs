@@ -62,7 +62,7 @@ export interface ThreadOptions extends NoStartupOptions, OwnerOptions, WithoutRe
 const runOnly = ['calendar', 'ephemeral', 'allowedTools', 'context', 'signal', 'threadId'];
 const agentForbidden = ['output', ...runOnly, 'scope', 'principal', 'permissions'];
 const threadForbidden = ['interrupts', 'limits', 'output', ...runOnly, 'budget', 'permissions'];
-export function checkPlacement(options: WithoutRequest, target: 'agent' | 'thread') {
+export function checkPlacement(options: object, target: 'agent' | 'thread') {
   checkLimitPlacement(options);
   checkNoRequest(options);
   if (target === 'thread') checkNoStartupOptions(options);
@@ -131,12 +131,7 @@ export function owner(options: OwnerOptions) {
   return scope;
 }
 
-export function requestScope(options: {
-  timeZone?: string;
-  limits?: InvocationLimits;
-  storage?: AssistantStorage;
-  budget?: unknown;
-}) {
+export function requestScope(options: { limits?: InvocationLimits; storage?: AssistantStorage; budget?: unknown }) {
   const accounts = memoryBudgetStore();
   const startup = options.budget;
   const startupScope =
@@ -174,7 +169,7 @@ export function requestScope(options: {
     const output = session.output;
     return {
       context,
-      calendar: calendarAnchor(session.calendar, options.timeZone),
+      calendar: calendarAnchor(session.calendar),
       ephemeral: temporary(session.ephemeral),
       signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
       allowance,

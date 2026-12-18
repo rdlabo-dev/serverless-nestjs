@@ -13,8 +13,7 @@ export type { InterruptDecision, ExecutionConfig } from './types/approval.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './types/events.js';
-export type { RequestAgent } from './request/handler.js';
-export { createAgent } from './agent/factory.js';
+export { createAgent } from './agent/create.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
 export type { AgentAuth } from './agent/authorization.js';
 export type {
@@ -31,7 +30,7 @@ export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from 
 export { summarizeRun } from './usage/summary.js';
 export type { Rates, UsageRecord } from './types/usage.js';
 export { type RunResult, type Usage, type Budget } from './types/result.js';
-export type { ReviewMode } from './loop/decisions.js';
+
 export type { ActionContext, ToolContext } from './types/tool.js';
 export { tool, type AgentTools } from './tools/registry.js';
 
@@ -59,7 +58,6 @@ export { readAgentRequest } from './transport/input.js';
 
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
-export type { Step as ScreenReply } from './tools/controls.js';
 export { messageHistory } from './context/messages.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
 

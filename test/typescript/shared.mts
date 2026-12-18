@@ -1,6 +1,5 @@
 import { createAgent, tool, type Provider, type ToolContext } from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
-import { replyTools } from '@agent-inside/core/structured';
 import { createToolCatalog, ToolKind } from '@agent-inside/core';
 
 import { createMcpServer, type AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
@@ -37,11 +36,9 @@ export const agent = createAgent({ model: provider, tools, auth });
 
 // @ts-expect-error Only explicitly shared entries exist.
 void tools.local;
-export const replies = replyTools();
 export const screen = createAgent({
   model: provider,
   tools,
-  request: z.object({ message: z.string() }),
 });
 const definition = { description: 'Inventory', inputSchema: z.object({ sku: z.string() }) };
 export const read = tool({ ...definition, kind: ToolKind.Read, execute: ({ sku }) => sku });

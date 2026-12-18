@@ -1,4 +1,3 @@
-import { record } from '../utils/json.js';
 import { isRead } from '../tools/reads.js';
 import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { resumable } from '../tools/confirmation.js';
@@ -15,7 +14,7 @@ import {
 import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor } from './interrupt.js';
 import { resolveStorage } from '../conversation/store.js';
-import { registrationKeys } from './settings.js';
+import { connectionKeys, registrationKeys } from './settings.js';
 import { checkOrchestration, snapshotOptions, type HostAuthorized } from './admission.js';
 import { toolAvailability } from '../tools/access.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
@@ -57,13 +56,7 @@ type Durability<C extends object> =
               };
         }
     ));
-type PublicSettings =
-  | Exclude<
-      (typeof registrationKeys)[number],
-      'threads' | 'tools' | 'budget' | 'maxSteps' | 'maxTurnTokens' | 'limits' | 'execution' | 'onEvent' | 'auth'
-    >
-  | keyof import('./admission.js').WithoutRequest
-  | 'reply';
+type PublicSettings = 'model' | 'instructions' | 'storage' | 'rates' | 'modelInputBytes' | 'maxToolOutputBytes';
 export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends {
   tools?: unknown;
   budget?: unknown;
@@ -74,7 +67,7 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
         limits?: InvocationLimits;
         onUsage?: never;
         interrupts?: never;
-        timeZone?: string;
+
         calendar?: never;
         ephemeral?: never;
         output?: never;
@@ -88,7 +81,7 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
       } & Durability<C> &
       (object extends C ? Pick<O, 'tools'> : { tools: Record<N, Entry> })
   : never;
-type DirectModel = Omit<DirectAssistantOptions, 'provider'> & { model: Provider; reviewer?: Provider };
+type DirectModel = Omit<DirectAssistantOptions, 'provider' | 'models'> & { model: Provider };
 // The adapter carries its runtime so the root never loads optional peers.
 export const connectModel = Symbol('connectModel');
 export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
@@ -100,12 +93,9 @@ export interface AdapterModel<R = unknown> {
 }
 type AdaptedModel<R = unknown> = AdapterSettings & {
   model: AdapterModel<R>;
-  models?: never;
-  reviewer?: never;
 };
 // A model selected at runtime must use settings accepted by either transport.
 export type Preset = Omit<AdapterSettings, 'budget'> & {
-  models?: never;
   budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
 };
 export interface ModelOptions<C extends object, N extends string> {
@@ -113,7 +103,7 @@ export interface ModelOptions<C extends object, N extends string> {
 }
 export type AgentOptions<C extends object = object, Name extends string = string> =
   | ModelOptions<C, Name>[keyof ModelOptions<C, Name>]
-  | Config<AdaptedModel | (Preset & { model: Provider | AdapterModel; reviewer?: never }), C, Name, AgentOperation<C>>;
+  | Config<AdaptedModel | (Preset & { model: Provider | AdapterModel }), C, Name, AgentOperation<C>>;
 
 // Only the built-in, agent-local history supports anonymous conversations.
 type LocalHistory = {
@@ -178,11 +168,6 @@ export type AgentOf<O> = O extends { auth: AgentAuth<infer P, object> }
 
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
-type RegisteredModels<O> = O extends { model: infer P } | { provider: infer P }
-  ? P extends { models: Record<string, infer Id> } & ((...args: never[]) => unknown)
-    ? { models?: Partial<Record<keyof P['models'], Id>> }
-    : unknown
-  : unknown;
 type DurableCatalog<O> = O extends { tools: infer T }
   ? Extract<T[keyof T], { readonly [delegated]: true }> extends never
     ? Extract<T[keyof T], { readonly [delegated]: { action: string } }> extends never
@@ -201,30 +186,25 @@ type DurableCatalog<O> = O extends { tools: infer T }
   : unknown;
 type Registration<O, Options> = O &
   DurableCatalog<O> &
-  RegisteredModels<O> &
   ExactKeys<O, Options> & {
-    [
-      K in keyof O as K extends 'limits' | 'execution' | ('model' extends keyof O ? 'models' : never) ? K : never
-    ]: ExactKeys<
+    [K in keyof O as K extends 'limits' | 'execution' ? K : never]: ExactKeys<
       O[K],
-      K extends 'limits' ? InvocationLimits : K extends 'models' ? Provider['models'] : ExecutionConfig
+      K extends 'limits' ? InvocationLimits : ExecutionConfig
     >;
   };
 
 // Both entry points infer capabilities and ownership through the same two signatures.
 export interface AgentFactory<Options, Scoped> {
-  <const O extends Options | Scoped>(
-    options: { request?: never; replies?: never } & Registration<O, Options>,
-  ): AgentOf<O>;
+  <const O extends Options | Scoped>(options: Registration<O, Options>): AgentOf<O>;
   <
     T extends ProtectedTools,
     P,
     const E extends ExecutionConfig | undefined = undefined,
     const O extends object = Record<never, never>,
   >(
-    options: { request?: never; replies?: never } & ProtectedOptions<Scoped, T, P> & {
-        execution?: E;
-      } & Registration<O, Options>,
+    options: ProtectedOptions<Scoped, T, P> & {
+      execution?: E;
+    } & Registration<O, Options>,
   ): AuthenticatedAgent<P, E>;
 }
 
@@ -244,27 +224,21 @@ function adapted(config: DirectModel | AdaptedModel<Runtime>): config is Adapted
   );
 }
 
-export const createAgent: AgentFactory<AgentOptions, AgentOptions<never>> = agentFactory(
-  (config: DirectModel | AdaptedModel<Runtime>) => {
-    if ('provider' in config) throw new TypeError('Use createAgent({ model }) instead of provider');
-    if (adapted(config)) {
-      const { model, models, reviewer, ...settings } = config;
-      if (models !== undefined || reviewer !== undefined)
-        throw new TypeError('Configure tiers and review on the AI SDK connection');
-      return model[connectModel](settings);
-    }
-    const { model, reviewer, ...settings } = config;
-    if (!isDirect({ provider: model }) || (reviewer !== undefined && !isDirect({ provider: reviewer })))
-      throw new TypeError('Expected a direct model or aiSdk(model) and an optional direct reviewer');
-    if (settings.models !== undefined) {
-      if (!record(settings.models)) throw new TypeError('Expected a models object');
-      for (const tier of Object.keys(settings.models))
-        if (tier !== 'routine' && tier !== 'reasoning' && tier !== 'advanced')
-          throw new TypeError('Unknown model tier: ' + tier);
-    }
-    return directAssistant({ ...settings, provider: model }, reviewer);
-  },
-);
+export const createAgent = ((input: object) => {
+  if ('provider' in input) throw new TypeError('Use createAgent({ model }) instead of provider');
+  for (const key of connectionKeys) if (key in input) throw new TypeError('Unsupported agent setting: ' + key);
+  return registerAgent(input, connectModelRuntime);
+}) as AgentFactory<AgentOptions, AgentOptions<never>>;
+
+function connectModelRuntime(config: DirectModel | AdaptedModel<Runtime>) {
+  if (adapted(config)) {
+    const { model, ...settings } = config;
+    return model[connectModel](settings);
+  }
+  const { model, ...settings } = config;
+  if (!isDirect({ provider: model })) throw new TypeError('Expected a direct model or aiSdk(model)');
+  return directAssistant({ ...settings, provider: model });
+}
 
 function registerAgent<Connection extends { budget?: unknown }>(
   input: object,
@@ -280,9 +254,9 @@ function registerAgent<Connection extends { budget?: unknown }>(
   if ('interrupts' in options) throw new TypeError('Configure execution on createAgent');
   if (options.memory !== undefined || options.threads !== undefined)
     throw new TypeError('Use storage.conversations at startup and context at run time');
-  if (options.reply !== undefined) throw new TypeError('Unsupported reply setting');
+
   const snapshot = snapshotOptions(options, registrationKeys);
-  const { auth, onEvent, limits, execution, timeZone, ...config } = snapshot;
+  const { auth, onEvent, limits, execution, ...config } = snapshot;
   if ('auth' in snapshot && typeof auth?.session !== 'function') throw new TypeError('Invalid agent auth');
   if (config.tools && typeof config.tools === 'object' && !Array.isArray(config.tools))
     config.tools = { ...config.tools };
@@ -338,7 +312,7 @@ function registerAgent<Connection extends { budget?: unknown }>(
           runtime.catalog.length === tools.length &&
           runtime.catalog.every(isRead))),
     requiresScope: !!storage?.conversations || (!!config.tools && needsOwner(config.tools)),
-    timeZone,
+
     storage,
     budget: account,
     onEvent,

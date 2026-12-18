@@ -17,10 +17,8 @@ export function stockAssistant(
   });
 
   return createAgent({
-    models,
-    model: { jev, transport },
+    model: { models, jev, transport },
     tools: { lookup },
     instructions: 'Check inventory using the requested SKU. Report the exact count.',
-    replies: {},
   });
 }

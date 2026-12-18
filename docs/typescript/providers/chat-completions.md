@@ -41,26 +41,24 @@ It requires no AI SDK or OpenRouter client.
 
 ## Choose a reviewer
 
-Use `createAgent({ model, reviewer })` to connect two direct models. Each may
-use its own API root, model identifier and credentials. Only choose a trusted
-review endpoint that may receive the question, conversation and evidence.
-For the root entry, migrate `createAgent({ provider })` to `createAgent({ model: provider })`.
-The old key is rejected. For a tiered connection, use
-`createAgent({ model, models: { routine: 'small', reasoning: 'medium', advanced: 'large' } })`
-with IDs declared by that connection.
+Choose models on the connection. Review endpoints can receive the question,
+conversation and evidence. Use only endpoints authorized for that data.
 
-For built-in decisions a single effective model skips difficulty prediction
-when there are no additional routing questions. A simple answer now takes
-two requests, generation and review. Read selection, explicit
-classification and multi-model routing retain their classifiers.
 ### Migrating independent reviewers
 
-Classification now stays on the primary connection, even if a separate
-reviewer used to receive those requests. Check that the primary endpoint may
-receive the routing questions and their context. An explicit classifier runs
-even with one model. The connection-level `reviewer` string selects a model
-on that same endpoint for classification and default review. An agent-level
-`reviewer` overrides only review, using its own endpoint and credentials.
+To route only reviews to a second direct preset, compose the connections
+before calling `createAgent`. Keep classification on the primary connection.
+
+```js
+const main = primary(primary.models);
+const judge = secondary(secondary.models);
+const model = {
+  ...main,
+  models: primary.models,
+  jev: input => input.questions.review ? judge.jev(input) : main.jev(input),
+};
+const agent = createAgent({ model, tools });
+```
 
 To require classification, pass `decide` to `defineProvider` or supply a direct
 `{ models, jev, transport }` connection. Spreading a built-in connection and

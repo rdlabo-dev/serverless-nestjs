@@ -126,16 +126,13 @@ export type ConnectedPlan<Reply, Context extends object> = PlanBase<Reply, Conte
 type Declarative<Reply, Context extends object> = PlanBase<Reply, Context> & Connection;
 
 // Bind immutable provider settings once. Each request still owns its tools, history and allowance.
-export function prepareStructured(
-  settings: {
-    review?: ReviewMode;
-    provider: StructuredProvider;
-    models: Record<Tier, string>;
-    modelInputBytes?: ModelInputBytes;
-    maxToolOutputBytes?: number;
-  },
-  reviewer?: StructuredPreset,
-) {
+export function prepareStructured(settings: {
+  review?: ReviewMode;
+  provider: StructuredProvider;
+  models: Record<Tier, string>;
+  modelInputBytes?: ModelInputBytes;
+  maxToolOutputBytes?: number;
+}) {
   checkReviewMode(settings.review);
   const limits = inputLimits(settings.modelInputBytes);
   const outputBytes = outputLimit(settings.maxToolOutputBytes);
@@ -143,13 +140,11 @@ export function prepareStructured(
   const connection = typeof provider === 'function' ? provider(models) : provider;
   if (typeof connection?.jev !== 'function' || typeof connection.transport !== 'function')
     throw new TypeError('A structured provider must supply jev and transport');
-  const judge = typeof reviewer === 'function' ? reviewer(reviewer.models) : reviewer;
-  if (reviewer && typeof judge?.jev !== 'function') throw new TypeError('Expected a reviewer decision function');
   return {
     limits,
     outputBytes,
     automatic: automaticClassification in connection && connection[automaticClassification] === true,
-    reviewDecision: judge?.jev.bind(judge),
+
     limitedModels: connection.limitedModels,
     jev: connection.jev.bind(connection),
     transport: connection.transport.bind(connection),
@@ -208,14 +203,8 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
         review: inspect,
         generation: createGeneration,
         checkpoint: advance,
-      } = decisions(
-        question,
-        { ...config, maxTurnTokens, reviewDecision: prepared?.reviewDecision },
-        observation,
-        signal,
-        output,
-      );
-      const plan = config.prepare ? undefined : preparePlan(config, question);
+      } = decisions(question, { ...config, maxTurnTokens }, observation, signal, output);
+      const plan = config.prepare ? undefined : preparePlan(config, question, !!output);
       const review: typeof inspect = (proposal, messages, ...args) =>
         inspect(proposal, reviewHistory(messages, plan?.currentQuestion, observation.control), ...args);
       const classification = turnQuestions(plan, config.dialogue);

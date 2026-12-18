@@ -29,7 +29,7 @@ export function decisions(
     hasAttachments?: boolean;
     mediaReview?: { decide: JevDecision; parts: readonly import('../types/input.js').InputPart[] };
     jev: JevDecision;
-    reviewDecision?: JevDecision;
+
     review?: ReviewMode;
     rates?: Rates;
     maxTurnTokens?: number;
@@ -74,7 +74,7 @@ export function decisions(
       });
     };
   }
-  const inspect = decision('review', options.reviewDecision);
+  const inspect = decision('review');
   const inspectMedia = options.mediaReview && decision('review', options.mediaReview.decide);
   async function inspectProposal(
     state: Record<string, unknown>,
@@ -171,7 +171,7 @@ export function decisions(
       if (progress.stopped) return false;
       if (call && progress.repeated(call))
         return clarifyRead?.(call.name) ? progress.record('clarify', call) : progress.record('exhausted');
-      if (output && ('answer' in proposal || kind === 'answer')) {
+      if (output && kind !== 'operation') {
         const args = call?.args;
         const candidate =
           'answer' in proposal

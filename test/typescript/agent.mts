@@ -460,7 +460,7 @@ asTool(createAgent({ model: provider, tools: { reserve: tool(action), other: too
 createAgent({ model: provider, tools: { other: reserve }, storage, execution: { interrupts: true, version: 'v1' } });
 
 const tiered = aiSdk(preset, { routine: 'example/small' });
-createAgent({ model: tiered, budget: adapter, contextBytes: 8192 });
+createAgent({ model: tiered, budget: adapter });
 const tieredProtected = createAgent({ ...options, model: tiered });
 await tieredProtected.run('stock?', { principal });
 // @ts-expect-error Adapter selection must not make the principal optional.
@@ -470,7 +470,7 @@ createAgent({ model: tiered, models: { advanced: 'other' } });
 
 const stockChoices = createAgent({
   model: provider,
-  replies: {},
+
   tools: {
     stock: tool({
       kind: ToolKind.Read,
@@ -486,19 +486,20 @@ stockChoices.run('Stock?');
 // @ts-expect-error Streaming on a thread must use the same context.
 stockChoices.startThread().runStreamed('Stock?', { context: { shop: 42 } });
 
-const customScreen = createAgent({
-  model: provider,
-  tools: {},
-  request: z.object({ sku: z.string() }).transform(({ sku }) => ({ message: sku })),
-});
-customScreen.run({ sku: 'red' });
-// @ts-expect-error Validate typed requests before calling prepare.
-customScreen.run({ sku: 1 });
+const oldRequest = { model: tiered, request: z.object({ message: z.string() }) };
+const oldReplies = { model: tiered, replies: {} };
+// @ts-expect-error The host validates custom requests.
+createAgent(oldRequest);
+// @ts-expect-error Typed output is selected on the run.
+createAgent(oldReplies);
+// @ts-expect-error Choose tiers on the connection.
+createAgent({ model: tiered, models: tiered.models });
+// @ts-expect-error Use the run calendar.
+createAgent({ model: tiered, timeZone: 'Asia/Tokyo' });
+// @ts-expect-error Search in the application.
+createAgent({ model: tiered, recall: {} });
+// @ts-expect-error History packing is internal.
+createAgent({ model: tiered, contextBytes: 8192 });
 // @ts-expect-error Authenticated HTTP calls require a principal.
 agent.handle(incoming);
 agent.handle(incoming, { principal });
-const _taggedScreen = createAgent({
-  model: provider,
-  tools: {},
-  request: z.object({ text: z.string() }).transform(({ text }) => ({ message: text })),
-});

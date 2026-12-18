@@ -47,9 +47,8 @@ test('direct preset runs a declared read and resumes with its own history and ac
     }),
   };
   const assistant = createAgent({
-    model: provider,
+    model: Object.assign(provider, { models: { ...provider.models, routine: 'small' } }),
     tools,
-    models: { routine: 'small' },
     budget: { limitTokens: 50000 },
   });
   const thread = assistant.startThread();

@@ -1,138 +1,27 @@
 # Start a structured conversation
-When using `createAgent({ model, replies: {}, tools })`, the host owns access.
-Changing `context` narrows the current tools but keeps earlier observations.
-Start a new `agent.thread({ scope: [tenant, user, accessVersion] })` when
-access changes. Never share fixed memory across these scopes.
-For injection, use `typeof agent` or `ReturnType<typeof buildAgent>` on your
-own factory. `AgentOptions` and `AgentOf` describe ordinary conversations.
 
-
-For a typed list of booking times, pass [`output` to `run`](invocation.md#get-a-typed-result).
-Use `replies: {}` for a direct model with structured replies.
-Keep `model`, `models`, `instructions` and `tools` at the top level.
-Pass private services in `{ context }` on each call, including thread turns.
-
-Authorize tools in your host before building the plan. Structured plans and custom request schemas reject agent-level `auth` settings. With a custom request,
-pass the current context to `handle` so each read can evaluate `enabled`.
-
-Use `agent.thread({ scope })` to start a scoped conversation and
-`agent.thread({ scope, id })` to resume one. Derive the scope on the server.
-Reserve `startThread()` and `resumeThread(id)` for a store already isolated
-by the host. These shortcuts reject additional arguments.
-
-The returned handle is a `StructuredThread`. Its
-`run()` returns a `StructuredTurn` with a typed `reply` and display `text`.
-`runStreamed()` emits `StructuredTurnEvent` values. Handle rejected runs
-with `StructuredThreadError`. The `usage` on `run()`, thread results and
-metered errors uses the same `Usage` type as `agent.run()`. Import it from
-`@agent-inside/core`. An incomplete total is `null`. Input and output counts
-are independent. Detailed calls and entries stay on the server.
-
-If the app already knows the answer, return it before invoking the agent.
-
-Use a named map of portable tools for reviewed text answers. Only include
-operations authorized for this request. The structured plan rejects tools
-that require an owner-scoped catalog or a parent agent. A read contributes
-model-visible evidence. A proposal or action finishes with a public receipt.
-The runtime checks approval before dispatch and keeps raw action results
-out of the response and conversation history.
-
-For client-owned history, use a [screen request](screen.md) and supply
-only the dialogue authorized for the current account and record. Use a
-[stored conversation](context.md) for a history that needs checkpoints.
-
-With a structured provider, omit `tools` to get reviewed answers,
-clarifying questions and explanations of blocked requests. The runtime
-classifies the request, chooses a model, validates the reply and asks
-Jev to review it before returning it.
+Use the same agent for text and typed results. Set `output` on the run
+that needs a particular shape. See the [inventory example](../../examples/typescript/structured.ts).
 
 ```ts
 import { createAgent } from '@agent-inside/core';
+import { z } from 'zod';
 
-const assistant = createAgent({ model: provider, models, instructions, replies: {} });
-return assistant.handle(request);
+const agent = createAgent({ model, tools });
+const output = z.strictObject({ message: z.string(), options: z.array(z.string()) });
+const turn = await agent.run('Which tables are available?', { output });
+if (turn.finishReason !== 'completed') return turn.toResponse();
+return turn.toResponse({ serialize: value => value });
 ```
 
 ### Reply language and choices
 
-Managed conversations, built-in text and screen replies, and drafts from
-evidence ask the model to use the requested language or follow the user's
-language by default. Keep any product-specific language rules in your
-instructions. Your app supplies localized fixed text, including tool results
-shown directly to users, and translates errors by code.
-
-For a confirmation, the model calls `ask_user` with an explicit intent and
-writes the choices in the same language as the question. For example, the
-app receives this reply without registering any French vocabulary.
-
-```json
-{
-  "message": "Continuer ? Oui ou Non ?",
-  "clarification": "yes_no",
-  "replyOptions": ["Oui", "Non"]
-}
-```
-
-Render `replyOptions` in the supplied order. Core checks that two to four
-distinct labels occur in the message, comparing Unicode canonical forms.
-Missing, repeated or invalid choices leave the question open for free text.
-Only an explicit `yes_no` with two valid labels keeps that hint. Other
-questions return `none`, including when the model omits the hint.
-The hint reflects the model's declared intent — always render the supplied
-labels rather than fixed "Yes/No" text, since the model can declare it on
-any two-option question. The hint describes presentation. It cannot grant
-approval for an action.
+Use the user's language for display text. Express constraints on choices in
+the schema. Use [screenStep](screen.md#optional-controls) to limit proposals
+to the current controls.
 
 ### Connect reads and custom replies
 
-Pass a nonempty map of portable tools to keep all three built-in replies.
-For an SDK-free inventory lookup, declare the read in this entry point.
-The runtime turns the lookup result into a reviewed message. It never
-serializes the raw result as the HTTP reply.
-
-```ts
-import { ToolKind, tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core';
-import { z } from 'zod';
-
-const stock = tool({
-  kind: ToolKind.Read, description: 'Read stock',
-  inputSchema: z.strictObject({ sku: z.string() }),
-  outputSchema: z.number().int(),
-  execute: ({ sku }) => inventory.count(sku),
-});
-
-const assistant = createAgent({ model: provider, models, tools: { stock }, replies: { memory: conversation } });
-return assistant.handle(request);
-```
-
-The optional conversation store has the same `load` and `save` interface
-as the managed assistant. The runtime keeps six recent messages, compacts
-older turns and stores the checkpoint privately. It loads history before
-estimating the structured reservation and skips saving denied turns. Use
-a separate store per authorized conversation. For an encrypted transcript
-owned by your client, supply the projected dialogue and memory instead.
-
-To customize the built-in replies, supply an explicit list of reply tools.
-This list stays closed, including an explicit empty list.
-
-```ts
-import { createAgent } from '@agent-inside/core';
-import { replyTools, ReplyTool } from '@agent-inside/core/structured';
-
-const replies = replyTools({
-  descriptions: { [ReplyTool.Answer]: 'Answer using verified inventory data.' },
-});
-const assistant = createAgent({
-  model: provider,
-  models,
-  replies: {},
-  tools: replies.tools,
-});
-```
-
-Use `replies.ask` alone for a route that must ask for missing details
-before offering a lookup. Use `format` in `replyTools` to map a validated
-`TextReply` into your application's reply shape. The exported `ReplyTool`
-value and type cover `Answer` (`answer_question`), `Ask` (`ask_user`)
-and `Blocker` (`explain_blocker`). Custom tool names remain open.
+Register the [tools](tools.md) once and supply authorized services in
+`context` for each run. Check the [run outcome](invocation.md#get-a-typed-result)
+before rendering. A valid card alone does not confirm a booking.

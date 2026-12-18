@@ -28,13 +28,11 @@ for follow-ups. Use `turn.text` for display. Configure an [Action reply](../conv
 to format a successful write.
 
 To skip the AI SDK dependency entirely, use the [direct Worker handler](../../../examples/typescript/worker.mjs)
-with `createAgent` and Zod 4. The restaurant app uses a [custom request
-schema and scoped reads](../tools.md#define-tools-that-share-a-scope)
+with `createAgent` and Zod 4. The restaurant app uses a [scoped reads](../tools.md#define-tools-that-share-a-scope)
 over the same Workers transport.
 
 The direct preset uses `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-astra`.
-Your gateway must have access to the selected models. Override any tier
-with `models: { routine: 'your-model-id' }` using an ID without the `openai/` prefix.
+Your gateway must have access to the selected models. Choose tiers on the connection.
 For custom request bodies, use the [screen example](../screen.md#use-a-custom-request-and-propose-screen-actions).
 The default output
 limits are 1,200 tokens for routine and 2,400 for the other tiers.

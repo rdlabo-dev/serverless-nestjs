@@ -11,12 +11,9 @@ and Workers AI. The root also exports the `AgentOptions`, `AuthenticatedAgentOpt
 and `Provider` types. For a single [AI SDK model](providers/README.md#ai-sdk),
 keep the root factory and pass `model: aiSdk(languageModel)`. For hosted tools or tiered routing, pass `model: aiSdk(provider, models)`. Presets include default tiers.
 
-For a conversation without `request` or `replies`, use `type InventoryAgent = AgentOf<typeof options>`
+Use `type InventoryAgent = AgentOf<typeof options>`
 from `@agent-inside/core` for dependency injection. Use `satisfies` to
 check configuration literals without widening tool names or execution flags.
-For custom requests and controlled replies, infer the type directly with
-`typeof agent` or `ReturnType<typeof buildAgent>` on your own factory.
-For a custom reply formatter, supply its result type to `createAgent<Reply>`.
 
 `AgentInput` accepts text or [ordered content parts](client-input.md). Each call starts a run. A thread binds runs to
 one owner and conversation. A `RunResult` reports the outcome of a run.
@@ -34,7 +31,7 @@ the services at execution time or supply them through authorization. See the
 [typed approval example](invocation.mts).
 
 Both methods also accept an authenticated [Fetch Request](http.md) as the first argument.
-For a [typed screen request](screen.md), pass the request schema directly as `request`.
+Validate [custom request bodies](screen.md) in the application.
 Ordinary text agents can return `turn.toResponse()` directly. A completed
 [structured result](invocation.md#get-a-typed-result) requires a serializer.
 
@@ -243,7 +240,7 @@ Never forward the full final event to the browser because it includes server dia
 
 ## Observing a run
 
-Pass `onEvent(event)` to `createAgent` with `replies.onEvent` for custom reply plans. Import the readonly discriminated union `AgentEvent`
+Pass `onEvent(event)` to `createAgent`. Import the readonly discriminated union `AgentEvent`
 from the same entry point. Each accepted run has a random `runId`. Concurrent
 runs on a shared agent can interleave. Use the pair `(runId, stepId)` to
 correlate progress with `turn.trace`. IDs are diagnostic, never credentials.
@@ -291,12 +288,7 @@ An unknown count makes only that sum null. This report never modifies
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `createAgent`             | Use the root `tool` builder with every model adapter. | `budget: { limitTokens }` or a [provider-specific reservation](providers/README.md) |
 | [`run(request)` and `runStreamed(request)`](http.md) | Serve JSON or SSE | Authenticate and limit request size first |
-| `createAgent({ model, tools, request })` | Portable reads enabled for the current context | Authorize the caller before invoking the agent |
-| `createAgent({ model, tools, replies })` | Named reads for text, terminal tools for typed replies  | Token allowance or a reservation with `maxOutputTokens`                           |
-
-SDK adapters accept tools created with the root `tool` builder. For a
-structured endpoint, authenticate and authorize the request before calling
-[`assistant.handle(request)`](http.md#return-an-http-response).
+| [`run(message, { output })`](structured.md) | Use the same tools for typed responses | Validate custom requests in the application |
 
 ## TypeScript setup
 
@@ -350,7 +342,7 @@ Check the imports you use for additional dependencies.
 | Core import | Install alongside Core |
 | --- | --- |
 | Root, `/client`, `/provider`, `/testing`, `/context`, `/structured` | Nothing |
-| Screen requests, `/tools`, `/context/schema`, `/cloudflare` | `zod@^4.5.4` |
+| `/tools`, `/context/schema`, `/cloudflare` | `zod@^4.5.4` |
 | `/ai-sdk`, `/vercel` | `ai@^6.0.191` and `zod@^4.5.4` |
 | `/openrouter` | AI SDK 6, Zod 4 and [OpenRouter peers](providers/openrouter.md) |
 

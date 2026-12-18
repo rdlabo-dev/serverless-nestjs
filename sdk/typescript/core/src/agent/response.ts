@@ -67,7 +67,7 @@ function bindBudget<R extends object>(plan: ResponsePlan<R>): BoundPlan<R> {
   };
 }
 
-export function responseBudget<R extends object>({ budget, storage }: Pick<ResponsePlan<R>, 'budget' | 'storage'>) {
+function responseBudget<R extends object>({ budget, storage }: Pick<ResponsePlan<R>, 'budget' | 'storage'>) {
   checkBudget(budget);
   return budget && ('reserve' in budget ? budget : tokenAllowance(accountStore(budget, storage)));
 }
@@ -220,12 +220,12 @@ export function textPlan(
 export function responseRunner<Reply extends object>(
   settings: ResponsePlan<Reply>,
   store?: ConversationStore,
-  reviewer?: StructuredPreset,
+
   availableTools?: (context?: object) => readonly string[],
 ) {
   const compaction = compactionThresholds(settings.compaction);
   const plan = bindBudget(settings);
-  const prepared = prepareStructured(plan, reviewer);
+  const prepared = prepareStructured(plan);
   const count = recentWindow(settings.recentCount);
 
   type Execution = ThreadExecution & { progress?: Progress };
@@ -241,6 +241,7 @@ export function responseRunner<Reply extends object>(
     signal?: AbortSignal,
     request: Execution = {},
     useHistory = true,
+    tools = plan.tools,
   ): Promise<{ result: Outcome<Reply>; next?: Conversation }> {
     const { observation, progress, context, allowance } = request;
     const base = allowance ? { ...plan, budget: allowance } : plan;
@@ -251,7 +252,7 @@ export function responseRunner<Reply extends object>(
         : base.directReads;
     const active = {
       ...base,
-      tools: allowed ? base.tools.filter(t => isBuiltinReply(t) || allowed.includes(t.name)) : base.tools,
+      tools: allowed ? tools.filter(t => isBuiltinReply(t) || allowed.includes(t.name)) : tools,
       directReads,
       invocationLimits: request.limits,
       outputContract: request.output,
@@ -302,7 +303,7 @@ function bindPlan<Reply extends object>(
   store?: ConversationStore,
   availableTools?: (context?: object) => readonly string[],
 ): StructuredAgent<Reply> {
-  const { plan, invoke: run, runWithState } = responseRunner(settings, store, undefined, availableTools);
+  const { plan, invoke: run, runWithState } = responseRunner(settings, store, availableTools);
   const enqueue = conversationQueue(store);
   const fixedNames = availableTools ? undefined : plan.tools.map(tool => tool.name).sort();
   function submit(question: string, options: { signal?: AbortSignal; context?: object } = {}) {

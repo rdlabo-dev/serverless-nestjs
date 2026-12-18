@@ -825,9 +825,13 @@ test('authenticated MCP rechecks grants and revocation on every list and call', 
   assert.equal((await server.handle(new Request(url, { headers: { authorization: 'Bearer ' + secret } }))).status, 401);
 });
 
-test('screen evidence cannot become an empty successful MCP result or leak private facts', async t => {
-  const { fromEvidence } = await import('@agent-inside/core/structured');
-  const evidence = fromEvidence({ privateStock: 12 }, { instructions: 'private prompt' });
+test('a non-serializable result cannot become an empty successful MCP result or leak private facts', async t => {
+  const evidence = {
+    privateStock: 12,
+    toJSON() {
+      throw new TypeError('private prompt');
+    },
+  };
   const tools = {
     draft: read(() => evidence),
     nested: read(() => ({ value: evidence })),

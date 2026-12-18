@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { structuredRuntime } from './structured.js';
-import { replyTools } from '../structured.js';
+import { replyTools } from '../tools/replies.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import type { AnswerStep } from '../types/structured-plan.js';
 import type { JevDecision, StructuredTransport } from '../types/provider.js';
@@ -589,7 +589,7 @@ it('compares rejected calls after trimming, defaults and stripping unknown field
 });
 
 it('uses the verified fallback instead of drafting from incomplete evidence', async () => {
-  const { fromEvidence } = await import('../structured.js');
+  const { fromEvidence } = await import('../tools/evidence.js');
   const execute = vi.fn(() =>
     fromEvidence({ records: '€'.repeat(50) }, { instructions: 'Count', fallback: { message: 'verified' } }),
   );
@@ -684,7 +684,7 @@ it('never removes mandatory input to force a fit', async () => {
 });
 
 it('recovers only the failing draft and settles both attempts without re-running the tool', async () => {
-  const { fromEvidence } = await import('../structured.js');
+  const { fromEvidence } = await import('../tools/evidence.js');
   const execute = vi.fn(() => fromEvidence({ count: 12 }, { instructions: 'Answer' }));
   const read = defineTerminalTool('stock', 'Stock', z.object({}), execute);
   const transport = vi

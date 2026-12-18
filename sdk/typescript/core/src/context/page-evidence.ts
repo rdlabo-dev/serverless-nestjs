@@ -5,7 +5,7 @@ import type { Item } from '../types/turn.js';
 
 type Fact = { name: string; args: unknown; result?: unknown };
 
-function isPage(value: unknown): value is { text: string; nextCursor: string | null; restarted: boolean } {
+export function isPage(value: unknown): value is { text: string; nextCursor: string | null; restarted: boolean } {
   return (
     !!value &&
     typeof value === 'object' &&

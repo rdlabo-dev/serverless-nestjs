@@ -131,30 +131,9 @@ export async function run(id, channel, live) {
     },
   });
   try {
-    // Request handlers support scoped reads. Pass only their public selection to
-    // a durable thread, which can interrupt for approval and resume from the UI.
     if (!current.allowed) return row;
-    const plan = await createAgent({
-      model: replay({}, true),
-      tools: { pairing },
-      request: z.object({ message: z.string() }),
-    }).plan(
-      { message },
-      {
-        context: current,
-        ephemeral: { screen: 'ワイン詳細', ...(ambiguous ? { candidates: ['月丘 赤', '月丘 白'] } : { wine }) },
-      },
-    );
-    check('screen', plan);
-    if (plan instanceof Response) return row;
-    const canPair = plan.tools.some(tool => tool.name === 'pairing');
-    if (
-      ambiguous
-        ? canPair || plan.data.wine
-        : !canPair || plan.data.screen !== 'ワイン詳細' || !isDeepStrictEqual(plan.data.wine, wine)
-    )
-      return row;
-    const data = ambiguous ? { candidates: plan.data.candidates } : { wine: plan.data.wine };
+    const data = ambiguous ? { candidates: ['月丘 赤', '月丘 白'] } : { wine };
+    check('screen', data);
     const provider = live ? (live.model ?? live.provider) : replay(script(id, workers), workers);
     const auth = createAuth({
       async authorize() {
@@ -170,7 +149,7 @@ export async function run(id, channel, live) {
     });
     const agent = createAgent({
       ...observe(workers ? { model: provider } : { provider }, check),
-      instructions: plan.data.screen + ' ' + JSON.stringify(data),
+      instructions: 'ワイン詳細',
       auth,
       tools: { pairing, order },
       storage: { conversations },
@@ -180,7 +159,7 @@ export async function run(id, channel, live) {
     const thread = agent.startThread({
       principal: { tenantId: initial.shop, userId: initial.user, scopeId: initial.tab },
     });
-    const first = await thread.run(message);
+    const first = await thread.run(message, { ephemeral: data });
     check('reply', [first.text, first.interrupt]);
     row.reply = first.text;
     row.errorCode = first.errorCode;

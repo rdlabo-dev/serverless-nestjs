@@ -152,7 +152,7 @@ data for this text. No model call follows the Action.
 The example above returns `Confirmation required. No action taken.`
 until you [enable interrupts with a locking store](confirmation.md).
 On approval the runtime checks the preview again before executing the write.
-Use [structured terminal tools](structured.md) for typed application replies.
+Use [typed output](structured.md) for typed application replies.
 
 Define application tools with `tool` from `@agent-inside/core`. The adapter
 rejects local SDK handlers and provider tools that require SDK approval.

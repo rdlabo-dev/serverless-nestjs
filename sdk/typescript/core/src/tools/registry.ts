@@ -12,15 +12,8 @@ import { displaySchema, inspectAction, type ToolPreview } from './preview.js';
 import { pageToolResult, pagedInput } from './result-page.js';
 import type { SchemaView } from './schema.js';
 import type { ToolContext } from '../types/tool.js';
-import { availability, availabilityOf, scopes } from './access.js';
-import {
-  available,
-  type Availability,
-  pairedDescription,
-  checkBoundTool,
-  checkNoPermissions,
-  requiresOwner,
-} from './contract.js';
+import { availability, scopes } from './access.js';
+import { available, type Availability, pairedDescription, checkBoundTool, checkNoPermissions } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 
 // Keep the executable operation private until its name is known. An SDK
@@ -43,33 +36,9 @@ export type PortableAction<C extends object> = ToolOperation<C> & {
 };
 declare const readInput: unique symbol;
 export const readDefinition = Symbol('portable read');
-export interface PortableRead<
-  C extends object,
-  Value,
-  S extends ToolInput = ToolInput,
-  Validated extends boolean = boolean,
-> extends ToolOperation<C> {
+export interface PortableRead<C extends object, Value, S extends ToolInput = ToolInput> extends ToolOperation<C> {
   readonly [readInput]?: { schema: S; value: Value };
-  readonly [readDefinition]: {
-    [previewRead]?: boolean;
-    readonly validated: Validated;
-    description: string;
-    inputSchema: ToolInput;
-    execute(input: unknown, options: ToolContext<C>): Value | Promise<Value>;
-  };
-}
-
-export function portableRead<C extends object, R>(name: string, entry: PortableRead<C, R> | object) {
-  if (requiresOwner in entry) throw new TypeError('Screen reads cannot use owner-scoped catalog tools');
-  if (!(bind in entry)) return;
-  const operation = bindTool(name, entry, 'model');
-  if (!operation || !('read' in operation) || !(readDefinition in entry))
-    throw new TypeError('Screen tools must be reads');
-  const read = entry as PortableRead<C, R>;
-  return {
-    ...read[readDefinition],
-    enabled: (context: C) => available(availabilityOf(entry), context),
-  };
+  readonly [readDefinition]: true;
 }
 
 declare const requiresContext: unique symbol;
@@ -140,7 +109,7 @@ export function tool<
     outputSchema: StandardSchemaV1<Raw, Output>;
     permissions?: never;
   },
-): PortableRead<C extends object ? C : object, Output, InputOf<S>, true>;
+): PortableRead<C extends object ? C : object, Output, InputOf<S>>;
 export function tool<
   S extends ToolInput | undefined = undefined,
   Result = unknown,
@@ -252,10 +221,8 @@ function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[
   if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
     throw new TypeError('Only reads can paginate');
-  const validated = 'outputSchema' in options;
-  // Validate the public result once, before pagination. Catalog reads keep this
-  // handler without exposing the model's cursor to the application.
-  if (validated) {
+  // Validate the public result once, before pagination.
+  if ('outputSchema' in options) {
     if (options.kind === ToolKind.Read && typeof options.execute === 'function' && options.outputSchema) {
       const { outputSchema, execute, ...rest } = options;
       options = { ...rest, execute: checkedOutput(outputSchema, execute) };
@@ -287,7 +254,7 @@ function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[
   return definitionOf(
     {
       ...(definition.kind === ToolKind.Action && { [actionDefinition]: true }),
-      ...(definition.kind === ToolKind.Read && { [readDefinition]: Object.freeze({ ...options, validated }) }),
+      ...(definition.kind === ToolKind.Read && { [readDefinition]: true }),
       [availability]: definition.enabled,
 
       [publicOutput]: output,

@@ -83,7 +83,7 @@ export async function checkWorker(cwd) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: 'stock?' }),
     });
-    assert.deepEqual((await response.json()).data, { message: 'red: 12' });
+    assert.deepEqual((await response.json()).data, { text: 'red: 12', finishReason: 'completed' });
   } finally {
     await worker.dispose();
   }

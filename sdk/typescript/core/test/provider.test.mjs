@@ -56,8 +56,8 @@ test('incompatible or undeclared models fail before classification', () => {
   assert.throws(() => createAgent({ provider }), /model/);
   assert.throws(() => createAgent({ model: provider, provider }), /model/);
   assert.throws(() => createAgent({ model: provider, models: [] }), /models/);
-  assert.throws(() => createAgent({ model: provider, models: { typo: 'large' } }), /tier/);
-  assert.throws(() => createAgent({ model: provider, models: { routine: 'small' } }), /Unsupported provider model/);
+  assert.throws(() => createAgent({ model: provider, models: { typo: 'large' } }), /models/);
+  assert.throws(() => createAgent({ model: provider, models: { routine: 'small' } }), /models/);
 });
 
 test('per-run output limits use only compatible models after overrides', async () => {
@@ -74,7 +74,9 @@ test('per-run output limits use only compatible models after overrides', async (
   const mixed = createAgent({ model: provider });
   await mixed.run('Stock?');
   await mixed.run('Stock?', { limits });
-  const restricted = createAgent({ model: provider, models: { routine: 'large', reasoning: 'large' } });
+  const restricted = createAgent({
+    model: defineProvider({ ...options, models: 'large', generate: provider(provider.models).transport }),
+  });
   await restricted.run('Stock?', { limits });
   assert.deepEqual(calls, [
     ['small', undefined],

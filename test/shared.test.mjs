@@ -251,25 +251,7 @@ test('shared async tool schemas admit valid calls once and reject invalid calls 
   assert.deepEqual(denied.writes, []);
 });
 
-test('the screen example checks access before exposing a read and projects only public facts', async () => {
-  const provider = workersProvider({ run: async () => assert.fail('unexpected inference') }, 'offline');
-  let access;
-  const screen = inventoryScreen(provider);
-  const input = { message: 'How many red bottles?' };
-  assert.equal(
-    (await screen.plan(input, access)).tools.some(t => t.name === 'stock'),
-    false,
-  );
-  access = { context: { canReadInventory: false } };
-  assert.equal(
-    (await screen.plan(input, access)).tools.some(t => t.name === 'stock'),
-    false,
-  );
-  access.context.canReadInventory = true;
-  assert.equal(
-    (await screen.plan(input, access)).tools.some(t => t.name === 'stock'),
-    true,
-  );
+test('the screen example projects only public facts', () => {
   const rows = [
     { id: 'q', speaker: 'user', time: 1, text: 'red' },
     {
@@ -307,7 +289,9 @@ test('screen and MCP share the same read and honor permission removal on the nex
             : { review: choice('accept') };
           return { result: { answers, usage: { input_tokens: 3, output_tokens: 1 } } };
         }
-        const name = body.tools.some(tool => tool.name === 'stock') ? 'stock' : 'answer_question';
+        const offered = body.tools.some(tool => tool.name === 'stock');
+        if (!allowed) assert.equal(offered, false);
+        const name = offered ? 'stock' : 'answer_question';
         const args = name === 'stock' ? { sku: 'red' } : { message: 'red: 12 bottles' };
         return {
           status: 'completed',
@@ -338,7 +322,7 @@ test('screen and MCP share the same read and honor permission removal on the nex
   );
   assert.equal(response.status, 200);
   assert.deepEqual(reads, ['red']);
-  assert.deepEqual((await response.json()).data, { message: 'red: 12 bottles', action: null, fields: [] });
+  assert.deepEqual((await response.json()).data, { text: 'red: 12 bottles', finishReason: 'completed' });
 
   const auth = localAuth(async () => access());
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
@@ -349,11 +333,7 @@ test('screen and MCP share the same read and honor permission removal on the nex
   assert.deepEqual(reads, ['red', 'red']);
 
   allowed = false;
-  const plan = await screen.plan({ message: 'Check again' }, { context: access().context });
-  assert.equal(
-    plan.tools.some(tool => tool.name === 'stock'),
-    false,
-  );
+  await screen.run('Check again', { context: access().context });
   await assert.rejects(call());
   assert.deepEqual(reads, ['red', 'red']);
 });

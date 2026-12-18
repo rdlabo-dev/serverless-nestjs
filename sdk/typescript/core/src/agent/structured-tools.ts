@@ -1,6 +1,6 @@
 import { readSummaries } from '../tools/read-summaries.js';
 import { descriptionOf } from '../tools/contract.js';
-import { currentFacts, omittedOutputs } from '../context/page-evidence.js';
+import { currentFacts, omittedOutputs, isPage } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
 import { compactResult, compressible } from '../context/live-evidence.js';
 import type { decisions } from '../loop/decisions.js';
@@ -57,6 +57,9 @@ export function structuredTools<Context extends object, Reply>(options: {
     const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
     if (combined.length) {
       const omitted = omittedOutputs(combined, fact => fact.result, outputBytes);
+      // An omitted page has neither the requested records nor a cursor to continue.
+      const latest = combined.at(-1)!;
+      if (omitted.has(latest) && isPage(latest.result)) return { tools: [], input: [], required: undefined };
       const visible = combined.map(fact => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
       function render(rows: typeof visible, start = 0): { role: string; content: string } {
         return compressible(

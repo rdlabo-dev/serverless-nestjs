@@ -1,3 +1,4 @@
+import { jsonReplies, replyKind } from '../tools/replies.js';
 import { sharedSettings } from './settings.js';
 import type { ReservedBudget, TokenAllowance } from '../usage/budget.js';
 import { snapshot } from '../context/conversation.js';
@@ -26,8 +27,6 @@ export type DirectAssistantOptions = WithoutRequest &
     system?: never;
     context?: never;
     memory?: never;
-
-    reply?: never;
   };
 
 export function isDirect(options: { provider?: unknown }): options is DirectAssistantOptions {
@@ -39,7 +38,7 @@ export function isDirect(options: { provider?: unknown }): options is DirectAssi
   );
 }
 
-export function directAssistant(options: DirectAssistantOptions, reviewer?: StructuredPreset): Runtime {
+export function directAssistant(options: DirectAssistantOptions): Runtime {
   checkNoRequest(options);
   if ('model' in options.provider) throw new TypeError('Choose one model provider or direct transport');
   const { tools, provider, models, ...plan } = options;
@@ -55,7 +54,8 @@ export function directAssistant(options: DirectAssistantOptions, reviewer?: Stru
   const names = catalog.map(tool => tool.name).sort();
   const { settings } = textPlan({ ...plan, provider, models: resolveModels(provider, models) }, catalog);
 
-  const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings, undefined, reviewer);
+  const { runWithState, recentCount, supportsMaxOutputTokens } = responseRunner(settings);
+  const typedTools = [...jsonReplies(), ...settings.tools.filter(tool => !replyKind(tool))];
   return {
     catalog,
     names,
@@ -67,7 +67,7 @@ export function directAssistant(options: DirectAssistantOptions, reviewer?: Stru
       const {
         result: { reply, usage, trace, budget, maxStepsReached, denied },
         next,
-      } = await runWithState(question, state, signal, thread);
+      } = await runWithState(question, state, signal, thread, true, thread?.output ? typedTools : undefined);
       if (denied) throw new BudgetDenied(reply);
       const accounting = {
         usage,

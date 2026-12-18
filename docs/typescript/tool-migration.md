@@ -11,12 +11,9 @@ if you use it.
 
 Use the root `createAgent` for all model connections. If you imported it
 from `@agent-inside/core/ai-sdk`, keep only the connection there and pass
-`model: aiSdk(languageModel)`. Replace `createAgentHandler` with the
-[request option](screen.md). Replace `createStructuredAgent({ provider, models, tools })`
-from `/structured` with `createAgent({ model: provider, models, tools, replies: {} })`.
-Move [reply settings](structured.md) into `replies`. Use `typeof agent` in
-place of `StructuredAgent`. Replace `assistant.ask(question, signal)` with
-`agent.run(question, { signal })` on the agent configured with `replies`.
+`model: aiSdk(languageModel)`. Replace `createAgentHandler` and `createStructuredAgent`
+with `createAgent({ model, tools })`. Use `typeof agent` for the result.
+Replace `assistant.ask(question, signal)` with `agent.run(question, { signal })`.
 
 Import `ToolKind` and `tool` from `@agent-inside/core`. Replace the TypeScript
 literals `'read'`, `'action'` and `'proposal'` with `ToolKind.Read`,
@@ -34,7 +31,7 @@ fields explicitly and keep app-owned identifiers in context.
 
 ## Breaking changes from 0.1.0
 
-Chat, structured plans and MCP now share one [tool contract](../tool-contract.md).
+Chat, typed replies and MCP now share one [tool contract](../tool-contract.md).
 Choose an explicit approval policy for each action.
 
 For direct registration, change `createAgent({ provider, tools })` to
@@ -107,10 +104,8 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
    the limit. Keep old names on workers draining older operations.
    Reuse the MCP server across requests. Review the default limit of 100
    calls per second and [wire behavior](../../sdk/typescript/mcp/README.md#wire-behavior).
-5. Verify where routing data may go. An independent reviewer now handles
-   review only. Classification uses the primary connection. Move explicit
-   classification to `defineProvider({ ...options, decide })` if a wrapper
-   previously forced it. See [reviewer routing](providers/chat-completions.md#migrating-independent-reviewers).
+5. Verify where routing data may go. Keep model tiers and review
+   routing on the [connection](providers/chat-completions.md#migrating-independent-reviewers).
 
 ## Replace the old APIs
 
@@ -128,55 +123,36 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 | Tool permission maps | Define `enabled` on each tool. Return trusted context from the host. |
 | `defineReads()`, `RegisterReads`, `ReadCatalog` | Share the same read map between the screen and MCP. |
 
-Reply plans reject `branches` and `routes`. Each plan has one set of tools.
+Remove `request`, `prepare`, `replies` and `agent.plan()`. Validate custom
+bodies and handle immediate responses in the host. Use the [tool catalog](tools.md)
+for direct reads. Pass private services as `context` and public turn data
+as `ephemeral`. Use [run output](structured.md) for typed replies and
+[screen proposals](screen.md). Replace `RequestAgent` with `typeof agent`.
 
-For [screen requests](screen.md#ground-an-answer-in-the-selected-record), load
-the authorized record in the host and pass public fields as `ephemeral`.
-Replace `request: { schema, prepare }` with `request: schema`. The schema must
-produce a message and can include controls. Install `zod@^4.5.4` for screens.
-`RequestAgent<Input, Context>` now takes the private service type as its
-second parameter. Replace the old `RequestPlan` type with the inferred
-result of `agent.plan(body, { context })`. A successful inspection exposes
-only `message`, `data`, `tools` and `read`. Remove imports of `RequestContext`, `ImmediateReply` and
-`immediateReply`. Pass private services as
-`context` on each call. Move access checks, transcript projection and
-immediate HTTP responses into the application. Put instructions on the agent.
-Validate application limits in your schema.
-
-Remove `review`, `recentCount` and `compaction` from agent and reply settings.
-Core applies its review and history defaults. Move `modelHistory` into `storage`.
-Remove `replies.dialogue`, `replies.maxAnswerLength`, `replies.unavailable`
-and `replies.exhausted`. Handle error responses in the application.
-
-Remove `constraints`, `localizedConstraints` and `acknowledgement`. For a reply
-the application already knows, respond directly. Other replies go through
-generation and review. Remove `required`, `directReads`, `classification`,
-`hasPriorContext`, `needsReasoning`, `reasoningSignal` and `retryInstructions`
-from agent settings. Core selects reads and manages retries. For a fixed
-model requirement, supply the intended model on the connection.
-
-Move `replies.threads` to `replies.storage.conversations` using the same
-thread store. Remove `replies.visibleTurnIds`. If you pack your own memory,
-exclude turns already present in the authorized dialogue before supplying it.
-
-Screen agents reject `policies`, `lookup`, `guard`, `presentation`,
-`onToolError`, `readInstructions` and `sharedData`. Use the existing application
-input schema, authorization checks and business operation. All enabled reads
-can be selected directly and share the turn's public `data` and `instructions`.
+Move `onEvent` and `budget` to the agent, thread storage to `storage.conversations`,
+and token and step ceilings to `limits.maxTokens` and `limits.maxSteps`.
+Pass `calendar.timeZone` per run. Move `models` and `reviewer` to the connection.
+Remove `contextBytes` and `recall`. Use application search for selected facts.
+Core handles review, history packing and retries.
 
 Remove imports of `guardReads`, `draftReply`, `formatReply`, `formatToolError`,
 `ChatRead`, `DraftRead` and `FormattedRead`. Pass the application read directly.
 
 Prefer `typeof stock` for a registered read. If you annotate `PortableRead`
 directly, the second type argument is the complete result before paging.
-The fourth now tracks output validation. Let `tool()` infer it.
-`ScreenReply` names the default screen response.
+Remove the fourth type argument. Let `tool()` infer the result.
+Remove `screenReply`, `replyTools` and `fromEvidence`. Return public data
+from reads and select the reply schema on the run. Use `RunResult` for
+the outcome and `agent.startThread()` for a conversation.
+Replace `ScreenReply` with the inferred output of your screen schema.
 
-A screen now uses the validated output of a read with `outputSchema` as
-model evidence. Check the fields before upgrading, especially if a previous
-formatter hid some of them. An existing screen reply without an output
-schema still goes directly to the app. There is no per-tool formatting
-or exception mapping layer.
+Authenticate callers and reject missing shop access in the host before
+calling the agent. Omitting `context` does not disable every read. Check
+availability with `enabled` and enforce record access in the service.
+
+Read results can reach the model even without an `outputSchema`. Return
+only public evidence. Check fields previously hidden by a formatter and
+keep private UI data in the application.
 
 Keep the previous version if the application depends on a shared guard,
 a renderer outside the authorized catalog, separate evidence per topic,

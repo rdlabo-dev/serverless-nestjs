@@ -226,7 +226,7 @@ it('provides reviewed text replies and choices on the structured entry point', a
 });
 
 it.each([true, false])('applies language guidance only to actual built-in tools (built-in: %s)', async builtin => {
-  const { replyTools } = await import('../structured.js');
+  const { replyTools } = await import('../tools/replies.js');
   const { ask } = replyTools();
   const transport = vi.fn<StructuredTransport>().mockResolvedValue({
     status: 'calls',
@@ -408,35 +408,18 @@ it('advances reviewed memory separately from the six most recent messages and do
 
 it('checks the HTTP method and body before calling the model', async () => {
   const { createAgent } = await import('../index.js');
-  const { z } = await import('zod');
   const transport = vi.fn<StructuredTransport>();
-  const agent = createAgent({
-    model: { jev, models, transport },
-    tools: {},
-    request: z.object({ message: z.string() }),
-  });
+  const agent = createAgent({ model: { jev, models, transport }, tools: {} });
   expect((await agent.handle(new Request('https://app.test'))).status).toBe(405);
   for (const body of ['!', '{}'])
-    expect((await agent.handle(new Request('https://app.test', { method: 'POST', body }))).status).toBe(400);
+    expect(
+      (
+        await agent.handle(
+          new Request('https://app.test', { method: 'POST', headers: { 'content-type': 'application/json' }, body }),
+        )
+      ).status,
+    ).toBe(400);
   expect(transport).not.toHaveBeenCalled();
-});
-
-it('offers only visible controls and validates field ids before dispatch', async () => {
-  const { screenTools, ScreenTool } = await import('../tools/screen-tools.js');
-  const field = { id: 3, kind: 'input' as const };
-  expect(() => screenTools([field, field])).toThrow();
-  const { tools } = screenTools([field], { maxValueLength: 2 });
-  expect(tools.some(t => t.name === ScreenTool.Choose)).toBe(false);
-  const fill = tools.find(t => t.name === ScreenTool.Fill)!;
-  function tryFill(...ids: number[]) {
-    return fill.validate({
-      name: fill.name,
-      args: { message: 'edit', fields: ids.map(id => ({ id, value: 'ab' })) },
-    });
-  }
-  expect(await tryFill(3)).toBe(true);
-  expect(await tryFill(4)).toBe(false);
-  expect(await tryFill(3, 3)).toBe(false);
 });
 
 it('allows a previously rejected read after new evidence justifies it', async () => {

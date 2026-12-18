@@ -12,7 +12,7 @@ function data(value: object) {
   return { role: 'user' as const, content: JSON.stringify(value) };
 }
 
-export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) {
+export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string, typed = false) {
   const dialogue = plan.dialogue?.length ? plan.dialogue : [{ role: 'user' as const, content: question }];
   const current = dialogue.at(-1);
   const progress = plan.onProgress;
@@ -34,7 +34,7 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
     parameters: {
       type: 'object',
       additionalProperties: false,
-      properties: { message: { type: 'string', minLength: 1, maxLength: limit } },
+      properties: { message: { type: 'string', minLength: 1, ...(!typed && { maxLength: limit }) } },
       required: ['message'],
     },
   };
@@ -50,7 +50,7 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
     )
       return;
     const message = args.message.trim();
-    return message && message.length <= limit ? message : undefined;
+    return message && (typed || message.length <= limit) ? message : undefined;
   }
   const alternative = candidates.length
     ? {

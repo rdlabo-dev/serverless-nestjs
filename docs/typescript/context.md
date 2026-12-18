@@ -113,24 +113,8 @@ Keep the original transcript for exact quotations. A summary cannot authorize a 
 History uses the latest complete exchanges in order. By default, changing
 the wording of a question cannot pull an older instruction across a gap.
 An exact identifier such as a parcel number can fall outside that window.
-For a known need, supply an AI SDK `recall` policy with `activeBudget` and
-`searchable`, or set `searchable` or `subjects` on `transcriptFormat`.
-[Keyword matching](../../sdk/typescript/core/src/context/recall.ts) can select an
-unrelated turn with similar phrasing. Project only authorized text.
-[Final packing](../../sdk/typescript/core/src/context/history.ts) keeps that archive group together or drops
-it together. The byte limit applies to the history envelope, excluding
-system instructions, schemas, in-turn feedback and output.
-
-For a fixed conversation on `@agent-inside/core/structured`, bind `encryptedConversation({ scope, key, load, save })`
-as the conversation store. Use an AES-GCM CryptoKey and a unique authorized
-conversation scope. Load ciphertext bytes (or undefined) and save bytes.
-The host manages keys and access. Structured reads retain observations
-separately from recent messages, newest first within the evidence budget.
-Only return facts suitable for storage and future model calls.
-
-[Screen requests](screen.md) read only the authorized dialogue. They ignore
-the client's memory envelope and do not advance a summary checkpoint.
-Use `turn.advance` below only with an endpoint that returns a reviewed checkpoint.
+Use application search for known records. Supply authorized fields as
+`ephemeral` and avoid repeating turns already in the conversation.
 
 For an existing client transcript, `transcriptFormat` from
 `@agent-inside/core/context` binds role and event prefixes to the history
@@ -162,9 +146,7 @@ three 8 KiB pages (24 KiB total). Set `maxToolOutputBytes` to change it
 whole results. Tool arguments, message framing and omission notices are
 outside this budget. Generation and review see
 `{ completed: true, outputOmitted: true, originalBytes }` for an omitted
-success. Error details become `tool_error_details_omitted`. A structured
-`fromEvidence` draft requires all its facts. If they exceed the limit,
-the runtime skips the draft and uses its fallback if supplied.
+success. Error details become `tool_error_details_omitted`.
 Return an aggregate or a page of records when the answer needs those facts.
 The local result and retention policy are unchanged.
 
@@ -190,7 +172,7 @@ failures stop recovery. Cancellation interrupts the wait. Reported usage
 from failed attempts stays in `usage.calls`, with the normalized reason
 in `failure`. An unreported charge remains unknown.
 
-Use `limits.maxTokens` with `createAgent` or `run`. Use `replies.maxTurnTokens` for a custom reply plan.
+Use `limits.maxTokens` with `createAgent` or `run`.
 At or above the threshold, the runtime stops starting further inference or
 local actions. Zero disables work. A final answer already approved can return.
 Check `turn.finishReason === 'budget_exceeded'` on Agent turns. Structured results expose `usage.budgetStopped`.
@@ -268,8 +250,7 @@ out of this array. Use it to match wording, never to establish authorization.
 
 A packed request can attach at most one observation to each message index.
 Combine all fields for that index into one object. Duplicate `turn` values
-are rejected before projection, including on UI events. The built-in
-transcript reader returns HTTP 400 through the request agent for this case.
+are rejected before projection, including on UI events. Return HTTP 400 in the host when input validation fails.
 
 Use `history.replyAt(turn)` on the result of `transcriptFormat(...).inspect(request)`.
 An absent turn number selects the previous reply across UI events. A missing

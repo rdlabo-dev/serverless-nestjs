@@ -49,15 +49,12 @@ Public
 - Provider
 - Rates
 - ReadAgent
-- RequestAgent
 - ResponseMetadata
-- ReviewMode
 - RunEvent
 - RunOptions
 - RunResult
 - ScopedAgent
 - ScopedCatalog
-- ScreenReply
 - StreamedRun
 - Thread
 - ThreadOptions
@@ -187,19 +184,11 @@ Public
 
 Public
 
-- Evidence
 - Outcomes
 - ReadTool
 - ReplyTool
 - StructuredPreset
 - StructuredProvider
-- StructuredResult
-- StructuredThread
-- StructuredThreadError
-- StructuredThreadOptions
-- StructuredTurn
-- StructuredTurnEvent
-- TextReply
 - TokenHold
 - TokenReport
 - ToolCall
@@ -207,12 +196,9 @@ Public
 - ToolDefinition
 - createReservationStore
 - encryptedConversation
-- fromEvidence
 - mergeOutcomes
 - modelHistory
-- replyTools
 - reservedResponseTokens
-- screenReply
 
 ## @agent-inside/core/tools
 
@@ -338,7 +324,6 @@ import { type PortableAction, type PortableRead } from '../tools/registry.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import { type ReservationLimits, type NoTopLevelLimits, type InvocationLimits } from '../usage/invocation.js';
 import type { ExecutionConfig } from '../types/approval.js';
-import { registrationKeys } from './settings.js';
 import { type HostAuthorized } from './admission.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { type DirectAssistantOptions, type DirectEntry } from './direct.js';
@@ -377,7 +362,7 @@ type Durability<C extends object> = {
         })>;
     };
 }));
-type PublicSettings = Exclude<(typeof registrationKeys)[number], 'threads' | 'tools' | 'budget' | 'maxSteps' | 'maxTurnTokens' | 'limits' | 'execution' | 'onEvent' | 'auth'> | keyof import('./admission.js').WithoutRequest | 'reply';
+type PublicSettings = 'model' | 'instructions' | 'storage' | 'rates' | 'modelInputBytes' | 'maxToolOutputBytes';
 export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>> = O extends {
     tools?: unknown;
     budget?: unknown;
@@ -385,7 +370,6 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
     limits?: InvocationLimits;
     onUsage?: never;
     interrupts?: never;
-    timeZone?: string;
     calendar?: never;
     ephemeral?: never;
     output?: never;
@@ -399,9 +383,8 @@ export type Config<O, C extends object, N extends string, Entry = DirectEntry<C>
 } & Durability<C> & (object extends C ? Pick<O, 'tools'> : {
     tools: Record<N, Entry>;
 }) : never;
-type DirectModel = Omit<DirectAssistantOptions, 'provider'> & {
+type DirectModel = Omit<DirectAssistantOptions, 'provider' | 'models'> & {
     model: Provider;
-    reviewer?: Provider;
 };
 export declare const connectModel: unique symbol;
 export type AdapterSettings = Omit<DirectAssistantOptions, 'provider' | 'models' | 'tools' | 'budget'> & {
@@ -413,11 +396,8 @@ export interface AdapterModel<R = unknown> {
 }
 type AdaptedModel<R = unknown> = AdapterSettings & {
     model: AdapterModel<R>;
-    models?: never;
-    reviewer?: never;
 };
 export type Preset = Omit<AdapterSettings, 'budget'> & {
-    models?: never;
     budget?: TokenAllowance | ReturnType<typeof import('../usage/policy.js').createBudget>;
 };
 export interface ModelOptions<C extends object, N extends string> {
@@ -425,7 +405,6 @@ export interface ModelOptions<C extends object, N extends string> {
 }
 export type AgentOptions<C extends object = object, Name extends string = string> = ModelOptions<C, Name>[keyof ModelOptions<C, Name>] | Config<AdaptedModel | (Preset & {
     model: Provider | AdapterModel;
-    reviewer?: never;
 }), C, Name, AgentOperation<C>>;
 type LocalHistory = {
     storage?: {
@@ -472,15 +451,6 @@ export type AgentOf<O> = O extends {
 } ? CatalogAgent<O, T> : Local<O> extends true ? Agent : ScopedAgent<object, ModeOf<O>>;
 type Keys<T> = T extends unknown ? keyof T : never;
 type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
-type RegisteredModels<O> = O extends {
-    model: infer P;
-} | {
-    provider: infer P;
-} ? P extends {
-    models: Record<string, infer Id>;
-} & ((...args: never[]) => unknown) ? {
-    models?: Partial<Record<keyof P['models'], Id>>;
-} : unknown : unknown;
 type DurableCatalog<O> = O extends {
     tools: infer T;
 } ? Extract<T[keyof T], {
@@ -508,18 +478,12 @@ type DurableCatalog<O> = O extends {
 } : {
     execution?: never;
 } : unknown;
-type Registration<O, Options> = O & DurableCatalog<O> & RegisteredModels<O> & ExactKeys<O, Options> & {
-    [K in keyof O as K extends 'limits' | 'execution' | ('model' extends keyof O ? 'models' : never) ? K : never]: ExactKeys<O[K], K extends 'limits' ? InvocationLimits : K extends 'models' ? Provider['models'] : ExecutionConfig>;
+type Registration<O, Options> = O & DurableCatalog<O> & ExactKeys<O, Options> & {
+    [K in keyof O as K extends 'limits' | 'execution' ? K : never]: ExactKeys<O[K], K extends 'limits' ? InvocationLimits : ExecutionConfig>;
 };
 export interface AgentFactory<Options, Scoped> {
-    <const O extends Options | Scoped>(options: {
-        request?: never;
-        replies?: never;
-    } & Registration<O, Options>): AgentOf<O>;
-    <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = Record<never, never>>(options: {
-        request?: never;
-        replies?: never;
-    } & ProtectedOptions<Scoped, T, P> & {
+    <const O extends Options | Scoped>(options: Registration<O, Options>): AgentOf<O>;
+    <T extends ProtectedTools, P, const E extends ExecutionConfig | undefined = undefined, const O extends object = Record<never, never>>(options: ProtectedOptions<Scoped, T, P> & {
         execution?: E;
     } & Registration<O, Options>): AuthenticatedAgent<P, E>;
 }
@@ -574,62 +538,7 @@ export type DirectAssistantOptions = WithoutRequest & Pick<TextPlan, Exclude<(ty
     system?: never;
     context?: never;
     memory?: never;
-    reply?: never;
 };
-
-// agent/factory.d.ts
-import { type RequestFactory } from '../request/handler.js';
-import { createAgent as conversation } from './create.js';
-import { type StructuredAgent, type TextPlan, type ResponsePlan } from './response.js';
-import type { StructuredPreset, StructuredProvider } from './structured.js';
-import type { TextReply } from '../tools/replies.js';
-import type { ToolOperation, ToolServices } from '../tools/registry.js';
-import type { StructuredThread } from '../conversation/thread.js';
-type Connection = {
-    model: StructuredPreset;
-    models?: Partial<StructuredPreset['models']>;
-} | {
-    model: StructuredProvider;
-    models: StructuredPreset['models'];
-};
-declare const replySettings: readonly [
-    ...("budget" | "maxSteps" | "maxToolOutputBytes" | "maxTurnTokens" | "modelInputBytes" | "rates" | "storage")[],
-    "onEvent",
-    "memory",
-    "data"
-];
-type Named = Record<string, ToolOperation<never>>;
-type ReplyOptions<P> = Connection & import('./admission.js').HostAuthorized & {
-    instructions?: string;
-    replies: {
-        prepare?: never;
-    } & Pick<P, Extract<keyof P, (typeof replySettings)[number]>>;
-};
-type WithContext<F, C> = F extends (input: infer I, settings?: infer S) => infer R ? (input: I, ...args: object extends C ? [
-    options?: S
-] : [
-    options: S & {
-        context: C;
-    }
-]) => R : never;
-type Thread<R, C> = {
-    [K in keyof StructuredThread<R>]: K extends 'id' ? string : WithContext<StructuredThread<R>[K], C>;
-};
-type ReplyAgent<R extends object, C = object> = {
-    [K in keyof StructuredAgent<R>]: K extends 'run' | 'handle' ? WithContext<StructuredAgent<R>[K], C> : StructuredAgent<R>[K] extends (...args: infer Args) => unknown ? (...args: Args) => Thread<R, C> : never;
-};
-interface ReplyFactory {
-    <T extends Named = Record<never, never>>(options: ReplyOptions<TextPlan> & {
-        tools?: T;
-    }): ReplyAgent<TextReply, keyof T extends never ? object : ToolServices<T>>;
-    (options: ReplyOptions<TextPlan> & {
-        tools: TextPlan['tools'];
-    }): ReplyAgent<TextReply>;
-    <R extends object>(options: ReplyOptions<ResponsePlan<R>> & {
-        tools: ResponsePlan<R>['tools'];
-    }): ReplyAgent<R>;
-}
-export declare const createAgent: RequestFactory & typeof conversation & ReplyFactory;
 
 // agent/request.d.ts
 import type { ModelSchema } from '../schema.js';
@@ -690,10 +599,8 @@ export type RunOptions<C extends object = object> = ExecutionOptions<C> & OwnerO
 };
 
 // agent/response.d.ts
-import type { TurnAccounting, Usage } from '../types/result.js';
 import { type ToolOperation } from '../tools/registry.js';
 import type { Observer as EventObserver } from '../types/events.js';
-import { type ThreadAccess } from '../conversation/thread.js';
 import type { ThreadStore } from '../conversation/thread-store.js';
 import { type TokenAllowance } from '../usage/budget.js';
 import type { Observer } from '../tools/reads.js';
@@ -728,23 +635,6 @@ export type TextPlan = Omit<ResponsePlan<TextReply>, 'tools' | 'required' | 'dir
     branches?: never;
     directReads?: never;
 };
-interface Outcome<Reply extends object, U = TurnAccounting['usage']> extends TurnAccounting<U> {
-    denied?: boolean;
-    maxStepsReached?: boolean;
-    reply: Reply | Response;
-    checkpoint: Checkpoint | undefined;
-}
-export type StructuredResult<Reply extends object> = Outcome<Reply, Usage>;
-export interface StructuredAgent<Reply extends object> extends ThreadAccess<Reply> {
-    run(question: string, options?: {
-        signal?: AbortSignal;
-        context?: object;
-    }): Promise<StructuredResult<Reply>>;
-    handle(request: Request, options?: Omit<Delivery, 'signal'> & {
-        message?: string;
-        context?: object;
-    }): Promise<Response>;
-}
 
 // agent/settings.d.ts
 import type { NoTopLevelLimits } from '../usage/invocation.js';
@@ -772,19 +662,19 @@ export declare const registrationKeys: readonly [
     "limits",
     "execution",
     "onEvent",
-    "timeZone",
     "auth",
-    "provider",
-    "reviewer",
-    "models",
     "tools",
-    "jev",
-    "system",
+    "model",
+    "provider",
+    "models",
+    "reviewer",
+    "timeZone",
     "contextBytes",
     "recall",
-    "sdkTools",
-    "model",
-    "infer"
+    "system",
+    "jev",
+    "infer",
+    "sdkTools"
 ];
 type StartupKey = Exclude<(typeof registrationKeys)[number], 'budget' | 'limits' | keyof NoTopLevelLimits>;
 export type NoStartupOptions = {
@@ -1429,23 +1319,22 @@ export declare function choiceSelections<const F extends z.ZodRawShape>(fields: 
 } extends infer T ? {
     -readonly [P in keyof T]: T[P];
 } : never, z.core.$strict>>;
-export declare function screenStep({ maxLength, maxFields, maxValueLength }?: {
-    maxFields?: number | undefined;
-    maxLength?: number | undefined;
-    maxValueLength?: number | undefined;
-}): z.ZodObject<{
+export declare function screenStep(controls?: readonly {
+    id: number;
+    kind: 'input' | 'open' | 'press' | 'manual';
+}[]): z.ZodObject<{
     message: z.ZodString;
     fields: z.ZodArray<z.ZodObject<{
-        id: z.ZodNumber;
+        id: z.ZodInt | z.ZodLiteral<number>;
         value: z.ZodString;
-    }, z.core.$strip>>;
+    }, z.core.$strict>>;
     replyOptions: z.ZodOptional<z.ZodArray<z.ZodString>>;
     clarification: z.ZodOptional<z.ZodEnum<{
         none: "none";
         yes_no: "yes_no";
     }>>;
-    action: z.ZodNullable<z.ZodNumber>;
-}, z.core.$strip>;
+    action: z.ZodNull | z.ZodNullable<z.ZodLiteral<number>>;
+}, z.core.$strict>;
 export declare function readSelection<const F extends z.ZodRawShape, C extends z.ZodArray>(fields: F, choices: C): z.ZodNullable<z.ZodUnion<readonly [
     z.ZodObject<F & {
         readTurn: z.ZodPrefault<z.ZodNullable<z.ZodNumber>>;
@@ -1527,14 +1416,6 @@ export interface AssistantStorage {
     modelHistory?: ModelHistory;
 }
 
-// conversation/thread-error.d.ts
-import type { Usage } from '../types/result.js';
-export declare class StructuredThreadError extends Error {
-    readonly response: Response;
-    readonly usage?: Usage | undefined;
-    constructor(response: Response, usage?: Usage | undefined);
-}
-
 // conversation/thread-store.d.ts
 interface Store<T, K = string> {
     withLock?<T>(key: string, work: () => Promise<T>): Promise<T>;
@@ -1543,51 +1424,6 @@ interface Store<T, K = string> {
 }
 export type ThreadStore = Store<string>;
 export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
-
-// conversation/thread.d.ts
-import type { Observer, StreamEvent } from '../types/events.js';
-import type { TurnAccounting, Usage } from '../types/result.js';
-import { type NoRunLimits } from '../usage/invocation.js';
-interface StructuredOptions extends NoRunLimits {
-    auth?: never;
-    principal?: never;
-    permissions?: never;
-    allowedTools?: never;
-    budget?: never;
-    context?: never;
-    threadId?: never;
-}
-export interface StructuredThreadOptions extends StructuredOptions {
-    signal?: never;
-    scope: readonly string[];
-    id?: string;
-}
-export interface ThreadAccess<Reply> {
-    thread(options: StructuredThreadOptions): StructuredThread<Reply>;
-    startThread(): StructuredThread<Reply>;
-    resumeThread(id: string): StructuredThread<Reply>;
-}
-export interface StructuredTurn<Reply> extends TurnAccounting<Usage> {
-    threadId: string;
-    reply: Reply;
-    text: string;
-}
-export type StructuredTurnEvent<Reply> = StreamEvent<StructuredTurn<Reply>>;
-type RunOptions = Omit<StructuredOptions, 'context'> & {
-    context?: object;
-    signal?: AbortSignal;
-    scope?: never;
-    id?: never;
-};
-export interface StructuredThread<Reply> {
-    readonly id: string;
-    run(message: string, options?: RunOptions): Promise<StructuredTurn<Reply>>;
-    runStreamed(message: string, options?: RunOptions): {
-        events: AsyncIterable<StructuredTurnEvent<Reply>>;
-        result: Promise<StructuredTurn<Reply>>;
-    };
-    handle(request: Request, options?: Pick<RunOptions, 'context'>): Promise<Response>;
-}
 
 // index.d.ts
 export { createToolCatalog, type ToolCatalog, type ToolRegistration } from './tools/registration.js';
@@ -1599,8 +1435,7 @@ export type { InterruptDecision, ExecutionConfig } from './types/approval.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './types/events.js';
-export type { RequestAgent } from './request/handler.js';
-export { createAgent } from './agent/factory.js';
+export { createAgent } from './agent/create.js';
 export type { AgentOf, AgentOptions, AuthenticatedAgentOptions, Provider } from './agent/create.js';
 export type { AgentAuth } from './agent/authorization.js';
 export type { Agent, ScopedAgent, AuthenticatedAgent, AuthenticatedRunOptions, AuthenticatedThread, Thread, StreamedRun, RunEvent, } from './types/agent.js';
@@ -1608,7 +1443,6 @@ export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions } from 
 export { summarizeRun } from './usage/summary.js';
 export type { Rates, UsageRecord } from './types/usage.js';
 export { type RunResult, type Usage, type Budget } from './types/result.js';
-export type { ReviewMode } from './loop/decisions.js';
 export type { ActionContext, ToolContext } from './types/tool.js';
 export { tool, type AgentTools } from './tools/registry.js';
 export type { PortableRead, PortableAction, PortableTools, Tools, ToolServices, ToolOperation, } from './tools/registry.js';
@@ -1625,7 +1459,6 @@ export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js'
 export { readAgentRequest } from './transport/input.js';
 export type { ArtifactStore, AssistantStorage as AgentStorage } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
-export type { Step as ScreenReply } from './tools/controls.js';
 export { messageHistory } from './context/messages.js';
 export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
 export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
@@ -1670,7 +1503,6 @@ import { connectModel, type AdapterModel, type AdapterSettings } from '../../age
 import { type ModelProvider, type AssistantProvider, type PresetProvider, type ManagedOptions } from './managed.js';
 import type { ManagedEntry } from './registry.js';
 type Tiers = PresetProvider['models'];
-type ConnectionSettings = Pick<ManagedOptions, 'contextBytes' | 'recall'>;
 export interface AiSdkModel extends ModelProvider, AdapterModel {
 }
 export interface AiSdkConnection extends AdapterModel {
@@ -1678,12 +1510,10 @@ export interface AiSdkConnection extends AdapterModel {
 }
 declare module '../../agent/create.js' {
     interface ModelOptions<C extends object, N extends string> {
-        sdk: Config<ConnectionSettings & {
+        sdk: Config<{
             model: AiSdkConnection;
             tools?: Record<string, ManagedEntry<object>>;
             budget?: ManagedOptions['budget'];
-            models?: never;
-            reviewer?: never;
         } & Omit<AdapterSettings, 'tools' | 'budget'>, C, N, ManagedEntry<C>>;
     }
 }
@@ -1932,101 +1762,6 @@ export { openRouterProvider, openRouterJev } from './decisions.js';
 import type { PresetProvider } from '../ai-sdk/managed.js';
 export declare function vercelGateway(apiKey: string): PresetProvider;
 
-// request/handler.d.ts
-import type { StandardSchemaV1 } from '@standard-schema/spec';
-import { type Delivery as Transport } from '../transport/delivery.js';
-import { type HostAuthorized } from '../agent/admission.js';
-import { type NoRunLimits } from '../usage/invocation.js';
-import type { RequestTurn } from '../types/result.js';
-import { type ResponsePlan } from '../agent/response.js';
-import type { RequestPlanOptions } from './plan.js';
-import type { StructuredPreset, StructuredProvider } from '../agent/structured.js';
-import type { DialogueMessage } from '../types/structured-plan.js';
-import { type BoundRead, type ReadRegistry } from './reads.js';
-import { type Step } from '../tools/controls.js';
-import type { ExecutionOptions } from '../agent/request.js';
-type ScreenInput = {
-    message: string;
-    controls?: RequestPlanOptions<never>['controls'];
-};
-type HostContext<C extends object> = HostAuthorized & NoRunLimits & Pick<ExecutionOptions, 'ephemeral' | 'calendar'> & {
-    context?: C | null;
-    history?: readonly DialogueMessage[];
-};
-type Delivery = Omit<Transport, 'signal'>;
-type RequestPlan = Omit<ResponsePlan<Step>, 'provider'> & {
-    message: string;
-};
-type PreparedRequest = Pick<RequestPlan, 'message' | 'tools' | 'data'> & {
-    read(name: string, args: unknown): ReturnType<BoundRead<Step>['execute']>;
-};
-export interface RequestAgent<Input, C extends object = object> {
-    run(input: Input, options?: HostContext<C> & {
-        signal?: AbortSignal;
-    }): Promise<RequestTurn<Step> | Response>;
-    handle(request: Request, options?: Delivery & HostContext<C>): Promise<Response>;
-    plan(input: Input, options?: HostContext<C>): Promise<PreparedRequest | Response>;
-}
-declare const settings: readonly [
-    'model',
-    'models',
-    'tools',
-    'request',
-    'instructions',
-    'budget',
-    'onEvent',
-    'rates',
-    'maxToolOutputBytes',
-    'modelInputBytes'
-];
-type Screen<I, C extends object> = HostAuthorized & Pick<RequestPlan, Exclude<(typeof settings)[number], 'model' | 'models' | 'tools' | 'request'>> & {
-    tools: ReadRegistry<C, Step>['tools'];
-    request: StandardSchemaV1<I, ScreenInput>;
-} & ({
-    model: StructuredPreset;
-    models?: Partial<StructuredPreset['models']>;
-} | {
-    model: StructuredProvider;
-    models: StructuredPreset['models'];
-});
-export interface RequestFactory {
-    <I, C extends object = object>(options: Screen<I, C>): RequestAgent<I, C>;
-}
-
-// request/plan.d.ts
-import type { TurnTool } from '../types/turn.js';
-import { screenTools } from '../tools/screen-tools.js';
-type ScreenDefinition = Pick<TurnTool<never, unknown>, 'name' | 'execute'> & {
-    description: string;
-    parameters: object;
-    presentation?: boolean;
-    confirmation?: unknown;
-};
-export type RequestPlanOptions<Read extends ScreenDefinition> = NonNullable<Parameters<typeof screenTools>[1]> & {
-    controls?: Parameters<typeof screenTools>[0];
-    data?: object;
-    instructions?: string;
-    reads?: readonly Read[];
-};
-
-// request/reads.d.ts
-import { type PortableRead } from '../tools/registry.js';
-import type { ToolCall, ToolContext } from '../types/tool.js';
-import { Evidence } from '../tools/evidence.js';
-type ChatRead<C extends object, R> = PortableRead<C, R | Evidence<R> | string | null | undefined> | PortableRead<C, unknown, import('../tools/input.js').ToolInput, true>;
-export interface BoundRead<Reply extends object> {
-    name: string;
-    description: string;
-    parameters: object;
-    strict?: boolean;
-    validate?(call: ToolCall): boolean | Promise<boolean>;
-    execute(call: ToolCall, context: Pick<ToolContext<object>, 'progress' | 'abortSignal'>): Promise<Reply | Evidence<Reply> | undefined>;
-}
-export type ReadRegistry<C extends object, R extends object> = {
-    tools: Record<string, ChatRead<C, NoInfer<R>>>;
-    reply(message: string, details?: Omit<import('../tools/controls.js').Step, 'message'>): R;
-};
-
 // routing/outcomes.d.ts
 import type { TurnUsage } from '../types/usage.js';
 export interface ModelStats {
@@ -2066,16 +1801,12 @@ import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/sp
 export type ModelSchema = StandardSchemaV1 & StandardJSONSchemaV1;
 
 // structured.d.ts
-export type { StructuredResult } from './agent/response.js';
 export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
 export type { ToolDefinition, ToolDeclaration, ReadTool, ToolCall } from './types/tool.js';
-export { screenReply } from './tools/controls.js';
-export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
-export { fromEvidence, type Evidence } from './tools/evidence.js';
+export { ReplyTool } from './tools/replies.js';
 export { reservedResponseTokens } from './usage/budget.js';
 export type { TokenReport } from './types/wire.js';
 export { encryptedConversation } from './conversation/encrypted-store.js';
-export { StructuredThreadError, type StructuredThread, type StructuredThreadOptions, type StructuredTurn, type StructuredTurnEvent, } from './conversation/thread.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
 
@@ -2137,14 +1868,14 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
 import { z } from 'zod';
 export declare function currentSelection<C extends object>(name: (context: C) => string | null, description?: string): import("./registry.js").PortableRead<C extends object ? C : object, NoInfer<{
     name: string | null;
-}>, z.ZodObject<{}, z.core.$strict>, boolean>;
+}>, z.ZodObject<{}, z.core.$strict>>;
 export declare function previousRead<C extends object, Value, Result>(options: {
     description: string;
     history: (context: C) => ReadonlyMap<number, Value>;
     project: (value: Value | undefined, context: C) => Result;
 }): import("./registry.js").PortableRead<C extends object ? C : object, NoInfer<import("./output.js").FinalOutput<Awaited<Result>>>, z.ZodObject<{
     readTurn: z.ZodNullable<z.ZodNumber>;
-}, z.core.$strict>, boolean>;
+}, z.core.$strict>>;
 
 // tools/calendar.d.ts
 export interface CalendarOptions {
@@ -2221,19 +1952,6 @@ export type Reconcile<C> = (request: {
 // tools/contract.d.ts
 export declare const requiresOwner: unique symbol;
 export type Availability<C = unknown> = boolean | ((context: C) => boolean);
-
-// tools/controls.d.ts
-export type Step = {
-    message: string;
-    fields: {
-        id: number;
-        value: string;
-    }[];
-    action: number | null;
-    replyOptions?: string[] | undefined;
-    clarification?: 'none' | 'yes_no' | undefined;
-};
-export declare function screenReply(message: string, details?: Partial<Omit<Step, 'message'>>): Step;
 
 // tools/define.d.ts
 import type { ActionPolicy } from './preview.js';
@@ -2334,24 +2052,6 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
 } | (import("../types/tool.js").ReadTool & {
     name: Name;
 });
-
-// tools/evidence.d.ts
-import type { AnswerStep } from '../types/structured-plan.js';
-interface Draft<R> {
-    instructions: string;
-    includeQuestion?: boolean;
-    fallback?: R;
-    format?(message: string): R | undefined;
-}
-export declare class Evidence<R> {
-    #private;
-    constructor(facts: object, draft: Draft<R>);
-    toJSON(): never;
-    resolve(answer: AnswerStep['answer']): Promise<R | {
-        message: string;
-    } | undefined>;
-}
-export declare function fromEvidence<R extends object>(facts: object, draft: Draft<R>): Evidence<R>;
 
 // tools/input.d.ts
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
@@ -2497,18 +2197,12 @@ export type PortableAction<C extends object> = ToolOperation<C> & {
 };
 declare const readInput: unique symbol;
 export declare const readDefinition: unique symbol;
-export interface PortableRead<C extends object, Value, S extends ToolInput = ToolInput, Validated extends boolean = boolean> extends ToolOperation<C> {
+export interface PortableRead<C extends object, Value, S extends ToolInput = ToolInput> extends ToolOperation<C> {
     readonly [readInput]?: {
         schema: S;
         value: Value;
     };
-    readonly [readDefinition]: {
-        [previewRead]?: boolean;
-        readonly validated: Validated;
-        description: string;
-        inputSchema: ToolInput;
-        execute(input: unknown, options: ToolContext<C>): Value | Promise<Value>;
-    };
+    readonly [readDefinition]: true;
 }
 declare const requiresContext: unique symbol;
 export declare const delegated: unique symbol;
@@ -2568,7 +2262,7 @@ type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = Fin
 export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
     outputSchema: StandardSchemaV1<Raw, Output>;
     permissions?: never;
-}): PortableRead<C extends object ? C : object, Output, InputOf<S>, true>;
+}): PortableRead<C extends object ? C : object, Output, InputOf<S>>;
 export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
     permissions?: never;
 }): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
@@ -2578,7 +2272,7 @@ export declare function tool<S extends ToolInput | undefined = undefined, Result
 export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & {
     permissions?: never;
 }): ToolOperation<C extends object ? C : object>;
-export declare function previewOf<C extends object>(action: PortableAction<C>): PortableRead<C, Omit<ToolPreview, "revision">, ToolInput, boolean>;
+export declare function previewOf<C extends object>(action: PortableAction<C>): PortableRead<C, Omit<ToolPreview, "revision">, ToolInput>;
 
 // tools/replies.d.ts
 export declare const ReplyTool: Readonly<{
@@ -2592,34 +2286,6 @@ export interface TextReply {
     clarification?: 'yes_no' | 'none';
     replyOptions?: string[];
 }
-interface ReplyOptions {
-    maxLength?: number;
-    descriptions?: Partial<Record<ReplyTool, string>>;
-}
-export declare function replyTools<R extends object>(options: ReplyOptions & {
-    format: (reply: TextReply) => R;
-}): ReturnType<typeof buildReplies<R>>;
-export declare function replyTools(options?: ReplyOptions & {
-    format?: never;
-}): ReturnType<typeof buildReplies<TextReply>>;
-declare function buildReplies<R extends object>(options: ReplyOptions, format: (reply: TextReply) => R): {
-    tools: ((import("../structured.js").ToolDefinition<unknown, R> & {
-        name: "answer_question";
-    }) | (import("../structured.js").ToolDefinition<unknown, R> & {
-        name: "ask_user";
-    }) | (import("../structured.js").ToolDefinition<unknown, R> & {
-        name: "explain_blocker";
-    }))[];
-    ask: import("../structured.js").ToolDefinition<unknown, R> & {
-        name: "ask_user";
-    };
-    answer: import("../structured.js").ToolDefinition<unknown, R> & {
-        name: "answer_question";
-    };
-    blocker: import("../structured.js").ToolDefinition<unknown, R> & {
-        name: "explain_blocker";
-    };
-};
 
 // tools/result-page.d.ts
 export declare function pageToolResult<T>(value: T, cursor?: string | null): Promise<T | {
@@ -2630,45 +2296,6 @@ export declare function pageToolResult<T>(value: T, cursor?: string | null): Pro
 
 // tools/schema.d.ts
 export type SchemaView = 'input' | 'model';
-
-// tools/screen-tools.d.ts
-import type { Step } from './controls.js';
-import type { ToolDefinition } from '../types/tool.js';
-import type { ReplyTool } from './replies.js';
-declare const controlKinds: readonly [
-    'input',
-    'open',
-    'press',
-    'manual'
-];
-type Control = {
-    id: number;
-    kind: (typeof controlKinds)[number];
-    label?: string;
-    filled?: boolean;
-};
-export declare function screenTools(input: readonly Control[], options?: {
-    maxLength?: number;
-    maxFields?: number;
-    format?: (step: Step) => object;
-    maxValueLength?: number;
-    descriptions?: Partial<Record<ReplyTool, string>>;
-}): {
-    ask: ToolDefinition<unknown, object> & {
-        name: "ask_user";
-    };
-    answer: ToolDefinition<unknown, object> & {
-        name: "answer_question";
-    };
-    blocker: ToolDefinition<unknown, object> & {
-        name: "explain_blocker";
-    };
-    tools: (ToolDefinition<unknown, object> & {
-        presentation?: boolean;
-    })[];
-    maxAnswerLength: number;
-    controls: (string | number | undefined)[][];
-};
 
 // tools/write-policy.d.ts
 declare const _default: {
@@ -3158,9 +2785,6 @@ type Result<Success> = TurnDetails & (({
     errorCode: AgentErrorCode;
 } & PublicResponse));
 export type RunResult<T = never> = Result<Completed<T>>;
-export type RequestTurn<T> = Result<{
-    output: T;
-} & PublicResponse>;
 
 // types/structured-plan.d.ts
 import type { StructuredQuery, Declaration } from './provider.js';

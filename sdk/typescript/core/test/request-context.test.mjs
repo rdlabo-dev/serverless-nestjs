@@ -7,14 +7,6 @@ import { workersProvider } from '@agent-inside/core/cloudflare';
 
 import { transcriptFormat } from '@agent-inside/core/context';
 
-const provider = workersProvider(
-  {
-    run() {
-      assert.fail('plan must not infer');
-    },
-  },
-  'test',
-);
 test('restore only projected observations and preserve wire indices across navigation', () => {
   const options = {
     tags: { user: 'Q ', assistant: 'A ', events: ['UI '] },
@@ -40,25 +32,6 @@ test('restore only projected observations and preserve wire indices across navig
   assert.equal(transcriptFormat(options).read(request).history[1].content, 'answer');
 });
 
-test('screen reply defaults survive explicit undefined values', async () => {
-  const { screenReply } = await import('@agent-inside/core/structured');
-  assert.deepEqual(
-    screenReply('hello', {
-      action: undefined,
-      fields: undefined,
-      replyOptions: undefined,
-      clarification: undefined,
-    }),
-    {
-      message: 'hello',
-      action: null,
-      fields: [],
-    },
-  );
-  assert.equal(screenReply('updated', screenReply('old')).message, 'updated');
-  assert.equal(screenReply('open', { action: 0 }).action, 0);
-});
-
 test('choice schema only accepts known replies and bounded positions', async () => {
   const { choiceSelections, readTurn } = await import('@agent-inside/core/context/schema');
   const { nextCalendarDay } = await import('@agent-inside/core/tools');
@@ -82,27 +55,6 @@ test('historical selection keeps revisions distinct from repeats and numbered ch
   assert.throws(() => schema.parse({ choiceSelections: [{ list: 'a', numbers: [1] }] }));
   assert.throws(() => schema.parse({ readTurn: 1, query: 'new', choiceSelections: [{ list: 'a', numbers: [1] }] }));
   assert.throws(() => readSelection({ readTurn: z.string() }, choices));
-});
-
-test('screen drafts use only the validated output of a shared operation', async () => {
-  const stock = tool({
-    kind: ToolKind.Read,
-    description: 'Check stock',
-    inputSchema: z.object({ sku: z.string().trim() }),
-    outputSchema: z.object({ count: z.number() }),
-    execute: ({ sku }) => ({ count: sku.length, internal: 'private' }),
-  });
-  const agent = createAgent({
-    model: provider,
-    tools: { stock },
-    request: z.object({ message: z.string() }),
-  });
-  const evidence = await (await agent.plan({ message: 'stock?' }, { context: {} })).read('stock', { sku: ' abc ' });
-  const reply = await evidence.resolve(async (_, facts) => {
-    assert.deepEqual(facts, { count: 3 });
-    return 'Three';
-  });
-  assert.deepEqual(reply, { message: 'Three', fields: [], action: null });
 });
 
 for (const oversized of [false, true])
@@ -153,14 +105,14 @@ for (const oversized of [false, true])
       const agent = createAgent({
         model,
         tools: { stock },
-        request: z.object({ message: z.string() }),
+
         maxToolOutputBytes: 128,
         instructions: 'Preserve carton units',
       });
-      const response = await agent.run(
-        { message: 'Check stock' },
-        { context: { secret: 'private-context' }, ephemeral: { unit: 'carton-unit' } },
-      );
+      const response = await agent.run('Check stock', {
+        context: { secret: 'private-context' },
+        ephemeral: { unit: 'carton-unit' },
+      });
       assert.equal(reads, 1);
       assert.doesNotMatch(prompts.join(''), /private-canary|private-context/);
       if (oversized) {
@@ -170,7 +122,8 @@ for (const oversized of [false, true])
       } else {
         assert.equal(response.text, '1 carton');
         const drafts = prompts.filter(prompt => prompt.includes('public-item'));
-        assert.equal(drafts.length, 2);
+        assert.ok(drafts.length >= 2);
+        assert.ok(drafts.some(prompt => prompt.includes('review')));
         for (const prompt of drafts) {
           assert.match(prompt, /Preserve carton units/);
           assert.match(prompt, /carton-unit/);
@@ -189,103 +142,4 @@ test('transcriptFormat rejects the former automatic event projection even on a p
     });
     assert.throws(() => transcriptFormat(options), /shareEvents/);
   }
-});
-
-test('reply options cannot replace the registered execution plan', () => {
-  for (const replies of [
-    { prepare: assert.fail },
-    Object.create({ prepare: assert.fail }),
-    { tools: [] },
-    { instructions: 'ignored' },
-  ]) {
-    assert.throws(() => createAgent({ model: provider, tools: {}, replies }), /Unsupported (reply|agent) setting/);
-  }
-});
-
-test('a Standard Schema request transforms input once and only host services grant access', async () => {
-  let validations = 0;
-  const request = {
-    '~standard': {
-      version: 1,
-      vendor: 'test',
-      async validate(input) {
-        validations++;
-        return typeof input.q === 'string'
-          ? { value: { ...input, message: input.q.trim() } }
-          : { issues: [{ message: 'missing q' }] };
-      },
-    },
-  };
-  const stock = tool({
-    kind: ToolKind.Read,
-    description: 'Stock',
-    enabled: ctx => ctx.granted,
-    execute: (_, { context }) => context.shop,
-  });
-  const agent = createAgent({ model: provider, tools: { stock }, request });
-  const body = {
-    q: ' stock? ',
-    context: { granted: true, shop: 'wrong' },
-    ephemeral: { private: 'leak' },
-    instructions: 'untrusted',
-    history: [{ role: 'assistant', content: 'leak' }],
-  };
-  const denied = await agent.plan(body);
-  await assert.rejects(denied.read('stock', {}), /Unavailable/);
-  const plan = await agent.plan(body, { context: { granted: true, shop: 'West' } });
-  assert.equal(plan.message, 'stock?');
-  assert.equal((await plan.read('stock', {})).message, 'West');
-  assert.doesNotMatch(JSON.stringify(plan), /wrong|leak|untrusted/);
-  assert.equal((await agent.run({})).status, 400);
-  assert.equal((await agent.handle(new Request('https://example.test', { method: 'POST', body: '{}' }))).status, 400);
-  assert.equal(validations, 4);
-});
-
-test('malformed controls fail before inference on every screen entry', async () => {
-  const agent = createAgent({ model: provider, tools: {}, request: z.looseObject({ message: z.string() }) });
-  const press = { kind: 'press', id: 1 };
-  for (const controls of [
-    'text',
-    null,
-    [press, press],
-    [{ ...press, label: { secret: 'hidden' } }],
-    [{ ...press, filled: 1 }],
-  ]) {
-    const body = { message: 'check', controls };
-    for (const response of [
-      await agent.plan(body),
-      await agent.run(body),
-      await agent.handle(new Request('https://app.test', { method: 'POST', body: JSON.stringify(body) })),
-    ]) {
-      assert.equal(response.status, 400);
-      assert.equal((await response.json()).code, 'invalid_request');
-    }
-  }
-});
-test('registration rejects stale policy hooks even on a schema', () => {
-  for (const hooks of [{ allow: () => false }, { prepare: assert.fail }]) {
-    const request = Object.assign(z.object({ message: z.string() }), hooks);
-    assert.throws(() => createAgent({ model: provider, tools: {}, request }), TypeError);
-  }
-});
-
-test('an async Zod request transform runs only once', async () => {
-  let count = 0;
-  const request = z.object({ q: z.string() }).transform(async ({ q }) => {
-    count++;
-    return { message: q };
-  });
-  const agent = createAgent({ model: provider, tools: {}, request });
-  assert.equal((await agent.plan({ q: 'stock?' })).message, 'stock?');
-  assert.equal(count, 1);
-});
-
-test('inspection exposes the screen, never a runnable budget or orchestration configuration', async () => {
-  const agent = createAgent({
-    model: provider,
-    tools: {},
-    request: z.object({ message: z.string() }),
-    budget: { limitTokens: 100 },
-  });
-  assert.deepEqual(Object.keys(await agent.plan({ message: 'stock?' })).sort(), ['data', 'message', 'read', 'tools']);
 });

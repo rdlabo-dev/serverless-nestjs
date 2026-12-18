@@ -1,3 +1,4 @@
+import { offeredChoices } from '../context/choices.js';
 import prompts from '../loop/prompts.js';
 import { messageInput } from './message-input.js';
 import { defineTerminalTool } from './terminal.js';
@@ -21,31 +22,12 @@ export interface TextReply {
 
 export const languageInstructions = prompts.language;
 
-// At most four choices. Try each display order, consuming each occurrence once.
-function containsChoices(text: string, labels: string[], start = 0): boolean {
-  if (!labels.length) return true;
-  return labels.some((label, index) => {
-    const at = text.indexOf(label, start);
-    return (
-      at >= 0 &&
-      containsChoices(
-        text,
-        labels.filter((_, i) => i !== index),
-        at + label.length,
-      )
-    );
-  });
-}
-
 function clarify(message: string, options: unknown, kind: TextReply['clarification']): TextReply {
   const fallback: TextReply = { message, clarification: 'none' };
   if (!Array.isArray(options) || options.length < 2 || options.length > 4) return fallback;
   const labels = Array.from(options, value => (typeof value === 'string' ? value.trim() : ''));
   if (labels.some(label => !label || label.length > 120)) return fallback;
-  const question = message.normalize();
-  // Compare canonical Unicode forms without rewriting the displayed labels.
-  const keys = labels.map(label => label.normalize());
-  if (new Set(keys).size !== labels.length || !containsChoices(question, keys)) return fallback;
+  if (!offeredChoices(message, labels)) return fallback;
   return {
     message,
     clarification: kind === 'yes_no' && labels.length === 2 ? 'yes_no' : 'none',
@@ -69,6 +51,12 @@ export function replyKind(tool: object) {
   return kind === 'operation' ? undefined : kind;
 }
 
+// The output schema validates the decoded JSON. A text limit on its envelope
+// would also count keys, punctuation and escape sequences.
+export function jsonReplies() {
+  return buildReplies<TextReply>({}, reply => reply, undefined).tools;
+}
+
 interface ReplyOptions {
   maxLength?: number;
   descriptions?: Partial<Record<ReplyTool, string>>;
@@ -79,12 +67,16 @@ export function replyTools<R extends object>(
 ): ReturnType<typeof buildReplies<R>>;
 export function replyTools(options?: ReplyOptions & { format?: never }): ReturnType<typeof buildReplies<TextReply>>;
 export function replyTools<R extends object>(options: ReplyOptions & { format?: (reply: TextReply) => R } = {}) {
-  return options.format ? buildReplies(options, options.format) : buildReplies(options, reply => reply);
-}
-
-function buildReplies<R extends object>(options: ReplyOptions, format: (reply: TextReply) => R) {
   const limit = options.maxLength ?? 1200;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid answer length');
+  return options.format ? buildReplies(options, options.format, limit) : buildReplies(options, reply => reply, limit);
+}
+
+function buildReplies<R extends object>(
+  options: ReplyOptions,
+  format: (reply: TextReply) => R,
+  limit: number | undefined,
+) {
   const text = messageInput('answer', limit);
   const description = options.descriptions;
   function plain<Name extends typeof ReplyTool.Answer | typeof ReplyTool.Blocker>(name: Name, fallback: string) {

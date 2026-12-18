@@ -5,7 +5,7 @@ several model calls. Set an allowance for the whole turn and account for
 review as well as generation. To measure the overhead for the same task,
 [compare model calls and latency with AI SDK](../../eval/README.md#compare-with-ai-sdk).
 
-Set the budget on `createAgent` or inside `replies` for a custom reply plan. Both accept
+Set the budget on `createAgent`. It accepts
 `budget: { limitTokens: 500_000, usedTokens: 120_000 }`. A turn reserves up to
 12,000 tokens or the remaining balance, whichever is smaller.
 Set `maxTurnTokens` inside the budget to change this ceiling. Each new call
@@ -60,7 +60,7 @@ For example, after a 300-token turn starting at
 balance alongside detailed usage. The remaining balance is the limit minus
 settled usage, floored at zero. Pending reservations affect admission only.
 
-When creating a structured agent per request, supply a trusted
+When creating an agent per request, supply a trusted
 current `usedTokens` (including zero) on each request or use a shared
 transactional `store`. A snapshot alone cannot coordinate concurrent
 requests or persist charges after errors. For multiple workers use the
@@ -171,7 +171,7 @@ For a managed conversation, `reserve` returns either `{ reply: Response }`
 to decline or `{ settle: async usage => ... }` to admit. A denial skips
 inference and history updates. `turn.toResponse()` forwards that host-supplied response, so keep its contents safe for clients. The smaller of the two turn limits applies
 if `limits.maxTokens` is also set. The runtime settles observed
-usage once even on failure or cancellation. Use `contextBytes` for the byte limit on conversation history. Numeric `budget` values are rejected.
+usage once even on failure or cancellation. Numeric `budget` values are rejected.
 
 For text agents, tool exceptions and storage failures return a failed
 [RunResult](api.md#completion-and-recovery). The result retains observed usage and
@@ -249,12 +249,7 @@ During a rolling upgrade, keep holds without `createdAt` inline for old workers.
 
 ### Test a registered read
 
-For a request agent, use `const plan = await agent.plan(input)` with trusted
-test input. Handle an immediate `Response` first. Then
-`await plan.read('inventory', { sku: 'red' })` runs the scoped read with
-its input validation and availability checks, without a model call. The read can access real
-services. Use test dependencies. This inspection path skips HTTP admission,
-rate limits and billing. Never expose it as a public dispatch endpoint.
+Use the [tool catalog](tools.md) to exercise the registered read with trusted services.
 
 ### Coordinate replies across devices
 

@@ -78,9 +78,7 @@ The effective tool set partitions conversation history. After an access change,
 hide the old transcript and start a new thread. If the same tools expose
 different records, also change the [scope or access version](http.md#per-user-tool-permissions).
 
-For a [custom screen](screen.md), pass
-the same host context to `handle`. For a reply plan, supply the same
-`context` on each call to `run` or `handle`. Scope the history to the same
+Pass the same private `context` on each call to `run` or `handle`. Scope the history to the same
 authorized user. Availability is checked before classification and generation.
 
 ## Ask what would change
@@ -297,7 +295,7 @@ from `@agent-inside/core/tools` remains a Zod schema for use in Zod objects.
 
 ## Dates in portable tools
 
-Set `timeZone: 'Asia/Tokyo'` on the agent or MCP server. Keep using
+Pass `calendar: { timeZone: 'Asia/Tokyo' }` on the run or configure the MCP server calendar. Keep using
 `z.iso.date()` in the tool. The caller can send an ISO date, `today`,
 `yesterday`, `tomorrow`, `month_start`, `month_end`, a day such as
 `{ dayOfMonth: 31, direction: 'next' }` or a period boundary such as
@@ -547,7 +545,6 @@ export function inventory(ai: WorkersProviderBinding, gateway: string, currentAc
   const agent = createAgent({
     model: workersProvider(ai, gateway),
     tools: { stock },
-    request: z.strictObject({ message: z.string().trim().min(1) }),
   });
   return async (request: Request) => {
     const access = await currentAccess();

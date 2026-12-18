@@ -82,8 +82,8 @@ export function connect(languageModel: LanguageModel, count: (sku: string) => nu
 ```
 
 Switch to a direct connection by replacing the model construction and its import.
-Keep the same catalog, authorization and approval storage. Direct `reviewer`
-and `models` overrides apply only to direct connections.
+Keep the same catalog, authorization and approval storage. Configure review routing
+and model tiers on the connection.
 
 For hosted tools, custom tiers or the OpenRouter and Vercel presets, use
 `createAgent({ model: aiSdk(provider), tools })`.

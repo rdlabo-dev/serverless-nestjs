@@ -329,18 +329,11 @@ const misplacedAuth = { auth, scope: ['shop'] };
 agent.startThread(misplacedAuth);
 // @ts-expect-error A per-run policy would be ignored.
 agent.run(req, misplacedAuth);
-const screenOptions = z.object({ message: z.string() });
-const custom = createAgent({ model: direct, tools: {}, request: screenOptions });
-const requestResult = await custom.run({ message: 'test' });
-if (!(requestResult instanceof Response) && requestResult.finishReason === 'completed')
-  requestResult.output.message.toUpperCase();
-const invalidRun = { signal: new AbortController().signal, allowedTools: [] };
-// @ts-expect-error The host determines access before calling the agent.
-custom.run({ message: 'test' }, invalidRun);
-// @ts-expect-error The host owns authorization.
-createAgent({ model: direct, tools: {}, request: screenOptions, auth });
-// @ts-expect-error The old preparation callback has been retired.
-createAgent({ model: direct, tools: {}, request: { schema: screenOptions, prepare: () => ({ context: {} }) } });
+const legacyScreen = { model: direct, tools: {}, request: z.object({ message: z.string() }) };
+// @ts-expect-error Requests use the normal invocation path.
+createAgent(legacyScreen);
+// @ts-expect-error No alternate reply registration.
+createAgent({ model: direct, tools: {}, replies: {} });
 const misplacedData = { model: aiSdk(preset), ephemeral: { screen: 'home' } };
 // @ts-expect-error temporary data belongs to one invocation
 createAgent(misplacedData);
@@ -395,7 +388,7 @@ void stock;
 
 // @ts-expect-error Routing cannot be supplied to createAgent.
 createAgent({ model: preset, tools: {}, routing: {} });
-const standardRequest = z.object({ message: z.string() });
+
 // @ts-expect-error An input schema must produce a message.
 createAgent({ model: direct, tools: {}, request: z.object({ text: z.string() }) });
 const inventoryScreen = createAgent({
@@ -408,19 +401,19 @@ const inventoryScreen = createAgent({
       execute: ({ sku }, { context }: ToolContext<InventoryContext>) => String(context.inventory.count(sku)),
     }),
   },
-  request: standardRequest,
 });
 declare const inventoryHost: InventoryContext;
-inventoryScreen.run({ message: 'stock' }, { context: inventoryHost });
+inventoryScreen.run('stock', { context: inventoryHost });
 // @ts-expect-error The host must supply the services expected by the read.
-inventoryScreen.plan({ message: 'stock' }, { context: {} });
+inventoryScreen.run('stock', { context: {} });
 // @ts-expect-error A client input is not a host context.
 inventoryScreen.handle(new Request('https://example.test'), { context: { message: 'stock' } });
 
-const standardTurn = await createAgent({ model: direct, tools: {}, request: standardRequest }).run({ message: 'test' });
-if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'completed') {
-  standardTurn.output.fields.map(field => field.id);
-}
+const { screenStep } = await import('@agent-inside/core/context/schema');
+const standardTurn = await createAgent({ model: direct, tools: {} }).run('test', {
+  output: screenStep([{ id: 1, kind: 'input' }]),
+});
+if (standardTurn.finishReason === 'completed') standardTurn.output.fields.map(field => field.id);
 // @ts-expect-error Legacy history tuning is not a public setting.
 createAgent({ model: direct, tools: {}, recentCount: 1 });
 

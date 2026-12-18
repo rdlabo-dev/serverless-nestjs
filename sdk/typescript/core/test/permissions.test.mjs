@@ -1,6 +1,6 @@
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { bindOperation } from '../dist/tools/define.js';
-import { createAgent as createScreen } from '@agent-inside/core';
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuth } from '@agent-inside/auth';
@@ -199,17 +199,8 @@ test('low-level builders never discard permission declarations', () => {
 test('only createAgent accepts an auth policy, including inherited configuration', async () => {
   const { createStructuredAgent } = await import('../dist/agent/response.js');
   const auth = createAuth({ authorize: async () => null });
-  for (const create of [
-    createStructuredAgent,
-    config =>
-      createScreen(
-        Object.assign(Object.create(config), {
-          model: provider,
-          tools: {},
-          request: z.object({ message: z.string() }),
-        }),
-      ),
-  ]) {
+  {
+    const create = createStructuredAgent;
     for (const access of [{ auth }, { principal }, { scope: ['private'] }, { allowedTools: [] }, { permissions: [] }]) {
       const config = { ...access };
       assert.throws(() => create(config), /Unsupported access/);
@@ -223,15 +214,10 @@ test('only createAgent accepts an auth policy, including inherited configuration
   await assert.rejects(agent.startThread().runStreamed('red', { auth }).result, /auth/);
 });
 
-test('delivery options cannot silently supply access to structured or screen requests', async () => {
+test('delivery options cannot silently supply access to structured requests', async () => {
   const { createStructuredAgent } = await import('../dist/agent/response.js');
 
   const request = new Request('https://example.test', { method: 'POST', body: '{}' });
-  const screen = createScreen({
-    model: { models: { routine: 'a', reasoning: 'b', advanced: 'c' }, jev: assert.fail, transport: assert.fail },
-    tools: {},
-    request: z.object({ message: z.string() }),
-  });
   const models = { routine: 's', reasoning: 'm', advanced: 'l' };
   assert.throws(() => createStructuredAgent({ provider: { models } }), /jev and transport/);
   const structured = createStructuredAgent({
@@ -240,27 +226,10 @@ test('delivery options cannot silently supply access to structured or screen req
   const access = { message: 'red', auth: {}, allowedTools: [] };
   for (const delivery of [access, Object.create(access), Object.defineProperty({}, 'auth', { value: {} })]) {
     assert.throws(() => structured.handle(request, delivery), /Unsupported access/);
-    assert.throws(() => screen.handle(request, delivery), /Unsupported access/);
   }
 });
 
-test('screen factories reject misplaced policies before preparing any reads', async () => {
-  const input = { message: 'red' };
-  const config = {
-    provider: { models: { routine: 'a', reasoning: 'b', advanced: 'c' }, jev: assert.fail, transport: assert.fail },
-    schema: z.object({ message: z.string() }),
-  };
-  for (const access of [{ auth: {} }, { allowedTools: [] }, { principal }, { scope: ['tenant'] }]) {
-    const screen = createScreen({
-      model: config.provider,
-      tools: {},
-      request: config.schema,
-    });
-    await assert.rejects(screen.plan(input, Object.create(access)), /Unsupported access/);
-  }
-});
-
-test('structured plans and screen preparation reject unsupported ceilings before inference', async () => {
+test('structured plans reject unsupported ceilings before inference', async () => {
   const { createStructuredAgent } = await import('../dist/agent/response.js');
   let calls = 0;
   const provider = {
@@ -272,8 +241,7 @@ test('structured plans and screen preparation reject unsupported ceilings before
       calls++;
     },
   };
-  const config = { provider, schema: z.object({ message: z.string() }) };
-  const input = { message: 'red' };
+
   for (const ceiling of [
     { limits: { maxTokens: 0 } },
     { budget: { limitTokens: 100, maxTokens: 0 } },
@@ -281,22 +249,6 @@ test('structured plans and screen preparation reject unsupported ceilings before
   ]) {
     const plan = { provider, tools: [], ...ceiling };
     assert.throws(() => createStructuredAgent(plan), /limit/i);
-    assert.throws(
-      () =>
-        createScreen({
-          model: config.provider,
-          tools: {},
-          request: config.schema,
-          ...ceiling,
-        }),
-      /limit/i,
-    );
-    const screen = createScreen({
-      model: config.provider,
-      tools: {},
-      request: config.schema,
-    });
-    await assert.rejects(screen.plan(input, ceiling), /limit|budget/i);
   }
   assert.equal(calls, 0);
 });
@@ -310,21 +262,14 @@ test('structured threads and HTTP delivery cannot silently drop ceilings', async
     transport: assert.fail,
   };
   const agent = createStructuredAgent({ provider });
-  const screen = createScreen({
-    model: { models: { routine: 'a', reasoning: 'b', advanced: 'c' }, jev: assert.fail, transport: assert.fail },
-    tools: {},
-    request: z.object({ message: z.string() }),
-  });
   const thread = agent.startThread();
   assert.throws(() => agent.run('red', { signal: {} }), /AbortSignal/);
   for (const bad of [{ limits: { maxTokens: 0 } }, { maxTurnTokens: 0 }, { budget: { limitTokens: 0 } }]) {
-    await assert.rejects(screen.plan({}, bad), /limit|budget/i);
     assert.throws(() => agent.run('red', bad), /limit|budget/);
     assert.throws(() => agent.thread({ scope: ['x'], ...bad }), /limit|budget/i);
     assert.throws(() => thread.run('red', bad), /limit|budget/i);
     assert.throws(() => thread.runStreamed('red', bad), /limit|budget/i);
-    for (const handler of [agent, screen])
-      assert.throws(() => handler.handle(new Request('https://example.test'), bad), /limit|budget/i);
+    assert.throws(() => agent.handle(new Request('https://example.test'), bad), /limit|budget/i);
   }
 });
 

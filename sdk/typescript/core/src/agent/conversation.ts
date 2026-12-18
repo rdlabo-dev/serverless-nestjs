@@ -62,7 +62,7 @@ export function bindAgent(
     childAction?: { name: string };
     delegates: boolean;
     requiresScope?: boolean;
-    timeZone?: string;
+
     onEvent?: Observer;
     limits?: InvocationLimits;
     execution?: ExecutionServices;

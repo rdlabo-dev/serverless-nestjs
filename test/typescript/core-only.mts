@@ -1,9 +1,4 @@
-import {
-  modelHistory,
-  type StructuredResult,
-  type StructuredTurn,
-  type StructuredThreadError,
-} from '@agent-inside/core/structured';
+import { modelHistory } from '@agent-inside/core/structured';
 import { createTranscriptArchive } from '@agent-inside/core/context';
 import {
   createAgent,
@@ -129,10 +124,7 @@ for await (const event of streamed.events) {
 }
 if (archive.retryable()) throw Error('A complete archive cannot be retried');
 
-// A single reporter handles both agent kinds without a type assertion or optional peers.
-function report(turn: StructuredResult<object> | StructuredTurn<object> | typeof result): Usage {
+function report(turn: typeof result): Usage {
   return turn.usage;
 }
 if (!report(result).entries.length) throw Error('Missing usage records');
-type ErrorUsage = NonNullable<StructuredThreadError['usage']>;
-result.usage satisfies ErrorUsage;

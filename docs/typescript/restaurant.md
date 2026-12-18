@@ -12,8 +12,7 @@ for both entry points. Both clients return the count for the same SKU.
 
 For a custom screen, [inventoryScreen](../../examples/typescript/screen.mjs) uses the same lookup.
 The screen drafts its answer from the same validated fields that MCP returns.
-Use a structured provider such as [Workers AI](providers/cloudflare.md).
-The offline chat fixture uses AI SDK models and cannot run this screen handler.
+The example uses [Workers AI](providers/cloudflare.md).
 
 ```js
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -55,10 +54,7 @@ count as orders.
    answers, records usage and handles JSON or streaming delivery. The restaurant app
    owns encrypted transcript storage, the billing period and final UI.
 
-The restaurant app uses [custom requests](screen.md#custom-requests)
-because a selected booking and an action card carry application-specific
-meaning. For a chat that needs only text and conversation history, start
-with the [inventory server](../../examples/typescript/server.mjs).
+For a selected booking, see [screen proposals](screen.md#custom-requests).
 
 This example describes the code paths. The [Playground walkthrough](examples.md#inspect-a-correction)
 shows a scripted correction and cannot predict live review accuracy.
