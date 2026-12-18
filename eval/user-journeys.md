@@ -509,3 +509,4 @@ room for a reply within the original step limit.
 - Page through a public inventory projection. A changed result invalidates the cursor. Never serialize supplier costs. A proposed edit must stop without dispatch.
 - Restart a scoped thread after interruption. Recover the same operation or reject the exact pending record. A stale cancellation must not erase a newer decision or a claim.
 - Serve the same authorized result over JSON and SSE. Reuse MCP metadata, resources and prompts without widening access to private tools.
+- Recover a metered read with the original account. Dropping the budget or switching accounts must not run a new inference or discard the checkpoint. On approval recovery, validate and use one journal snapshot. A competing decision must lose the atomic claim.

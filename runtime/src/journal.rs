@@ -7,6 +7,16 @@ pub(super) struct Operation {
     budget_scope: Option<String>,
 }
 
+impl Operation {
+    fn record(&self, state: &str) -> Value {
+        let mut record = json!({"operation":self.id,"question":self.question,"state":state});
+        if let Some(scope) = &self.budget_scope {
+            record["budgetScope"] = json!(scope);
+        }
+        record
+    }
+}
+
 pub(super) fn valid_preview(value: &Value) -> bool {
     let Some(fields) = value.as_object() else {
         return false;
@@ -88,11 +98,8 @@ impl Turn {
     pub(super) fn record(&self, call: &Call, state: &str) -> Value {
         match &self.operation {
             Some(op) => {
-                let mut record =
-                    json!({"operation":op.id,"question":op.question,"state":state,"call":call});
-                if let Some(scope) = &op.budget_scope {
-                    record["budgetScope"] = json!(scope);
-                }
+                let mut record = op.record(state);
+                record["call"] = json!(call);
                 if let Some(version) = &self.tool(call).contract_version {
                     record["contractVersion"] = json!(version);
                 }
@@ -109,6 +116,12 @@ impl Turn {
         self.phase = Phase::End;
         let saved = journal.saved;
         let conflict = json!({"stop":"thread_conflict"});
+        if let Some(op) = &self.operation
+            && saved.get("call").is_none()
+            && saved == op.record("cancelled")
+        {
+            return json!({"stop":"cancelled"});
+        }
         if saved["question"] != journal.question || !saved["call"].is_object() {
             return conflict;
         }

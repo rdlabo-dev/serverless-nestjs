@@ -124,4 +124,4 @@ Reuse the installed MCP SDK's async callbacks for `on_list_resources`,
 `on_get_prompt` and `on_completion`. Each receives the SDK request context
 and parameters. Check the authenticated principal in each callback,
 including direct reads and prompt requests. Tool grants do not authorize
-resource or prompt access. See the [offline server example](../../sdk/python/tests/test_mcp.py).
+resource or prompt access. See the [offline server and client](../../examples/python/shared.py).

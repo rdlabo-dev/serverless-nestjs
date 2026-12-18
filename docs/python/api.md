@@ -94,7 +94,10 @@ with `Accept: text/event-stream`. Only the final event contains the answer.
 
 For a typed result, supply `output` and a synchronous `serialize` function
 that selects a public dictionary. The [inventory example](../../examples/python/screen.py)
-demonstrates the same stock card in both formats. Authentication, rate limits
+demonstrates the same stock card in both formats. To render a draft, pass
+`serialize_proposal=lambda draft: draft["args"]` only when every argument is
+public. Otherwise select individual fields. By default no draft values
+leave the server. Authentication, rate limits
 and app-specific request parsing belong to the host. Use `run` or `stream`
 directly for a custom request body.
 

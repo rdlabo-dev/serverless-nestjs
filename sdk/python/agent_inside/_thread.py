@@ -12,15 +12,44 @@ def approval_id(record):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
+def budget_scope(budget):
+    if budget is None:
+        return None
+    scope = getattr(budget, "scope", None)
+    if not isinstance(scope, str) or not scope.strip():
+        raise ValueError("A durable budget requires a nonempty budget.scope")
+    return scope
+
+
+class _RecoveryJournal:
+    """Check the record actually consumed by the turn. Keep host writes atomic."""
+    def __init__(self, journal, pending):
+        self._journal = journal
+        self._pending = pending
+
+    def __getattr__(self, name):
+        return getattr(self._journal, name)
+
+    async def load(self):
+        from . import _invoke
+        saved = await _invoke(self._journal.load)
+        if not saved or approval_id({**saved, "state": "pending"}) != self._pending:
+            raise ValueError("Pending operation changed")
+        return saved
+
+
 class _ThreadSteering:
-    def __init__(self, source, turns):
+    def __init__(self, source, turns, persist):
         self.peek = source.peek
         self._source = source
         self._turns = turns
+        self._persist = persist
 
-    def ack(self, text):
-        self._source.ack(text)
+    async def ack(self, text):
+        from . import _invoke
         self._turns.append(text)
+        await self._persist()
+        await _invoke(self._source.ack, text)
 
 
 class Thread:
@@ -89,6 +118,8 @@ class Thread:
                     raise ValueError("No matching checkpoint")
                 if checkpoint["operation"] != options.get("operation"):
                     raise ValueError("Operation mismatch")
+                if checkpoint.get("budget_scope") != budget_scope(options.get("budget")):
+                    raise ValueError("Budget scope mismatch")
                 options["run_id"] = recover
                 question = checkpoint["question"]
             elif self._checkpoint:
@@ -105,29 +136,27 @@ class Thread:
                 if not isinstance(run_id, str) or not run_id.strip():
                     raise ValueError("Invalid run ID")
                 if recover is None:
-                    self._checkpoint = dict(run_id=run_id, question=question, operation=options.get("operation"))
+                    self._checkpoint = dict(run_id=run_id, question=question, operation=options.get("operation"),
+                                            budget_scope=budget_scope(options.get("budget")))
                     await self._save(row)
                 elif self._checkpoint.get("pending"):
-                    from . import _invoke
-                    saved = await _invoke(options["journal"].load)
-                    if not saved or approval_id({**saved, "state": "pending"}) != self._checkpoint["pending"]:
-                        raise ValueError("Pending operation changed")
+                    options["journal"] = _RecoveryJournal(options["journal"], self._checkpoint["pending"])
             messages = [question]
             if options.get("steering") is not None:
-                options["steering"] = _ThreadSteering(options["steering"], messages)
-            try:
-                yield row, messages
-            except BaseException:
-                if row is not None and self._checkpoint and len(messages) > 1:
-                    self._checkpoint["question"] = "\n".join(messages)
-                    await self._save(row)
-                raise
+                async def persist():
+                    if row is not None:
+                        self._checkpoint["question"] = "\n".join(messages)
+                        await self._save(row)
+
+                options["steering"] = _ThreadSteering(options["steering"], messages, persist)
+            yield row, messages
 
     async def _finish(self, row, messages, result):
         question = "\n".join(messages)
         if result.finish_reason == "completed":
             self._prior.append((question, result.text))
-        if self._checkpoint and result.finish_reason in ("confirmation_required", "thread_conflict", "outcome_unknown"):
+        if self._checkpoint and (result.finish_reason in ("confirmation_required", "thread_conflict", "outcome_unknown")
+                                 or (self._checkpoint.get("pending") and result.status == "budget_exceeded")):
             self._checkpoint["question"] = question
             if result.approval_id:
                 self._checkpoint["pending"] = result.approval_id
@@ -149,19 +178,28 @@ class Thread:
             raise ValueError("Recovery requires storage and a run ID")
         return await self._run(None, options, run_id)
 
-    async def discard(self, run_id, *, context=None, journal=None, operation=None):
+    async def discard(self, run_id, *, context=None, journal=None, operation=None, budget=None):
         async with self._session() as row:
             checkpoint = self._checkpoint
             if not checkpoint or checkpoint["run_id"] != run_id or checkpoint["operation"] != operation:
+                return False
+            if checkpoint.get("budget_scope") != budget_scope(budget):
                 return False
             if operation is not None:
                 if journal is None:
                     return False
                 from . import _invoke
                 record = await _invoke(journal.load)
-                if not record or approval_id(record) != checkpoint.get("pending"):
+                if record is None and not checkpoint.get("pending"):
+                    # Only the host can prove absence and reserve the ID in one transaction.
+                    cancelled = dict(operation=operation, question=checkpoint["question"], state="cancelled")
+                    if checkpoint.get("budget_scope"):
+                        cancelled["budgetScope"] = checkpoint["budget_scope"]
+                    if await _invoke(journal.cancel, None, cancelled) is not True:
+                        return False
+                elif not record or approval_id(record) != checkpoint.get("pending"):
                     return False
-                if not await self._agent.cancel_pending(record, journal=journal, operation=operation, context=context):
+                elif not await self._agent.cancel_pending(record, journal=journal, operation=operation, context=context):
                     return False
             self._checkpoint = None
             await self._save(row)

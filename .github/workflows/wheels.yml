@@ -106,6 +106,7 @@ jobs:
           python -I sdk/python/tests/test_agent.py
           python -I sdk/python/tests/test_journeys.py
           python -I examples/python/recovery.py
+          python -I examples/python/thread.py
           python -m pip install "$1[chat]"
           python -m pip check
           python -I -c 'import httpx'

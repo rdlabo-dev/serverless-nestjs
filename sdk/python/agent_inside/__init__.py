@@ -10,7 +10,7 @@ import uuid
 from types import UnionType
 from typing import Literal, NotRequired, Required, Union, get_args, get_origin, get_type_hints, is_typeddict
 
-from ._thread import Thread, approval_id as _approval_id
+from ._thread import Thread, approval_id as _approval_id, budget_scope as _budget_scope
 from ._turn import Turn, accepts_arguments as _accepts, visible_tools as _visible_tools
 
 _TYPES = {str: "string", int: "integer", bool: "boolean"}
@@ -407,8 +407,12 @@ class Agent:
             claimed = await _invoke(journal.claim, claim)
             return claimed if "contractVersion" in claim else claimed is True
         if "reconcile" in request:
-            await self._require(request["reconcile"]["name"], context)
-            return await _invoke(journal.reconcile, request["reconcile"])
+            name = request["reconcile"]["name"]
+            await self._require(name, context)
+            receipt = await _invoke(journal.reconcile, request["reconcile"])
+            if isinstance(receipt, dict) and receipt.get("status") == "completed" and "text" in receipt:
+                return {**receipt, "text": await self._public_receipt(name, receipt["text"], context)}
+            return receipt
         call, = request["execute"]
         name = call["name"]
         await self._require(name, context)
@@ -417,12 +421,17 @@ class Agent:
         if "expectedVersion" in request:
             private["expected_version"] = request["expectedVersion"]
         result = await _invoke(fn, **call["args"], **private)
-        project = getattr(fn, "__agent_projection__", None)
-        if project is not None and not (isinstance(result, dict) and result == {"status": "version_conflict"}):
+        if "expectedVersion" in request and isinstance(result, dict) and result == {"status": "version_conflict"}:
+            return result
+        return [await self._public_receipt(name, result, context)]
+
+    async def _public_receipt(self, name, result, context):
+        project = getattr(self._handlers[name], "__agent_projection__", None)
+        if project is not None:
             result = await _invoke(project, result, **_context_args(project, context))
             if not isinstance(result, str):
                 raise TypeError("Expected a public receipt string")
-        return result if "expectedVersion" in request and isinstance(result, dict) else [result]
+        return result
 
     async def stream(self, question: str, **options):
         """Progress only until the final, settled Result. Closing cancels unfinished work."""
@@ -479,11 +488,7 @@ class Agent:
 
         if callable(routing) and not turn.can_classify():
             routing = None
-        budget_scope = None
-        if self._versioned and budget is not None:
-            budget_scope = getattr(budget, "scope", None)
-            if not isinstance(budget_scope, str) or not budget_scope.strip():
-                raise ValueError("Versioned actions require a nonempty budget.scope")
+        budget_scope = _budget_scope(budget) if self._versioned else None
         saved = await _invoke(journal.load) if journal is not None else None
         grant = None
         active = {}
@@ -583,7 +588,7 @@ class Agent:
                 data = request["generate"]
                 if "redirect" in data:
                     question += "\n" + data["redirect"]
-                    steering.ack(data["redirect"])
+                    await _invoke(steering.ack, data["redirect"])
                     history.clear()
                 view = data["view"]
                 history.extend({"user": user, "assistant": reply} for user, reply in data.get("prior", ()))

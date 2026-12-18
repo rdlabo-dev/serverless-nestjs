@@ -65,9 +65,15 @@ From an authenticated application route, use
 for a checkpointed request. For a standalone chat or MCP operation, pass
 the exact host-held record to
 `await agent.cancel_pending(record, context=shop, operation=key, journal=journal)`.
+When using a budget, also pass the original `budget` to `discard`.
 Both require `journal.cancel(expected, replacement)` to atomically compare
 the entire pending record and persist the cancelled replacement only on a
 match. Return literal `True` on success. Recheck ownership in that transaction.
+
+If a thread stops before any journal entry exists, `discard` calls
+`journal.cancel(None, replacement)`. In the same transaction, verify the
+owner and insert the cancellation only if the operation ID is still unused.
+An existing pending record or claim must win over this insert.
 
 Keep the cancelled record under the original ID so retries return `cancelled`.
 A stale decision or a claim cannot be cancelled this way. Reconcile any

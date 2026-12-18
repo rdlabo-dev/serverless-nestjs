@@ -51,16 +51,36 @@ def memory_store():
                 records[scope, key] = deepcopy(snapshot)
         yield Row()
 
+    store.records = records
     return store
 
 
 class Journeys(unittest.IsolatedAsyncioTestCase):
+    async def test_checkpoint_is_corrected_before_consuming_steering(self):
+        store = memory_store()
+        thread = Agent(Model({"text": "four"}, {"text": "three"}), storage=store).start_thread(scope="shop")
+        seen = []
+
+        class Queue(list):
+            def peek(self):
+                return self[0] if self else None
+
+            def ack(self, text):
+                seen.append(store.records["shop", thread.id]["checkpoint"]["question"])
+                self.pop(0)
+
+        await thread.run("four", steering=Queue(["actually three"]))
+        self.assertEqual(seen, ["four\nactually three"])
+
     async def test_durable_checkpoint_and_discard(self):
         store = memory_store()
 
         class Journal:
             saved = None
+            loads = 0
+
             def load(self):
+                self.loads += 1
                 return self.saved
             def pending(self, record):
                 self.saved = record
@@ -83,6 +103,8 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         denied = agent.resume_thread(thread.id, scope="other")
         with self.assertRaises(PermissionError):
             await denied.recover(result.run_id, **options)
+        paused = await resumed.recover(result.run_id, max_tokens=0, **options)
+        self.assertEqual(paused.status, "budget_exceeded")
         self.assertFalse(await resumed.discard("stale", **options))
         original = deepcopy(journal.saved)
         journal.saved["previewResult"]["revision"] = "other"
@@ -95,14 +117,27 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await agent.run("change", **options)).status, "cancelled")
         self.assertEqual(ctx["writes"], [])
 
+        # Crashing before a proposal must not force the user to try again.
+        class Offline(Model):
+            def generate(self, *args, **kwargs):
+                raise ConnectionError()
+        unused = Agent(Offline(), actions=[update], contract_version="1", storage=store)
+        new = unused.start_thread(scope="tenant")
+        journal.saved = None
+        options["operation"] = "unused"
+        with self.assertRaises(ConnectionError):
+            await new.run("four", run_id="offline", **options)
+        self.assertTrue(await new.discard("offline", **options))
+        self.assertEqual((await unused.run("four", **options)).status, "cancelled")
+
         # A separate operation loses its reply after the durable claim.
         journal.saved = None
         def claim(record):
             journal.saved = record
             return {"claimed": record, "authorized": True, "valid": True, "revision": "v1"}
         journal.claim = claim
-        journal.reconcile = lambda call: {"status": "completed", "text": "saved"}
-        @action(preview=quote)
+        journal.reconcile = lambda call: {"status": "completed", "text": "saved:private"}
+        @action(preview=quote, to_model_output=lambda receipt: receipt.split(":")[0])
         def change(guests: int, *, expected_version, context):
             context["writes"].append(guests)
             raise ConnectionError()
@@ -114,12 +149,40 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         def approve(record):
             return {"approved": record, "authorized": True, "valid": True, "revision": "v1"}
         fresh = Agent(None, actions=[change], approve=approve, contract_version="1", storage=store)
+        journal.loads = 0
         with self.assertRaises(ConnectionError):
             await fresh.resume_thread(current.id, scope="tenant").recover(run_id, **options)
+        self.assertEqual(journal.loads, 1)
         restarted = fresh.resume_thread(current.id, scope="tenant")
         self.assertFalse(await restarted.discard(run_id, **options))
         self.assertEqual((await restarted.recover(run_id, **options)).text, "saved")
         self.assertEqual(ctx["writes"], [3])
+
+    async def test_read_checkpoint_keeps_its_budget_scope(self):
+        class Account:
+            scope = "shop"
+            policy = {"tokenLimit": 100, "costLimit": 1, "reserveTokens": 10, "reserveCost": 0.1}
+            snapshot = None
+
+            def update(self, change):
+                result = change(self.snapshot)
+                self.snapshot = result["account"]
+                return result
+
+        class Offline(Model):
+            def generate(self, *args, **kwargs):
+                raise ConnectionError()
+
+        store = memory_store()
+        account = Account()
+        thread = Agent(Offline(), storage=store).start_thread(scope="user")
+        with self.assertRaises(ConnectionError):
+            await thread.run("stock", run_id="first", budget=account)
+        resumed = Agent(Model({"text": "free"}), storage=store).resume_thread(thread.id, scope="user")
+        with self.assertRaisesRegex(ValueError, "Budget"):
+            await resumed.recover("first")
+        self.assertFalse(await resumed.discard("first"))
+        self.assertTrue(await resumed.discard("first", budget=account))
 
     async def test_public_receipt(self):
         @action(to_model_output=lambda receipt: receipt["public"])

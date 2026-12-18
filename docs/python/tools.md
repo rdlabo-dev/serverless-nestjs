@@ -152,7 +152,9 @@ collect the JSON text excerpts using `nextCursor` with the same filters.
 Discard older excerpts when `restarted` is true. A page alone cannot establish
 a total. Each call rechecks access and reads current data. For a native
 cursor, omit `paginate`. An action can use `@action(to_model_output=...)`
-to select a public receipt string. Reconciliation must also return public text.
+to select a public receipt string. For a projected action, return the same raw receipt shape under
+`text` from `journal.reconcile` when completed. Both paths apply the same
+projection. Without one, reconciliation must return public text.
 
 ## Draft a change
 

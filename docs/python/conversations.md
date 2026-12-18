@@ -36,6 +36,10 @@ also needs the [original operation ID and journal](confirmation.md).
 
 ## Recover after a restart
 
+[Run the SQLite example](../../examples/python/thread.py) with
+`python -I examples/python/thread.py`. It reopens the database after a lost
+connection and answers a follow-up using the completed turn.
+
 For durable conversations, pass `storage=store` to `Agent`. The host supplies
 an async context manager `store(scope, thread_id)` holding an exclusive lock
 across the turn. It yields an object with async `load()` and `save(snapshot)`.
@@ -52,7 +56,11 @@ async def resume(agent, owner, thread_id, run_id, shop):
 Start with `agent.start_thread(scope=owner)`. Keep the thread ID and pass a
 unique server-generated `run_id` to `thread.run` before work begins. Recovery
 restarts a read from its saved question and completed history. Supply current
-access and the original budget again. Repeated inference can incur charges.
+access and the original budget again. A durable budget needs a stable
+nonempty `budget.scope`. Recovery and discard require the same account
+scope. Keep the account balance in trusted storage. A budget stop during
+approval leaves the pending decision available. The thread saves a
+correction before acknowledging it to the queue. Repeated inference can incur charges.
 For actions, use a versioned agent and pass the original `operation` and
 `journal` on both calls. A claim resumes through reconciliation. Never create
 a new operation to bypass an uncertain outcome. Use [discard](confirmation.md#cancel-before-dispatch)

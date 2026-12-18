@@ -3,7 +3,7 @@ from contextlib import aclosing
 import json
 
 
-async def handle(self, request, *, output=None, serialize=None, **options):
+async def handle(self, request, *, output=None, serialize=None, serialize_proposal=None, **options):
     from starlette.responses import JSONResponse, StreamingResponse
 
     headers = {"Cache-Control": "no-store"}
@@ -35,6 +35,8 @@ async def handle(self, request, *, output=None, serialize=None, **options):
                 data.update(serialize(result.output))
         else:
             data["finishReason"] = result.finish_reason
+            if result.proposal is not None and serialize_proposal is not None:
+                data["proposal"] = serialize_proposal(result.proposal)
         return data
 
     question = body["message"]

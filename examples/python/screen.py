@@ -23,6 +23,8 @@ def stock(sku: str, *, context) -> Card:
 
 class OfflineModel:
     def generate(self, question, *, history, **options):
+        if question == "Draft a change":
+            return {"calls": [{"name": "edit", "args": {"count": 3}}]}
         if not history:
             return {"calls": [{"name": "stock", "args": {"sku": "red"}}]}
         return {"text": json.dumps(history[-1]["results"][0])}
@@ -31,7 +33,11 @@ class OfflineModel:
         return "accept"
 
 
-agent = Agent(OfflineModel(), tools=[stock])
+def edit(count: int):
+    """Propose an inventory count."""
+
+
+agent = Agent(OfflineModel(), tools=[stock], proposals=[edit])
 
 
 async def chat(request):
@@ -40,6 +46,7 @@ async def chat(request):
     if shop is None:
         return JSONResponse({}, status_code=403)
     return await agent.handle(request, context=shop, output=Card,
+                              serialize_proposal=lambda draft: draft["args"],
                               serialize=lambda card: {"card": card})
 
 
@@ -56,6 +63,11 @@ async def main():
         assert all("card" not in event for event in events[:-1])
         assert events[-1]["card"] == result["card"] == {"sku": "red", "available": 12}
         print("JSON and SSE:", result["card"])
+        draft = {"message": "Draft a change"}
+        for accept in ("application/json", "text/event-stream"):
+            response = await client.post("/chat", json=draft, headers={"accept": accept})
+            data = response.json() if accept == "application/json" else json.loads(response.text.strip().splitlines()[-1][6:])
+            assert data["proposal"] == {"count": 3} and "edit" not in response.text
 
 
 if __name__ == "__main__":
