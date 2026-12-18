@@ -138,7 +138,6 @@ impl Turn {
         if !matches!(self.phase, Phase::Start)
             || !self.catalog.iter().any(|tool| {
                 tool.name == call.name
-                    && tool.kind == super::Kind::Action
                     && tool.contract_version.is_some()
                     && tool.accepts(&call.args)
             })

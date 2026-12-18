@@ -48,33 +48,17 @@ export function replyKind(tool: object) {
 // The output schema validates the decoded JSON. A text limit on its envelope
 // would also count keys, punctuation and escape sequences.
 export function jsonReplies() {
-  return buildReplies<TextReply>({}, reply => reply, undefined).tools;
+  return buildReplies(undefined).tools;
 }
 
-interface ReplyOptions {
-  maxLength?: number;
-  descriptions?: Partial<Record<ReplyTool, string>>;
+export function replyTools() {
+  return buildReplies(1200);
 }
 
-export function replyTools<R extends object>(
-  options: ReplyOptions & { format: (reply: TextReply) => R },
-): ReturnType<typeof buildReplies<R>>;
-export function replyTools(options?: ReplyOptions & { format?: never }): ReturnType<typeof buildReplies<TextReply>>;
-export function replyTools<R extends object>(options: ReplyOptions & { format?: (reply: TextReply) => R } = {}) {
-  const limit = options.maxLength ?? 1200;
-  if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid answer length');
-  return options.format ? buildReplies(options, options.format, limit) : buildReplies(options, reply => reply, limit);
-}
-
-function buildReplies<R extends object>(
-  options: ReplyOptions,
-  format: (reply: TextReply) => R,
-  limit: number | undefined,
-) {
+function buildReplies(limit: number | undefined) {
   const text = messageInput('answer', limit);
-  const description = options.descriptions;
-  function plain<Name extends typeof ReplyTool.Answer | typeof ReplyTool.Blocker>(name: Name, fallback: string) {
-    return defineTerminalTool(name, description?.[name] ?? fallback, text, ({ message }) => format({ message }));
+  function plain<Name extends typeof ReplyTool.Answer | typeof ReplyTool.Blocker>(name: Name, description: string) {
+    return defineTerminalTool(name, description, text, ({ message }) => ({ message }));
   }
   const answer = plain(
     ReplyTool.Answer,
@@ -86,10 +70,9 @@ function buildReplies<R extends object>(
   );
   const ask = defineTerminalTool(
     ReplyTool.Ask,
-    description?.[ReplyTool.Ask] ??
-      'Ask one question for missing information. Include any choices verbatim in the question and in options. Set clarification to "yes_no" only for a yes/no question with both localized answers. Otherwise use "none". For free text use an empty array.',
+    'Ask one question for missing information. Include any choices verbatim in the question and in options. Set clarification to "yes_no" only for a yes/no question with both localized answers. Otherwise use "none". For free text use an empty array.',
     messageInput('question', limit),
-    ({ message, options, clarification }) => format(clarify(message, options, clarification)),
+    ({ message, options, clarification }) => clarify(message, options, clarification),
   );
   replies.set(answer, 'answer');
   replies.set(ask, 'question');

@@ -20,8 +20,8 @@ function parseDay(day: string) {
   return day;
 }
 
-export function calendarAnchor(options: CalendarOptions = {}, defaultZone = 'UTC'): Required<CalendarOptions> {
-  const { timeZone = defaultZone, weekStartsOn = 1 } = options;
+export function calendarAnchor(options: CalendarOptions = {}): Required<CalendarOptions> {
+  const { timeZone = 'UTC', weekStartsOn = 1 } = options;
   if (weekStartsOn !== 0 && weekStartsOn !== 1) throw new TypeError('Expected Sunday or Monday');
   if (typeof timeZone !== 'string') throw new TypeError('Expected an IANA time zone');
   if (timeZone === 'UTC' && options.today === undefined) return { today: label(new Date()), timeZone, weekStartsOn };

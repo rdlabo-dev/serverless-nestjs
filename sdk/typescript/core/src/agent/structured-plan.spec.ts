@@ -217,7 +217,7 @@ it('keeps the default plan on an uncertain direct read and rejects reserved name
 it('can ask after a narrowed read without restoring unrelated tools or accepting a rejected question', async () => {
   const read = vi.fn(() => 'stock');
   const stock = defineTerminalTool('stock', 'Stock', z.object({}), read);
-  const { ask } = replyTools({ format: ({ message }) => ({ message }) });
+  const { ask } = replyTools();
   const transport = vi
     .fn<StructuredTransport>()
     .mockResolvedValueOnce(call('stock'))

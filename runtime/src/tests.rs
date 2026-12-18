@@ -784,6 +784,12 @@ fn reservation_contract() {
                 .is_some()
         );
     }
+    let mut missing_revision = consent.clone();
+    missing_revision.as_object_mut().unwrap().remove("revision");
+    assert_eq!(
+        step(&mut resume(), json!({"value":missing_revision}))["stop"],
+        "confirmation_required"
+    );
     let mut t = resume();
     let claim = step(&mut t, json!({"value":consent}))["claim"].clone();
     assert_eq!(claim["call"], call);

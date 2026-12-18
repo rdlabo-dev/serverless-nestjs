@@ -1,12 +1,6 @@
 import { streamError } from './errors.js';
 
 type Progress = (stage: string, detail?: string) => Promise<void>;
-interface Delivery {
-  signal?: AbortSignal;
-  defer?(completion: Promise<void>): void;
-  errorStatus?(error: unknown): number;
-}
-
 // Streams require an explicit Accept entry. Wildcards alone keep JSON.
 export function acceptsEvents(request: Request) {
   const entries = (request.headers.get('accept') ?? '')
@@ -27,12 +21,8 @@ export function acceptsEvents(request: Request) {
   return !json || events.q > json.q || (events.q === json.q && events.index < json.index);
 }
 
-export async function streamResponse(
-  complete: (signal: AbortSignal, progress: Progress) => Promise<Response>,
-  delivery: Delivery = {},
-) {
+export async function streamResponse(complete: (signal: AbortSignal, progress: Progress) => Promise<Response>) {
   const abort = new AbortController();
-  const signal = delivery.signal ? AbortSignal.any([delivery.signal, abort.signal]) : abort.signal;
   const encoder = new TextEncoder();
   let output: ReadableStreamDefaultController<Uint8Array> | undefined;
   const { promise: started, resolve: open } = Promise.withResolvers<Response>();
@@ -41,7 +31,7 @@ export async function streamResponse(
     const lines = value.replace(/\r\n|\r|\n/g, '\ndata: ');
     output?.enqueue(encoder.encode('event: ' + name + '\ndata: ' + lines + '\n\n'));
   }
-  const work = complete(signal, async (stage, detail) => {
+  const work = complete(abort.signal, async (stage, detail) => {
     if (!output) {
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -65,18 +55,17 @@ export async function streamResponse(
   });
   const response = await Promise.race([started, work]);
   if (output) {
-    const sending = work
+    void work
       .then(async result => {
         if (result.ok) event('reply', await result.text());
         else event('error', streamError(result.status, result));
       })
-      .catch(error => {
-        if (!abort.signal.aborted) event('error', streamError(delivery.errorStatus?.(error) ?? 500));
+      .catch(() => {
+        if (!abort.signal.aborted) event('error', streamError(500));
       })
       .finally(() => {
         if (!abort.signal.aborted) output?.close();
       });
-    delivery.defer?.(sending);
   }
   return response;
 }

@@ -115,7 +115,6 @@ impl Turn {
         let saved = journal.saved;
         let conflict = json!({"stop":"thread_conflict"});
         if let Some(op) = &self.operation
-            && saved.get("call").is_none()
             && saved == op.record("cancelled")
         {
             return json!({"stop":"cancelled"});

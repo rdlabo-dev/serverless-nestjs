@@ -417,8 +417,7 @@ class Agent:
                 for result in response:
                     if isinstance(result, BaseException):
                         raise result
-                if request.get("steerable"):
-                    usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
+                usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
             elif any(key in request for key in ("preview", "approve", "claim", "reconcile", "execute")):
                 response = await self._operations.action_step(request, journal, operation, question, context)
             elif "proposal" in request:
