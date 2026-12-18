@@ -78,8 +78,7 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
   const { runtime, managed } = connect(model, settings);
   const accounts = memoryBudgetStore();
   function threads(storage: ThreadStorage, execution?: ExecutionConfig) {
-    if (storage && ('usage' in storage || 'modelHistory' in storage))
-      throw new TypeError('Supply usage on the budget and model history on the connection');
+    checkKeys(storage, ['conversations', 'artifacts'], 'thread storage');
     const checked = resolveStorage(storage);
     if (!checked.conversations) throw new TypeError('Expected conversation storage');
     if (execution && 'interrupts' in execution) throw new TypeError('Interrupts are derived from portable actions');

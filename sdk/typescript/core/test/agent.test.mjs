@@ -18,6 +18,16 @@ async function consume({ events, result }) {
   return turn;
 }
 
+test('threads rejects execution and run settings misplaced in storage', () => {
+  const agent = createAgent({ model: aiSdk(provider), tools });
+  const conversations = { load: assert.fail, save: assert.fail };
+  for (const key of ['requireApproval', 'version', 'limits', 'budget', 'usage', 'modelHistory']) {
+    assert.throws(() => agent.threads({ conversations, [key]: true }), new RegExp(key));
+  }
+  const inherited = Object.assign(Object.create({ requireApproval: true }), { conversations });
+  assert.throws(() => agent.threads(inherited), /requireApproval/);
+});
+
 test('all four execution paths serialize through the same scoped history', async () => {
   const rows = new Map();
   const storage = {
