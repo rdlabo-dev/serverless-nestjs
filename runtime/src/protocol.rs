@@ -1,6 +1,6 @@
 //! Host receipts and model proposals accepted by the turn driver.
-use crate::{dialogue, tool::Call};
-use serde::Deserialize;
+use crate::dialogue;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -27,6 +27,13 @@ impl Reply {
             Self::Answer => "answer",
         }
     }
+}
+
+#[derive(Deserialize, Serialize, PartialEq, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Call {
+    pub name: String,
+    pub args: Value,
 }
 
 #[derive(Deserialize)]

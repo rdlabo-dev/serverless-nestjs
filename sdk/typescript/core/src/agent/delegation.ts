@@ -1,5 +1,5 @@
 import { messageInput } from '../tools/message-input.js';
-import type { Observation } from '../conversation/observation.js';
+import { dispatches, type Observation } from '../conversation/observation.js';
 import type { RunResult } from './result.js';
 import type { InvocationLimits } from '../usage/invocation.js';
 import type { ToolCall } from '../tools/call.js';
@@ -26,7 +26,6 @@ type Invoke = (
   limits?: InvocationLimits,
 ) => Promise<RunResult>;
 export const children = new WeakMap<object, { invoke: Invoke; action?: { name: string } }>();
-export const dispatches = new WeakMap<ToolCall, { parent: Observation; signal: AbortSignal }>();
 
 /** Expose a history-free, public, read-only agent to another agent. */
 export function asTool(child: Eligible, options: { description: string }): DelegatedTool;

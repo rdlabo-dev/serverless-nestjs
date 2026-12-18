@@ -5,9 +5,13 @@ import hashlib
 import json
 import uuid
 from contextlib import aclosing, asynccontextmanager
+from copy import deepcopy
 
-from ._tools import _cancel_record
 from ._utils import _invoke
+
+
+async def _cancel_record(journal, record):
+    return await _invoke(journal.cancel, deepcopy(record), deepcopy({**record, "state": "cancelled"})) is True
 
 
 def approval_id(record):

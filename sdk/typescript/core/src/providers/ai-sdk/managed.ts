@@ -1,6 +1,6 @@
 import { mediaRouter, type MediaReviewer, type MediaSupport } from './media.js';
 import type { TurnBudget } from '../../usage/budget.js';
-import type { ThreadExecution, Runtime } from '../../agent/conversation.js';
+import type { ThreadExecution, Runtime } from '../../agent/runtime.js';
 
 import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
 import { inputLimits, type ModelInputBytes } from '../../context/live-history.js';

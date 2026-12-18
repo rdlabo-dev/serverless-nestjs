@@ -1,5 +1,7 @@
+use crate::engine::{Access, Kind};
+use crate::protocol::Call;
 use crate::schema::Schema;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -11,7 +13,6 @@ enum KindDef {
     Proposal,
     Action,
 }
-pub use crate::engine::Kind;
 
 // Unlike Option<T> on its own, only omission selects the default. Explicit
 // null must pass the same type or schema checks as any other supplied value.
@@ -140,15 +141,6 @@ impl Tool {
             .accepts(args)
     }
 }
-
-#[derive(Deserialize, Serialize, PartialEq, Clone)]
-#[serde(deny_unknown_fields)]
-pub struct Call {
-    pub name: String,
-    pub args: Value,
-}
-
-use crate::engine::Access;
 
 impl Access {
     pub fn offered<'a>(

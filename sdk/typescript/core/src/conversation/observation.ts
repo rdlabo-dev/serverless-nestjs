@@ -1,5 +1,4 @@
 import { delegatedProposals } from '../tools/confirmation.js';
-import { dispatches } from '../agent/delegation.js';
 import { Meter } from '../usage/records.js';
 import { observe } from '../utils/observe.js';
 import { precedingReads } from '../loop/parallel.js';
@@ -57,7 +56,7 @@ export class Observation {
   journal?: Journal;
   interrupts = false;
   requireApproval = false;
-  reviewPreview?: import('../tools/confirmation.js').ExecutionConfig['reviewPreview'];
+  reviewPreview?: import('../tools/approval.js').ExecutionConfig['reviewPreview'];
   // The previous turn's durable resolution is evidence, never a receipt
   // for the current run. Do not copy the interrupt ID, arguments or results.
   previousApproval?: 'completed' | 'declined';
@@ -288,3 +287,5 @@ export class Observation {
     }
   }
 }
+
+export const dispatches = new WeakMap<ToolCall, { parent: Observation; signal: AbortSignal }>();

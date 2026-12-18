@@ -21,7 +21,7 @@ import { structuredTools } from './structured-tools.js';
 import { draftComposer } from '../loop/draft.js';
 import { recordModelUsage, type ModelHistory } from '../routing/outcomes.js';
 import { preparePlan } from './structured-plan.js';
-import type { StructuredPlan, AnswerStep, DialogueMessage } from './structured-plan.js';
+import type { StructuredPlan, StructuredStep, AnswerStep, DialogueMessage } from './structured-plan.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
 import { checkReviewMode, decisions, type ReviewMode } from '../loop/decisions.js';
@@ -30,24 +30,12 @@ import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQue
 import { routeForTurn } from '../routing/route-model.js';
 import type { RoutingPolicy } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
-import type { TurnTool } from '../loop/turn.js';
+import type { TurnTool } from '../loop/contract.js';
 import type { ReservedBudget, TokenGrant } from '../usage/budget.js';
 import type { Rates, TurnUsage } from '../usage/contract.js';
 
 import { structuredInference } from '../loop/structured-inference.js';
 import { constraintQuestion, turnQuestions } from '../routing/questions.js';
-export interface StructuredStep {
-  readonly abortSignal?: AbortSignal;
-  // A nested draft is never dispatched as an action. Only the draft can
-  // be regenerated; the tool that supplied its facts is not replayed.
-  compose<T>(
-    this: void,
-    input: unknown[],
-    tool: Declaration,
-    parse: (args: unknown) => T | undefined,
-  ): Promise<T | undefined>;
-}
-
 interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized, PlanLimits {
   /** Model id per tier. */
   models: Record<Tier, string>;

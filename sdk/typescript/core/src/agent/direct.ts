@@ -6,7 +6,7 @@ import { BudgetDenied } from '../transport/http.js';
 import { responseFailure } from '../transport/errors.js';
 import { toolEntries, type AgentOperation } from '../tools/registry.js';
 import { checkNoRequest, type WithoutRequest } from './admission.js';
-import type { Runtime } from './conversation.js';
+import type { Runtime } from './runtime.js';
 import type { bindOperation } from '../tools/define.js';
 import { responseRunner, textPlan, resolveModels, type TextPlan } from './response.js';
 import type { StructuredPreset } from './structured.js';

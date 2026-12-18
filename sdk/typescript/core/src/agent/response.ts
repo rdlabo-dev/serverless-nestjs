@@ -11,7 +11,7 @@ import { defaultReadSteps } from '../loop/generation.js';
 import { observeRun } from '../conversation/run.js';
 import type { Observer as EventObserver } from '../conversation/events.js';
 import { rethrowCause } from '../usage/settlement.js';
-import type { ThreadExecution } from './conversation.js';
+import type { ThreadExecution } from './runtime.js';
 import { checkNoRequest, snapshotPlan } from './admission.js';
 import { agentError } from '../transport/errors.js';
 import { threadText, threadMethods, type ThreadAccess } from '../conversation/thread.js';

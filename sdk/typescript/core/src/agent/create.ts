@@ -12,7 +12,7 @@ import {
   type NoTopLevelLimits,
   type InvocationLimits,
 } from '../usage/invocation.js';
-import type { ExecutionConfig } from '../tools/confirmation.js';
+import type { ExecutionConfig } from '../tools/approval.js';
 import { executionFor } from './interrupt.js';
 import { resolveStorage, checkModelHistory } from '../conversation/store.js';
 import { registrationKeys } from './settings.js';
@@ -21,7 +21,8 @@ import { agentPermissions, toolAvailability } from '../tools/access.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
 import { directAssistant, isDirect, type DirectAssistantOptions, type DirectEntry } from './direct.js';
 import type { AgentAuth } from './authorization.js';
-import { bindAgent, type Runtime } from './conversation.js';
+import { bindAgent } from './conversation.js';
+import type { Runtime } from './runtime.js';
 import type { ScopedAgent, Agent, AuthenticatedAgent } from './contracts.js';
 import { checkPlacement, allowanceOptions, type BudgetOptions } from './request.js';
 import type { TokenAllowance, TurnBudget } from '../usage/budget.js';

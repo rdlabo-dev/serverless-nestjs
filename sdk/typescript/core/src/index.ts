@@ -9,7 +9,7 @@ export {
 } from './agent/delegation.js';
 export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt } from './transport/wire.js';
-export type { InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
+export type { InterruptDecision, ExecutionConfig } from './tools/approval.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './conversation/events.js';

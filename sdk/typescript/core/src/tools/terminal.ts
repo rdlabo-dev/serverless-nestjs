@@ -294,9 +294,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const receipt = options.consume;
       if (delegated && (!options.preview || receipt)) return;
       const { requirement, preview } = await inspectAction(options, args, request);
-      const reviewPreview = (ctx as { [review]?: import('./confirmation.js').ExecutionConfig['reviewPreview'] })?.[
-        review
-      ];
+      const reviewPreview = (ctx as { [review]?: import('./approval.js').ExecutionConfig['reviewPreview'] })?.[review];
       async function reviewTarget(target: ToolPreview) {
         if (!reviewPreview) return true;
         if (reauthorize) await reauthorize();

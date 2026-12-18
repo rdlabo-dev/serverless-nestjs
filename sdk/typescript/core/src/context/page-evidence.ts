@@ -1,7 +1,7 @@
 import { policy, runtime } from '../wasm.js';
 import { jsonBytes, validateOutputLimit } from './outputs.js';
 import { signature } from '../tools/arguments.js';
-import type { Item } from '../loop/turn.js';
+import type { Item } from '../loop/contract.js';
 
 type Fact = { name: string; args: unknown; result?: unknown };
 

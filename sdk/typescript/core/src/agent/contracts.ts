@@ -2,7 +2,7 @@ import type { AgentInput } from './input.js';
 import type { NoStartupOptions } from './settings.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';
-import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.js';
+import type { ExecutionConfig, InterruptDecision } from '../tools/approval.js';
 import type { StreamEvent } from '../conversation/events.js';
 import type { NoTopLevelLimits } from '../usage/invocation.js';
 import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from './request.js';

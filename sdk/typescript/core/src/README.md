@@ -16,6 +16,8 @@ Start at [createAgent](agent/factory.ts). The [conversation interface](agent/con
 
 ## Shared contracts and helpers
 
+- [Agent runtime](agent/runtime.ts) connects a thread to its execution backend. [Turn contracts](loop/contract.ts) describe each step and its trajectory. [AI SDK session tools](providers/ai-sdk/session-tools.ts) describe the operations shared by the catalog, registry and model session.
+- [Approval contracts](tools/approval.ts) describe configuration, pending requests and user decisions. [Confirmation](tools/confirmation.ts) tracks live handlers and pauses execution.
 - [Run results](agent/result.ts) own the shared turn accounting and public results. [Conversation events](conversation/events.ts) define finish reasons and trace entries. [Turn completion](agent/turn.ts) constructs the result and projects the public response.
 - [Tool declarations](tools/declaration.ts) define the handler signatures and invocation context. [Provider contracts](providers/contract.ts) define model requests and responses. [Inference helpers](providers/inference.ts) extract usage and retain rejected calls.
 - [JSON helpers](utils/json.ts), [observers](utils/observe.ts) and [schema validation](utils/validate.ts) have no dependency on the agent. Keep the browser history entry self-contained, including its [byte accounting](context/outputs.ts).

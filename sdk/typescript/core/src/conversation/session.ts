@@ -1,7 +1,7 @@
 import type { Entry, PackedTurns } from '../context/history.js';
 import { packEntries, packTurns, unpackTurns } from '../context/history.js';
 import { runTurn } from '../loop/turn.js';
-import type { Item, TurnOptions, TurnTool } from '../loop/turn.js';
+import type { Item, TurnOptions, TurnTool } from '../loop/contract.js';
 
 // The policies an assistant carries across sessions: how new user text and a
 // finished reply become entries, and (optionally) how entries pack under a

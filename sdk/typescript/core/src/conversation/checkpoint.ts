@@ -1,6 +1,6 @@
 import { encode } from '../utils/json.js';
 import { wireValue } from '../context/outputs.js';
-import type { Item } from '../loop/turn.js';
+import type { Item } from '../loop/contract.js';
 import { snapshot } from '../context/conversation.js';
 import { resumable } from '../tools/confirmation.js';
 import { isRead, type Fact } from '../tools/reads.js';

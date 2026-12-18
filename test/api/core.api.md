@@ -351,7 +351,7 @@ import type { AgentInput } from './input.js';
 import type { NoStartupOptions } from './settings.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';
-import type { ExecutionConfig, InterruptDecision } from '../tools/confirmation.js';
+import type { ExecutionConfig, InterruptDecision } from '../tools/approval.js';
 import type { StreamEvent } from '../conversation/events.js';
 import type { NoTopLevelLimits } from '../usage/invocation.js';
 import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from './request.js';
@@ -478,7 +478,7 @@ import { delegated, type ActionAgent, type ReadAgent } from './delegation.js';
 import { type PortableAction, type PortableRead } from '../tools/registry.js';
 import { requiresOwner, type OwnedCatalog } from '../tools/collection.js';
 import { type ReservationLimits, type NoTopLevelLimits, type InvocationLimits } from '../usage/invocation.js';
-import type { ExecutionConfig } from '../tools/confirmation.js';
+import type { ExecutionConfig } from '../tools/approval.js';
 import { registrationKeys } from './settings.js';
 import { type HostAuthorized } from './admission.js';
 import type { ToolServices, AgentOperation } from '../tools/registry.js';
@@ -1037,9 +1037,12 @@ export type NoStartupOptions = {
 };
 
 // agent/structured-plan.d.ts
-import type { ChoiceQuestion, StructuredQuery } from '../providers/contract.js';
-import type { TurnTool } from '../loop/turn.js';
-import type { StructuredStep } from './structured.js';
+import type { ChoiceQuestion, StructuredQuery, Declaration } from '../providers/contract.js';
+import type { TurnTool } from '../loop/contract.js';
+export interface StructuredStep {
+    readonly abortSignal?: AbortSignal;
+    compose<T>(this: void, input: unknown[], tool: Declaration, parse: (args: unknown) => T | undefined): Promise<T | undefined>;
+}
 export type DialogueMessage = {
     role: 'user' | 'assistant';
     content: string;
@@ -1086,19 +1089,15 @@ import type { InvocationLimits, PlanLimits } from '../usage/invocation.js';
 import { type HostAuthorized, type WithoutRequest } from './admission.js';
 import { type ModelInputBytes } from '../context/live-history.js';
 import { type ModelHistory } from '../routing/outcomes.js';
-import type { StructuredPlan, DialogueMessage } from './structured-plan.js';
+import type { StructuredPlan, StructuredStep, DialogueMessage } from './structured-plan.js';
 import type { Memory } from '../context/compaction.js';
 import { type ReviewMode } from '../loop/decisions.js';
 import { createJevClassifier } from '../routing/jev.js';
 import type { JevDecision, Tier, Declaration, StructuredTransport, StructuredQuery } from '../providers/contract.js';
 import type { RoutingPolicy } from '../routing/route-model.js';
-import type { TurnTool } from '../loop/turn.js';
+import type { TurnTool } from '../loop/contract.js';
 import type { ReservedBudget } from '../usage/budget.js';
 import type { Rates, TurnUsage } from '../usage/contract.js';
-export interface StructuredStep {
-    readonly abortSignal?: AbortSignal;
-    compose<T>(this: void, input: unknown[], tool: Declaration, parse: (args: unknown) => T | undefined): Promise<T | undefined>;
-}
 interface Options<Reply, Context extends object> extends WithoutRequest, HostAuthorized, PlanLimits {
     models: Record<Tier, string>;
     jev: JevDecision;
@@ -2014,7 +2013,7 @@ export type { AgentResponse, ResponseMetadata } from './transport/wire.js';
 export { asTool, type ActionAgent, type DelegatedAction, type ReadAgent, type DelegatedTool, } from './agent/delegation.js';
 export type { AgentInput, InputPart } from './agent/input.js';
 export type { Interrupt } from './transport/wire.js';
-export type { InterruptDecision, ExecutionConfig } from './tools/confirmation.js';
+export type { InterruptDecision, ExecutionConfig } from './tools/approval.js';
 export type { InvocationLimits } from './usage/invocation.js';
 export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './conversation/events.js';
@@ -2054,13 +2053,7 @@ export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/
 export type { ToolPolicy } from './tools/catalog.js';
 export type { CatalogAccess, CatalogOptions, CatalogRequest, CatalogTools, ScopedCatalog } from './tools/collection.js';
 
-// loop/decisions.d.ts
-export type ReviewMode = 'all' | 'writes' | 'off';
-
-// loop/repair.d.ts
-export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
-
-// loop/turn.d.ts
+// loop/contract.d.ts
 import type { BoundOptions } from '../tools/declaration.js';
 import type { ToolCall } from '../tools/call.js';
 export interface TurnTool<Context, Reply> extends BoundOptions {
@@ -2073,6 +2066,12 @@ export interface TurnTool<Context, Reply> extends BoundOptions {
     execute(call: ToolCall, context: Context): Promise<unknown>;
     finalize?(result: unknown, context: Context): Reply | Promise<Reply>;
 }
+
+// loop/decisions.d.ts
+export type ReviewMode = 'all' | 'writes' | 'off';
+
+// loop/repair.d.ts
+export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
 
 // provider.d.ts
 import type { DecisionProvider, StructuredTransport, Tier } from './providers/contract.js';
@@ -2218,7 +2217,7 @@ export declare function aiSdkUsage(model: LanguageModel, result: Pick<Awaited<Re
 }): GenerationUsage;
 
 // providers/ai-sdk/model-session.d.ts
-import type { BoundOptions } from '../../tools/declaration.js';
+import type { AssistantTool } from './session-tools.js';
 import { type WithoutRequest } from '../../agent/admission.js';
 import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
 import type { Entry, PackedTurns } from '../../context/history.js';
@@ -2226,29 +2225,8 @@ import type { ContextPolicy } from '../../context/recall.js';
 import type { RoutingPolicy } from '../../routing/route-model.js';
 import type { AssistantOptions } from '../../conversation/session.js';
 import { type AssistantTools } from './registry.js';
-import { type PortableRead } from '../../tools/registry.js';
 import type { Inference } from '../contract.js';
 import type { ToolCall } from '../../tools/call.js';
-export interface ModelContext {
-    context?: object;
-    messages: ModelMessage[];
-    abortSignal?: AbortSignal;
-}
-export interface AssistantTool extends BoundOptions {
-    name: string;
-    description: string;
-    parameters: object;
-    strict?: boolean;
-    validate?(call: ToolCall): boolean | Promise<boolean>;
-    execute?(call: ToolCall, context: ModelContext): Promise<unknown>;
-    retain?(result: unknown): unknown;
-    references?(result: unknown): unknown;
-}
-export interface AssistantToolSpec extends BoundOptions {
-    tool: PortableRead<object, unknown, false>;
-    retain?(result: unknown): unknown;
-    references?(result: unknown): unknown;
-}
 export type AssistantInfer = (input: {
     model?: LanguageModel;
     system?: string;
@@ -2285,7 +2263,7 @@ export interface AiAssistantOptions<T extends object> extends WithoutRequest, As
 
 // providers/ai-sdk/registry.d.ts
 import type { Tool, ToolSet } from 'ai';
-import type { AssistantTool, AssistantToolSpec } from './model-session.js';
+import type { AssistantTool, AssistantToolSpec } from './session-tools.js';
 import { type AgentOperation } from '../../tools/registry.js';
 type HostedTool = Extract<Tool, {
     type: 'provider';
@@ -2294,6 +2272,32 @@ type HostedTool = Extract<Tool, {
 };
 export type ManagedEntry<C extends object> = AgentOperation<C, false> | HostedTool | AssistantToolSpec;
 export type AssistantTools = Record<string, ManagedEntry<object>>;
+
+// providers/ai-sdk/session-tools.d.ts
+import type { ModelMessage } from 'ai';
+import type { ToolCall } from '../../tools/call.js';
+import type { BoundOptions } from '../../tools/declaration.js';
+import type { PortableRead } from '../../tools/registry.js';
+export interface ModelContext {
+    context?: object;
+    messages: ModelMessage[];
+    abortSignal?: AbortSignal;
+}
+export interface AssistantTool extends BoundOptions {
+    name: string;
+    description: string;
+    parameters: object;
+    strict?: boolean;
+    validate?(call: ToolCall): boolean | Promise<boolean>;
+    execute?(call: ToolCall, context: ModelContext): Promise<unknown>;
+    retain?(result: unknown): unknown;
+    references?(result: unknown): unknown;
+}
+export interface AssistantToolSpec extends BoundOptions {
+    tool: PortableRead<object, unknown, false>;
+    retain?(result: unknown): unknown;
+    references?(result: unknown): unknown;
+}
 
 // providers/cloudflare/binding.d.ts
 import { type GatewayBinding } from './usage.js';
@@ -2566,7 +2570,7 @@ export type ToolPolicies<T, C extends object, R extends object> = {
 
 // request/plan.d.ts
 import type { ReadInstructions } from '../tools/scoped-reads.js';
-import type { TurnTool } from '../loop/turn.js';
+import type { TurnTool } from '../loop/contract.js';
 import { screenTools } from '../tools/screen-tools.js';
 type ScreenRead<T> = T | {
     tool: T;
@@ -2792,6 +2796,25 @@ export interface PermissionCatalog<P extends string> {
 }
 export declare function definePermissions<const P extends Record<string, string>>(permissions: P): PermissionCatalog<P[keyof P]>;
 
+// tools/approval.d.ts
+import type { PreviewReview } from './preview.js';
+export interface InterruptDecision {
+    readonly interruptId: string;
+    readonly approved: boolean;
+}
+export type ExecutionConfig = ({
+    readonly checkpoints: true;
+    readonly interrupts?: boolean;
+} | {
+    readonly interrupts: true;
+    readonly checkpoints?: boolean;
+}) & {
+    readonly version: string;
+    readonly ttlMs?: number;
+    readonly requireApproval?: boolean;
+    readonly reviewPreview?: PreviewReview;
+};
+
 // tools/binding.d.ts
 import { type CalendarOptions } from './calendar.js';
 import type { ToolContext } from './declaration.js';
@@ -2932,23 +2955,6 @@ export interface CatalogOptions<C extends object> {
 
 // tools/confirmation.d.ts
 import writePolicy from './write-policy.js';
-import type { PreviewReview, ToolPreview } from './preview.js';
-export interface InterruptDecision {
-    readonly interruptId: string;
-    readonly approved: boolean;
-}
-export type ExecutionConfig = ({
-    readonly checkpoints: true;
-    readonly interrupts?: boolean;
-} | {
-    readonly interrupts: true;
-    readonly checkpoints?: boolean;
-}) & {
-    readonly version: string;
-    readonly ttlMs?: number;
-    readonly requireApproval?: boolean;
-    readonly reviewPreview?: PreviewReview;
-};
 type Resolution = keyof typeof writePolicy.reconcile;
 export type Reconcile<C> = (request: {
     idempotencyKey: string;

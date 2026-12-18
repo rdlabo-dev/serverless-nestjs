@@ -9,11 +9,11 @@ from ._contracts import Metered as Metered
 from ._contracts import ProviderFailure as ProviderFailure
 from ._contracts import Result as Result
 from ._contracts import Usage as Usage
-from ._thread import Thread
+from ._schema import _matches, _portable, _schema
+from ._thread import Thread, _cancel_record
 from ._thread import approval_id as _approval_id
 from ._thread import budget_scope as _budget_scope
 from ._tools import Operations as _Operations
-from ._tools import _cancel_record, _matches, _portable, _schema
 from ._tools import action as action
 from ._tools import authorized_tools as authorized_tools
 from ._tools import read as read

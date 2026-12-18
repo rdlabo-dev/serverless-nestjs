@@ -1,6 +1,6 @@
 import { trackParallelReads } from '../tools/outcomes.js';
 import type { ToolCall } from '../tools/call.js';
-import type { Item } from './turn.js';
+import type { Item } from './contract.js';
 
 // Only publication is ordered. I/O starts immediately for all eligible reads.
 const previous = new WeakMap<ToolCall, () => Promise<void>>();

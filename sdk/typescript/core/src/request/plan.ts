@@ -3,7 +3,7 @@ import { evidenceInstructions } from '../tools/reads.js';
 import type { Memory } from '../context/compaction.js';
 import { visibleTurnIds } from '../context/format.js';
 import type { DialogueMessage } from '../agent/structured-plan.js';
-import type { TurnTool } from '../loop/turn.js';
+import type { TurnTool } from '../loop/contract.js';
 import { groundedTools, type GroundedCatalog } from '../tools/grounded.js';
 import { z } from 'zod';
 import { defineTerminalTool } from '../tools/terminal.js';

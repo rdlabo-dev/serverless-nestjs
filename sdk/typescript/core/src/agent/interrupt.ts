@@ -21,10 +21,9 @@ import {
   resumable,
   RenewApproval,
   type Pause,
-  type ExecutionConfig,
-  type InterruptDecision,
 } from '../tools/confirmation.js';
-import type { Runtime } from './conversation.js';
+import type { ExecutionConfig, InterruptDecision } from '../tools/approval.js';
+import type { Runtime } from './runtime.js';
 import type { TurnAccounting } from './result.js';
 import { AccessRevoked } from './authorization.js';
 import { finishTurn } from './turn.js';

@@ -10,7 +10,7 @@ import {
 import type { StateStore } from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import { completedAction } from '../tools/receipt.js';
-import type { InterruptDecision } from '../tools/confirmation.js';
+import type { InterruptDecision } from '../tools/approval.js';
 import type { ExecutionServices } from './interrupt.js';
 import type { AuthorizedThread } from './authorization.js';
 import { finishTurn } from './turn.js';

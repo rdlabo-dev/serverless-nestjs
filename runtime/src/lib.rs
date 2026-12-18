@@ -28,10 +28,10 @@ mod snapshot;
 mod tiers;
 mod tool;
 mod usage;
-use engine::{Access, Batch, Event, Flow, Recovery, Rejection, Reviewed};
+use engine::{Access, Batch, Event, Flow, Kind, Recovery, Rejection, Reviewed};
 use policy::{Resolution, Write};
-use protocol::{Journal, Proposal, Receipt, Reply};
-use tool::{Call, Kind, Tool};
+use protocol::{Call, Journal, Proposal, Receipt, Reply};
+use tool::Tool;
 
 use prompts::PROMPTS;
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]

@@ -2,10 +2,21 @@ import prompts from '../loop/prompts.js';
 import { checkBoundTool } from '../tools/contract.js';
 import { lookupQuestion } from '../routing/questions.js';
 import { jsonBytes } from '../context/outputs.js';
-import type { ChoiceQuestion, StructuredQuery } from '../providers/contract.js';
+import type { ChoiceQuestion, StructuredQuery, Declaration } from '../providers/contract.js';
 import { ReplyTool, replyKind, languageInstructions } from '../tools/replies.js';
-import type { TurnTool } from '../loop/turn.js';
-import type { StructuredStep } from './structured.js';
+import type { TurnTool } from '../loop/contract.js';
+
+export interface StructuredStep {
+  readonly abortSignal?: AbortSignal;
+  // A nested draft is never dispatched as an action. Only the draft can
+  // be regenerated; the tool that supplied its facts is not replayed.
+  compose<T>(
+    this: void,
+    input: unknown[],
+    tool: Declaration,
+    parse: (args: unknown) => T | undefined,
+  ): Promise<T | undefined>;
+}
 
 export type DialogueMessage = { role: 'user' | 'assistant'; content: string };
 export interface AnswerStep extends StructuredStep {

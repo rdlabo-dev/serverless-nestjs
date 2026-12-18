@@ -1,7 +1,8 @@
 import { readSummaries } from '../../tools/read-summaries.js';
 import { descriptionOf } from '../../tools/contract.js';
 import type { ToolSet } from 'ai';
-import type { AssistantTool, AiAssistantOptions } from './model-session.js';
+import type { AiAssistantOptions } from './model-session.js';
+import type { AssistantTool } from './session-tools.js';
 import type { Inference } from '../contract.js';
 import { restrictInference } from '../../loop/generation.js';
 import type { decisions } from '../../loop/decisions.js';
