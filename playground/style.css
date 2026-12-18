@@ -1,0 +1,66 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#303239;--dim:#a2a4ac;--yellow:#ffcf54;--panel:#18191d;--mono:13px/1.65 "SFMono-Regular",Consolas,"Liberation Mono",monospace}
+body{margin:0;background:#101114;color:#ececef;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+header,.bar,nav,button,.status,form,.reply strong,summary{display:flex;align-items:center}
+header{height:66px;padding:0 2vw;gap:12px;color:#b7bac3;border-bottom:1px solid var(--line);font-size:16px}
+.logo{color:var(--yellow);width:30px;height:30px}
+header strong{color:#fff;font-size:18px;letter-spacing:-.5px}
+.slash{color:#535661;font-size:20px}
+.status{margin-left:auto;background:#202127;font-size:13px;padding:5px 12px;gap:8px;border-radius:20px;color:#d8d9de}
+i{display:inline-block;background:#69dbab;width:7px;height:7px;border-radius:100%}
+a{font-size:14px;color:#ddd;text-decoration:none;margin-left:10px}
+a:hover{color:var(--yellow)}
+main{display:grid;height:calc(100dvh - 66px);min-height:690px;padding:18px 2vw 22px;gap:16px;grid-template-columns:1.15fr 1fr;grid-template-rows:minmax(400px,1.6fr) minmax(224px,1fr)}
+section{border:1px solid var(--line);border-radius:13px;overflow:hidden;display:flex;flex-direction:column;background:var(--panel);min-width:0}
+.bar{min-height:48px;background:#1e1f24;border-bottom:1px solid var(--line);padding:0 14px 0 18px;gap:10px;font-weight:600}
+.ts{background:#479ee9;color:#14161c;font:bold 11px/20px Arial;text-align:center;width:20px;border-radius:3px}
+small{font-weight:400;color:var(--dim);margin-left:auto;font-size:12px}
+button,input{font:inherit;color:inherit;border:0;background:none}
+button{cursor:pointer;justify-content:center;border-radius:6px;color:#b9bbc4;padding:7px}
+button:hover{background:#303137;color:white}
+button:disabled{opacity:.5;cursor:wait}
+.ico{display:flex;color:var(--yellow)}
+pre,code{font:var(--mono)}
+pre{overflow:auto;margin:0;padding:16px 18px 20px 0;counter-reset:line;color:#dde0e8;tab-size:2;scrollbar-color:#474952 transparent;scrollbar-width:thin}
+.line:before{counter-increment:line;content:counter(line);display:inline-block;min-width:34px;text-align:right;margin-right:24px;color:#767985;user-select:none}
+.string{color:#a2daaf}.keyword{color:#d2a4ff}.fn{color:#89c6ff}
+.chat{grid-column:2;grid-row:1/3}
+#reset{margin-left:auto}
+#log{padding:26px;overflow:auto;flex:1;font-size:16px;line-height:1.65}
+.user{max-width:90%;width:fit-content;background:#33343c;padding:11px 17px;border-radius:16px 16px 4px 16px;margin:0 0 24px auto;overflow-wrap:anywhere}
+.reply{margin:18px 0 28px}
+.reply strong{gap:9px;font-size:14px;margin-bottom:8px}
+.reply svg{width:22px;height:22px}
+details{border:1px solid #373941;border-radius:9px;overflow:hidden;background:#141519}
+details pre{padding:0 16px 12px}
+summary{padding:13px 16px;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"";width:6px;height:6px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:14px}
+details[open] summary:before{transform:rotate(45deg)}
+summary i{margin-left:auto}
+.call{font:var(--mono);color:var(--yellow)}
+code{color:#c9ccd3}
+.compose{padding:0 20px 16px}
+#suggestions{display:flex;gap:8px;margin-bottom:12px}
+#suggestions button{border:1px solid #41424b;padding:6px 13px;border-radius:18px;font-size:13px}
+form{padding:10px;border-radius:12px;border:1px solid #484951;background:#222329}
+form:focus-within{border-color:var(--yellow)}
+input{padding:6px;outline:0;flex:1;min-width:0;font-size:16px}
+form button{background:var(--yellow);color:#151515;border-radius:9px;width:36px;height:36px}
+form button:hover{background:#ffe090;color:black}
+footer{text-align:center;font-size:12px;color:var(--dim);margin-top:13px}
+nav{gap:14px;border-bottom:1px solid var(--line);padding:0 16px}
+nav button{padding:10px 6px;border-radius:0;border-bottom:2px solid transparent;font-size:13px}
+nav [aria-pressed=true]{border-color:var(--yellow);color:var(--yellow)}
+#data{white-space:pre-wrap;overflow-wrap:anywhere}
+#data .line{display:block;padding-left:52px;text-indent:-52px}
+#data .line:before{margin-right:18px;text-indent:0}
+@media(max-width:850px){
+ main{display:flex;flex-direction:column;height:auto;padding:12px;gap:12px}
+ .chat{order:-1;height:540px}.source{height:430px}.inspect{height:360px}
+ header{font-size:13px;gap:7px;padding:0 12px;height:58px}
+ header strong{font-size:15px}.logo{width:23px}.status{font-size:11px;padding:5px 8px}header a{display:none}
+ #log{padding:18px}.compose{padding:0 12px 12px}
+ #suggestions button{font-size:12px;padding:6px 10px}
+ .line:before{min-width:23px;margin-right:12px}
+}

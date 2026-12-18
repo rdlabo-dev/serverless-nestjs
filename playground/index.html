@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playground · Agent Inside</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="./app.js"></script>
+<header>
+  <svg class="logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3"><path d="M3 22V9l12-6 13 7v13l-12 6-8-4V13l7-4 7 4v7l-6 3-3-2v-5l4-2"/></svg>
+  <strong>Agent Inside</strong><span class="slash">/</span>Playground
+  <span class="status"><i></i> Mock model</span>
+  <a href="https://github.com/rdlabo-dev/agent-inside" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+<main>
+  <section class="source">
+    <div class="bar"><b class="ts">TS</b> tables.ts <small>Read only</small><button data-copy="source" aria-label="Copy source"></button></div>
+    <pre id="source"></pre>
+  </section>
+  <section class="chat">
+    <div class="bar"><span class="ico" data-icon="chat"></span> Chat <button id="reset" title="New conversation" aria-label="New conversation"></button></div>
+    <div id="log" role="log"></div>
+    <div class="compose">
+      <div id="suggestions"><button>2 guests</button><button>5 guests</button><button>8 guests</button></div>
+      <form><input aria-label="Number of guests" autocomplete="off" placeholder="Ask for a table for 4…" maxlength="100" required><button aria-label="Send"></button></form>
+      <footer>Scripted replies · Local data · No API key</footer>
+    </div>
+  </section>
+  <section class="inspect">
+    <div class="bar"><span class="ico" data-icon="inspect"></span> Inspector <small>Last run</small><button data-copy="data" aria-label="Copy JSON"></button></div>
+    <nav><button aria-pressed="true">Model</button><button>Reviewer</button><button>MCP</button></nav>
+    <pre id="data" tabindex="0"></pre>
+  </section>
+</main>
+</html>

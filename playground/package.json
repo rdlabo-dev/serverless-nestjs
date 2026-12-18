@@ -1,0 +1,14 @@
+{
+  "name":"agent-inside-playground",
+  "private":true,
+  "type":"module",
+  "scripts":{"build":"node build.mjs","test":"node --test run.test.js"},
+  "dependencies":{
+    "@agent-inside/core":"0.2.0",
+    "@agent-inside/mcp":"0.2.0",
+    "@modelcontextprotocol/client":"2.6.0",
+    "ai":"6.0.350",
+    "zod":"4.6.7"
+  },
+  "devDependencies":{"esbuild":"0.28.2"}
+}
