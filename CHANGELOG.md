@@ -2,6 +2,17 @@
 
 ## 0.3.0
 
+### One agent for chat, screens and MCP tools
+
+- [Try TypeScript or Python in the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/).
+  Inspect the model request, review and MCP tool definitions without an API key.
+- Register a model and tools once with TypeScript's `createAgent`. Add
+  `request` for screen requests or `replies` for controlled responses.
+  Share access rules and request context with MCP.
+- Python can resume conversations from snapshots or scoped storage, return
+  typed answers through `result.output` and draft edits as proposals.
+- Both SDKs use the Rust runtime to page large tool results.
+
 ### Serve the same agent over JSON and SSE
 
 - **Breaking HTTP change.** Remove `handleAgent`. Return
@@ -28,6 +39,13 @@
 
 ### Upgrade from 0.2.0
 
+- **Breaking TypeScript registration changes.** Import `createAgent` from
+  `@agent-inside/core`. For AI SDK models, pass `model: aiSdk(languageModel)`
+  using `aiSdk` from `@agent-inside/core/ai-sdk`. Replace `createAgentHandler`
+  with the root factory's `request` option and `createStructuredAgent` with
+  its `replies` option. Use `ToolKind.Read`,
+  `ToolKind.Action` or `ToolKind.Proposal` in typed definitions.
+
 - **Breaking TypeScript imports.** Import shared tools, HTTP helpers, errors,
   `scopeGrant` and `Usage` from `@agent-inside/core`. Structured calls also report
   incomplete token totals as `null`. The experimental entry points and
@@ -39,7 +57,8 @@
 
 - Python can now serve typed reads over MCP Streamable HTTP with the optional
   `mcp` extra. Use `authorized_tools` to share permission requirements with chat.
-  Writes remain in the application approval flow.
+  For writes, expose [versioned actions](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/python/mcp.md#offer-a-change)
+  with a host-issued operation ID and journal. Keep approval in the app.
 
 - All four npm packages require Node.js 22.0.0 or later and target ES2024.
 - Python requires standard CPython 3.12+. Stable ABI wheels target Linux

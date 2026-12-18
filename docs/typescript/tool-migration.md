@@ -9,6 +9,18 @@ Upgrade the Agent Inside packages together and use Node.js 22 or later.
 Update your [Core imports](#core-imports) and replace the [NestJS module](#nestjs)
 if you use it.
 
+Use the root `createAgent` for all model connections. If you imported it
+from `@agent-inside/core/ai-sdk`, keep only the connection there and pass
+`model: aiSdk(languageModel)`. Replace `createAgentHandler` with the
+[request option](screen.md). Replace `createStructuredAgent({ provider, models, tools })`
+from `/structured` with `createAgent({ model: provider, models, tools, replies: {} })`.
+Move [reply settings](structured.md) into `replies`. Use `typeof agent` in
+place of `StructuredAgent`.
+
+Import `ToolKind` and `tool` from `@agent-inside/core`. Replace the TypeScript
+literals `'read'`, `'action'` and `'proposal'` with `ToolKind.Read`,
+`ToolKind.Action` and `ToolKind.Proposal`. The serialized values are unchanged.
+
 Remove `handleAgent` and its callback. In your authenticated HTTP route, return
 `(await agent.run(request, options)).toResponse()` for JSON or
 `agent.runStreamed(request, options).toResponse()` for SSE. Keep permissions,
@@ -23,9 +35,6 @@ fields explicitly and keep app-owned identifiers in context.
 ## Breaking changes from 0.1.0
 
 Chat, structured plans and MCP now share one [tool contract](../tool-contract.md).
-Import `ToolKind` and `tool` from `@agent-inside/core`. Replace the TypeScript
-literals `'read'`, `'action'` and `'proposal'` with `ToolKind.Read`,
-`ToolKind.Action` and `ToolKind.Proposal`. The serialized values are unchanged.
 Choose an explicit approval policy for each action.
 
 For direct registration, change `createAgent({ provider, tools })` to

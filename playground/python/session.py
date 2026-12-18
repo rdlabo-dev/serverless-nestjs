@@ -4,6 +4,7 @@ from dataclasses import asdict
 from time import perf_counter
 
 from agent_inside import Agent, Metered
+from agent_inside._mcp_tools import tool_fields
 
 
 class Session:
@@ -13,18 +14,14 @@ class Session:
         module = importlib.import_module(source)
         agent = Agent(self, tools=module.tools, actions=getattr(module, "actions", []))
         self.thread = agent.start_thread()
-        # Static preview of the modern protocol's read definitions. No MCP requests.
-        self.definitions = json.dumps(
+
+    async def definitions(self):
+        agent = self.thread._agent
+        return json.dumps(
             [
-                dict(
-                    name=name,
-                    description=spec["description"],
-                    inputSchema=spec["parameters"],
-                    outputSchema=spec.get("outputSchema"),
-                    annotations={"readOnlyHint": True},
-                )
+                dict(**tool_fields(agent, name), annotations={"readOnlyHint": True})
                 for name, spec in agent._tools.items()
-                if spec["kind"] == "read"
+                if spec["kind"] == "read" and await agent._allowed(name, None)
             ]
         )
 

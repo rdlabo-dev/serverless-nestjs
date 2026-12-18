@@ -13,8 +13,8 @@ resumes when you leave Walkthrough.
 Switch from **Chat** to **MCP** to compare the same source with the public
 inputs and outputs. **Server setup** shows how the server receives the tools.
 Choose **Tool source** to return. The lower panel shows the TypeScript
-`tools/list` result array captured at build time or a static preview of Python
-read tools. Browsing definitions makes no model or tool calls.
+`tools/list` result array captured at build time or Python reads generated from the
+same schema code as the Python MCP server. Browsing definitions makes no model or tool calls.
 
 Return to **Chat** to resume your conversation and draft. If you changed
 the demo or language in MCP, the new mock thread runs its first lookup now.
