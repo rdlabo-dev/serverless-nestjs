@@ -14,14 +14,23 @@ function measure(facts: object) {
 
 export function price(sample: Sample, rate: Rates[string] | undefined, cost?: number) {
   const { inputTokens, outputTokens, cachedInputTokens } = sample;
-  return measure({
-    cost, inputTokens, outputTokens, cachedInputTokens,
-    rate: cost === undefined && rate ? {
-      input: typeof rate.input === 'number' ? rate.input : null,
-      output: typeof rate.output === 'number' ? rate.output : null,
-      cachedInput: rate.cachedInput === undefined || typeof rate.cachedInput === 'number' ? rate.cachedInput : null,
-    } : undefined,
-  }) || undefined;
+  return (
+    measure({
+      cost,
+      inputTokens,
+      outputTokens,
+      cachedInputTokens,
+      rate:
+        cost === undefined && rate
+          ? {
+              input: typeof rate.input === 'number' ? rate.input : null,
+              output: typeof rate.output === 'number' ? rate.output : null,
+              cachedInput:
+                rate.cachedInput === undefined || typeof rate.cachedInput === 'number' ? rate.cachedInput : null,
+            }
+          : undefined,
+    }) || undefined
+  );
 }
 
 export function amount(terms: readonly (readonly [number | string, number])[]) {

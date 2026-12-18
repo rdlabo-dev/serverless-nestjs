@@ -11,11 +11,17 @@ const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 const jev: JevDecision = async ({ questions }) => {
   const key = questions.difficulty ? 'difficulty' : 'review';
   return {
-    answers: { [key]: { type: 'choice', choice: key === 'difficulty' ? 'routine' : 'accept', confidence: 1 } },
+    answers: {
+      [key]: { type: 'choice', choice: key === 'difficulty' ? 'routine' : 'accept', confidence: 1 },
+    },
     tokens: 1,
   };
 };
-const run: StructuredTransport = async () => ({ status: 'calls', calls: [{ name: 'read', args: {} }], tokens: 7 });
+const run: StructuredTransport = async () => ({
+  status: 'calls',
+  calls: [{ name: 'read', args: {} }],
+  tokens: 7,
+});
 function plan(transport: StructuredTransport = run) {
   const provider: StructuredProvider = { jev, transport };
   const settle = vi.fn();
@@ -41,17 +47,27 @@ it('serializes the reply and checkpoint without exposing the ledger', async () =
   const { config, settle } = plan();
   const checkpoint = { through: 'a', summary: 'saved' };
   const response = await structuredResponse('stock?', { ...config, memory: { checkpoint } });
-  expect(await response.json()).toEqual({ data: { message: '7' }, meta: { threadId: null, usage: { totalTokens: 9 }, checkpoint } });
+  expect(await response.json()).toEqual({
+    data: { message: '7' },
+    meta: { threadId: null, usage: { totalTokens: 9 }, checkpoint },
+  });
   expect(settle.mock.calls).toEqual([[expect.objectContaining({ totalTokens: 9 })]]);
 });
 it('keeps partial token counts out of JSON, SSE and completion events', async () => {
   for (const stream of [false, true]) {
-    const { config } = plan(async (...args) => ({ ...await run(...args), usageStatus: 'unknown' }));
+    const { config } = plan(async (...args) => ({ ...(await run(...args)), usageStatus: 'unknown' }));
     const totals: (number | null)[] = [];
-    const response = await structuredResponse('stock?', {
-      ...config, budget: undefined,
-      onEvent(event) { if (event.type === 'run.completed') totals.push(event.totalTokens); },
-    }, { stream });
+    const response = await structuredResponse(
+      'stock?',
+      {
+        ...config,
+        budget: undefined,
+        onEvent(event) {
+          if (event.type === 'run.completed') totals.push(event.totalTokens);
+        },
+      },
+      { stream },
+    );
     const body = stream ? JSON.parse((await response.text()).split('event: reply\ndata: ')[1]) : await response.json();
     expect(body.meta.usage.totalTokens).toBeNull();
     expect(totals).toEqual([null]);
@@ -88,19 +104,22 @@ it('returns a denied reservation before opening the event stream', async () => {
 it('settles in-flight usage on stream cancellation without dispatching a tool', async () => {
   let finish!: () => void;
   let sampling!: () => void;
-  const started = new Promise<void>((resolve) => {
+  const started = new Promise<void>(resolve => {
     sampling = resolve;
   });
-  const waiting = new Promise<void>((resolve) => {
+  const waiting = new Promise<void>(resolve => {
     finish = resolve;
   });
-  const { config, execute, settle } = plan(async (query) => {
+  const { config, execute, settle } = plan(async query => {
     sampling();
     await waiting;
     return run(query);
   });
   const deferred: Promise<void>[] = [];
-  const response = await structuredResponse('stock?', config, { stream: true, defer: (task) => deferred.push(task) });
+  const response = await structuredResponse('stock?', config, {
+    stream: true,
+    defer: task => deferred.push(task),
+  });
   await started;
   await response.body!.cancel();
   finish();
@@ -154,7 +173,7 @@ it('keeps provider methods bound to the connection for both provider forms', asy
   for (const provider of [new Connection(), () => new Connection()]) {
     const { config } = plan();
     const response = await structuredResponse('stock?', { ...config, provider });
-    expect((await response.json() as { data: unknown }).data).toEqual({ message: '7' });
+    expect(((await response.json()) as { data: unknown }).data).toEqual({ message: '7' });
   }
 });
 
@@ -171,7 +190,7 @@ it('supports HTTP and ask with a direct transport', async () => {
   expect(first.usage.totalTokens).toBe(9);
   expect(first.reply).toEqual({ message: '7' });
   const result = await assistant.handle(request());
-  expect((await result.json() as { data: unknown }).data).toEqual(first.reply);
+  expect(((await result.json()) as { data: unknown }).data).toEqual(first.reply);
   const consumed = request();
   await consumed.json();
   const streamed = await assistant.handle(consumed, { message: 'stock?', stream: true });
@@ -185,7 +204,7 @@ it('provides reviewed text replies and choices on the structured entry point', a
   const { ReplyTool } = await import('../structured.js');
   const transport: StructuredTransport = async ({ tools, input }) => {
     expect(JSON.stringify(input)).toContain('Use the requested language');
-    expect(tools.map((t) => t.name)).toEqual(['answer_question', 'explain_blocker', 'ask_user']);
+    expect(tools.map(t => t.name)).toEqual(['answer_question', 'explain_blocker', 'ask_user']);
     return {
       status: 'calls',
       tokens: 2,
@@ -195,10 +214,10 @@ it('provides reviewed text replies and choices on the structured entry point', a
   const assistant = createStructuredAgent({ provider: { jev, transport }, models });
   const result = await assistant.ask('Which?');
   expect(result.reply).toEqual({ message: 'A or B?', replyOptions: ['A', 'B'], clarification: 'none' });
-  expect(result.usage.calls.map((s) => s.stage)).toEqual(['classify', 'generate', 'review']);
+  expect(result.usage.calls.map(s => s.stage)).toEqual(['classify', 'generate', 'review']);
 });
 
-it.each([true, false])('applies language guidance only to actual built-in tools (built-in: %s)', async (builtin) => {
+it.each([true, false])('applies language guidance only to actual built-in tools (built-in: %s)', async builtin => {
   const { replyTools } = await import('../structured.js');
   const { ask } = replyTools();
   const transport = vi.fn<StructuredTransport>().mockResolvedValue({
@@ -246,8 +265,8 @@ it('keeps explicit tool lists closed and rejects invented reply fields', async (
     tools: [],
     provider: {
       jev,
-      transport: async (query) => {
-        seen.push(query.tools.map((t) => t.name));
+      transport: async query => {
+        seen.push(query.tools.map(t => t.name));
         return { status: 'calls', tokens: 1, calls: [{ name: ReplyTool.Answer, args: { message: 'ok' } }] };
       },
     },
@@ -262,7 +281,7 @@ it('turns a single read into a reviewed reply, never returns the evidence or rep
   const lookup = vi.fn(async () => ({ count: 12, source: 'ledger' }));
   const stock = defineRead('stock', 'Stock', z.strictObject({}), lookup);
   const decision = (choice: string) => ({ type: 'choice', choice, confidence: 1 });
-  const decide: JevDecision = async (input) => {
+  const decide: JevDecision = async input => {
     if (input.questions.difficulty) {
       expect(input.questions.read?.criteria.stock).toBe('Stock');
       return { tokens: 1, answers: { difficulty: decision('routine'), read: decision('stock') } };
@@ -301,8 +320,8 @@ it('keeps conversation memory private, and serializes streamed follow-ups with a
     saved = state;
   });
   const transport = vi.fn<StructuredTransport>(async ({ tools, input }) => {
-    expect(tools.map((t) => t.name)).toContain('stock');
-    expect(tools.map((t) => t.name)).toContain(ReplyTool.Blocker);
+    expect(tools.map(t => t.name)).toContain('stock');
+    expect(tools.map(t => t.name)).toContain(ReplyTool.Blocker);
     expect(JSON.stringify(input)).toContain('private summary');
     return {
       status: 'calls',
@@ -314,7 +333,9 @@ it('keeps conversation memory private, and serializes streamed follow-ups with a
     models,
     provider: { jev, transport },
     memory: { load: async () => saved, save },
-    tools: { stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: lookup }) },
+    tools: {
+      stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: lookup }),
+    },
   });
   const first = assistant.handle(
     new Request('https://example.test', {
@@ -338,7 +359,10 @@ it('keeps conversation memory private, and serializes streamed follow-ups with a
 it('advances reviewed memory separately from the six most recent messages and does not persist denials', async () => {
   const { ReplyTool } = await import('../structured.js');
   const messages = Array.from({ length: 18 }, (_, i) => 'message-' + i);
-  let state: import('../context/conversation.js').Conversation = { history: { messages }, recent: messages.slice(-6) };
+  let state: import('../context/conversation.js').Conversation = {
+    history: { messages },
+    recent: messages.slice(-6),
+  };
   const save = vi.fn(async (next: typeof state) => {
     state = next;
   });
@@ -347,16 +371,20 @@ it('advances reviewed memory separately from the six most recent messages and do
     if (required === 'save_summary') {
       expect(JSON.stringify(input)).toContain('message-11');
       expect(JSON.stringify(input)).not.toContain('message-12');
-      return { status: 'calls', tokens: 2, calls: [{ name: required, args: { summary: 'Earlier context' } }] };
+      return {
+        status: 'calls',
+        tokens: 2,
+        calls: [{ name: required, args: { summary: 'Earlier context' } }],
+      };
     }
     expect(JSON.stringify(input)).toContain('Earlier context');
-    expect(input.slice(-7).map((row) => (row as { content: string }).content)).toEqual([...messages.slice(-6), 'next']);
+    expect(input.slice(-7).map(row => (row as { content: string }).content)).toEqual([...messages.slice(-6), 'next']);
     return { status: 'calls', tokens: 2, calls: [{ name: ReplyTool.Answer, args: { message: 'answer' } }] };
   };
   const provider = { jev, transport };
   const admitted = createStructuredAgent({ provider, models, memory });
   const result = await admitted.ask('next');
-  expect(result.usage.calls.map((s) => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
+  expect(result.usage.calls.map(s => s.stage)).toEqual(['compact', 'review', 'classify', 'generate', 'review']);
   expect(state.checkpoint).toEqual({ through: '11', summary: 'Earlier context' });
   expect(state.history.messages).toHaveLength(20);
   expect(state.recent).toEqual([...messages.slice(-4), 'next', 'answer']);
@@ -389,7 +417,7 @@ it('validates and admits custom requests before resolving tools and never trusts
   expect((await handleAssistant(post(body), options)).status).toBe(429);
   expect(configure).not.toHaveBeenCalled();
   const result = await handleAssistant(post(body), options);
-  expect((await result.json() as { data: unknown }).data).toEqual({ message: '7' });
+  expect(((await result.json()) as { data: unknown }).data).toEqual({ message: '7' });
   expect(configure).toHaveBeenCalledWith({ text: 'Which?' });
   expect(execute).toHaveBeenCalledTimes(1);
 });
@@ -399,10 +427,13 @@ it('offers only visible controls and validates field ids before dispatch', async
   const field = { id: 3, kind: 'input' as const };
   expect(() => screenTools([field, field])).toThrow();
   const { tools } = screenTools([field], { maxValueLength: 2 });
-  expect(tools.some((t) => t.name === ScreenTool.Choose)).toBe(false);
-  const fill = tools.find((t) => t.name === ScreenTool.Fill)!;
+  expect(tools.some(t => t.name === ScreenTool.Choose)).toBe(false);
+  const fill = tools.find(t => t.name === ScreenTool.Fill)!;
   const tryFill = (...ids: number[]) =>
-    fill.validate({ name: fill.name, args: { message: 'edit', fields: ids.map((id) => ({ id, value: 'ab' })) } });
+    fill.validate({
+      name: fill.name,
+      args: { message: 'edit', fields: ids.map(id => ({ id, value: 'ab' })) },
+    });
   expect(await tryFill(3)).toBe(true);
   expect(await tryFill(4)).toBe(false);
   expect(await tryFill(3, 3)).toBe(false);
@@ -427,8 +458,14 @@ it('allows a previously rejected read after new evidence justifies it', async ()
   });
   const decide = vi
     .fn(jev)
-    .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: { type: 'choice', choice: 'routine', confidence: 1 } } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: { type: 'choice', choice: 'arguments', confidence: 1 } } });
+    .mockResolvedValueOnce({
+      tokens: 1,
+      answers: { difficulty: { type: 'choice', choice: 'routine', confidence: 1 } },
+    })
+    .mockResolvedValueOnce({
+      tokens: 1,
+      answers: { review: { type: 'choice', choice: 'arguments', confidence: 1 } },
+    });
   const assistant = createStructuredAgent({ models, provider: { jev: decide, transport }, tools: [stock] });
   expect((await assistant.ask('compare both')).reply).toEqual({ message: 'both' });
   expect(seen).toEqual(['red', 'white']);
@@ -437,7 +474,10 @@ it('allows a previously rejected read after new evidence justifies it', async ()
 it('keeps the complete oversized turn until every summary fragment passes review', async () => {
   const long = '🍎★'.repeat(3100);
   const messages = [long, 'answer', 'q1', 'a1', 'q2', 'a2', 'q3', 'a3'];
-  let state: import('../context/conversation.js').Conversation = { history: { messages }, recent: messages.slice(-6) };
+  let state: import('../context/conversation.js').Conversation = {
+    history: { messages },
+    recent: messages.slice(-6),
+  };
   const memory = {
     load: async () => state,
     save: async (next: typeof state) => {
@@ -446,7 +486,7 @@ it('keeps the complete oversized turn until every summary fragment passes review
   };
   const sources: string[] = [];
   let reject = true;
-  const decide: JevDecision = async (input) => {
+  const decide: JevDecision = async input => {
     if (reject && input.state.summary === 'part2') {
       reject = false;
       return { tokens: 1, answers: { review: { type: 'choice', choice: 'retry', confidence: 1 } } };
@@ -458,14 +498,18 @@ it('keeps the complete oversized turn until every summary fragment passes review
       const source = JSON.parse((input[1] as { content: string }).content);
       if (sources.length) expect(source.previous).toBe('part1');
       sources.push(...source.turns);
-      return { status: 'calls', tokens: 1, calls: [{ name: required, args: { summary: 'part' + sources.length } }] };
+      return {
+        status: 'calls',
+        tokens: 1,
+        calls: [{ name: required, args: { summary: 'part' + sources.length } }],
+      };
     }
     expect(JSON.stringify(input)).not.toContain(long);
     return { status: 'calls', tokens: 1, calls: [{ name: 'answer_question', args: { message: 'ok' } }] };
   };
   const assistant = createStructuredAgent({ models, memory, provider: { jev: decide, transport } });
   const first = await assistant.ask('next');
-  expect(first.usage.calls.filter((row) => row.stage === 'compact')).toHaveLength(2);
+  expect(first.usage.calls.filter(row => row.stage === 'compact')).toHaveLength(2);
   expect(state.checkpoint).toBeUndefined();
   expect(state.pending?.[0]).toBe(long);
   expect(sources.join('')).toEqual(JSON.stringify({ user: long, assistant: 'answer' }));
@@ -477,31 +521,28 @@ it('keeps the complete oversized turn until every summary fragment passes review
   expect(state.recent).toEqual(['q3', 'a3', 'next', 'ok', 'again', 'ok']);
 });
 
-it.each([-5, NaN, Infinity, 0.5])(
-  'stops on invalid classifier usage %s and blocks a new reservation',
-  async (tokens) => {
-      const transport = vi.fn<StructuredTransport>(async () => ({
-      status: 'calls',
-      tokens: 1,
-      calls: [{ name: 'answer_question', args: { message: 'ok' } }],
-    }));
-    const decide = vi.fn(jev).mockResolvedValueOnce({ tokens, answers: {} });
-    const assistant = createStructuredAgent({
-      models,
-      provider: { jev: decide, transport },
-      budget: { limitTokens: 5 },
-    });
-    const failed = await assistant.ask('invalid');
-    expect(failed.reply).toMatchObject({ status: 503 });
-    expect(failed.usage.totalTokens).toBeNull();
-    expect(failed.usage.calls[0]?.usageStatus).toBe('unknown');
-    expect(transport).not.toHaveBeenCalled();
-    const next = await assistant.ask('retry');
-    expect(next.reply).toMatchObject({ status: 429 });
-    expect(decide).toHaveBeenCalledOnce();
-    expect(transport).not.toHaveBeenCalled();
-  },
-);
+it.each([-5, NaN, Infinity, 0.5])('stops on invalid classifier usage %s and blocks a new reservation', async tokens => {
+  const transport = vi.fn<StructuredTransport>(async () => ({
+    status: 'calls',
+    tokens: 1,
+    calls: [{ name: 'answer_question', args: { message: 'ok' } }],
+  }));
+  const decide = vi.fn(jev).mockResolvedValueOnce({ tokens, answers: {} });
+  const assistant = createStructuredAgent({
+    models,
+    provider: { jev: decide, transport },
+    budget: { limitTokens: 5 },
+  });
+  const failed = await assistant.ask('invalid');
+  expect(failed.reply).toMatchObject({ status: 503 });
+  expect(failed.usage.totalTokens).toBeNull();
+  expect(failed.usage.calls[0]?.usageStatus).toBe('unknown');
+  expect(transport).not.toHaveBeenCalled();
+  const next = await assistant.ask('retry');
+  expect(next.reply).toMatchObject({ status: 429 });
+  expect(decide).toHaveBeenCalledOnce();
+  expect(transport).not.toHaveBeenCalled();
+});
 
 it('settles already metered calls when a later provider returns a negative count', async () => {
   const { config, execute, settle } = plan(async () => ({
@@ -524,9 +565,14 @@ it('defers stored dialogue compaction when the configured threshold is higher th
     tokens: 1,
     calls: [{ name: ReplyTool.Answer, args: { message: 'done' } }],
   });
-  const assistant = createStructuredAgent({ provider: { jev, transport }, models, memory, compaction: { turns: 7 } });
+  const assistant = createStructuredAgent({
+    provider: { jev, transport },
+    models,
+    memory,
+    compaction: { turns: 7 },
+  });
   const result = await assistant.ask('next');
-  expect(result.usage.calls.map((s) => s.stage)).toEqual(['classify', 'generate', 'review']);
+  expect(result.usage.calls.map(s => s.stage)).toEqual(['classify', 'generate', 'review']);
   expect(memory.save).toHaveBeenCalledOnce();
 });
 
@@ -562,7 +608,9 @@ it('bounds live evidence for generation and review but saves the complete observ
     provider: { jev: classify, transport },
     models,
     memory: { load: async () => undefined, save },
-    tools: { stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: lookup }) },
+    tools: {
+      stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: lookup }),
+    },
   });
   await assistant.ask('stock?');
   for (const input of [prompts[1]!, reviews[1]!]) {
@@ -577,32 +625,47 @@ it('uses only portable, host-authorized operations in a structured map', async (
   const { z } = await import('zod');
   const plan = { models, provider: { jev, transport: run } };
   const base = { description: 'Stock', inputSchema: z.object({}) };
-  const { read } = createToolCatalog({ read: { tool: tool({ ...base, kind: ToolKind.Read, execute: () => 42 }), permissions: ['stock.read'] } });
+  const { read } = createToolCatalog({
+    read: { tool: tool({ ...base, kind: ToolKind.Read, execute: () => 42 }), permissions: ['stock.read'] },
+  });
   // @ts-expect-error The structured host has no authenticated grants.
   expect(() => createStructuredAgent({ ...plan, tools: { read } })).toThrow(/permissions/);
   const execute = vi.fn(() => ({ private: 'hidden' }));
-  const action = tool({ ...base, kind: ToolKind.Action, execute, approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }) });
+  const action = tool({
+    ...base,
+    kind: ToolKind.Action,
+    execute,
+    approval: 'required',
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+  });
   const agent = createStructuredAgent({ ...plan, tools: { read: action } });
   expect((await agent.ask('stock?')).reply).toEqual({ message: 'Confirmation required. No action taken.' });
   expect(execute).not.toHaveBeenCalled();
 });
 
-it.each([false, true])('keeps incomplete totals null in structured replies and completion events (stream=%s)', async stream => {
-  const { config } = plan(async () => ({
-    status: 'calls', calls: [{ name: 'read', args: {} }], tokens: 7, inputTokens: 7, usageStatus: 'unknown',
-  }));
-  const onEvent = vi.fn();
-  const { models, provider, tools } = config;
-  const response = await structuredResponse('stock?', { models, provider, tools, onEvent }, { stream });
-  expect(response.ok).toBe(true);
-  if (stream) {
-    expect(response.headers.get('Content-Type')).toBe('text/event-stream');
-    expect(await response.text()).toContain('"usage":{"totalTokens":null}');
-  } else {
-    expect(await response.json()).toMatchObject({ meta: { usage: { totalTokens: null } } });
-  }
-  expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'run.completed', totalTokens: null }));
-});
+it.each([false, true])(
+  'keeps incomplete totals null in structured replies and completion events (stream=%s)',
+  async stream => {
+    const { config } = plan(async () => ({
+      status: 'calls',
+      calls: [{ name: 'read', args: {} }],
+      tokens: 7,
+      inputTokens: 7,
+      usageStatus: 'unknown',
+    }));
+    const onEvent = vi.fn();
+    const { models, provider, tools } = config;
+    const response = await structuredResponse('stock?', { models, provider, tools, onEvent }, { stream });
+    expect(response.ok).toBe(true);
+    if (stream) {
+      expect(response.headers.get('Content-Type')).toBe('text/event-stream');
+      expect(await response.text()).toContain('"usage":{"totalTokens":null}');
+    } else {
+      expect(await response.json()).toMatchObject({ meta: { usage: { totalTokens: null } } });
+    }
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'run.completed', totalTokens: null }));
+  },
+);
 
 it.each(['stock', 'other'])('drafts after a repeated completed lookup with route %s', async route => {
   const routed = route === 'stock';
@@ -622,9 +685,16 @@ it.each(['stock', 'other'])('drafts after a repeated completed lookup with route
   const answer = (message: string) => ({ name: ReplyTool.Answer, args: { message } });
   const script = routed ? [read, read, answer('17')] : [read, answer('11'), read, answer('17')];
   const transport = vi.fn<StructuredTransport>(async () => ({
-    status: 'calls', tokens: 1, calls: [script.shift()!],
+    status: 'calls',
+    tokens: 1,
+    calls: [script.shift()!],
   }));
-  const assistant = createStructuredAgent({ provider: { jev: decide, transport }, models, tools: [stock], maxSteps: 4 });
+  const assistant = createStructuredAgent({
+    provider: { jev: decide, transport },
+    models,
+    tools: [stock],
+    maxSteps: 4,
+  });
   const result = await assistant.ask('stock?');
   expect(result.reply).toEqual({ message: '17' });
   expect(lookup).toHaveBeenCalledOnce();

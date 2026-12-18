@@ -14,7 +14,7 @@ for (const kind of ['direct', 'sdk'])
       log = [],
       events = [];
     const sdk = actionSdk(log);
-    sdk.jev = async (q) => {
+    sdk.jev = async q => {
       const r = await localProvider.jev(q);
       if (r.answers.read) r.answers.read.choice = 'other';
       return r;
@@ -30,9 +30,16 @@ for (const kind of ['direct', 'sdk'])
     };
     const agent = register(
       kind === 'direct' ? direct(log) : sdk,
-      { stock: tool({ kind: ToolKind.Read, inputSchema, description: 'read', execute: () => ({ unit: 'bottles' }) }) },
+      {
+        stock: tool({
+          kind: ToolKind.Read,
+          inputSchema,
+          description: 'read',
+          execute: () => ({ unit: 'bottles' }),
+        }),
+      },
       store,
-      { onEvent: (e) => events.push(e) },
+      { onEvent: e => events.push(e) },
     );
     const thread = agent.startThread({ scope });
     const ephemeral = { screen: 'transient-42' };
@@ -59,7 +66,7 @@ const register = (provider, tools, conversations, options = {}) =>
     execution: { interrupts: !!tools.reserve, version: '1', checkpoints: true },
     ...options,
   });
-const checkpoint = (store) => Array.from(store.rows.values())[0].execution;
+const checkpoint = store => Array.from(store.rows.values())[0].execution;
 function rejectFinal(store) {
   const save = store.save;
   store.save = async (key, state) => {
@@ -71,7 +78,7 @@ function rejectFinal(store) {
   };
 }
 function direct(log, hint = 'other', reviews) {
-  const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+  const choice = choice => ({ type: 'choice', choice, confidence: 1 });
   return workersProvider(
     {
       async run(_, body) {
@@ -87,7 +94,7 @@ function direct(log, hint = 'other', reviews) {
           };
         log.push(body);
         const read =
-          !body.input.some((item) => item.role === 'user' && item.content.includes('outputOmitted')) &&
+          !body.input.some(item => item.role === 'user' && item.content.includes('outputOmitted')) &&
           !JSON.stringify(body.input).includes('bottles');
         return {
           status: 'completed',
@@ -154,7 +161,7 @@ for (const kind of ['direct', 'sdk'])
       const store = lockedStore(),
         log = [];
       const sdk = actionSdk([]);
-      sdk.models.routine.doGenerate = async (input) => {
+      sdk.models.routine.doGenerate = async input => {
         log.push(input.prompt);
         return localProvider.models.routine.doGenerate(input);
       };
@@ -192,7 +199,7 @@ for (const reason of ['arguments', 'lookup'])
     const calls = [],
       choices = [];
     let recovering = false;
-    provider.jev = async (input) => {
+    provider.jev = async input => {
       const result = await localProvider.jev(input);
       if (recovering && choices.length === 1 && result.answers.review) result.answers.review.choice = reason;
       return result;
@@ -234,7 +241,7 @@ for (const reason of ['arguments', 'lookup'])
     assert.equal(result.text, '12 bottles');
     assert.equal(choices.length, 3);
     const { history } = [...store.rows.values()][0];
-    assert.equal(history.observations[0].tools.filter((t) => t.result?.sku === 'red').length, 1);
+    assert.equal(history.observations[0].tools.filter(t => t.result?.sku === 'red').length, 1);
     assert.deepEqual(calls, ['red']);
     assert.equal(checkpoint(store), undefined);
   });
@@ -280,7 +287,7 @@ for (const uncertain of [true, false])
   });
 
 for (const mode of ['abort', 'expire'])
-  test('release unexecuted claim on ' + mode, async (t) => {
+  test('release unexecuted claim on ' + mode, async t => {
     let calls = 0;
     const ctrl = new AbortController(),
       store = lockedStore(),
@@ -323,8 +330,18 @@ test('direct recovery retains the aggregate output cap and clears stale approval
   const thread = agent.resumeThread(crypto.randomUUID(), { scope });
   const state = { history: { messages: [] }, recent: [] };
   const load = store.load;
-  store.load = async (key) => (await load(key)) ?? JSON.stringify({ schemaVersion: 1, state });
-  state.interrupt = { state: 'pending', expiresAt: 1, interruptId: 'old', name: 'reserve', version: '1', resourceVersion: '1', summary: 'old', input: '{}', args: '{}' };
+  store.load = async key => (await load(key)) ?? JSON.stringify({ schemaVersion: 1, state });
+  state.interrupt = {
+    state: 'pending',
+    expiresAt: 1,
+    interruptId: 'old',
+    name: 'reserve',
+    version: '1',
+    resourceVersion: '1',
+    summary: 'old',
+    input: '{}',
+    args: '{}',
+  };
   rejectFinal(store);
   const first = await thread.run('red');
   const id = first.trace[0].runId;
@@ -346,7 +363,8 @@ for (const approved of [true, false])
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approval: 'required', preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
+        approval: 'required',
+        preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
         execute: () => {
           writes++;
           return { privateId: 'hidden-id' };
@@ -384,11 +402,12 @@ test('a checkpoint cannot move its startup budget to another worker account or d
       kind: ToolKind.Action,
       description: 'Reserve',
       inputSchema,
-      approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
+      approval: 'required',
+      preview: () => ({ summary: 'red', revision: '1', changes: {} }),
       execute: () => ++writes,
     }),
   };
-  const create = (accountId) =>
+  const create = accountId =>
     register(actionSdk(log), tools, store, accountId ? { budget: { accountId, limitTokens: 50000 } } : {});
   const thread = create('a').startThread({ scope });
   const first = await thread.run('reserve');
@@ -428,23 +447,35 @@ function evidenceProvider(kind, log, reviews) {
 
 for (const kind of ['sdk', 'direct'])
   test(kind + ' compacts a large live read without losing its total or rerunning it', async () => {
-    const log = [], reviews = [];
+    const log = [],
+      reviews = [];
     let calls = 0;
     const tools = {
       stock: tool({
         kind: ToolKind.Read,
         description: 'Stock',
         inputSchema,
-        outputSchema: z.object({ sku: z.string(), count: z.number(), unit: z.string(), rows: z.array(z.string()) }),
+        outputSchema: z.object({
+          sku: z.string(),
+          count: z.number(),
+          unit: z.string(),
+          rows: z.array(z.string()),
+        }),
         execute: () => {
           calls++;
-          return { sku: 'red', count: 12, unit: 'bottles', private: 'never-on-wire', rows: ['X'.repeat(11000)] };
+          return {
+            sku: 'red',
+            count: 12,
+            unit: 'bottles',
+            private: 'never-on-wire',
+            rows: ['X'.repeat(11000)],
+          };
         },
       }),
     };
     const provider = evidenceProvider(kind, log, reviews);
     const modelInputBytes = Object.fromEntries(
-      Object.values(provider.models).map((m) => [typeof m === 'string' ? m : m.modelId, 6500]),
+      Object.values(provider.models).map(m => [typeof m === 'string' ? m : m.modelId, 6500]),
     );
     const agent = createAgent({ provider, tools, modelInputBytes });
     const turn = await agent.run('red');
@@ -462,14 +493,14 @@ test('a confirmed action does not resubmit large reads for generation', async ()
   const store = lockedStore(),
     log = [];
   const provider = actionSdk(log);
-  provider.jev = async (input) => {
+  provider.jev = async input => {
     const reply = await localProvider.jev(input);
     if (reply.answers.read) reply.answers.read.choice = 'other';
     return reply;
   };
   const generate = provider.models.routine.doGenerate;
   let first = true;
-  provider.models.routine.doGenerate = async (input) => {
+  provider.models.routine.doGenerate = async input => {
     if (!first) return generate(input);
     first = false;
     return {
@@ -491,7 +522,8 @@ test('a confirmed action does not resubmit large reads for generation', async ()
         kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema,
-        approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
+        approval: 'required',
+        preview: () => ({ summary: 'red', revision: '1', changes: {} }),
         execute: () => true,
       }),
     },
@@ -511,7 +543,8 @@ test('a confirmed action does not resubmit large reads for generation', async ()
 });
 for (const kind of ['sdk', 'direct'])
   test(kind + ' falls back to a complete omission notice when scalar fields exceed context', async () => {
-    const log = [], reviews = [];
+    const log = [],
+      reviews = [];
     const tools = {
       stock: tool({
         kind: ToolKind.Read,
@@ -527,7 +560,7 @@ for (const kind of ['sdk', 'direct'])
     };
     const provider = evidenceProvider(kind, log, reviews);
     const modelInputBytes = Object.fromEntries(
-      Object.values(provider.models).map((m) => [typeof m === 'string' ? m : m.modelId, 6500]),
+      Object.values(provider.models).map(m => [typeof m === 'string' ? m : m.modelId, 6500]),
     );
     const turn = await createAgent({ provider, tools, modelInputBytes }).run('red');
     assert.equal(turn.finishReason, 'completed');
@@ -552,7 +585,7 @@ for (const stage of ['generate', 'review'])
     };
     let steered;
     const agent = register(actionSdk(log), tools, store, {
-      onEvent: (event) => {
+      onEvent: event => {
         if (event.type === 'stage.started' && event.stage === stage && steered === undefined)
           steered = execution.steer('Only analyze, do not reserve');
       },
@@ -563,7 +596,7 @@ for (const stage of ['generate', 'review'])
     assert.equal(steered, true);
     assert.equal(writes, 0);
     assert.equal(turn.finishReason, 'completed');
-    assert.equal(turn.usage.calls.filter((c) => c.stage === 'generate').length, 2);
+    assert.equal(turn.usage.calls.filter(c => c.stage === 'generate').length, 2);
     const { question, messages } = log.at(-1).state;
     assert.equal(question, 'reserve\nOnly analyze, do not reserve');
     assert.doesNotMatch(JSON.stringify(messages), /Only analyze/);
@@ -572,7 +605,8 @@ for (const stage of ['generate', 'review'])
     assert.equal(execution.cancel(), false);
   });
 test('direct steering during an active read becomes a user instruction on the next step', async () => {
-  const log = [], reviews = [];
+  const log = [],
+    reviews = [];
   let accepted;
   const tools = {
     stock: tool({
@@ -590,8 +624,8 @@ test('direct steering during an active read becomes a user instruction on the ne
   const turn = await execution.result;
   assert.equal(accepted, true);
   assert.equal(turn.finishReason, 'completed');
-  assert.ok(log.at(-1).tools.some((t) => t.name === 'stock'));
-  assert.ok(log.at(-1).input.some((row) => row.role === 'user' && row.content === 'Only French wines'));
+  assert.ok(log.at(-1).tools.some(t => t.name === 'stock'));
+  assert.ok(log.at(-1).input.some(row => row.role === 'user' && row.content === 'Only French wines'));
   assert.equal(reviews.at(-1).question, 'red\nOnly French wines');
   assert.doesNotMatch(JSON.stringify(reviews.at(-1).messages), /Only French wines/);
 });
@@ -633,7 +667,7 @@ for (const kind of ['direct', 'sdk'])
     const sdk = actionSdk(log);
     let first = true;
     const generate = sdk.models.routine.doGenerate;
-    sdk.models.routine.doGenerate = async (input) => {
+    sdk.models.routine.doGenerate = async input => {
       if (first) {
         first = false;
         await generate(input);
@@ -676,7 +710,7 @@ for (const kind of ['sdk', 'direct']) {
           async execute({ sku }) {
             started.push(sku);
             if (label === 'failure' && sku === 'blue') throw Error('offline');
-            if (sku === 'red') await new Promise((r) => setTimeout(r, 15));
+            if (sku === 'red') await new Promise(r => setTimeout(r, 15));
             done.push(sku);
             return { unit: 'bottles', color: sku + '-result', count: 1 };
           },
@@ -693,8 +727,8 @@ for (const kind of ['sdk', 'direct']) {
             return { status: 'completed' };
           },
         });
-      const id = (i) => 'id' + (label === 'ambiguous' ? 0 : i);
-      const name = (i) => (label === 'mixed' && i ? 'reserve' : 'stock');
+      const id = i => 'id' + (label === 'ambiguous' ? 0 : i);
+      const name = i => (label === 'mixed' && i ? 'reserve' : 'stock');
       const batch = () => (label === 'previous' && log.length === 1 ? ['red'] : values);
       const events = [];
       let reviews = 0;
@@ -725,7 +759,7 @@ for (const kind of ['sdk', 'direct']) {
           warnings: [],
         };
       };
-      const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+      const choice = choice => ({ type: 'choice', choice, confidence: 1 });
       const workers = workersProvider(
         {
           async run(_, body) {
@@ -758,26 +792,21 @@ for (const kind of ['sdk', 'direct']) {
       );
       const result = await register(kind === 'sdk' ? sdk : workers, tools, lockedStore(), {
         limits: { maxParallelReads: 2, ...(rejected && { maxSteps: 1 }) },
-        onEvent: (event) => events.push(event),
+        onEvent: event => events.push(event),
       }).run('Compare stock', { scope });
       assert.equal(started.length, expected, JSON.stringify(result));
 
       if (label === 'ordered' || rejected) {
-        const generation = result.trace.find((e) => e.stage === 'generate');
+        const generation = result.trace.find(e => e.stage === 'generate');
         const verdict = label === 'ordered' ? 'accept' : label;
         assert.deepEqual(
-          events
-            .filter((e) => e.type === 'review.completed' && e.targetStepId === generation.stepId)
-            .map((e) => e.verdict),
+          events.filter(e => e.type === 'review.completed' && e.targetStepId === generation.stepId).map(e => e.verdict),
           ['accept', verdict],
         );
-        assert.equal(
-          result.trace.filter((e) => e.stage === 'review' && e.targetStepId === generation.stepId).length,
-          2,
-        );
+        assert.equal(result.trace.filter(e => e.stage === 'review' && e.targetStepId === generation.stepId).length, 2);
         const aggregate = verdict === 'unavailable' ? undefined : verdict;
         assert.equal(generation.verdict, aggregate);
-        assert.equal(result.usage.calls.find((e) => e.stage === 'generate').verdict, aggregate);
+        assert.equal(result.usage.calls.find(e => e.stage === 'generate').verdict, aggregate);
       }
       if (label === 'previous') {
         assert.deepEqual(done, ['red']);
@@ -815,7 +844,7 @@ for (const kind of ['sdk', 'direct'])
       provider: kind === 'sdk' ? localProvider : direct([]),
       tools: { stock },
       budget: { limitTokens: 100000 },
-      onEvent: (e) => events.push(e),
+      onEvent: e => events.push(e),
     });
     const run = agent.runStreamed('red');
     const turn = await run.result;
@@ -823,16 +852,16 @@ for (const kind of ['sdk', 'direct'])
     assert.ok(turn.usage.totalTokens > 0);
     assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
     assert.deepEqual(
-      events.filter((e) => e.type === 'run.completed').map((e) => e.totalTokens),
+      events.filter(e => e.type === 'run.completed').map(e => e.totalTokens),
       [turn.usage.totalTokens],
     );
     assert.equal(aborted, true);
-    assert.equal(events.filter((e) => e.type === 'tool.completed').length, 1);
+    assert.equal(events.filter(e => e.type === 'tool.completed').length, 1);
   });
 test('parallel calls sharing a frozen result keep their own IDs and one continuation', async () => {
   const shared = Object.freeze({ count: 12 });
   const sdk = actionSdk([]);
-  sdk.jev = async (q) => {
+  sdk.jev = async q => {
     const result = await localProvider.jev(q);
     if (result.answers.read) result.answers.read.choice = 'other';
     return result;
@@ -843,7 +872,7 @@ test('parallel calls sharing a frozen result keep their own IDs and one continua
     const first = prompts.length === 1;
     return {
       content: first
-        ? ['red', 'blue'].map((sku) => ({
+        ? ['red', 'blue'].map(sku => ({
             type: 'tool-call',
             toolName: 'stock',
             toolCallId: sku,
@@ -860,7 +889,7 @@ test('parallel calls sharing a frozen result keep their own IDs and one continua
   assert.equal(result.finishReason, 'completed');
   assert.equal(prompts.length, 2);
   assert.deepEqual(
-    prompts[1].filter((m) => m.role === 'tool').flatMap((m) => m.content.map((c) => c.toolCallId)),
+    prompts[1].filter(m => m.role === 'tool').flatMap(m => m.content.map(c => c.toolCallId)),
     ['red', 'blue'],
   );
 });
@@ -906,7 +935,12 @@ for (const kind of ['direct', 'sdk'])
         },
       },
       tools: {
-        stock: tool({ kind: ToolKind.Read, inputSchema, description: 'Stock', execute: () => ({ unit: 'bottles' }) }),
+        stock: tool({
+          kind: ToolKind.Read,
+          inputSchema,
+          description: 'Stock',
+          execute: () => ({ unit: 'bottles' }),
+        }),
       },
     });
     const thread = agent.resumeThread(crypto.randomUUID(), { scope });
@@ -928,15 +962,15 @@ for (const kind of ['sdk', 'direct'])
         args: { sku: reason === 'invalid_arguments' ? 42 : 'privateSku' + i },
         id: 'id' + i,
       }));
-      const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
-      const answers = (q) =>
+      const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+      const answers = q =>
         q.difficulty
           ? { difficulty: choice('routine'), read: choice('other') }
           : { review: choice(reason === 'review_rejected' ? 'arguments' : 'accept') };
       const sdk = actionSdk([]);
       sdk.jev = async ({ questions }) => ({ tokens: 1, answers: answers(questions) });
       sdk.models.routine.doGenerate = async () => ({
-        content: proposals.map((p) => ({
+        content: proposals.map(p => ({
           type: 'tool-call',
           toolName: p.name,
           toolCallId: p.id,
@@ -950,10 +984,12 @@ for (const kind of ['sdk', 'direct'])
         {
           async run(_, body) {
             if (body.questions)
-              return { result: { answers: answers(body.questions), usage: { input_tokens: 1, output_tokens: 1 } } };
+              return {
+                result: { answers: answers(body.questions), usage: { input_tokens: 1, output_tokens: 1 } },
+              };
             return {
               status: 'completed',
-              output: proposals.map((p) => ({
+              output: proposals.map(p => ({
                 type: 'function_call',
                 name: p.name,
                 call_id: p.id,
@@ -970,7 +1006,7 @@ for (const kind of ['sdk', 'direct'])
       const agent = createAgent({
         provider: kind === 'sdk' ? sdk : workers,
         tools: { stock },
-        onEvent: (e) => events.push(e),
+        onEvent: e => events.push(e),
       });
       const stream = agent.runStreamed('red', {
         limits: { maxSteps: 1, ...(reason === 'budget_exceeded' && { maxTokens: 4 }) },
@@ -980,17 +1016,17 @@ for (const kind of ['sdk', 'direct'])
       assert.equal(calls, 0);
       assert.ok(turn.usage.totalTokens >= 4);
       assert.deepEqual(
-        events.filter((e) => e.type === 'tool.rejected').map((e) => e.reason),
+        events.filter(e => e.type === 'tool.rejected').map(e => e.reason),
         [reason],
       );
-      assert.ok(!observed.some((e) => e.type === 'tool.rejected'));
+      assert.ok(!observed.some(e => e.type === 'tool.rejected'));
       assert.doesNotMatch(JSON.stringify(events), /privateName|privateSku/);
     });
   }
 
 test('failed usage and retry success are each counted once', async () => {
   let attempts = 0;
-  const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+  const choice = choice => ({ type: 'choice', choice, confidence: 1 });
   const provider = workersProvider(
     {
       async run(_, body) {
@@ -1020,7 +1056,7 @@ test('failed usage and retry success are each counted once', async () => {
   const result = await createAgent({ provider }).run('test', { budget: { limitTokens: 5000 } });
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(
-    result.usage.calls.filter((c) => c.stage === 'generate').map((c) => [c.tokens, c.cost]),
+    result.usage.calls.filter(c => c.stage === 'generate').map(c => [c.tokens, c.cost]),
     [
       [500, 0.005],
       [300, 0.003],
@@ -1060,7 +1096,14 @@ test('discard only the exact authorized read checkpoint after cancellation', asy
   };
   const agent = register(
     direct([]),
-    { stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema, execute: () => ({ unit: 'bottles' }) }) },
+    {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema,
+        execute: () => ({ unit: 'bottles' }),
+      }),
+    },
     store,
   );
   const thread = agent.startThread({ scope });
@@ -1090,7 +1133,8 @@ test('checkpoints alone never authorize or persist a confirmation', async () => 
         kind: ToolKind.Action,
         inputSchema,
         description: 'Reserve',
-        approval: 'required', preview: () => ({ summary: 'red', revision: '1', changes: {} }),
+        approval: 'required',
+        preview: () => ({ summary: 'red', revision: '1', changes: {} }),
         execute: () => ++calls,
       }),
     },
@@ -1132,7 +1176,14 @@ test('closed streams and rejected observers do not lose charges after final stor
   rejectFinal(store);
   const agent = register(
     direct([]),
-    { stock: tool({ kind: ToolKind.Read, description: 'Read', inputSchema, execute: () => ({ unit: 'bottles' }) }) },
+    {
+      stock: tool({
+        kind: ToolKind.Read,
+        description: 'Read',
+        inputSchema,
+        execute: () => ({ unit: 'bottles' }),
+      }),
+    },
     store,
     {
       onEvent: async () => {
@@ -1168,7 +1219,7 @@ for (const [usage, expected, status] of [
       warnings: [],
     });
     const result = await createAgent({ provider }).run('test');
-    const entry = result.usage.calls.find((c) => c.stage === 'generate');
+    const entry = result.usage.calls.find(c => c.stage === 'generate');
     assert.equal(entry.tokens, expected);
     assert.equal(entry.usageStatus, status);
     assert.equal(entry.costStatus, 'unknown');
@@ -1180,7 +1231,8 @@ test('threads expose only configured execution methods and reject incompatible o
       kind: ToolKind.Action,
       inputSchema,
       description: 'reserve',
-      approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+      approval: 'required',
+      preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
       execute: () => 1,
     }),
   };
@@ -1217,11 +1269,18 @@ test('a checkpoint claim preserves the host receipt for the approved invocation 
   const keys = [];
   let approval;
   const reserve = tool({
-    kind: ToolKind.Action, inputSchema, description: 'Reserve',
-    ...approvedAction(async (_, request) => {
-      approval = request;
-      return 'host-receipt';
-    }, async (_, key) => { keys.push(key); }),
+    kind: ToolKind.Action,
+    inputSchema,
+    description: 'Reserve',
+    ...approvedAction(
+      async (_, request) => {
+        approval = request;
+        return 'host-receipt';
+      },
+      async (_, key) => {
+        keys.push(key);
+      },
+    ),
   });
   const agent = register(actionSdk([]), { reserve }, lockedStore());
   await agent.startThread({ scope }).run('reserve');
@@ -1243,15 +1302,19 @@ test('a mutating validator cannot alter the original command during approval', a
     },
   };
   const reserve = tool({
-    kind: ToolKind.Action, description: 'Reserve', inputSchema: schema,
-    approval: 'required', preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
+    kind: ToolKind.Action,
+    description: 'Reserve',
+    inputSchema: schema,
+    approval: 'required',
+    preview: () => ({ summary: 'Confirm red', revision: '1', changes: {} }),
     execute: args => written.push(args.sku),
   });
   const agent = register(actionSdk([]), { reserve }, store);
   const thread = agent.startThread({ scope });
   const first = await thread.run('reserve');
   const result = await agent.resumeThread(thread.id, { scope }).resume({
-    interruptId: first.interrupt.interruptId, approved: true,
+    interruptId: first.interrupt.interruptId,
+    approved: true,
   });
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(written, ['red-validated']);
@@ -1262,7 +1325,10 @@ test('an SDK provider tool prevents replay of a transient generation failure', a
   const attempts = [];
   provider.models.routine.doGenerate = async ({ tools }) => {
     attempts.push(tools.map(tool => tool.type));
-    throw Object.assign(new Error('unavailable'), { statusCode: 503, responseHeaders: { 'retry-after': '0' } });
+    throw Object.assign(new Error('unavailable'), {
+      statusCode: 503,
+      responseHeaders: { 'retry-after': '0' },
+    });
   };
   const search = sdkTool({ type: 'provider', id: 'sample.search', args: {}, inputSchema: z.object({}) });
   const result = await createAgent({ provider, tools: { search } }).run('search', { scope: ['owner'] });

@@ -40,7 +40,10 @@ async function draftTurn({
     transport,
     jev,
     context: {},
-    prepare: () => ({ tools: [{ name: 'stock', description: 'lookup', parameters: {}, execute }], input: [] }),
+    prepare: () => ({
+      tools: [{ name: 'stock', description: 'lookup', parameters: {}, execute }],
+      input: [],
+    }),
     exhausted: () => '',
     unavailable: () => '',
     settle,
@@ -54,7 +57,7 @@ it('regenerates prose against the same evidence without replaying the tool', asy
   expect(execute).toHaveBeenCalledOnce();
   expect(result.usage.totalTokens).toBe(38);
   expect(settle.mock.calls).toEqual([[result.usage]]);
-  expect(result.usage.calls.filter((s) => s.stage === 'generate').map((s) => s.model)).toEqual([
+  expect(result.usage.calls.filter(s => s.stage === 'generate').map(s => s.model)).toEqual([
     'small',
     'small',
     'medium',
@@ -98,8 +101,8 @@ it('never advances a missing boundary and only folds complete turns before the t
   const plan = planCompaction(turns, checkpoint);
   expect(plan.batch).toEqual({
     through: '8',
-    ids: turns.slice(3, 9).map((t) => t.id),
-    turns: turns.slice(3, 9).map((t) => t.text),
+    ids: turns.slice(3, 9).map(t => t.id),
+    turns: turns.slice(3, 9).map(t => t.text),
   });
   expect(plan.pending).toEqual(turns.slice(9));
   expect(planCompaction(turns.slice(3), checkpoint)).toEqual({ pending: turns.slice(-3), incomplete: true });
@@ -107,7 +110,7 @@ it('never advances a missing boundary and only folds complete turns before the t
   expect(retry.batch).toBeUndefined();
   expect(retry.pending).toEqual(turns.slice(3));
   expect(retry.checkpoint).toEqual(checkpoint);
-  expect(retry.pending?.map((row) => row.text)).toEqual(turns.slice(3).map((row) => row.text));
+  expect(retry.pending?.map(row => row.text)).toEqual(turns.slice(3).map(row => row.text));
   expect(resumeMemory(retry)).toEqual(retry);
   const accepted = resumeMemory(plan, { through: '8', summary: 'accepted' });
   expect(accepted.pending).toEqual(turns.slice(9));

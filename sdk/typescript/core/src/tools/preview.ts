@@ -32,15 +32,25 @@ type Display = Omit<ToolPreview, 'revision'>;
 export function displaySchema() {
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    type: 'object', required: ['summary', 'changes'], additionalProperties: false,
+    type: 'object',
+    required: ['summary', 'changes'],
+    additionalProperties: false,
     properties: {
       summary: { type: 'string' },
       changes: {
-        type: 'object', propertyNames: { type: 'string' },
-        additionalProperties: { anyOf: [
-          { type: 'object', properties: { before: {}, after: {} }, required: ['before'], additionalProperties: false },
-          { type: 'object', properties: { after: {} }, required: ['after'], additionalProperties: false },
-        ] },
+        type: 'object',
+        propertyNames: { type: 'string' },
+        additionalProperties: {
+          anyOf: [
+            {
+              type: 'object',
+              properties: { before: {}, after: {} },
+              required: ['before'],
+              additionalProperties: false,
+            },
+            { type: 'object', properties: { after: {} }, required: ['after'], additionalProperties: false },
+          ],
+        },
       },
       warnings: { type: 'array', items: { type: 'string' } },
     },
@@ -49,14 +59,17 @@ export function displaySchema() {
 
 function validDisplay(value: Record<string, unknown>): value is Record<string, unknown> & Display {
   if (!record(value.changes)) return false;
-  return Object.keys(value).every(key => ['summary', 'changes', 'warnings'].includes(key))
-    && typeof value.summary === 'string' && !!value.summary.trim()
-    && Object.values(value.changes).every(change => {
+  return (
+    Object.keys(value).every(key => ['summary', 'changes', 'warnings'].includes(key)) &&
+    typeof value.summary === 'string' &&
+    !!value.summary.trim() &&
+    Object.values(value.changes).every(change => {
       if (!record(change)) return false;
       const keys = Object.keys(change);
       return keys.length > 0 && keys.every(key => key === 'before' || key === 'after');
-    })
-    && (!('warnings' in value) || (Array.isArray(value.warnings) && value.warnings.every(w => typeof w === 'string')));
+    }) &&
+    (!('warnings' in value) || (Array.isArray(value.warnings) && value.warnings.every(w => typeof w === 'string')))
+  );
 }
 
 function snapshotPreview(value: unknown) {
@@ -89,18 +102,23 @@ export async function reviewDisplay(
 ) {
   if (!review) return true;
   const { revision: _, ...display } = preview;
-  return await review(structuredClone(display)) === 'continue';
+  return (await review(structuredClone(display))) === 'continue';
 }
 
 export function actionInput<T>(value: T): T {
   return JSON.parse(encode(value));
 }
 
-export async function inspectAction<I, C>(options: ActionPolicy<I, C> & { enabled?: Availability<C> }, args: I, request: ToolContext<C>) {
+export async function inspectAction<I, C>(
+  options: ActionPolicy<I, C> & { enabled?: Availability<C> },
+  args: I,
+  request: ToolContext<C>,
+) {
   if (!available(options.enabled, request.context)) throw new Error('Tool disabled');
-  const requirement = typeof options.approval === 'function'
-    ? await options.approval(structuredClone(args), { ...request })
-    : options.approval;
+  const requirement =
+    typeof options.approval === 'function'
+      ? await options.approval(structuredClone(args), { ...request })
+      : options.approval;
   request.abortSignal?.throwIfAborted();
   if (requirement !== 'required' && requirement !== 'not_required') throw new TypeError('Invalid approval requirement');
   const preview = options.preview && validatePreview(await options.preview(structuredClone(args), { ...request }));

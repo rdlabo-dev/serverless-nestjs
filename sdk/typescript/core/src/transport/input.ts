@@ -1,12 +1,22 @@
 import { withSignal } from './abort.js';
-import { maxAttachmentBytes, maxInputParts, start, type AgentInput, type InputPart, type MediaInput } from '../agent/input.js';
+import {
+  maxAttachmentBytes,
+  maxInputParts,
+  start,
+  type AgentInput,
+  type InputPart,
+  type MediaInput,
+} from '../agent/input.js';
 import { record } from '../json.js';
 
 export function requestFormat(request: Request) {
   switch (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()) {
-    case 'application/json': return 'json';
-    case 'multipart/form-data': return 'multipart';
-    default: return undefined;
+    case 'application/json':
+      return 'json';
+    case 'multipart/form-data':
+      return 'multipart';
+    default:
+      return undefined;
   }
 }
 

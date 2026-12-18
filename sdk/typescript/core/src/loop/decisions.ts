@@ -41,7 +41,7 @@ export function decisions(
   const reviewMode = checkReviewMode(options.review);
   const ledger = usageLedger(options.rates, options.maxTurnTokens, observation);
   function decision(stage: 'classify' | 'review', decide = options.jev): JevDecision {
-    return async (input) => {
+    return async input => {
       if (!ledger.canStart()) return undefined;
       return ledger.observation.stage(stage, turnSignal, async () => {
         if (turnSignal?.aborted) return undefined;
@@ -60,8 +60,13 @@ export function decisions(
         if (result) {
           const { model, failure, retryAfterMs } = result;
           ledger.add(
-            { stage, model, ...modelUsage(result),
-              ...(failure && { failure }), ...(retryAfterMs !== undefined && { retryAfterMs }) },
+            {
+              stage,
+              model,
+              ...modelUsage(result),
+              ...(failure && { failure }),
+              ...(retryAfterMs !== undefined && { retryAfterMs }),
+            },
             turnSignal?.aborted ? 'cancelled' : failure ? 'failed' : undefined,
           );
         } else ledger.add({ stage, tokens: 0, usageStatus: 'unknown' }, 'failed');
@@ -80,9 +85,8 @@ export function decisions(
     let verdict: Sample['verdict'];
     try {
       const input = { state, questions: { review, ...retain?.questions } };
-      const result = media && inspectMedia
-        ? await inspectMedia({ ...input, media: structuredClone(media) })
-        : await inspect(input);
+      const result =
+        media && inspectMedia ? await inspectMedia({ ...input, media: structuredClone(media) }) : await inspect(input);
       retain?.select(result?.answers);
       verdict = readChoice(result?.answers, 'review', review)?.choice;
       return verdict;
@@ -144,7 +148,7 @@ export function decisions(
       const entry = ledger.observation.entries
         .slice()
         .reverse()
-        .find((e) => e.stage === 'compact');
+        .find(e => e.stage === 'compact');
       const size = measureHandoff(
         memory,
         candidate,
@@ -157,8 +161,7 @@ export function decisions(
     async review(
       proposal: { calls: ToolCall[] } | { answer: unknown },
       messages: unknown[],
-      kind: ReviewKind = 'calls' in proposal ? 'operation'
-        : progress.core.retry_question() ? 'question' : 'answer',
+      kind: ReviewKind = 'calls' in proposal ? 'operation' : progress.core.retry_question() ? 'question' : 'answer',
       description?: string,
       read?: object,
       clarifyRead?: (name: string) => boolean,

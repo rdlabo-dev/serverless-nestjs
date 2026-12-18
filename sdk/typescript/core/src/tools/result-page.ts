@@ -28,11 +28,16 @@ export async function pageToolResult<T>(value: T, cursor?: string | null) {
 
   // Keep no business data between calls. Reordered or changed results start a new sequence.
   const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const version = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  const version = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
   const [previous, raw, extra] = cursor?.split(':', 3) ?? [];
   const offset = Number(raw);
-  const resume = previous === version && extra === undefined && String(offset) === raw &&
-    Number.isSafeInteger(offset) && offset > 0 && offset < source.length &&
+  const resume =
+    previous === version &&
+    extra === undefined &&
+    String(offset) === raw &&
+    Number.isSafeInteger(offset) &&
+    offset > 0 &&
+    offset < source.length &&
     source.codePointAt(offset - 1)! <= 0xffff;
   // Leave room for the digest and restart marker inside the 8 KiB envelope.
   const { text, nextOffset } = textPage(source, resume ? offset : 0, 8192 - 128);

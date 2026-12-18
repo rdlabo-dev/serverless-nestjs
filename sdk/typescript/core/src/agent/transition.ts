@@ -1,5 +1,12 @@
 import { Journal, matchesCheckpoint, type Policy } from '../conversation/checkpoint.js';
-import { blocksNewRun, needsReconciliation, pendingApproval, recovery, type StateStore, type ThreadState } from '../conversation/thread-store.js';
+import {
+  blocksNewRun,
+  needsReconciliation,
+  pendingApproval,
+  recovery,
+  type StateStore,
+  type ThreadState,
+} from '../conversation/thread-store.js';
 import type { Observation } from '../conversation/observation.js';
 import { completedAction } from '../tools/receipt.js';
 import type { InterruptDecision } from '../tools/confirmation.js';
@@ -43,7 +50,9 @@ export async function prepareTurn(
   if (command.kind === 'recover') {
     const row = state?.execution;
     if (
-      !execution || !state || !row ||
+      !execution ||
+      !state ||
+      !row ||
       row.runId !== command.runId ||
       !matchesCheckpoint(policy, row, budgetScope) ||
       !Number.isSafeInteger(row.expiresAt) ||
@@ -53,8 +62,11 @@ export async function prepareTurn(
       return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
     if (!(await restoreMedia(row))) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
     if (row.write) {
-      if (recovery(row.write.state) !== 'acknowledge' || !policy?.writes.has(row.write.name) ||
-          (allowedTools && !allowedTools.includes(row.write.name)))
+      if (
+        recovery(row.write.state) !== 'acknowledge' ||
+        !policy?.writes.has(row.write.name) ||
+        (allowedTools && !allowedTools.includes(row.write.name))
+      )
         return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
       observation.receipt = completedAction;
       await execution.finishWrite(key, state, row.message, completedAction);
@@ -122,16 +134,20 @@ export function openCheckpoint(
   if (control) control.persist = () => journal.redirect(control.question(message), observation.tokens);
 }
 
-export async function discardCheckpoint(
-  policy: Policy, store: StateStore, session: AuthorizedThread, runId: string,
-) {
+export async function discardCheckpoint(policy: Policy, store: StateStore, session: AuthorizedThread, runId: string) {
   const { state, key, budgetScope, signal } = session;
   const row = state?.execution;
   if (
-    !state || !row || row.runId !== runId || !matchesCheckpoint(policy, row, budgetScope) ||
-    row.write !== undefined || state.interrupt !== undefined ||
-    !row.facts.length || !row.facts.every(f => policy.reads.has(f.name))
-  ) return false;
+    !state ||
+    !row ||
+    row.runId !== runId ||
+    !matchesCheckpoint(policy, row, budgetScope) ||
+    row.write !== undefined ||
+    state.interrupt !== undefined ||
+    !row.facts.length ||
+    !row.facts.every(f => policy.reads.has(f.name))
+  )
+    return false;
   signal?.throwIfAborted();
   const { execution, ...history } = state;
   await store.save(key, history);

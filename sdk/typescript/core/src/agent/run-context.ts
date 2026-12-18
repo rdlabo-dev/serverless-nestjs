@@ -10,7 +10,9 @@ import type { RunResult } from './turn.js';
 export class RunContext {
   readonly runId: string;
   readonly request: ResolvedRequest & { signal: AbortSignal };
-  get signal() { return this.request.signal; }
+  get signal() {
+    return this.request.signal;
+  }
   private originalId?: string;
 
   constructor(

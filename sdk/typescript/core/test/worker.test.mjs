@@ -11,14 +11,24 @@ test('direct Worker example accepts omitted IDs but never executes calls with in
         calls.push([model, options.gateway.id]);
         if (model.startsWith('typesafe/')) {
           const key = input.questions.difficulty ? 'difficulty' : 'review';
-          const answer = { type: 'choice', choice: key === 'difficulty' ? 'routine' : 'accept', confidence: 1 };
+          const answer = {
+            type: 'choice',
+            choice: key === 'difficulty' ? 'routine' : 'accept',
+            confidence: 1,
+          };
           return { result: { usage: { input_tokens: 1, output_tokens: 1 }, answers: { [key]: answer } } };
         }
         return {
           status: 'completed',
-          output: [input.input.at(-1).content.includes('"count":12')
-            ? { type: 'function_call', name: 'answer_question', arguments: JSON.stringify({ message: 'red: 12' }) }
-            : { type: 'function_call', call_id, name: 'stock', arguments: JSON.stringify({ sku: 'red' }) }],
+          output: [
+            input.input.at(-1).content.includes('"count":12')
+              ? {
+                  type: 'function_call',
+                  name: 'answer_question',
+                  arguments: JSON.stringify({ message: 'red: 12' }),
+                }
+              : { type: 'function_call', call_id, name: 'stock', arguments: JSON.stringify({ sku: 'red' }) },
+          ],
           usage: { total_tokens: 7 },
         };
       },
@@ -31,7 +41,7 @@ test('direct Worker example accepts omitted IDs but never executes calls with in
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: 'stock?' }),
       }),
-      async (sku) => {
+      async sku => {
         reads.push(sku);
         return 12;
       },

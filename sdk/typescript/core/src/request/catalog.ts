@@ -15,7 +15,12 @@ export function resolveReads<Reply extends object>(tools: readonly BoundRead<Rep
       throw new TypeError('Expected one primary lookup tool: ' + tool.name);
     register(tool.lookup);
   }
-  const reads: { tool: BoundRead<Reply>; instructions?: ReadInstructions; related?: string; fallback: boolean }[] = [];
+  const reads: {
+    tool: BoundRead<Reply>;
+    instructions?: ReadInstructions;
+    related?: string;
+    fallback: boolean;
+  }[] = [];
 
   const extra: BoundRead<Reply>[] = [];
   for (const tool of tools) {
@@ -24,13 +29,17 @@ export function resolveReads<Reply extends object>(tools: readonly BoundRead<Rep
     if (tool.topic !== undefined && !member && !tool.read) throw new TypeError('Missing lookup for tool: ' + tool.name);
     if (member && tool.read === 'reference') throw new TypeError('Reference tools cannot supply lookup records');
     if (tool.read)
-      reads.push({ tool, instructions: tool.instructions, related: member?.key, fallback: tool.read !== 'reference' });
+      reads.push({
+        tool,
+        instructions: tool.instructions,
+        related: member?.key,
+        fallback: tool.read !== 'reference',
+      });
     else if (member && tool.lookup) member.tools.unshift(tool);
     else if (member) member.tools.push(tool);
     else extra.push(tool);
   }
-  if ([...groups.values()].some((group) => !group.tools.length))
-    throw new TypeError('Expected at least one lookup tool');
+  if ([...groups.values()].some(group => !group.tools.length)) throw new TypeError('Expected at least one lookup tool');
 
   return { reads, lookups: [...groups.values()], tools: extra };
 }

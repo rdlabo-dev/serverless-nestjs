@@ -1,4 +1,5 @@
 """Use the installed wheel as a client of the shared offline replays."""
+
 import asyncio
 import json
 import sys
@@ -31,8 +32,9 @@ async def replay(case):
 
         def review(self, question, proposal, **context):
             rubrics.append(json.dumps(context["rubric"], ensure_ascii=False, separators=(",", ":")))
-            reviewed.append(proposal["text"] if "text" in proposal else
-                            proposal["name"] + ":" + proposal["args"]["sku"])
+            reviewed.append(
+                proposal["text"] if "text" in proposal else proposal["name"] + ":" + proposal["args"]["sku"]
+            )
             return Metered(case["reviews"][len(reviewed) - 1][1], **next(charges))
 
     def approve(name, args):
@@ -40,12 +42,28 @@ async def replay(case):
         return case.get("approved")
 
     agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=approve)
-    result = await agent.run(case["question"], max_steps=case.get("maxSteps", 5),
-                             routing=Metered(None, **next(charges)), max_tokens=case.get("maxTokens"))
+    result = await agent.run(
+        case["question"],
+        max_steps=case.get("maxSteps", 5),
+        routing=Metered(None, **next(charges)),
+        max_tokens=case.get("maxTokens"),
+    )
     outcome = {"complete": result.text} if result.finish_reason == "completed" else {"stop": result.finish_reason}
-    return dict(approvals=approvals, prompts=prompts, rubrics=rubrics, calls=calls, reviewed=reviewed, offered=offered, generations=generations,
-                evidence=evidence, totalTokens=result.usage.total_tokens, cost=result.usage.cost, outcome=outcome,
-                finishReason=result.finish_reason, text=result.text)
+    return dict(
+        approvals=approvals,
+        prompts=prompts,
+        rubrics=rubrics,
+        calls=calls,
+        reviewed=reviewed,
+        offered=offered,
+        generations=generations,
+        evidence=evidence,
+        totalTokens=result.usage.total_tokens,
+        cost=result.usage.cost,
+        outcome=outcome,
+        finishReason=result.finish_reason,
+        text=result.text,
+    )
 
 
 async def main():

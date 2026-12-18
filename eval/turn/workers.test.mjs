@@ -10,15 +10,25 @@ import { compare } from './workers.mjs';
 
 test('the paid path uses the specified gateway, preserves a rejection and charges every attempt', async () => {
   const requests = [];
-  const rows = await compare({
-    async run(model, body, options) {
-      requests.push([model, options.gateway.id]);
-      if (body.questions) return { answers: { review: { type: 'choice', choice: 'retry', confidence: 1 } },
-        usage: { input_tokens: 1, output_tokens: 1, cost: 0.002 } };
-      return { status: 'completed', usage: { total_tokens: 10, cost: 0.001 },
-        output: [{ type: 'function_call', name: 'answer_question', arguments: '{"message":"123"}' }] };
+  const rows = await compare(
+    {
+      async run(model, body, options) {
+        requests.push([model, options.gateway.id]);
+        if (body.questions)
+          return {
+            answers: { review: { type: 'choice', choice: 'retry', confidence: 1 } },
+            usage: { input_tokens: 1, output_tokens: 1, cost: 0.002 },
+          };
+        return {
+          status: 'completed',
+          usage: { total_tokens: 10, cost: 0.001 },
+          output: [{ type: 'function_call', name: 'answer_question', arguments: '{"message":"123"}' }],
+        };
+      },
     },
-  }, 'qa', 'test');
+    'qa',
+    'test',
+  );
   assert.equal(requests.length, 24 * 10);
   for (const [model, gateway] of requests) {
     assert.equal(gateway, 'qa');
@@ -35,11 +45,22 @@ test('the paid path uses the specified gateway, preserves a rejection and charge
 test('missing provider usage is not a free success', async () => {
   const result = await direct({
     provider: replay({ next: () => ({ text: 'yes' }) }, true),
-    tools: {}, limits: { maxSteps: 1 }, question: 'Ready?', signal: new AbortController().signal,
+    tools: {},
+    limits: { maxSteps: 1 },
+    question: 'Ready?',
+    signal: new AbortController().signal,
     routing: async () => ({ value: null, tokens: 0, usageStatus: 'unknown' }),
   });
   assert.equal(result.usage.totalTokens, null);
-  const rows = await compare({ async run() { return {}; } }, 'qa', 'test');
+  const rows = await compare(
+    {
+      async run() {
+        return {};
+      },
+    },
+    'qa',
+    'test',
+  );
   for (const row of rows) {
     assert.equal(row.success, false);
     assert.equal(row.tokens, null);
@@ -48,41 +69,74 @@ test('missing provider usage is not a free success', async () => {
 });
 
 test('a parallel pair is reviewed in full before either read runs', async () => {
-  const rows = await compare({
-    async run(_, body) {
-      if (body.questions) {
-        const choice = body.state.proposal.calls[0].name === 'active' ? 'accept' : 'blocked';
-        return { answers: { review: { type: 'choice', choice, confidence: 1 } },
-          usage: { input_tokens: 1, output_tokens: 1 } };
-      }
-      if (!body.parallel_tool_calls || body.tools.length === 1) return {};
-      return { status: 'completed', usage: { total_tokens: 10 }, output: ['active', 'cancelled'].map(name =>
-        ({ type: 'function_call', name, arguments: '{"day":0}' })) };
+  const rows = await compare(
+    {
+      async run(_, body) {
+        if (body.questions) {
+          const choice = body.state.proposal.calls[0].name === 'active' ? 'accept' : 'blocked';
+          return {
+            answers: { review: { type: 'choice', choice, confidence: 1 } },
+            usage: { input_tokens: 1, output_tokens: 1 },
+          };
+        }
+        if (!body.parallel_tool_calls || body.tools.length === 1) return {};
+        return {
+          status: 'completed',
+          usage: { total_tokens: 10 },
+          output: ['active', 'cancelled'].map(name => ({
+            type: 'function_call',
+            name,
+            arguments: '{"day":0}',
+          })),
+        };
+      },
     },
-  }, 'qa', 'test', 2);
+    'qa',
+    'test',
+    2,
+  );
   for (const row of rows) {
-    assert.deepEqual(row.events.slice(1, 3).map(e => e.verdict), ['accept', 'blocked']);
+    assert.deepEqual(
+      row.events.slice(1, 3).map(e => e.verdict),
+      ['accept', 'blocked'],
+    );
     assert.deepEqual(row.calls, []);
   }
 });
 
 test('a QA budget error stops the run before any further calls', async () => {
   let attempts = 0;
-  await assert.rejects(compare({ async run() {
-    attempts++;
-    throw Error('Evaluation budget reached');
-  } }, 'qa', 'test'), /QA binding failed/);
+  await assert.rejects(
+    compare(
+      {
+        async run() {
+          attempts++;
+          throw Error('Evaluation budget reached');
+        },
+      },
+      'qa',
+      'test',
+    ),
+    /QA binding failed/,
+  );
   assert.equal(attempts, 1);
 });
 
 test('a malformed day is still billed and never dispatched', async () => {
-  const rows = await compare({
-    async run(_, body) {
-      if (body.questions) return {};
-      return { status: 'completed', usage: { total_tokens: 10, cost: 0.02 },
-        output: [{ type: 'function_call', name: 'active', arguments: '{"day":42}' }] };
+  const rows = await compare(
+    {
+      async run(_, body) {
+        if (body.questions) return {};
+        return {
+          status: 'completed',
+          usage: { total_tokens: 10, cost: 0.02 },
+          output: [{ type: 'function_call', name: 'active', arguments: '{"day":42}' }],
+        };
+      },
     },
-  }, 'qa', 'test');
+    'qa',
+    'test',
+  );
   for (const row of rows) {
     assert.equal(row.error, 'exhausted');
     assert.deepEqual(row.calls, []);
@@ -93,50 +147,87 @@ test('a malformed day is still billed and never dispatched', async () => {
 
 test('review sees the original provider call ID on both engines', async () => {
   const proposals = [];
-  await compare({
-    async run(_, body) {
-      if (body.questions) {
-        proposals.push(body.state.proposal.calls[0]);
-        return {};
-      }
-      return { status: 'completed', usage: { total_tokens: 10, cost: 0.02 },
-        output: [{ type: 'function_call', call_id: 'x', name: 'active', arguments: '{"day":0}' }] };
+  await compare(
+    {
+      async run(_, body) {
+        if (body.questions) {
+          proposals.push(body.state.proposal.calls[0]);
+          return {};
+        }
+        return {
+          status: 'completed',
+          usage: { total_tokens: 10, cost: 0.02 },
+          output: [{ type: 'function_call', call_id: 'x', name: 'active', arguments: '{"day":0}' }],
+        };
+      },
     },
-  }, 'qa', 'test');
+    'qa',
+    'test',
+  );
   assert.equal(proposals.length, 24);
   for (const call of proposals) assert.deepEqual(call, { name: 'active', args: { day: 0 }, id: 'x' });
 });
 
 test('local metering can distinguish engines, conditions and tasks before any paid call', async () => {
   const seen = new Set();
-  const rows = await compare({
-    startTurn({ id, engine, maxParallelReads }) {
-      seen.add([id, engine, maxParallelReads].join('/'));
+  const rows = await compare(
+    {
+      startTurn({ id, engine, maxParallelReads }) {
+        seen.add([id, engine, maxParallelReads].join('/'));
+      },
+      async run() {
+        return {};
+      },
     },
-    async run() { return {}; },
-  }, 'qa', 'test', 2);
-  assert.deepEqual([...seen], rows.map(r => [r.id, r.engine, 2].join('/')));
+    'qa',
+    'test',
+    2,
+  );
+  assert.deepEqual(
+    [...seen],
+    rows.map(r => [r.id, r.engine, 2].join('/')),
+  );
 });
 
 test('an inventory read carries its own fields and descriptions through review', async () => {
-  const calls = [], reviews = [];
+  const calls = [],
+    reviews = [];
   let validations = 0;
   const stock = tool({
-    kind: 'read', description: 'Inventory by SKU',
+    kind: 'read',
+    description: 'Inventory by SKU',
     inputSchema: z.strictObject({
       sku: z.string().trim().describe('Product code'),
       filter: z.strictObject({ aisle: z.int() }).describe('Warehouse filter'),
-      available: z.boolean().refine(() => ++validations === 1).describe('Available now'),
+      available: z
+        .boolean()
+        .refine(() => ++validations === 1)
+        .describe('Available now'),
     }),
-    execute(args) { calls.push(args); return 8; },
+    execute(args) {
+      calls.push(args);
+      return 8;
+    },
   });
   const args = { sku: ' red ', available: true, filter: { aisle: 2 } };
-  const provider = replay({
-    next: () => calls.length ? { text: '8' } : { name: 'stock', args },
-    review(proposal, input) { reviews.push(input.state); return 'accept'; },
-  }, true);
-  const result = await direct({ provider, tools: { stock }, instructions: 'Count stock.',
-    limits: { maxSteps: 2, maxTokens: 12000 }, question: 'Red?', signal: new AbortController().signal });
+  const provider = replay(
+    {
+      next: () => (calls.length ? { text: '8' } : { name: 'stock', args }),
+      review(proposal, input) {
+        reviews.push(input.state);
+        return 'accept';
+      },
+    },
+    true,
+  );
+  const result = await direct({
+    provider,
+    tools: { stock },
+    instructions: 'Count stock.',
+    limits: { maxSteps: 2, maxTokens: 12000 },
+    question: 'Red?',
+    signal: new AbortController().signal,
+  });
   assert.equal(result.text, '8');
   assert.equal(validations, 1);
   assert.deepEqual(calls, [{ sku: 'red', available: true, filter: { aisle: 2 } }]);
@@ -146,50 +237,109 @@ test('an inventory read carries its own fields and descriptions through review',
 
 test('a rejected batch can be corrected without reviewing or executing any part of it', async () => {
   const read = (name, day) => ({ type: 'function_call', name, arguments: JSON.stringify({ day }) });
-  const active = read('active', 0), cancelled = read('cancelled', 0);
-  const pair = id => [{ ...active, call_id: 'x' }, { ...cancelled, call_id: id }];
+  const active = read('active', 0),
+    cancelled = read('cancelled', 0);
+  const pair = id => [
+    { ...active, call_id: 'x' },
+    { ...cancelled, call_id: id },
+  ];
   let attempt;
-  const rows = await compare({
-    startTurn() { attempt = 0; },
-    async run(_, body) {
-      if (body.questions) return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
-        usage: { input_tokens: 1, output_tokens: 1 } };
-      const output = [[active, read('cancelled', 42)], [active, active], pair('x'), pair('y'),
-        [{ type: 'function_call', name: 'answer_question', arguments: JSON.stringify({ message: '{"active":3,"cancelled":1}' }) }]];
-      return { status: 'completed', output: output[attempt++], usage: { total_tokens: 10 } };
+  const rows = await compare(
+    {
+      startTurn() {
+        attempt = 0;
+      },
+      async run(_, body) {
+        if (body.questions)
+          return {
+            answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
+            usage: { input_tokens: 1, output_tokens: 1 },
+          };
+        const output = [
+          [active, read('cancelled', 42)],
+          [active, active],
+          pair('x'),
+          pair('y'),
+          [
+            {
+              type: 'function_call',
+              name: 'answer_question',
+              arguments: JSON.stringify({ message: '{"active":3,"cancelled":1}' }),
+            },
+          ],
+        ];
+        return { status: 'completed', output: output[attempt++], usage: { total_tokens: 10 } };
+      },
     },
-  }, 'qa', 'test', 2);
+    'qa',
+    'test',
+    2,
+  );
   for (const row of rows.filter(r => r.id === 'N005')) {
     assert.equal(row.success, true, row.engine);
     assert.equal(row.tokens, 56);
-    assert.deepEqual(row.events.map(e => e.stage), ['generate', 'generate', 'generate', 'generate', 'review', 'review', 'generate', 'review']);
-    assert.deepEqual(row.calls.map(c => c.name), ['active', 'cancelled']);
-    assert.deepEqual(row.events.slice(0, 3).map(e => e.rejection),
-      ['invalid_arguments', 'multiple_calls', 'invalid_arguments']);
+    assert.deepEqual(
+      row.events.map(e => e.stage),
+      ['generate', 'generate', 'generate', 'generate', 'review', 'review', 'generate', 'review'],
+    );
+    assert.deepEqual(
+      row.calls.map(c => c.name),
+      ['active', 'cancelled'],
+    );
+    assert.deepEqual(
+      row.events.slice(0, 3).map(e => e.rejection),
+      ['invalid_arguments', 'multiple_calls', 'invalid_arguments'],
+    );
   }
 });
 
 test('overflow reduces generation evidence across later reads but review retains originals', async () => {
-  const reads = [], inputs = [], reviews = [];
+  const reads = [],
+    inputs = [],
+    reviews = [];
   const raw = { count: 8, rows: ['赤'.repeat(1000)] };
   const stock = tool({
-    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
-    execute({ sku }) { reads.push(sku); return sku === 'red' ? raw : 3; },
+    kind: 'read',
+    description: 'Count stock',
+    inputSchema: z.strictObject({ sku: z.string() }),
+    execute({ sku }) {
+      reads.push(sku);
+      return sku === 'red' ? raw : 3;
+    },
   });
-  const base = replay({
-    next: () => reads.length < 2 ? { name: 'stock', args: { sku: reads.length ? 'white' : 'red' } } : { text: '11' },
-    review(_, input) { reviews.push(input.state.messages); return 'accept'; },
-  }, true);
-  const provider = Object.assign(models => {
-    const client = base(models);
-    return { ...client, transport(query) {
-      inputs.push(query.input);
-      if (inputs.length === 2) return { status: 'unavailable', reason: 'context_length_exceeded', tokens: 5 };
-      return client.transport(query);
-    } };
-  }, { models: base.models });
-  const result = await direct({ provider, tools: { stock }, instructions: 'Compare.', question: 'Total?',
-    signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
+  const base = replay(
+    {
+      next: () =>
+        reads.length < 2 ? { name: 'stock', args: { sku: reads.length ? 'white' : 'red' } } : { text: '11' },
+      review(_, input) {
+        reviews.push(input.state.messages);
+        return 'accept';
+      },
+    },
+    true,
+  );
+  const provider = Object.assign(
+    models => {
+      const client = base(models);
+      return {
+        ...client,
+        transport(query) {
+          inputs.push(query.input);
+          if (inputs.length === 2) return { status: 'unavailable', reason: 'context_length_exceeded', tokens: 5 };
+          return client.transport(query);
+        },
+      };
+    },
+    { models: base.models },
+  );
+  const result = await direct({
+    provider,
+    tools: { stock },
+    instructions: 'Compare.',
+    question: 'Total?',
+    signal: new AbortController().signal,
+    limits: { maxSteps: 4, maxTokens: 12000 },
+  });
   assert.equal(result.text, '11');
   assert.deepEqual(reads, ['red', 'white']);
   const evidence = messages => JSON.parse(messages.at(-1).content).evidence;
@@ -201,18 +351,31 @@ test('overflow reduces generation evidence across later reads but review retains
 test('correct figures cannot hide a question or a blocker', async () => {
   for (const name of ['ask_user', 'explain_blocker']) {
     let read;
-    const rows = await compare({
-      startTurn() { read = false; },
-      async run(_, body) {
-        if (body.questions) return { answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
-          usage: { input_tokens: 1, output_tokens: 1 } };
-        const args = { message: '{"active":3}' };
-        if (name === 'ask_user') Object.assign(args, { options: [], clarification: 'none' });
-        const call = read ? { name, arguments: JSON.stringify(args) } : { name: 'active', arguments: '{"day":0}' };
-        read = true;
-        return { status: 'completed', output: [{ type: 'function_call', ...call }], usage: { total_tokens: 10 } };
+    const rows = await compare(
+      {
+        startTurn() {
+          read = false;
+        },
+        async run(_, body) {
+          if (body.questions)
+            return {
+              answers: { review: { type: 'choice', choice: 'accept', confidence: 1 } },
+              usage: { input_tokens: 1, output_tokens: 1 },
+            };
+          const args = { message: '{"active":3}' };
+          if (name === 'ask_user') Object.assign(args, { options: [], clarification: 'none' });
+          const call = read ? { name, arguments: JSON.stringify(args) } : { name: 'active', arguments: '{"day":0}' };
+          read = true;
+          return {
+            status: 'completed',
+            output: [{ type: 'function_call', ...call }],
+            usage: { total_tokens: 10 },
+          };
+        },
       },
-    }, 'qa', 'test');
+      'qa',
+      'test',
+    );
     for (const row of rows.filter(r => r.id === 'N001')) {
       assert.equal(row.mismatch, false);
       assert.equal(row.success, false);
@@ -222,32 +385,62 @@ test('correct figures cannot hide a question or a blocker', async () => {
 });
 
 test('a transient failure preserves the rejected arguments for the correction', async () => {
-  const reads = [], inputs = [], reviews = [], events = [];
+  const reads = [],
+    inputs = [],
+    reviews = [],
+    events = [];
   class SKU {
-    constructor(value) { this.value = value; this.privateField = 'internal-only'; }
-    toJSON() { return this.value; }
+    constructor(value) {
+      this.value = value;
+      this.privateField = 'internal-only';
+    }
+    toJSON() {
+      return this.value;
+    }
   }
   const stock = tool({
-    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
-    execute({ sku }) { reads.push(sku.value); return 8; },
-  });
-  const base = replay({
-    next: () => reads.length ? { text: '8' } : { name: 'stock', args: { sku: inputs.length === 1 ? 'red' : 'white' } },
-    review(proposal) {
-      reviews.push(proposal);
-      return proposal.calls?.[0].args.sku === 'red' ? 'arguments' : 'accept';
+    kind: 'read',
+    description: 'Count stock',
+    inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
+    execute({ sku }) {
+      reads.push(sku.value);
+      return 8;
     },
-  }, true);
-  const provider = Object.assign(models => {
-    const client = base(models);
-    return { ...client, transport(query) {
-      inputs.push(query.input);
-      if (inputs.length === 2) return { status: 'unavailable', reason: 'transient', retryAfterMs: 0, tokens: 1 };
-      return client.transport(query);
-    } };
-  }, { models: base.models });
-  const result = await direct({ provider, tools: { stock }, instructions: 'Check stock.', question: 'White?',
-    onEvent: event => events.push(event), signal: new AbortController().signal, limits: { maxSteps: 4, maxTokens: 12000 } });
+  });
+  const base = replay(
+    {
+      next: () =>
+        reads.length ? { text: '8' } : { name: 'stock', args: { sku: inputs.length === 1 ? 'red' : 'white' } },
+      review(proposal) {
+        reviews.push(proposal);
+        return proposal.calls?.[0].args.sku === 'red' ? 'arguments' : 'accept';
+      },
+    },
+    true,
+  );
+  const provider = Object.assign(
+    models => {
+      const client = base(models);
+      return {
+        ...client,
+        transport(query) {
+          inputs.push(query.input);
+          if (inputs.length === 2) return { status: 'unavailable', reason: 'transient', retryAfterMs: 0, tokens: 1 };
+          return client.transport(query);
+        },
+      };
+    },
+    { models: base.models },
+  );
+  const result = await direct({
+    provider,
+    tools: { stock },
+    instructions: 'Check stock.',
+    question: 'White?',
+    onEvent: event => events.push(event),
+    signal: new AbortController().signal,
+    limits: { maxSteps: 4, maxTokens: 12000 },
+  });
   assert.equal(result.text, '8');
   assert.deepEqual(reads, ['white']);
   assert.deepEqual(JSON.parse(inputs[1].at(-1).content), { rejectedArguments: { sku: 'red' } });
@@ -258,87 +451,126 @@ test('a transient failure preserves the rejected arguments for the correction', 
   assert.doesNotMatch(JSON.stringify([inputs, reviews, events]), /internal-only|privateField/);
 });
 
-for (const engine of ['core', 'rust']) for (const mode of ['sync', 'async', 'cross-realm', 'copy']) {
-  test(`${engine} handles parallel reads using a shared buffer (${mode})`, async () => {
-    const shared = { count: 0 };
-    const stock = tool({
-      kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
-      execute({ sku }) {
-        shared.count = sku === 'red' ? 1 : 2;
-        if (mode === 'cross-realm') return runInNewContext('Promise.resolve(shared)', { shared });
-        return mode === 'sync' ? shared : Promise.resolve(mode === 'copy' ? { ...shared } : shared);
-      },
+for (const engine of ['core', 'rust'])
+  for (const mode of ['sync', 'async', 'cross-realm', 'copy']) {
+    test(`${engine} handles parallel reads using a shared buffer (${mode})`, async () => {
+      const shared = { count: 0 };
+      const stock = tool({
+        kind: 'read',
+        description: 'Count stock',
+        inputSchema: z.strictObject({ sku: z.string() }),
+        execute({ sku }) {
+          shared.count = sku === 'red' ? 1 : 2;
+          if (mode === 'cross-realm') return runInNewContext('Promise.resolve(shared)', { shared });
+          return mode === 'sync' ? shared : Promise.resolve(mode === 'copy' ? { ...shared } : shared);
+        },
+      });
+      let evidence,
+        first = true;
+      const calls = ['red', 'blue'].map(sku => ({ name: 'stock', args: { sku } }));
+      const provider = replay(
+        {
+          next() {
+            if (!first) return { text: '3' };
+            first = false;
+            return { calls };
+          },
+          review(proposal, { state }) {
+            if (proposal.answer) evidence = JSON.parse(state.messages.at(-1).content).evidence;
+            return 'accept';
+          },
+        },
+        true,
+      );
+      const options = {
+        tools: { stock },
+        instructions: 'Compare.',
+        limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 2 },
+      };
+      const run = () =>
+        engine === 'core'
+          ? createAgent({ model: provider, ...options }).run('Total?')
+          : direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
+      if (mode === 'async' || mode === 'cross-realm') {
+        if (engine === 'core') assert.equal((await run()).finishReason, 'error');
+        else await assert.rejects(run, /parallel reads/i);
+        assert.equal(evidence, undefined);
+        return;
+      }
+      assert.equal((await run()).text, '3');
+      assert.deepEqual(
+        evidence.map(row => row.result.count),
+        [1, 2],
+        engine,
+      );
     });
-    let evidence, first = true;
-    const calls = ['red', 'blue'].map(sku => ({ name: 'stock', args: { sku } }));
-    const provider = replay({
-      next() {
-        if (!first) return { text: '3' };
-        first = false;
-        return { calls };
-      },
-      review(proposal, { state }) {
-        if (proposal.answer) evidence = JSON.parse(state.messages.at(-1).content).evidence;
-        return 'accept';
-      },
-    }, true);
-    const options = { tools: { stock }, instructions: 'Compare.',
-      limits: { maxSteps: 2, maxTokens: 12000, maxParallelReads: 2 } };
-    const run = () => engine === 'core' ? createAgent({ model: provider, ...options }).run('Total?')
-      : direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
-    if (mode === 'async' || mode === 'cross-realm') {
-      if (engine === 'core') assert.equal((await run()).finishReason, 'error');
-      else await assert.rejects(run, /parallel reads/i);
-      assert.equal(evidence, undefined);
-      return;
-    }
-    assert.equal((await run()).text, '3');
-    assert.deepEqual(evidence.map(row => row.result.count), [1, 2], engine);
-  });
-}
+  }
 
-for (const engine of ['core', 'rust']) for (const maxParallelReads of [1, 2]) {
-  test(`${engine} preserves reviewed arguments when a handler edits its input (limit ${maxParallelReads})`, async () => {
-    const reads = [], reviewed = [];
-    const stock = tool({
-      kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string().trim() }),
-      execute(args) {
-        const { sku } = args;
-        reads.push(sku);
-        args.sku = 'blue';
-        return sku === 'red' ? 1 : 2;
-      },
+for (const engine of ['core', 'rust'])
+  for (const maxParallelReads of [1, 2]) {
+    test(`${engine} preserves reviewed arguments when a handler edits its input (limit ${maxParallelReads})`, async () => {
+      const reads = [],
+        reviewed = [];
+      const stock = tool({
+        kind: 'read',
+        description: 'Count stock',
+        inputSchema: z.strictObject({ sku: z.string().trim() }),
+        execute(args) {
+          const { sku } = args;
+          reads.push(sku);
+          args.sku = 'blue';
+          return sku === 'red' ? 1 : 2;
+        },
+      });
+      const [red, blue] = [' red ', 'blue'].map(sku => ({ name: 'stock', args: { sku } }));
+      const steps = maxParallelReads === 1 ? [red, blue] : [{ calls: [red, blue] }];
+      steps.push(red, { text: '3' });
+      let evidence;
+      const provider = replay(
+        {
+          next: () => steps.shift(),
+          review(proposal, { state }) {
+            if (proposal.answer) evidence = JSON.parse(state.messages.at(-1).content).evidence;
+            else reviewed.push(proposal.calls[0].args.sku);
+            return 'accept';
+          },
+        },
+        true,
+      );
+      const options = {
+        tools: { stock },
+        instructions: 'Compare.',
+        limits: { maxSteps: steps.length, maxTokens: 12000, maxParallelReads },
+      };
+      const result =
+        engine === 'core'
+          ? await createAgent({ model: provider, ...options }).run('Total?')
+          : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
+      assert.equal(result.text, '3');
+      assert.deepEqual(reviewed, ['red', 'blue']);
+      assert.deepEqual(reads, reviewed);
+      assert.deepEqual(
+        evidence.map(row => [row.args.sku, row.result]),
+        [
+          ['red', 1],
+          ['blue', 2],
+        ],
+      );
     });
-    const [red, blue] = [' red ', 'blue'].map(sku => ({ name: 'stock', args: { sku } }));
-    const steps = maxParallelReads === 1 ? [red, blue] : [{ calls: [red, blue] }];
-    steps.push(red, { text: '3' });
-    let evidence;
-    const provider = replay({
-      next: () => steps.shift(),
-      review(proposal, { state }) {
-        if (proposal.answer) evidence = JSON.parse(state.messages.at(-1).content).evidence;
-        else reviewed.push(proposal.calls[0].args.sku);
-        return 'accept';
-      },
-    }, true);
-    const options = { tools: { stock }, instructions: 'Compare.',
-      limits: { maxSteps: steps.length, maxTokens: 12000, maxParallelReads } };
-    const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Total?')
-      : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
-    assert.equal(result.text, '3');
-    assert.deepEqual(reviewed, ['red', 'blue']);
-    assert.deepEqual(reads, reviewed);
-    assert.deepEqual(evidence.map(row => [row.args.sku, row.result]), [['red', 1], ['blue', 2]]);
-  });
-}
+  }
 
 test('a read receives the native instance produced by validation', async () => {
   class SKU {
-    constructor(value) { this.value = value; }
-    get() { return this.value; }
+    constructor(value) {
+      this.value = value;
+    }
+    get() {
+      return this.value;
+    }
   }
   const stock = tool({
-    kind: 'read', description: 'Count stock',
+    kind: 'read',
+    description: 'Count stock',
     inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
     execute: ({ sku }) => sku.get(),
   });
@@ -350,24 +582,38 @@ test('retry preserves the reviewed question or blocker and its review criteria',
     const traces = [];
     for (const engine of ['core', 'rust']) {
       const trace = { offered: [], reviews: [] };
-      const provider = replay({
-        next(body) {
-          trace.offered.push(body.tools.map(t => t.name));
-          const args = { message: 'Which day?' };
-          if (name === 'ask_user') Object.assign(args, { options: [], clarification: 'none' });
-          return { name, args };
+      const provider = replay(
+        {
+          next(body) {
+            trace.offered.push(body.tools.map(t => t.name));
+            const args = { message: 'Which day?' };
+            if (name === 'ask_user') Object.assign(args, { options: [], clarification: 'none' });
+            return { name, args };
+          },
+          review(_, { questions }) {
+            trace.reviews.push(questions.review);
+            return trace.reviews.length === 1 ? 'retry' : 'accept';
+          },
         },
-        review(_, { questions }) {
-          trace.reviews.push(questions.review);
-          return trace.reviews.length === 1 ? 'retry' : 'accept';
+        true,
+      );
+      const stock = tool({
+        kind: 'read',
+        description: 'Count stock',
+        inputSchema: z.strictObject({}),
+        execute() {
+          throw Error('unexpected read');
         },
-      }, true);
-      const stock = tool({ kind: 'read', description: 'Count stock',
-        inputSchema: z.strictObject({}), execute() { throw Error('unexpected read'); } });
-      const options = { tools: { stock }, instructions: 'Compare.',
-        limits: { maxSteps: 2, maxTokens: 12000 } };
-      const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Total?')
-        : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
+      });
+      const options = {
+        tools: { stock },
+        instructions: 'Compare.',
+        limits: { maxSteps: 2, maxTokens: 12000 },
+      };
+      const result =
+        engine === 'core'
+          ? await createAgent({ model: provider, ...options }).run('Total?')
+          : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
       assert.equal(result.text, 'Which day?');
       assert.deepEqual(trace.offered[1], [name], engine);
       traces.push(trace);
@@ -377,24 +623,46 @@ test('retry preserves the reviewed question or blocker and its review criteria',
 });
 
 test('Rust enforces the read limit even if a transport ignores it', async () => {
-  const reads = [], rejections = [];
+  const reads = [],
+    rejections = [];
   const stock = tool({
-    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
-    execute({ sku }) { reads.push(sku); return 1; },
+    kind: 'read',
+    description: 'Count stock',
+    inputSchema: z.strictObject({ sku: z.string() }),
+    execute({ sku }) {
+      reads.push(sku);
+      return 1;
+    },
   });
   const base = replay({ next: () => ({ text: 'Done' }) }, true);
-  const provider = Object.assign(models => {
-    const client = base(models);
-    let first = true;
-    return { ...client, transport(query) {
-      if (!first) return client.transport(query);
-      first = false;
-      return { status: 'calls', tokens: 1, calls: ['red', 'blue'].map(sku => ({ name: 'stock', args: { sku } })) };
-    } };
-  }, { models: base.models });
-  const result = await direct({ provider, tools: { stock }, instructions: 'Compare.', question: 'Total?',
-    limits: { maxSteps: 2, maxParallelReads: 1 }, signal: new AbortController().signal,
-    onRejected: reason => rejections.push(reason) });
+  const provider = Object.assign(
+    models => {
+      const client = base(models);
+      let first = true;
+      return {
+        ...client,
+        transport(query) {
+          if (!first) return client.transport(query);
+          first = false;
+          return {
+            status: 'calls',
+            tokens: 1,
+            calls: ['red', 'blue'].map(sku => ({ name: 'stock', args: { sku } })),
+          };
+        },
+      };
+    },
+    { models: base.models },
+  );
+  const result = await direct({
+    provider,
+    tools: { stock },
+    instructions: 'Compare.',
+    question: 'Total?',
+    limits: { maxSteps: 2, maxParallelReads: 1 },
+    signal: new AbortController().signal,
+    onRejected: reason => rejections.push(reason),
+  });
   assert.equal(result.text, 'Done');
   assert.deepEqual(reads, []);
   assert.deepEqual(rejections, ['multiple_calls']);
@@ -402,27 +670,48 @@ test('Rust enforces the read limit even if a transport ignores it', async () => 
 
 test('agent evidence preserves the public JSON projection of native arguments', async () => {
   class SKU {
-    constructor(value) { this.value = value; this.privateField = 'hidden'; }
-    toJSON() { return this.value; }
-    get() { return this.value; }
+    constructor(value) {
+      this.value = value;
+      this.privateField = 'hidden';
+    }
+    toJSON() {
+      return this.value;
+    }
+    get() {
+      return this.value;
+    }
   }
   for (const engine of ['core', 'rust']) {
-    const messages = [], reviews = [], reads = [];
+    const messages = [],
+      reviews = [],
+      reads = [];
     const stock = tool({
-      kind: 'read', description: 'Count stock',
+      kind: 'read',
+      description: 'Count stock',
       inputSchema: z.strictObject({ sku: z.string().transform(value => new SKU(value)) }),
-      execute({ sku }) { reads.push(sku.get()); return 1; },
-    });
-    const provider = replay({
-      next({ input }) {
-        messages.push(input);
-        return reads.length ? { text: '1' } : { name: 'stock', args: { sku: 'red' } };
+      execute({ sku }) {
+        reads.push(sku.get());
+        return 1;
       },
-      review(proposal) { reviews.push(proposal); return 'accept'; },
-    }, true);
+    });
+    const provider = replay(
+      {
+        next({ input }) {
+          messages.push(input);
+          return reads.length ? { text: '1' } : { name: 'stock', args: { sku: 'red' } };
+        },
+        review(proposal) {
+          reviews.push(proposal);
+          return 'accept';
+        },
+      },
+      true,
+    );
     const options = { tools: { stock }, instructions: 'Count.', limits: { maxSteps: 2 } };
-    const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Total?')
-      : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
+    const result =
+      engine === 'core'
+        ? await createAgent({ model: provider, ...options }).run('Total?')
+        : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
     assert.equal(result.text, '1');
     assert.deepEqual(reads, ['red']);
     assert.deepEqual(reviews[0].calls[0].args, { sku: 'red' });
@@ -434,12 +723,21 @@ test('agent evidence preserves the public JSON projection of native arguments', 
 test('Workers and Rust use the same system messages without app instructions', async () => {
   const inputs = [];
   for (const engine of ['core', 'rust']) {
-    const stock = tool({ kind: 'read', description: 'Count stock',
-      inputSchema: z.strictObject({}), execute: () => 1 });
-    const provider = replay({ next(body) {
-      inputs.push(body.input.filter(m => m.role === 'system'));
-      return { text: 'Which day?' };
-    } }, true);
+    const stock = tool({
+      kind: 'read',
+      description: 'Count stock',
+      inputSchema: z.strictObject({}),
+      execute: () => 1,
+    });
+    const provider = replay(
+      {
+        next(body) {
+          inputs.push(body.input.filter(m => m.role === 'system'));
+          return { text: 'Which day?' };
+        },
+      },
+      true,
+    );
     const options = { tools: { stock }, limits: { maxSteps: 1 } };
     if (engine === 'core') await createAgent({ model: provider, ...options }).run('Total?');
     else await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
@@ -451,10 +749,18 @@ test('Workers and Rust use the same system messages without app instructions', a
 test('a reply without reads uses the same proposal and instructions on both engines', async () => {
   const requests = [];
   for (const engine of ['core', 'rust']) {
-    const provider = replay({
-      next() { return { text: 'Yes' }; },
-      review(_, input) { requests.push(input); return 'accept'; },
-    }, true);
+    const provider = replay(
+      {
+        next() {
+          return { text: 'Yes' };
+        },
+        review(_, input) {
+          requests.push(input);
+          return 'accept';
+        },
+      },
+      true,
+    );
     const options = { tools: {}, instructions: 'Reply briefly.', limits: { maxSteps: 1 } };
     if (engine === 'core') await createAgent({ model: provider, ...options }).run('Ready?');
     else await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
@@ -464,28 +770,46 @@ test('a reply without reads uses the same proposal and instructions on both engi
 });
 
 test('rejected steps add recovery guidance with or without a read catalog', async () => {
-  const stock = tool({ kind: 'read', description: 'Count stock',
-    inputSchema: z.strictObject({}), execute: () => 1 });
-  for (const [tools, reason] of [[{}, 'retry'], [{ stock }, 'clarify'], [{ stock }, 'blocked'], [{}, 'invalid']]) {
+  const stock = tool({
+    kind: 'read',
+    description: 'Count stock',
+    inputSchema: z.strictObject({}),
+    execute: () => 1,
+  });
+  for (const [tools, reason] of [
+    [{}, 'retry'],
+    [{ stock }, 'clarify'],
+    [{ stock }, 'blocked'],
+    [{}, 'invalid'],
+  ]) {
     const traces = [];
     for (const engine of ['core', 'rust']) {
       const trace = { inputs: [], reviews: [] };
-      const provider = replay({
-        next(body) {
-          trace.inputs.push(body.input);
-          if (trace.inputs.length === 1) return reason === 'invalid' ? { calls: [] } : { text: 'Draft' };
-          if (reason === 'clarify') return { name: 'ask_user', args: { message: 'Which day?', options: [], clarification: 'none' } };
-          if (reason === 'blocked') return { name: 'explain_blocker', args: { message: 'Unavailable' } };
-          return { text: 'Done' };
+      const provider = replay(
+        {
+          next(body) {
+            trace.inputs.push(body.input);
+            if (trace.inputs.length === 1) return reason === 'invalid' ? { calls: [] } : { text: 'Draft' };
+            if (reason === 'clarify')
+              return {
+                name: 'ask_user',
+                args: { message: 'Which day?', options: [], clarification: 'none' },
+              };
+            if (reason === 'blocked') return { name: 'explain_blocker', args: { message: 'Unavailable' } };
+            return { text: 'Done' };
+          },
+          review(_, input) {
+            trace.reviews.push(input);
+            return trace.inputs.length === 1 ? reason : 'accept';
+          },
         },
-        review(_, input) {
-          trace.reviews.push(input);
-          return trace.inputs.length === 1 ? reason : 'accept';
-        },
-      }, true);
+        true,
+      );
       const options = { tools, instructions: 'Be brief.', limits: { maxSteps: 2 } };
-      const result = engine === 'core' ? await createAgent({ model: provider, ...options }).run('Ready?')
-        : await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
+      const result =
+        engine === 'core'
+          ? await createAgent({ model: provider, ...options }).run('Ready?')
+          : await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
       assert.ok(result.text);
       assert.equal(trace.inputs.length, 2);
       traces.push(trace);
@@ -495,24 +819,42 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
 });
 
 test('optional filters, nullable dates and nested enum arrays survive correction', async () => {
-  const seen = [], reviewed = [], rejected = [];
+  const seen = [],
+    reviewed = [],
+    rejected = [];
   const count = tool({
-    kind: 'read', description: 'Count reservations',
+    kind: 'read',
+    description: 'Count reservations',
     inputSchema: z.strictObject({
       filters: z.array(z.strictObject({ state: z.enum(['active', 'pending']), day: z.number().int().nullable() })),
       note: z.string().trim().optional(),
     }),
-    execute(args) { seen.push(args); return 1; },
+    execute(args) {
+      seen.push(args);
+      return 1;
+    },
   });
   const first = { name: 'count', args: { filters: [{ state: 'active', day: null }] } };
   const second = state => ({ name: 'count', args: { filters: [{ state, day: 0 }], note: ' lunch ' } });
   const steps = [{ calls: [first, second('other')] }, { calls: [first, second('pending')] }, { text: '2' }];
-  const provider = replay({
-    next: () => steps.shift(),
-    review(proposal) { if (proposal.calls) reviewed.push(proposal.calls[0].args); return 'accept'; },
-  }, true);
-  const result = await direct({ provider, tools: { count }, question: 'Total?', limits: { maxSteps: 3, maxParallelReads: 2 },
-    signal: new AbortController().signal, onRejected: (reason, detail) => rejected.push([reason, detail]) });
+  const provider = replay(
+    {
+      next: () => steps.shift(),
+      review(proposal) {
+        if (proposal.calls) reviewed.push(proposal.calls[0].args);
+        return 'accept';
+      },
+    },
+    true,
+  );
+  const result = await direct({
+    provider,
+    tools: { count },
+    question: 'Total?',
+    limits: { maxSteps: 3, maxParallelReads: 2 },
+    signal: new AbortController().signal,
+    onRejected: (reason, detail) => rejected.push([reason, detail]),
+  });
   assert.equal(result.text, '2');
   assert.deepEqual(rejected, [['invalid_arguments', 'invalid_call']]);
   assert.deepEqual(seen, [first.args, { filters: [{ state: 'pending', day: 0 }], note: 'lunch' }]);
@@ -520,54 +862,125 @@ test('optional filters, nullable dates and nested enum arrays survive correction
 });
 
 test('a restarted page replaces only its query in generation and review', async () => {
-  const inputs = [], reviews = [];
+  const inputs = [],
+    reviews = [];
   const pages = tool({
-    kind: 'read', description:'Page', inputSchema:z.strictObject({ sku:z.string(), cursor:z.string() }),
+    kind: 'read',
+    description: 'Page',
+    inputSchema: z.strictObject({ sku: z.string(), cursor: z.string() }),
     execute({ sku, cursor }) {
-      return { text:cursor ? 'fresh' : sku, nextCursor:cursor ? null : 'a', restarted:!!cursor };
+      return { text: cursor ? 'fresh' : sku, nextCursor: cursor ? null : 'a', restarted: !!cursor };
     },
   });
-  const steps = [{ calls:['stale','other'].map(sku=>({ name:'pages', args:{ sku, cursor:'' } })) },
-    {name:'pages',args:{sku:'stale',cursor:'a'}}, {text:'fresh'}];
-  const provider = replay({
-    next(body) { inputs.push(body.input); return steps.shift(); },
-    review(_, { state }) { reviews.push(state.messages); return 'accept'; },
-  }, true);
-  await direct({ provider, tools:{pages}, question:'Pages?', signal:new AbortController().signal,
-    limits:{maxSteps:3,maxParallelReads:2} });
+  const steps = [
+    { calls: ['stale', 'other'].map(sku => ({ name: 'pages', args: { sku, cursor: '' } })) },
+    { name: 'pages', args: { sku: 'stale', cursor: 'a' } },
+    { text: 'fresh' },
+  ];
+  const provider = replay(
+    {
+      next(body) {
+        inputs.push(body.input);
+        return steps.shift();
+      },
+      review(_, { state }) {
+        reviews.push(state.messages);
+        return 'accept';
+      },
+    },
+    true,
+  );
+  await direct({
+    provider,
+    tools: { pages },
+    question: 'Pages?',
+    signal: new AbortController().signal,
+    limits: { maxSteps: 3, maxParallelReads: 2 },
+  });
   for (const messages of [inputs.at(-1), reviews.at(-1)])
-    assert.deepEqual(JSON.parse(messages.at(-1).content).evidence.map(row=>row.result.text), ['other','fresh']);
+    assert.deepEqual(
+      JSON.parse(messages.at(-1).content).evidence.map(row => row.result.text),
+      ['other', 'fresh'],
+    );
 });
 
 test('a correction during review discards the answer and permits a fresh read', async () => {
-  let count = 0, pending;
+  let count = 0,
+    pending;
   const inputs = [];
-  const stock = tool({kind: 'read', description:'Count', inputSchema:z.strictObject({}), execute:()=>++count});
-  const read = { name:'stock', args:{} };
-  const steps = [read,{text:'1'},read,{text:'2'}];
-  const provider = replay({
-    next(body) { inputs.push(body.input); return steps.shift(); },
-    review(p) { if (p.answer === '1') pending='Check again'; return 'accept'; },
-  }, true);
-  const result=await direct({provider,tools:{stock},question:'Stock?',signal:new AbortController().signal,
-    limits:{maxSteps:4},steering:{peek:()=>pending, ack(text){assert.equal(text,pending); pending=undefined;}}});
-  assert.equal(result.text,'2');
+  const stock = tool({
+    kind: 'read',
+    description: 'Count',
+    inputSchema: z.strictObject({}),
+    execute: () => ++count,
+  });
+  const read = { name: 'stock', args: {} };
+  const steps = [read, { text: '1' }, read, { text: '2' }];
+  const provider = replay(
+    {
+      next(body) {
+        inputs.push(body.input);
+        return steps.shift();
+      },
+      review(p) {
+        if (p.answer === '1') pending = 'Check again';
+        return 'accept';
+      },
+    },
+    true,
+  );
+  const result = await direct({
+    provider,
+    tools: { stock },
+    question: 'Stock?',
+    signal: new AbortController().signal,
+    limits: { maxSteps: 4 },
+    steering: {
+      peek: () => pending,
+      ack(text) {
+        assert.equal(text, pending);
+        pending = undefined;
+      },
+    },
+  });
+  assert.equal(result.text, '2');
   assert.equal(pending, undefined);
-  assert.deepEqual(inputs[2].filter(m=>m.role==='user'),[{role:'user',content:'Stock?\nCheck again'}]);
+  assert.deepEqual(
+    inputs[2].filter(m => m.role === 'user'),
+    [{ role: 'user', content: 'Stock?\nCheck again' }],
+  );
 });
 
 test('the output budget uses actual Workers JSON bytes, including long decimal notation', async () => {
   const raw = Array(900).fill(1e20);
-  const stock = tool({ kind: 'read', description:'Count', inputSchema:z.strictObject({}), execute:()=>raw });
-  const inputs = [], reviews = [];
-  const provider = replay({
-    next(body) {
-      inputs.push(body.input);
-      return inputs.length === 1 ? { name:'stock', args:{} } : { text:'Incomplete' };
+  const stock = tool({
+    kind: 'read',
+    description: 'Count',
+    inputSchema: z.strictObject({}),
+    execute: () => raw,
+  });
+  const inputs = [],
+    reviews = [];
+  const provider = replay(
+    {
+      next(body) {
+        inputs.push(body.input);
+        return inputs.length === 1 ? { name: 'stock', args: {} } : { text: 'Incomplete' };
+      },
+      review(_, { state }) {
+        reviews.push(state.messages);
+        return 'accept';
+      },
     },
-    review(_, { state }) { reviews.push(state.messages); return 'accept'; },
-  }, true);
-  await direct({ provider, tools:{ stock }, question:'Stock?', signal:new AbortController().signal, limits:{ maxSteps:2 } });
+    true,
+  );
+  await direct({
+    provider,
+    tools: { stock },
+    question: 'Stock?',
+    signal: new AbortController().signal,
+    limits: { maxSteps: 2 },
+  });
   for (const messages of [inputs.at(-1), reviews.at(-1)]) {
     const result = JSON.parse(messages.at(-1).content).evidence[0].result;
     assert.equal(result.outputOmitted, true);
@@ -576,15 +989,30 @@ test('the output budget uses actual Workers JSON bytes, including long decimal n
 });
 
 test('a correction at the step or token cap prevents completion and remains queued', async () => {
-  for (const [limits, stop] of [[{maxSteps:1}, 'max_steps'], [{maxSteps:2,maxTokens:69}, 'budget_exceeded']]) {
+  for (const [limits, stop] of [
+    [{ maxSteps: 1 }, 'max_steps'],
+    [{ maxSteps: 2, maxTokens: 69 }, 'budget_exceeded'],
+  ]) {
     const queue = [];
-    const steering = { peek:()=>queue[0], ack:()=>queue.shift() };
-    const provider = replay({
-      next:()=>({ text:'stale' }),
-      review() { queue.push('Correction'); return 'accept'; },
-    }, true);
-    const result = await direct({ provider, tools:{}, question:'Stock?', signal:new AbortController().signal,
-      limits, steering });
+    const steering = { peek: () => queue[0], ack: () => queue.shift() };
+    const provider = replay(
+      {
+        next: () => ({ text: 'stale' }),
+        review() {
+          queue.push('Correction');
+          return 'accept';
+        },
+      },
+      true,
+    );
+    const result = await direct({
+      provider,
+      tools: {},
+      question: 'Stock?',
+      signal: new AbortController().signal,
+      limits,
+      steering,
+    });
     assert.equal(result.errorCode, stop);
     assert.equal(result.text, undefined);
     assert.deepEqual(queue, ['Correction']);
@@ -603,7 +1031,9 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
   };
   const shared = { count: 0 };
   const stock = tool({
-    kind: 'read', description: 'Count stock', inputSchema: z.strictObject({ sku: z.string() }),
+    kind: 'read',
+    description: 'Count stock',
+    inputSchema: z.strictObject({ sku: z.string() }),
     async execute({ sku }) {
       if (sku === 'green') return { count: 3 };
       shared.count = sku === 'red' ? 1 : 2;
@@ -613,16 +1043,22 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
   const call = sku => ({ name: 'stock', args: { sku } });
   const steps = [call('green'), { calls: [call('red'), call('blue')] }];
   let recovered;
-  const provider = replay({
-    next(body) {
-      if (steps.length) return steps.shift();
-      recovered = JSON.parse(body.input.at(-1).content).evidence;
-      return { text: 'Only green is verified.' };
+  const provider = replay(
+    {
+      next(body) {
+        if (steps.length) return steps.shift();
+        recovered = JSON.parse(body.input.at(-1).content).evidence;
+        return { text: 'Only green is verified.' };
+      },
     },
-  }, true);
+    true,
+  );
   const agent = createAgent({
-    model: provider, tools: { stock }, instructions: 'Compare.',
-    storage: { conversations }, execution: { version: '1', checkpoints: true },
+    model: provider,
+    tools: { stock },
+    instructions: 'Compare.',
+    storage: { conversations },
+    execution: { version: '1', checkpoints: true },
     limits: { maxSteps: 4, maxParallelReads: 2, maxTokens: 12000 },
   });
   const thread = agent.startThread({ scope: ['user'] });
@@ -637,16 +1073,29 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
 
 test('the standalone Workers binding cannot discover an owner-scoped read', async () => {
   const secret = tool({
-    kind: 'read', description: 'Private', inputSchema: z.object({}), execute: assert.fail,
+    kind: 'read',
+    description: 'Private',
+    inputSchema: z.object({}),
+    execute: assert.fail,
   });
-  const catalog = createToolCatalog({ secret: { tool: secret, permissions: ['private'] } }, {
-    visible: () => false, authorize: assert.fail,
-  });
+  const catalog = createToolCatalog(
+    { secret: { tool: secret, permissions: ['private'] } },
+    {
+      visible: () => false,
+      authorize: assert.fail,
+    },
+  );
   for (const tools of [catalog.tools, { secret: catalog.tools.secret }]) {
-    await assert.rejects(direct({
-      provider: replay({ next: assert.fail }, true), tools, limits: { maxSteps: 1 },
-      question: 'Stock?', signal: new AbortController().signal,
-    }), /unsupported_tool/);
+    await assert.rejects(
+      direct({
+        provider: replay({ next: assert.fail }, true),
+        tools,
+        limits: { maxSteps: 1 },
+        question: 'Stock?',
+        signal: new AbortController().signal,
+      }),
+      /unsupported_tool/,
+    );
   }
 });
 
@@ -654,19 +1103,32 @@ test('direct Workers binds a reservation to its preview, claim and business rece
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  db.exec("CREATE TABLE booking (guests INTEGER, revision TEXT, receipt TEXT UNIQUE); INSERT INTO booking VALUES (2,'v1',NULL)");
-  let claimed, approved, writes = 0, lookups = 0, generations = 0, allowed = true;
+  db.exec(
+    "CREATE TABLE booking (guests INTEGER, revision TEXT, receipt TEXT UNIQUE); INSERT INTO booking VALUES (2,'v1',NULL)",
+  );
+  let claimed,
+    approved,
+    writes = 0,
+    lookups = 0,
+    generations = 0,
+    allowed = true;
   const reserve = tool({
-    kind: 'action', description: 'Change booking', inputSchema: z.strictObject({ guests: z.number().int() }),
+    kind: 'action',
+    description: 'Change booking',
+    inputSchema: z.strictObject({ guests: z.number().int() }),
     approval: 'required',
     preview: ({ guests }) => ({
       revision: db.prepare('SELECT revision FROM booking').get().revision,
-      summary: 'Change booking', changes: { guests: { before: 2, after: guests } },
+      summary: 'Change booking',
+      changes: { guests: { before: 2, after: guests } },
     }),
     execute({ guests }, { expectedVersion, idempotencyKey }) {
       writes++;
-      db.prepare("UPDATE booking SET guests=?, revision='v3', receipt=? WHERE revision=? AND receipt IS NULL")
-        .run(guests, idempotencyKey, expectedVersion);
+      db.prepare("UPDATE booking SET guests=?, revision='v3', receipt=? WHERE revision=? AND receipt IS NULL").run(
+        guests,
+        idempotencyKey,
+        expectedVersion,
+      );
       throw Error('Lost reply');
     },
     reconcile({ idempotencyKey }) {
@@ -674,9 +1136,19 @@ test('direct Workers binds a reservation to its preview, claim and business rece
       return db.prepare('SELECT 1 FROM booking WHERE receipt=?').get(idempotencyKey) ? 'completed' : 'unknown';
     },
   });
-  const provider = replay({ next() { generations++; return { name: 'reserve', args: { guests: 4 } }; } }, true);
+  const provider = replay(
+    {
+      next() {
+        generations++;
+        return { name: 'reserve', args: { guests: 4 } };
+      },
+    },
+    true,
+  );
   const journal = {
-    operation: 'booking/123', version: '1', saved: null,
+    operation: 'booking/123',
+    version: '1',
+    saved: null,
     authorize: () => allowed,
     approve: () => approved && { approved, valid: true, authorized: true, revision: approved.previewResult.revision },
     claim(record) {
@@ -685,10 +1157,15 @@ test('direct Workers binds a reservation to its preview, claim and business rece
       return { claimed, valid: true, authorized: true, revision: claimed.previewResult.revision };
     },
   };
-  const run = (saved, overrides) => direct({
-    provider, tools: { reserve }, question: 'Update booking', limits: { maxSteps: 2 },
-    signal: new AbortController().signal, journal: { ...journal, saved, ...overrides },
-  });
+  const run = (saved, overrides) =>
+    direct({
+      provider,
+      tools: { reserve },
+      question: 'Update booking',
+      limits: { maxSteps: 2 },
+      signal: new AbortController().signal,
+      journal: { ...journal, saved, ...overrides },
+    });
   const first = await run(null);
   assert.equal(first.errorCode, 'confirmation_required');
   approved = first.pending;
@@ -713,21 +1190,32 @@ test('direct Workers binds a reservation to its preview, claim and business rece
 });
 
 test('Workers rejects corrupt claims and closes a revoked dispatch with its usage intact', async () => {
-  let calls = 0, allowed = true;
+  let calls = 0,
+    allowed = true;
   const events = [];
   const reserve = tool({
-    kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
-    approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
-    execute() { calls++; },
+    kind: 'action',
+    description: 'Reserve',
+    inputSchema: z.object({ sku: z.string() }),
+    approval: 'required',
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+    execute() {
+      calls++;
+    },
   });
   const options = {
     provider: replay({ next: () => ({ name: 'reserve', args: { sku: 'red' } }) }, true),
-    tools: { reserve }, question: 'Reserve', limits: { maxSteps: 1 },
-    signal: new AbortController().signal, onEvent: e => events.push(e),
+    tools: { reserve },
+    question: 'Reserve',
+    limits: { maxSteps: 1 },
+    signal: new AbortController().signal,
+    onEvent: e => events.push(e),
   };
   const facts = { valid: true, authorized: true, revision: '1' };
   const journal = {
-    operation: 'r1', version: '1', saved: null,
+    operation: 'r1',
+    version: '1',
+    saved: null,
     authorize: () => allowed,
     approve: approved => ({ approved, ...facts }),
     claim(claimed) {
@@ -742,6 +1230,11 @@ test('Workers rejects corrupt claims and closes a revoked dispatch with its usag
   assert.equal(result.errorCode, 'forbidden');
   assert.deepEqual(result.usage, { totalTokens: 69, inputTokens: null, outputTokens: null, cost: null });
   assert.equal(calls, 0);
-  assert.deepEqual(events.slice(-2).map(e => [e.type, e.status]),
-    [['tool.completed', 'failed'], ['run.completed', 'failed']]);
+  assert.deepEqual(
+    events.slice(-2).map(e => [e.type, e.status]),
+    [
+      ['tool.completed', 'failed'],
+      ['run.completed', 'failed'],
+    ],
+  );
 });

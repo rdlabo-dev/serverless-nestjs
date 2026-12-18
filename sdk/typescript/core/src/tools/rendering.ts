@@ -4,7 +4,13 @@ import type { Evidence } from './evidence.js';
 
 export class DraftRead<
   C extends object,
-  Source extends PortableRead<C, object | string, boolean, ToolInput, unknown> = PortableRead<C, object | string, boolean, ToolInput, unknown>,
+  Source extends PortableRead<C, object | string, boolean, ToolInput, unknown> = PortableRead<
+    C,
+    object | string,
+    boolean,
+    ToolInput,
+    unknown
+  >,
 > {
   constructor(
     readonly source: Source,
@@ -42,10 +48,7 @@ export function formatReply<
   Protected extends boolean,
   S extends ToolInput = ToolInput,
   Raw = Value,
->(
-  source: PortableRead<C, Value, Protected, S, Raw>,
-  format: (value: NoInfer<Value>, context: C) => R,
-) {
+>(source: PortableRead<C, Value, Protected, S, Raw>, format: (value: NoInfer<Value>, context: C) => R) {
   return new FormattedRead<C, R, typeof source>(source, (value, context) => format(value as Value, context));
 }
 

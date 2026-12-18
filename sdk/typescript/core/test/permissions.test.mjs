@@ -26,7 +26,11 @@ const { stock } = createToolCatalog({
   },
 });
 const tools = { stock };
-const policy = { permissions: ['inventory.read', 'cost.read'], context: { count: 92 }, accessVersion: 'membership-1' };
+const policy = {
+  permissions: ['inventory.read', 'cost.read'],
+  context: { count: 92 },
+  accessVersion: 'membership-1',
+};
 
 test('permission declarations require every grant before an operation runs', async () => {
   const [operation] = bindTools(tools);
@@ -41,7 +45,7 @@ test('principal, membership version and effective grants isolate even previously
   let access = policy;
   const seen = [];
   const auth = createAuth({
-    authorize: async (p) => {
+    authorize: async p => {
       seen.push(p);
       return access;
     },
@@ -78,7 +82,7 @@ test('authorize after acquiring the thread lock and refresh services for each tu
   let locked = false;
   const rows = new Map();
   const auth = createAuth({
-    authorize: async (p) => {
+    authorize: async p => {
       assert.ok(locked);
       assert.equal(p.scopeId, 'A');
       return { ...policy, context: { count } };
@@ -201,9 +205,14 @@ test('permission catalogs check registration and preserve the runtime grant inte
   assert.throws(() => tool({ ...read, permissions: ['inventory.read'] }), /createToolCatalog/);
   permissions.Stock = 'unknown';
   for (const names of [undefined, [], ['inventory.raed'], ['inventory.read', 'unknown']]) {
-    assert.throws(() => bindTools(createToolCatalog({ stock: { tool: tool(read), permissions: names } }), { auth }), TypeError);
+    assert.throws(
+      () => bindTools(createToolCatalog({ stock: { tool: tool(read), permissions: names } }), { auth }),
+      TypeError,
+    );
   }
-  const catalog = createToolCatalog({ stock: { tool: tool(read), permissions: ['inventory.read', 'cost.read'] } });
+  const catalog = createToolCatalog({
+    stock: { tool: tool(read), permissions: ['inventory.read', 'cost.read'] },
+  });
   const [operation] = bindTools(catalog, { auth });
   assert.equal(operation.permits(['inventory.read']), false);
   assert.equal(operation.permits(['cost.read', 'inventory.read']), true);
@@ -215,7 +224,7 @@ test('only createAgent accepts an auth policy, including inherited configuration
   const auth = createAuth({ authorize: async () => null });
   for (const create of [
     createStructuredAgent,
-    (config) => createAgentHandler(Object.assign(Object.create(config), { schema: z.object({}), prepare() {} })),
+    config => createAgentHandler(Object.assign(Object.create(config), { schema: z.object({}), prepare() {} })),
     bindRequestHandler,
   ]) {
     for (const access of [{ auth }, { principal }, { scope: ['private'] }, { allowedTools: [] }, { permissions: [] }]) {
@@ -236,10 +245,15 @@ test('delivery options cannot silently supply access to structured or screen req
   const { bindRequestHandler } = await import('../dist/request/index.js');
   const { structuredResponse } = await import('../dist/agent/response.js');
   const request = new Request('https://example.test', { method: 'POST', body: '{}' });
-  const screen = bindRequestHandler({ schema: z.object({}), tools: () => assert.fail('unexpected preparation') });
+  const screen = bindRequestHandler({
+    schema: z.object({}),
+    tools: () => assert.fail('unexpected preparation'),
+  });
   const models = { routine: 's', reasoning: 'm', advanced: 'l' };
   assert.throws(() => createStructuredAgent({ provider: { models } }), /jev and transport/);
-  const structured = createStructuredAgent({ provider: { models, jev: assert.fail, transport: assert.fail } });
+  const structured = createStructuredAgent({
+    provider: { models, jev: assert.fail, transport: assert.fail },
+  });
   const access = { message: 'red', auth: {}, allowedTools: [] };
   for (const delivery of [access, Object.create(access), Object.defineProperty({}, 'auth', { value: {} })]) {
     assert.throws(() => structured.handle(request, delivery), /Unsupported access/);
@@ -256,7 +270,7 @@ test('screen factories reject misplaced policies before preparing any reads', as
     const screen = createAgentHandler({
       ...config,
       tools: {},
-      reply: (message) => ({ message }),
+      reply: message => ({ message }),
       prepare: () => Object.assign(Object.create(access), input, { context: {} }),
       presentation: () => assert.fail('unexpected tool registration'),
     });
@@ -292,7 +306,7 @@ test('structured plans and screen preparation reject unsupported ceilings before
     const screen = createAgentHandler({
       ...config,
       tools: {},
-      reply: (message) => ({ message }),
+      reply: message => ({ message }),
       prepare: () => ({ ...input, context: {}, ...ceiling }),
     });
     await assert.rejects(screen.plan(input), /limit/i);
@@ -326,10 +340,12 @@ test('structured threads and HTTP delivery cannot silently drop ceilings', async
 
 test('a custom session owns the validity of a numeric principal', async () => {
   const seen = [];
-  const auth = { session(value) {
-    seen.push(value);
-    return { scope: ['member'], billingScope: ['team'], authorize: async () => null };
-  } };
+  const auth = {
+    session(value) {
+      seen.push(value);
+      return { scope: ['member'], billingScope: ['team'], authorize: async () => null };
+    },
+  };
   const agent = createAgent({ provider, tools: { stock }, auth });
   assert.equal((await agent.run('red', { principal: 0 })).errorCode, 'forbidden');
   for (const missing of [null, undefined]) await assert.rejects(agent.run('red', { principal: missing }), TypeError);
@@ -337,7 +353,13 @@ test('a custom session owns the validity of a numeric principal', async () => {
 });
 
 test('structured definitions reject unsupported paging on registration', () => {
-  const options = { name: 'stock', description: 'Stock', inputSchema: z.object({}), paginate: true, execute: () => 1 };
+  const options = {
+    name: 'stock',
+    description: 'Stock',
+    inputSchema: z.object({}),
+    paginate: true,
+    execute: () => 1,
+  };
   for (const register of [bindOperation, defineTerminalTool]) assert.throws(() => register(options), /pagination/);
 });
 
@@ -350,34 +372,44 @@ test('spreading a protected operation into a new definition cannot strip permiss
 for (const when of ['generation', 'approval', 'resume']) {
   test('a revoked grant during ' + when + ' stops a pending write', async () => {
     const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
-    let granted = true, writes = 0, approvals = 0;
+    let granted = true,
+      writes = 0,
+      approvals = 0;
     const provider = actionSdk([]);
     const generate = provider.models.routine.doGenerate.bind(provider.models.routine);
     provider.models.routine.doGenerate = async request => {
       if (when === 'generation') granted = false;
       return generate(request);
     };
-    const auth = createAuth({ authorize: async () => ({ ...policy, permissions: granted ? ['write'] : [] }) });
+    const auth = createAuth({
+      authorize: async () => ({ ...policy, permissions: granted ? ['write'] : [] }),
+    });
     const reserve = tool({
-      kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
+      kind: 'action',
+      description: 'Reserve',
+      inputSchema: z.object({ sku: z.string() }),
       approval: when === 'resume' ? 'required' : 'not_required',
       preview() {
         approvals++;
         if (when === 'approval' || approvals === 2) granted = false;
         return { summary: 'Reserve red', revision: '1', changes: {} };
       },
-      execute() { writes++; return 'written'; },
+      execute() {
+        writes++;
+        return 'written';
+      },
     });
     const agent = createAgent({
-      provider, auth, tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }),
+      provider,
+      auth,
+      tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['write'] } }),
       storage: { conversations: lockedStore() },
       execution: { version: '1', interrupts: true, checkpoints: true },
     });
     const thread = agent.startThread({ principal });
     const first = await thread.run('Reserve red');
-    const result = when === 'resume'
-      ? await thread.resume({ interruptId: first.interrupt.interruptId, approved: true })
-      : first;
+    const result =
+      when === 'resume' ? await thread.resume({ interruptId: first.interrupt.interruptId, approved: true }) : first;
     assert.equal(writes, 0);
     assert.equal(approvals, { generation: 0, approval: 1, resume: 2 }[when]);
     assert.equal(result.errorCode, 'forbidden');
@@ -386,28 +418,36 @@ for (const when of ['generation', 'approval', 'resume']) {
 
 test('a Workers read cannot use the membership that offered it after revocation', async () => {
   const { workersProvider } = await import('@agent-inside/core/cloudflare');
-  let active = true, reads = 0;
-  const auth = createAuth({ authorize: async () => active ? policy : null });
+  let active = true,
+    reads = 0;
+  const auth = createAuth({ authorize: async () => (active ? policy : null) });
   const tools = createToolCatalog({
     stock: {
       permissions: ['inventory.read', 'cost.read'],
       tool: tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => ++reads }),
     },
   });
-  const provider = workersProvider({
-    async run(_, body) {
-      if (body.questions) {
-        const choice = choice => ({ type: 'choice', choice, confidence: 1 });
-        const answers = body.questions.difficulty
-          ? { difficulty: choice('routine'), read: choice('stock') }
-          : { review: choice('accept') };
-        return { result: { answers, usage: { input_tokens: 3, output_tokens: 1 } } };
-      }
-      assert.ok(body.tools.some(tool => tool.name === 'stock'));
-      active = false;
-      return { status: 'completed', output: [{ type: 'function_call', name: 'stock', arguments: '{}' }], usage: { total_tokens: 5 } };
+  const provider = workersProvider(
+    {
+      async run(_, body) {
+        if (body.questions) {
+          const choice = choice => ({ type: 'choice', choice, confidence: 1 });
+          const answers = body.questions.difficulty
+            ? { difficulty: choice('routine'), read: choice('stock') }
+            : { review: choice('accept') };
+          return { result: { answers, usage: { input_tokens: 3, output_tokens: 1 } } };
+        }
+        assert.ok(body.tools.some(tool => tool.name === 'stock'));
+        active = false;
+        return {
+          status: 'completed',
+          output: [{ type: 'function_call', name: 'stock', arguments: '{}' }],
+          usage: { total_tokens: 5 },
+        };
+      },
     },
-  }, 'offline');
+    'offline',
+  );
   const result = await createAgent({ provider, tools, auth }).run('Stock?', { principal });
   assert.equal(active, false);
   assert.equal(reads, 0);
@@ -416,75 +456,93 @@ test('a Workers read cannot use the membership that offered it after revocation'
 
 test('a grant revoked while checking a shared input guard stops the underlying read', async () => {
   const { guardReads } = await import('@agent-inside/core/tools');
-  let granted = true, reads = 0;
-  const auth = createAuth({ authorize: async () => granted ? policy : null });
-  const guarded = guardReads({
-    fields: {},
-    async check() { granted = false; },
-  }, createToolCatalog({
-    stock: {
-      permissions: ['inventory.read'],
-      tool: tool({
-        kind: 'read', description: 'Stock', inputSchema: z.object({ sku: z.string() }),
-        execute: ({ sku }) => ({ sku, count: ++reads }),
-      }),
+  let granted = true,
+    reads = 0;
+  const auth = createAuth({ authorize: async () => (granted ? policy : null) });
+  const guarded = guardReads(
+    {
+      fields: {},
+      async check() {
+        granted = false;
+      },
     },
-  }));
+    createToolCatalog({
+      stock: {
+        permissions: ['inventory.read'],
+        tool: tool({
+          kind: 'read',
+          description: 'Stock',
+          inputSchema: z.object({ sku: z.string() }),
+          execute: ({ sku }) => ({ sku, count: ++reads }),
+        }),
+      },
+    }),
+  );
   const result = await createAgent({ provider, auth, tools: guarded }).run('red', { principal });
   assert.equal(granted, false);
   assert.equal(reads, 0);
   assert.equal(result.errorCode, 'forbidden');
 });
 
-for (const stage of ['preview', 'review', 'no reviewer']) test('revocation prevents further disclosure at ' + stage, async () => {
-  const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
-  let active = true;
-  const seen = [];
-  const agent = createAgent({
-    provider: actionSdk([]),
-    auth: createAuth({ authorize: async () => active ? policy : null }),
-    tools: createToolCatalog({
-      reserve: {
-        permissions: ['inventory.read'],
-        tool: tool({
-          kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
-          approval: 'required',
-          preview() {
-            if (stage !== 'review') active = false;
-            return { revision: '1', summary: 'Private', changes: {} };
-          },
-          execute() { seen.push('execute'); },
-        }),
-      },
-    }),
-    storage: { conversations: lockedStore() },
-    execution: {
-      interrupts: true, version: '1',
-      ...(stage !== 'no reviewer' && {
-        async reviewPreview(display) {
-          if (active) active = false;
-          else seen.push(display);
-          return 'continue';
+for (const stage of ['preview', 'review', 'no reviewer'])
+  test('revocation prevents further disclosure at ' + stage, async () => {
+    const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
+    let active = true;
+    const seen = [];
+    const agent = createAgent({
+      provider: actionSdk([]),
+      auth: createAuth({ authorize: async () => (active ? policy : null) }),
+      tools: createToolCatalog({
+        reserve: {
+          permissions: ['inventory.read'],
+          tool: tool({
+            kind: 'action',
+            description: 'Reserve',
+            inputSchema: z.object({ sku: z.string() }),
+            approval: 'required',
+            preview() {
+              if (stage !== 'review') active = false;
+              return { revision: '1', summary: 'Private', changes: {} };
+            },
+            execute() {
+              seen.push('execute');
+            },
+          }),
         },
       }),
-    },
+      storage: { conversations: lockedStore() },
+      execution: {
+        interrupts: true,
+        version: '1',
+        ...(stage !== 'no reviewer' && {
+          async reviewPreview(display) {
+            if (active) active = false;
+            else seen.push(display);
+            return 'continue';
+          },
+        }),
+      },
+    });
+    const result = await agent.startThread({ principal }).run('Reserve red');
+    assert.equal(active, false);
+    assert.deepEqual(seen, []);
+    assert.equal(result.errorCode, 'forbidden');
   });
-  const result = await agent.startThread({ principal }).run('Reserve red');
-  assert.equal(active, false);
-  assert.deepEqual(seen, []);
-  assert.equal(result.errorCode, 'forbidden');
-});
 
 test('AI SDK shares one forecast policy across actions and excludes ungranted writes', async () => {
   const seen = [];
-  const change = description => tool({
-    kind: 'action', approval: 'not_required', description, inputSchema: z.object({ sku: z.string() }),
-    preview({ sku }) {
-      seen.push(description);
-      return { revision: 'private', summary: sku, changes: { count: { after: 2 } } };
-    },
-    execute: assert.fail,
-  });
+  const change = description =>
+    tool({
+      kind: 'action',
+      approval: 'not_required',
+      description,
+      inputSchema: z.object({ sku: z.string() }),
+      preview({ sku }) {
+        seen.push(description);
+        return { revision: 'private', summary: sku, changes: { count: { after: 2 } } };
+      },
+      execute: assert.fail,
+    });
   const policy = { permissions: ['write'], preview: { permissions: ['view'] } };
   const tools = createToolCatalog({
     reserve: { ...policy, tool: change('Reserve') },
@@ -495,8 +553,13 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
   const provider = skuProvider('preview_release', value => JSON.stringify(value));
   provider.jev = skuProvider('other', String).jev;
   const { lockedStore } = await import('./action-fixture.mjs');
-  const agent = createAgent({ provider, tools, auth, storage: { conversations: lockedStore() },
-    execution: { interrupts: true, requireApproval: true, version: '1' } });
+  const agent = createAgent({
+    provider,
+    tools,
+    auth,
+    storage: { conversations: lockedStore() },
+    execution: { interrupts: true, requireApproval: true, version: '1' },
+  });
   const result = await agent.run('red', { principal });
   assert.deepEqual(seen, ['Release']);
   assert.match(result.text, /red/);
@@ -515,10 +578,16 @@ test('authenticated chat uses fresh availability before executing a selected rea
   let calls = 0;
   let checks = 0;
   const scoped = createToolCatalog({
-    stock: { permissions: ['inventory.read'], tool: tool({
-      kind: 'read', description: 'stock', inputSchema: z.object({ sku: z.string() }),
-      enabled: ({ open }) => open, execute: () => ++calls,
-    }) },
+    stock: {
+      permissions: ['inventory.read'],
+      tool: tool({
+        kind: 'read',
+        description: 'stock',
+        inputSchema: z.object({ sku: z.string() }),
+        enabled: ({ open }) => open,
+        execute: () => ++calls,
+      }),
+    },
   });
   const auth = createAuth({ authorize: async () => ({ ...policy, context: { open: ++checks === 1 } }) });
   const agent = createAgent({ provider, tools: scoped, auth });
@@ -528,10 +597,24 @@ test('authenticated chat uses fresh availability before executing a selected rea
 
 test('standalone tools reject disabled or asynchronous predicates before dispatch', async () => {
   let calls = 0;
-  for (const enabled of [false, () => false, () => null, async () => true, () => { throw new Error('unavailable'); }]) {
-    const [op] = bindTools({ read: tool({
-      kind: 'read', description: 'stock', inputSchema: z.object({}), enabled, execute: () => ++calls,
-    }) });
+  for (const enabled of [
+    false,
+    () => false,
+    () => null,
+    async () => true,
+    () => {
+      throw new Error('unavailable');
+    },
+  ]) {
+    const [op] = bindTools({
+      read: tool({
+        kind: 'read',
+        description: 'stock',
+        inputSchema: z.object({}),
+        enabled,
+        execute: () => ++calls,
+      }),
+    });
     await assert.rejects(op.execute({}, { context: {} }), /disabled|synchronous boolean|unavailable/);
   }
   assert.equal(calls, 0);

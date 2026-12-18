@@ -1,4 +1,5 @@
 """Run against the installed wheel. No paid calls."""
+
 import json
 import unittest
 from pathlib import Path
@@ -14,28 +15,36 @@ def call(name, args):
 
 
 def reply(message, reason="tool_calls"):
-    return 200, {
-        "choices": [{"message": message, "finish_reason": reason}],
-        "usage": {"total_tokens": 10, "prompt_tokens": 8, "completion_tokens": 2, "cost": "0.01"},
-    }, None
+    return (
+        200,
+        {
+            "choices": [{"message": message, "finish_reason": reason}],
+            "usage": {"total_tokens": 10, "prompt_tokens": 8, "completion_tokens": 2, "cost": "0.01"},
+        },
+        None,
+    )
 
 
 class TransportTest(unittest.IsolatedAsyncioTestCase):
     async def test_fractional_retry_delay(self):
         from unittest.mock import AsyncMock, Mock
+
         from agent_inside.providers import _post
 
         response = Mock(status_code=429, headers={"retry-after": "0.25"})
         response.json.return_value = {}
         with patch.dict("sys.modules", httpx=Mock()):
-            _, _, delay = await _post("https://example.org", "test", {}, AsyncMock(post=AsyncMock(return_value=response)))
+            _, _, delay = await _post(
+                "https://example.org", "test", {}, AsyncMock(post=AsyncMock(return_value=response))
+            )
         self.assertEqual(delay, 250)
 
 
 class CompatibleTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.provider = openai_compatible(base_url="https://example.org/v1/", api_key="test",
-                                          model="gen", reviewer="judge")
+        self.provider = openai_compatible(
+            base_url="https://example.org/v1/", api_key="test", model="gen", reviewer="judge"
+        )
         mock = patch("agent_inside.providers._post")
         self.post = mock.start()
         self.addCleanup(mock.stop)
@@ -59,8 +68,10 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
 
         accept = reply({"tool_calls": [call("decide", '{"choice":"accept"}')]})
         self.post.side_effect = [
-            reply({"tool_calls": [call("stock", '{"sku":"red"}')]}), accept,
-            reply({"content": "12 bottles"}, "stop"), accept,
+            reply({"tool_calls": [call("stock", '{"sku":"red"}')]}),
+            accept,
+            reply({"content": "12 bottles"}, "stop"),
+            accept,
         ]
         result = await Agent(self.provider, tools=[stores, stock, tags]).run("Red stock?")
         self.assertEqual(result.text, "12 bottles")
@@ -78,9 +89,14 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("12", str(bodies[2]["messages"]))
 
     async def test_error_preserves_reported_usage(self):
-        self.post.return_value = (429, {
-            "error": {"message": "busy"}, "usage": {"prompt_tokens": 7, "cost": "0.05"},
-        }, None)
+        self.post.return_value = (
+            429,
+            {
+                "error": {"message": "busy"},
+                "usage": {"prompt_tokens": 7, "cost": "0.05"},
+            },
+            None,
+        )
         result = await self.provider.generate("?", tools={}, history=[], tier="routine", system="test")
         self.assertIsInstance(result, Metered)
         self.assertEqual(result.value.status, 429)
@@ -92,8 +108,13 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
         status, body, _ = reply({"tool_calls": [call("stock", "{")]})
         body["usage"] = {"cost": 0.03}
         self.post.return_value = status, body, None
-        result = await self.provider.generate("?", tools={"stock": {"parameters": {}, "description": ""}},
-                                              history=[], tier="routine", system="test")
+        result = await self.provider.generate(
+            "?",
+            tools={"stock": {"parameters": {}, "description": ""}},
+            history=[],
+            tier="routine",
+            system="test",
+        )
         self.assertIsInstance(result.value, ProviderFailure)
         self.assertEqual(result.charge["cost"], 0.03)
         self.assertIsNone(result.tokens)
@@ -117,8 +138,7 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("verdicts", str(b.args[2]["messages"]))
 
     async def test_review_failure_and_partial_cost(self):
-        self.post.side_effect = [reply({"content": "draft"}, "stop"),
-                                 (429, {"usage": {"cost": 0.03}}, 1000)]
+        self.post.side_effect = [reply({"content": "draft"}, "stop"), (429, {"usage": {"cost": 0.03}}, 1000)]
         result = await Agent(model=self.provider).run("test")
         self.assertEqual(result.status, "error")
         self.assertEqual(result.error_code, "rate_limit")
@@ -137,8 +157,9 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
             result = await self.provider.generate("?", tools={}, history=[], tier="routine", system="test")
             self.assertIsInstance(result, Metered)
             self.assertIsInstance(result.value, ProviderFailure)
-        result = await self.provider.review("?", {"text": "answer"}, tools={}, history=[],
-                                            rubric={"criteria": {"retry": "retry"}})
+        result = await self.provider.review(
+            "?", {"text": "answer"}, tools={}, history=[], rubric={"criteria": {"retry": "retry"}}
+        )
         self.assertIsInstance(result.value, ProviderFailure)
 
 

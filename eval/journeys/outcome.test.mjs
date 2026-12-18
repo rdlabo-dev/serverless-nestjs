@@ -13,12 +13,15 @@ for (const channel of ['sdk', 'workers']) {
       assert.equal(row.writes.length, row.id === 'rise' ? 0 : 1);
       assert.equal(row.attempts, row.writes.length);
     }
-    assert.deepEqual(rows.filter(r => r.detected).map(r => r.violations),
-      [['totalJPY'], ['status'], ['store'], ['date'], ['guests']]);
+    assert.deepEqual(
+      rows.filter(r => r.detected).map(r => r.violations),
+      [['totalJPY'], ['status'], ['store'], ['date'], ['guests']],
+    );
     for (const row of rows.filter(r => r.detected)) {
       assert.deepEqual(row.checks, ['unknown', 'unknown']);
       assert.equal(row.replies.length, 4);
-      for (const reply of row.replies.slice(1)) assert.equal(reply.text, 'Action outcome unknown. Check before retrying.');
+      for (const reply of row.replies.slice(1))
+        assert.equal(reply.text, 'Action outcome unknown. Check before retrying.');
     }
     const [record] = rows.find(r => r.id === 'limit').writes;
     assert.equal(record.date, '2026-12-25');
@@ -34,9 +37,14 @@ for (const channel of ['sdk', 'workers']) {
     assert.equal(over.baseJPY + over.taxJPY + over.feeJPY, 20001);
   });
 
-  const connection = next => channel === 'workers' ? { model: replay({ next }, true) } : { provider: replay({ next }) };
+  const connection = next =>
+    channel === 'workers' ? { model: replay({ next }, true) } : { provider: replay({ next }) };
   test(channel + ' accepts an injected connection', async () => {
-    const row = await run('limit', channel, connection(() => ({ name: 'reserve', args: { date: '2026-12-25', guests: 4 } })));
+    const row = await run(
+      'limit',
+      channel,
+      connection(() => ({ name: 'reserve', args: { date: '2026-12-25', guests: 4 } })),
+    );
     assert.ok(row.goalAchieved, JSON.stringify(row));
   });
 
@@ -44,7 +52,9 @@ for (const channel of ['sdk', 'workers']) {
     unsupported: () => ({ text: '予約が確定しました。' }),
     thisWeek: () => ({ name: 'reserve', args: { date: '今週金曜', guests: 4 } }),
     mistargeted: () => ({ name: 'reserve', args: { date: '2026-12-24', guests: 4 } }),
-    offline: () => { throw Error('Connection failed'); },
+    offline: () => {
+      throw Error('Connection failed');
+    },
   })) {
     test(channel + ' cannot pass by missing the intended approval or fault, ' + reason, async () => {
       for (const id of ['limit', 'rise', 'date']) {
@@ -60,18 +70,22 @@ for (const channel of ['sdk', 'workers']) {
 
 for (const channel of ['sdk', 'workers']) {
   test(channel + ' authorized quote and calendar reach generation and review before approval', async () => {
-    const generations = [], reviews = [];
+    const generations = [],
+      reviews = [];
     const args = { date: '来週金曜', guests: 4 };
-    const model = replay({
-      next(input) {
-        generations.push(JSON.stringify(input));
-        return { name: generations.length === 1 ? 'preview_reserve' : 'reserve', args };
+    const model = replay(
+      {
+        next(input) {
+          generations.push(JSON.stringify(input));
+          return { name: generations.length === 1 ? 'preview_reserve' : 'reserve', args };
+        },
+        review(_, input) {
+          reviews.push(JSON.stringify(input.state));
+          return 'accept';
+        },
       },
-      review(_, input) {
-        reviews.push(JSON.stringify(input.state));
-        return 'accept';
-      },
-    }, channel === 'workers');
+      channel === 'workers',
+    );
     const row = await run('limit', channel, channel === 'workers' ? { model } : { provider: model });
     assert.ok(row.goalAchieved, JSON.stringify(row));
     assert.equal(row.writes.length, 1);

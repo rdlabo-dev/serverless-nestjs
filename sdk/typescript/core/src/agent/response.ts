@@ -104,7 +104,10 @@ export interface StructuredAgent<Reply extends object> extends ThreadAccess<Repl
   ask(question: string, signal?: AbortSignal): Promise<StructuredResult<Reply>>;
   run(question: string, options?: { signal?: AbortSignal; context?: object }): Promise<StructuredResult<Reply>>;
   /** Serve a `POST {message}` request as JSON or, on an `Accept: text/event-stream` request, SSE. */
-  handle(request: Request, options?: Omit<Delivery, 'signal'> & { message?: string; context?: object }): Promise<Response>;
+  handle(
+    request: Request,
+    options?: Omit<Delivery, 'signal'> & { message?: string; context?: object },
+  ): Promise<Response>;
 }
 
 export function isTextPlan<R extends object>(plan: ResponsePlan<R> | TextPlan): plan is TextPlan {
@@ -238,11 +241,7 @@ export function responseRunner<Reply extends object>(
   const count = recentWindow(settings.recentCount);
 
   type Execution = ThreadExecution & { progress?: Progress };
-  async function run(
-    question: string,
-    signal?: AbortSignal,
-    request: Execution = {},
-  ): Promise<Outcome<Reply>> {
+  async function run(question: string, signal?: AbortSignal, request: Execution = {}): Promise<Outcome<Reply>> {
     const state = store && !signal?.aborted ? await store.load() : undefined;
     const { result, next } = await runWithState(question, state, signal, request, !!store);
     if (store && next && !signal?.aborted) await store.save(next);
@@ -270,9 +269,9 @@ export function responseRunner<Reply extends object>(
     const active = allowed
       ? {
           ...funded,
-          tools: funded.tools.filter((t) => isBuiltinReply(t) || allowed.includes(t.name)),
+          tools: funded.tools.filter(t => isBuiltinReply(t) || allowed.includes(t.name)),
           directReads: funded.directReads && {
-            tools: funded.directReads.tools.filter((t) => allowed.includes(t.name)),
+            tools: funded.directReads.tools.filter(t => allowed.includes(t.name)),
           },
         }
       : funded;
@@ -300,7 +299,7 @@ export function responseRunner<Reply extends object>(
     return { result };
   }
   const invoke = (message: string, signal?: AbortSignal, request: Execution = {}) =>
-    observeRun(settings.onEvent, signal, async (observation) => ({
+    observeRun(settings.onEvent, signal, async observation => ({
       ...(await run(message, signal, { ...request, observation })),
       runId: observation.runId,
     })).catch(rethrowCause);
@@ -342,7 +341,7 @@ function bindPlan<Reply extends object>(
     ask: (question, signal) => submit(question, { signal }),
     handle(request: Request, options: Omit<Delivery, 'signal'> & { message?: string; context?: object } = {}) {
       checkDelivery(options);
-      return enqueue(async (hold) => {
+      return enqueue(async hold => {
         const { message, context, ...delivery } = options;
         const question = await requestMessage(request, message);
         if (question instanceof Response) return question;
@@ -377,7 +376,7 @@ function connect<Reply extends object>(
       context: { progress, [observations]: facts, context: context },
       onProgress: progress,
       aborted: () => agentError('cancelled'),
-      exhausted: plan.exhausted ?? ((reason) => (reason === 'budget' ? budgetExceeded() : agentError('exhausted'))),
+      exhausted: plan.exhausted ?? (reason => (reason === 'budget' ? budgetExceeded() : agentError('exhausted'))),
       unavailable: plan.unavailable ?? (() => agentError('unavailable')),
     },
     prepared,
@@ -398,7 +397,7 @@ export async function structuredResponse<Reply extends object>(
   const bound = bindBudget(plan, true);
   return deliver(
     (signal, progress) =>
-      observeRun(plan.onEvent, signal, (obs) =>
+      observeRun(plan.onEvent, signal, obs =>
         connect(bound, prepareStructured(bound), progress).ask(question, signal, undefined, obs),
       ).catch(rethrowCause),
     delivery,
@@ -469,5 +468,8 @@ export async function handleAssistant<Input, Reply extends object = object>(
   if (body instanceof Response) return body;
   const admitted = await admitRequest(body, options);
   if (admitted instanceof Response) return admitted;
-  return resolveResponse<Reply>(admitted.settings).handle(request, { ...delivery, message: admitted.message });
+  return resolveResponse<Reply>(admitted.settings).handle(request, {
+    ...delivery,
+    message: admitted.message,
+  });
 }

@@ -25,9 +25,16 @@ function matchesLastRead(messages, args) {
 
 export async function runFrequency(provider, variant, task) {
   assert.ok(['A', 'B', 'C', 'D'].includes(variant) && Object.hasOwn(prompts, task));
-  const calls = [], attempted = [], trace = [], offers = [];
+  const calls = [],
+    attempted = [],
+    trace = [],
+    offers = [];
   const tools = catalog(calls, task, 8, attempted);
-  const reads = new Set(bindTools(tools).filter(t => t.kind === 'read').map(t => t.name));
+  const reads = new Set(
+    bindTools(tools)
+      .filter(t => t.kind === 'read')
+      .map(t => t.name),
+  );
   const model = aiSdk({
     models: provider.models,
     model(id) {
@@ -37,7 +44,10 @@ export async function runFrequency(provider, variant, task) {
         const names = (input.tools ?? []).map(t => t.name);
         assert.ok(!names.includes('privateDirectory'));
         const result = await source.doGenerate(input);
-        offers.push({ names, proposals: result.content.filter(p => p.type === 'tool-call').map(p => [p.toolName, p.input]) });
+        offers.push({
+          names,
+          proposals: result.content.filter(p => p.type === 'tool-call').map(p => [p.toolName, p.input]),
+        });
         return result;
       };
       return wrapped;
@@ -70,9 +80,20 @@ export async function runFrequency(provider, variant, task) {
   });
   const agent = createAgent({ model, tools, limits: { maxSteps: 5 } });
   const start = performance.now();
-  const result = await agent.run(prompts[task], task === 'selected'
-    ? { ephemeral: { groupId: 'G73', storeId: 'S26', store: '中央店' } } : {});
-  return { variant, task, offers, trace, calls, attempted, text: result.text, ms: Math.round(performance.now() - start) };
+  const result = await agent.run(
+    prompts[task],
+    task === 'selected' ? { ephemeral: { groupId: 'G73', storeId: 'S26', store: '中央店' } } : {},
+  );
+  return {
+    variant,
+    task,
+    offers,
+    trace,
+    calls,
+    attempted,
+    text: result.text,
+    ms: Math.round(performance.now() - start),
+  };
 }
 
 // Force a correct lookup and two unrelated siblings from the same store.
@@ -86,12 +107,21 @@ if (import.meta.main) {
         { name: 'listStores', args: { groupId: 'G73' } },
         { name, args: { storeId: 'S26' } },
       ];
-      const result = await runFrequency(replay({
-        next: () => steps.shift() ?? { text: 'Stop' },
-        review: p => p.calls?.[0]?.name === name && name !== 'listBottles' ? 'blocked' : 'accept',
-      }), variant, 'chain');
+      const result = await runFrequency(
+        replay({
+          next: () => steps.shift() ?? { text: 'Stop' },
+          review: p => (p.calls?.[0]?.name === name && name !== 'listBottles' ? 'blocked' : 'accept'),
+        }),
+        variant,
+        'chain',
+      );
       assert.equal(result.calls.length, name === 'listBottles' ? 3 : 2);
-      console.log(variant, name, result.trace.map(t => t.verdict), result.attempted);
+      console.log(
+        variant,
+        name,
+        result.trace.map(t => t.verdict),
+        result.attempted,
+      );
     }
   }
 }

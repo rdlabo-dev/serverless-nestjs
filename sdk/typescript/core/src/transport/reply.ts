@@ -3,9 +3,8 @@ import { validateDisplay } from '../tools/preview.js';
 import { validateInput } from '../validate.js';
 import type { ClientResult, ResponseMetadata } from './wire.js';
 
-export type ReplySchema<R> = StandardSchemaV1<unknown, R> & (
-  Extract<R, PromiseLike<unknown> | Function | Date> extends never ? unknown : never
-);
+export type ReplySchema<R> = StandardSchemaV1<unknown, R> &
+  (Extract<R, PromiseLike<unknown> | CallableFunction | NewableFunction | Date> extends never ? unknown : never);
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -25,7 +24,10 @@ export async function parseReply(
   const { usage, budget, checkpoint, threadId } = raw.meta;
   if (threadId !== null && (typeof threadId !== 'string' || !threadId.trim())) throw new TypeError();
   if (!record(usage)) throw new TypeError();
-  const metadata: ResponseMetadata = { threadId, usage: { totalTokens: usage.totalTokens === null ? null : count(usage.totalTokens) } };
+  const metadata: ResponseMetadata = {
+    threadId,
+    usage: { totalTokens: usage.totalTokens === null ? null : count(usage.totalTokens) },
+  };
   const payload = raw.data;
   if (budget !== undefined) {
     if (!record(budget)) throw new TypeError();
@@ -50,7 +52,10 @@ export async function parseReply(
     if (typeof interruptId !== 'string' || !interruptId.trim() || text !== fields.summary) throw new TypeError();
     const { summary, changes, warnings } = validateDisplay({ changes: {}, ...fields });
     const interrupt = {
-      interruptId, expiresAt: count(expiresAt), summary, ...(title && { title }),
+      interruptId,
+      expiresAt: count(expiresAt),
+      summary,
+      ...(title && { title }),
       ...('changes' in fields && { changes }),
       ...(warnings && { warnings }),
     };

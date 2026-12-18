@@ -10,7 +10,9 @@ import { localProvider, skuProvider } from '../../../../examples/typescript/supp
 
 const task = { description: 'Ask the public inventory agent' };
 const stock = tool({
-  kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({ sku: z.string() }),
+  kind: ToolKind.Read,
+  description: 'Stock',
+  inputSchema: z.object({ sku: z.string() }),
   execute({ sku }, { context }) {
     assert.equal(context, undefined);
     return { sku, count: 12 };
@@ -31,10 +33,20 @@ function parent(options = {}, delegate = child) {
 }
 
 test('delegate a public question with isolated history, private context and one settlement', async () => {
-  const events = [], settled = [];
+  const events = [],
+    settled = [];
   const result = await parent({
     onEvent: event => events.push(event),
-    budget: { maxTurnTokens: 200, async reserve() { return { settle: usage => { settled.push(usage); } }; } },
+    budget: {
+      maxTurnTokens: 200,
+      async reserve() {
+        return {
+          settle: usage => {
+            settled.push(usage);
+          },
+        };
+      },
+    },
   }).run('question', { context: { secret: 'private' }, threadId: null });
   assert.equal(result.text, 'red: 12 bottles');
   const runs = events.filter(e => e.type === 'run.started');
@@ -45,16 +57,28 @@ test('delegate a public question with isolated history, private context and one 
   const entries = result.usage.entries;
   assert.deepEqual(settled[0].entries, entries);
   assert.equal(entries.length, new Set(entries.map(entry => entry.id)).size);
-  assert.deepEqual(events.filter(e => e.type === 'usage.recorded').map(e => e.entry), entries);
-  assert.equal(result.usage.totalTokens, entries.reduce((n, e) => n + (e.unit === 'token' ? e.quantity : 0), 0));
-  assert.equal(result.usage.totalTokens, result.usage.calls.reduce((n, e) => n + e.tokens, 0));
+  assert.deepEqual(
+    events.filter(e => e.type === 'usage.recorded').map(e => e.entry),
+    entries,
+  );
+  assert.equal(
+    result.usage.totalTokens,
+    entries.reduce((n, e) => n + (e.unit === 'token' ? e.quantity : 0), 0),
+  );
+  assert.equal(
+    result.usage.totalTokens,
+    result.usage.calls.reduce((n, e) => n + e.tokens, 0),
+  );
   assert.ok(entries.some(e => e.runId === runs[1].runId && e.source === 'stock'));
 });
 
 test('cannot expose a delegation as a standalone read or delegate transitively', () => {
   assert.throws(() => bindTools({ inventory: asTool(child, task) }), /parent run/);
   assert.throws(() => asTool(parent(), task), /stateless/);
-  assert.throws(() => asTool(createAgent({ model: aiSdk(localProvider), tools: { stock }, budget: { limitTokens: 100 } }), task), /stateless/);
+  assert.throws(
+    () => asTool(createAgent({ model: aiSdk(localProvider), tools: { stock }, budget: { limitTokens: 100 } }), task),
+    /stateless/,
+  );
   assert.throws(() => asTool({ run: child.run }, task), /stateless/);
 });
 
@@ -67,8 +91,13 @@ test('a child cannot spend a second dispatch reserved only once by the parent', 
 });
 
 test('a read marker cannot disguise a bound write', () => {
-  const update = tool({ kind: ToolKind.Action, description: 'Save', inputSchema: z.object({ sku: z.string() }),
-    approval: 'not_required', execute: () => assert.fail() });
+  const update = tool({
+    kind: ToolKind.Action,
+    description: 'Save',
+    inputSchema: z.object({ sku: z.string() }),
+    approval: 'not_required',
+    execute: () => assert.fail(),
+  });
   const mixed = createAgent({ model: aiSdk(localProvider), tools: { stock: { ...stock, ...update } } });
   assert.throws(() => asTool(mixed, task), /stateless/);
 });
@@ -78,13 +107,17 @@ for (const stage of ['classify', 'generate', 'review']) {
     const controller = new AbortController();
     let snapshot;
     const budget = createBudget({
-      limits: [{ metric: 'tokens', period: 'day', limit: 100, reserve: 100 },
-        { metric: 'cost', period: 'day', limit: 1, reserve: 1 }],
-      store: { async update(_, work) {
-        const next = work(snapshot);
-        snapshot = next.snapshot;
-        return next.result;
-      } },
+      limits: [
+        { metric: 'tokens', period: 'day', limit: 100, reserve: 100 },
+        { metric: 'cost', period: 'day', limit: 1, reserve: 1 },
+      ],
+      store: {
+        async update(_, work) {
+          const next = work(snapshot);
+          snapshot = next.snapshot;
+          return next.result;
+        },
+      },
     });
     const result = await parent({
       budget,
@@ -103,11 +136,19 @@ for (const stage of ['classify', 'generate', 'review']) {
 
 test('a child provider failure is distinct from a rejected parent tool', async () => {
   const provider = skuProvider('stock', () => 'answer');
-  provider.models.routine.doGenerate = async () => { throw new Error('private'); };
+  provider.models.routine.doGenerate = async () => {
+    throw new Error('private');
+  };
   const events = [];
-  const result = await parent({ onEvent: e => events.push(e) }, createAgent({ model: aiSdk(provider), tools: { stock } })).run('red');
+  const result = await parent(
+    { onEvent: e => events.push(e) },
+    createAgent({ model: aiSdk(provider), tools: { stock } }),
+  ).run('red');
   assert.equal(result.finishReason, 'error');
-  assert.deepEqual(events.filter(e => e.type === 'tool.completed').map(e => e.status), ['failed']);
+  assert.deepEqual(
+    events.filter(e => e.type === 'tool.completed').map(e => e.status),
+    ['failed'],
+  );
   assert.equal(events.find(e => e.type === 'run.completed' && e.parentRunId).status, 'error');
   assert.doesNotMatch(JSON.stringify(events), /private/);
 });

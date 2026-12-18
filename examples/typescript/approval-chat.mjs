@@ -31,7 +31,9 @@ export function createApprovalChat({ chatEndpoint, resumeEndpoint, fetch = globa
     getSnapshot: () => state,
     subscribe(listener) {
       listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      return () => {
+        listeners.delete(listener);
+      };
     },
     async send(message) {
       if (state.phase !== 'idle') return;
@@ -39,8 +41,12 @@ export function createApprovalChat({ chatEndpoint, resumeEndpoint, fetch = globa
       await receive(() => client.send(message, { onProgress: stage => update({ stage }) }));
     },
     async decide(interruptId, approved) {
-      if (state.phase !== 'awaiting_approval' || state.interrupt.interruptId !== interruptId ||
-          typeof approved !== 'boolean') return;
+      if (
+        state.phase !== 'awaiting_approval' ||
+        state.interrupt.interruptId !== interruptId ||
+        typeof approved !== 'boolean'
+      )
+        return;
       const { threadId } = state;
       update({ phase: 'resuming', interrupt: undefined });
       await receive(async () => {

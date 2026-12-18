@@ -19,8 +19,12 @@ test('Lambda cold starts isolate approvals by tenant, user and grants and write 
   // API Gateway REST proxy events, with identity from a trusted test authorizer.
   async function invoke(path, body, authorizer = owner) {
     const event = {
-      path, httpMethod: 'POST', headers: { 'content-type': 'application/json' },
-      requestContext: { authorizer }, body: JSON.stringify(body), isBase64Encoded: false,
+      path,
+      httpMethod: 'POST',
+      headers: { 'content-type': 'application/json' },
+      requestContext: { authorizer },
+      body: JSON.stringify(body),
+      isBase64Encoded: false,
     };
     const { stdout } = await execute(process.execPath, [worker, directory, JSON.stringify(event)]);
     const result = JSON.parse(stdout);
@@ -49,6 +53,9 @@ test('Lambda cold starts isolate approvals by tenant, user and grants and write 
     assert.equal(result.data.text, 'Action completed.');
     assert.equal(result.meta.usage.totalTokens, 0);
   }
-  const writes = (await readFile(ledger, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  const writes = (await readFile(ledger, 'utf8'))
+    .trim()
+    .split('\n')
+    .map(line => JSON.parse(line));
   assert.deepEqual(writes, [{ ...owner, sku: 'red', expectedVersion: 'v1', idempotencyKey: decision.interruptId }]);
 });

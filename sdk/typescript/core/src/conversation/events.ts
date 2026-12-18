@@ -13,7 +13,7 @@ export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Pr
   let wake: (() => void) | undefined;
   let finished = false;
   let end: EventMetadata | undefined;
-  const result = start((event) => {
+  const result = start(event => {
     if (event.type === 'run.completed') {
       const { runId, rootRunId, sequence, timestamp } = event;
       end = { runId, rootRunId, sequence, timestamp };
@@ -26,7 +26,7 @@ export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Pr
     finished = true;
     wake?.();
   };
-  result.then((turn) => {
+  result.then(turn => {
     // Preflight errors have a result ID but never enter the run lifecycle.
     if (!end && turn && typeof turn === 'object' && 'runId' in turn && typeof turn.runId === 'string') {
       const { runId } = turn;
@@ -38,7 +38,7 @@ export function streamTurn<T>(start: (emit: (event: StreamSignal) => void) => Pr
     while (!finished || pending.length) {
       if (pending.length) yield pending.shift()!;
       else
-        await new Promise<void>((resolve) => {
+        await new Promise<void>(resolve => {
           wake = resolve;
         });
     }

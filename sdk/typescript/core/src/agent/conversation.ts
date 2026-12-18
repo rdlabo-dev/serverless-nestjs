@@ -15,7 +15,15 @@ import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from 
 import { start, type AgentInput, type MediaInput } from './input.js';
 import { AccessRevoked, loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
 import type { Conversation } from '../context/conversation.js';
-import { enqueue, memoryThreadStore, stateStore, serialize, threadKey, validThreadId, withThreadLock } from '../conversation/thread-store.js';
+import {
+  enqueue,
+  memoryThreadStore,
+  stateStore,
+  serialize,
+  threadKey,
+  validThreadId,
+  withThreadLock,
+} from '../conversation/thread-store.js';
 
 import { Control, controlled } from '../conversation/control.js';
 import type { AssistantStorage } from '../conversation/store.js';
@@ -83,11 +91,12 @@ export function bindAgent(
 ) {
   const store = stateStore(options.storage?.conversations ?? memoryThreadStore());
   const resolve = requestScope(options, runtime.names);
-  const titles = new Map(runtime.catalog.flatMap(t => t.title ? [[t.name, t.title] as const] : []));
+  const titles = new Map(runtime.catalog.flatMap(t => (t.title ? [[t.name, t.title] as const] : [])));
 
   function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
     const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.select);
-    if (options.requiresScope && !scope) throw new TypeError('Supply a trusted scope or authenticated principal for this conversation');
+    if (options.requiresScope && !scope)
+      throw new TypeError('Supply a trusted scope or authenticated principal for this conversation');
     if (id !== null) threadKey(id, scope);
     else if (options.execution) throw new TypeError('Durable execution requires a thread');
     async function submit(
@@ -168,16 +177,18 @@ export function bindAgent(
         observation.reviewPreview = parent?.reviewPreview ?? options.execution?.reviewPreview;
         const session = await loadAuthorized(lock ? store : undefined, lock ?? run.runId, authorize, request);
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
-        if (options.availableTools) session.allowedTools = options.availableTools(session.context, session.allowedTools);
+        if (options.availableTools)
+          session.allowedTools = options.availableTools(session.context, session.allowedTools);
         const { key, context, allowedTools } = session;
         if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         // Do not let an in-flight model response reuse a grant after membership changes.
-        if (authorize) observation.reauthorize = async () => {
-          const current = await authorize(lock ?? run.runId);
-          signal.throwIfAborted();
-          if (current?.key !== key) throw new AccessRevoked();
-        };
+        if (authorize)
+          observation.reauthorize = async () => {
+            const current = await authorize(lock ?? run.runId);
+            signal.throwIfAborted();
+            if (current?.key !== key) throw new AccessRevoked();
+          };
         const policy = options.execution?.checkpoints;
         run.restoreIdentity(session.state);
         let media = attachments && tiers ? { ...attachments, tiers } : undefined;
@@ -193,7 +204,10 @@ export function bindAgent(
         const { state, message, restored } = ready;
         observation.calendar = (restored && state?.execution?.calendar) || request.calendar;
         signal?.throwIfAborted();
-        if (policy) openCheckpoint(policy, store, session, ready, observation, () => { fresh = false; });
+        if (policy)
+          openCheckpoint(policy, store, session, ready, observation, () => {
+            fresh = false;
+          });
         if (attachments && artifacts && observation.journal) {
           const row = observation.journal.row;
           row.attachment = await persistInput(artifacts, key, attachments, row.expiresAt);
@@ -246,7 +260,10 @@ export function bindAgent(
         }
         signal?.throwIfAborted();
         if (result.errorCode)
-          return finishTurn(id, result, { errorCode: result.errorCode, maxStepsReached: result.maxStepsReached });
+          return finishTurn(id, result, {
+            errorCode: result.errorCode,
+            maxStepsReached: result.maxStepsReached,
+          });
         const output = request.output;
         if (output && observation.receipt) {
           await output.validate(result.reply);
@@ -263,7 +280,7 @@ export function bindAgent(
       return observeRun(
         options.onEvent,
         signal,
-        async (observation) => {
+        async observation => {
           const run = new RunContext(id, observation, request, command, control);
           emit?.(observation.streamStart(run.threadId));
           try {
@@ -281,9 +298,11 @@ export function bindAgent(
               (error instanceof TurnError && error.cause instanceof InvalidGrant)
             )
               throw error;
-            return run.finish(finishTurn(id, result ?? settled ?? (error instanceof TurnError ? error : undefined), {
-              errorCode: signal?.aborted ? 'cancelled' : 'internal_error',
-            }));
+            return run.finish(
+              finishTurn(id, result ?? settled ?? (error instanceof TurnError ? error : undefined), {
+                errorCode: signal?.aborted ? 'cancelled' : 'internal_error',
+              }),
+            );
           }
         },
         emit,
@@ -296,7 +315,7 @@ export function bindAgent(
       if (id === null || !scope || !policy || !runId || typeof runId !== 'string') return false;
       if (
         ['threadId', 'scope', 'principal', 'permissions', 'context', 'calendar', 'ephemeral', 'limits', 'output'].some(
-          (key) => key in settings,
+          key => key in settings,
         )
       )
         throw new TypeError('Invalid discard options');
@@ -360,7 +379,12 @@ export function bindAgent(
   }
 
   // Read options directly: class accessors and non-enumerable permission fields are valid too.
-  async function run(message: AgentInput | Request, settings: RunOptions = {}, emit?: (event: StreamSignal) => void, control?: Control) {
+  async function run(
+    message: AgentInput | Request,
+    settings: RunOptions = {},
+    emit?: (event: StreamSignal) => void,
+    control?: Control,
+  ) {
     const { threadId } = settings;
     if (threadId != null && !validThreadId(threadId))
       return finishTurn(crypto.randomUUID(), undefined, { errorCode: 'thread_not_found' });
@@ -380,10 +404,11 @@ export function bindAgent(
     runStreamed: (message: AgentInput | Request, settings?: RunOptions) =>
       controlled((emit, control) => run(message, settings, emit, control)),
   };
-  if (options.eligible && !options.requiresScope) children.set(agent, {
-    action: options.childAction,
-    invoke: (message, parent, signal, limits) =>
-    open(null, true, {}).submit(start(message), { signal, limits }, undefined, undefined, parent),
-  });
+  if (options.eligible && !options.requiresScope)
+    children.set(agent, {
+      action: options.childAction,
+      invoke: (message, parent, signal, limits) =>
+        open(null, true, {}).submit(start(message), { signal, limits }, undefined, undefined, parent),
+    });
   return agent;
 }

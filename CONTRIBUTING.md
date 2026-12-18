@@ -12,6 +12,32 @@ Use `npm run playground` to try the stock tool locally and `npm run demo`
 to inspect a rejected call. Both use scripted providers by default.
 Keep credentials, customer data and paid calls out of tests.
 
+## Check code style
+
+Run these checks from the repository root for the languages you edit.
+Keep formatters and linters in development environments only.
+
+| Code | Check | Apply formatting |
+| --- | --- | --- |
+| JavaScript and TypeScript | `npm run lint` and `npm run format:check` | `npm run format` |
+| Python | `ruff check && ruff format --check` | `ruff check --fix && ruff format` |
+| Rust | `cargo fmt --manifest-path runtime/Cargo.toml --check` and `cargo clippy --locked --manifest-path runtime/Cargo.toml --all-targets` | `cargo fmt --manifest-path runtime/Cargo.toml` |
+
+`npm ci` installs ESLint and Prettier. Both checks run in `npm run verify`.
+
+Format type tests with the same rules as the SDK. Prefer `expectTypeOf` for
+type assertions. When a test needs to prove that a specific call fails to
+compile, place `@ts-expect-error` immediately above the invalid expression
+and explain the contract. SDK implementation files cannot suppress type
+errors. ESLint inline overrides are disabled.
+
+Rust owns the generated TypeScript ABI, prompts and policies. Check them with
+`sh runtime/npm.sh --check` and `cargo test --manifest-path runtime/Cargo.toml typescript_policy`.
+For the shared runtime job, install `python3 -m pip install ruff==0.17.8` in a virtual
+environment and use `rustup component add rustfmt clippy` with Rust 1.100.1.
+Clippy blocks correctness, suspicious code and performance findings. Review other warnings
+when touching the affected code.
+
 ## Make a change
 
 - Start with the [source map](sdk/typescript/core/src/README.md). Keep application permissions and business rules in host tools.

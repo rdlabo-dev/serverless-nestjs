@@ -5,10 +5,7 @@ import test from 'node:test';
 import { z } from 'zod';
 import { memoryBudgetStore } from '@agent-inside/core';
 import { createStructuredAgent } from '../dist/agent/response.js';
-import {
-  reservedResponseTokens,
-  ReplyTool,
-} from '@agent-inside/core/structured';
+import { reservedResponseTokens, ReplyTool } from '@agent-inside/core/structured';
 import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
@@ -22,7 +19,12 @@ function provider(constraint) {
       };
     },
     async transport() {
-      return { status: 'calls', tokens: 5, cost: 0.01, calls: [{ name: ReplyTool.Answer, args: { message: 'ok' } }] };
+      return {
+        status: 'calls',
+        tokens: 5,
+        cost: 0.01,
+        calls: [{ name: ReplyTool.Answer, args: { message: 'ok' } }],
+      };
     },
   };
 }
@@ -37,13 +39,15 @@ test('one classification can return a static constraint, but ambiguous matches p
     const agent = createStructuredAgent({
       provider: provider(choice(label, confidence)),
       models,
-      constraints: { offline: { description: 'Restore an interrupted operation', reply: { message: 'Check first' } } },
+      constraints: {
+        offline: { description: 'Restore an interrupted operation', reply: { message: 'Check first' } },
+      },
     });
     const result = await agent.ask('status');
     assert.equal(result.reply.message, blocked ? 'Check first' : 'ok');
     assert.equal(result.usage.totalTokens, blocked ? 1 : 7);
     assert.equal(
-      result.trace.some((row) => row.stage === 'constraint'),
+      result.trace.some(row => row.stage === 'constraint'),
       blocked,
     );
   }
@@ -88,11 +92,16 @@ test('shared storage restores threads and review counts separately from server-o
     usage,
   };
   const make = () =>
-    createStructuredAgent({ storage, provider: provider(), models, budget: { scope: 'a', limitTokens: 500 } });
+    createStructuredAgent({
+      storage,
+      provider: provider(),
+      models,
+      budget: { scope: 'a', limitTokens: 500 },
+    });
   const thread = make().startThread();
   const first = await thread.run('secret');
   assert.deepEqual(
-    first.trace.map((row) => row.stage),
+    first.trace.map(row => row.stage),
     ['classify', 'route', 'generate', 'review', 'tool'],
   );
   assert.equal(first.trace.at(-1).name, ReplyTool.Answer);
@@ -110,12 +119,12 @@ test('shared storage restores threads and review counts separately from server-o
   const wire = await response.json();
   assert.equal(wire.meta.budget.usedTokens, 14);
   assert.ok(!('trace' in wire));
-  const stats = await usage.update(JSON.stringify(['a']), (account) => account.outcomes);
+  const stats = await usage.update(JSON.stringify(['a']), account => account.outcomes);
   assert.equal(stats[JSON.stringify(['routine', 'small'])].accepted, 2);
 });
 
 test('an atomic reservation keeps previous outcomes out of routing and receives only the new delta', async () => {
-  const key = (id) => JSON.stringify(['routine', id]);
+  const key = id => JSON.stringify(['routine', id]);
   const outcomes = {
     [key('small')]: { attempts: 10, accepted: 1, tokens: 200, cost: 1 },
     [key('medium')]: { attempts: 10, accepted: 10, tokens: 800, cost: 3 },
@@ -163,7 +172,10 @@ test('isolated context retains recent dialogue but cannot inherit a wider summar
   assert.equal(conversationContext({ source, history, context: {} }).hasPriorContext, true);
 });
 
-const envelope = (data, meta = {}) => ({ data, meta: { threadId: null, usage: { totalTokens: 1 }, ...meta } });
+const envelope = (data, meta = {}) => ({
+  data,
+  meta: { threadId: null, usage: { totalTokens: 1 }, ...meta },
+});
 
 test('SSE progress treats a stage starting with a brace as text and preserves the final reply', async () => {
   const { structuredResponse } = await import('../dist/agent/response.js');
@@ -171,17 +183,26 @@ test('SSE progress treats a stage starting with a brace as text and preserves th
   const client = createAgentClient({
     endpoint: 'https://example.test',
     replySchema: z.object({ message: z.string() }),
-    fetch: () => structuredResponse('stock?', {
-      models,
-      provider: provider(),
-      tools: [{
-        name: ReplyTool.Answer, description: 'Answer', parameters: {},
-        async execute(_, { progress }) {
-          await progress('{Searching}');
-          return { message: 'done' };
+    fetch: () =>
+      structuredResponse(
+        'stock?',
+        {
+          models,
+          provider: provider(),
+          tools: [
+            {
+              name: ReplyTool.Answer,
+              description: 'Answer',
+              parameters: {},
+              async execute(_, { progress }) {
+                await progress('{Searching}');
+                return { message: 'done' };
+              },
+            },
+          ],
         },
-      }],
-    }, { stream: true }),
+        { stream: true },
+      ),
   });
   const result = await client.send('stock?', { onProgress: stage => stages.push(stage) });
   assert.ok(stages.includes('{Searching}'));
@@ -217,7 +238,7 @@ test('the fetch client handles UTF-8 fragments, progress, budget and server JSON
       );
     },
   });
-  const reply = await client.send('hello', { onProgress: (stage) => events.push(stage) });
+  const reply = await client.send('hello', { onProgress: stage => events.push(stage) });
   assert.equal(reply.data.message, 'Done ✓');
   assert.equal(reply.meta.budget.remainingTokens, 4);
   assert.deepEqual(events, ['interpret']);
@@ -278,7 +299,10 @@ test('cached input affects the estimate while reported charges take precedence',
       models,
       rates: { small: { input: 10, cachedInput: 1, output: 20 } },
     }).ask('example');
-    assert.deepEqual(turn.usage.calls.map(s => s.stage), ['classify', 'generate', 'review']);
+    assert.deepEqual(
+      turn.usage.calls.map(s => s.stage),
+      ['classify', 'generate', 'review'],
+    );
     for (const call of turn.usage.calls) {
       assert.equal(call.cachedInputTokens, 3, call.stage);
       assert.equal(call.cost, cost ?? 33 / 1_000_000, call.stage);
@@ -385,8 +409,15 @@ test('custom transports validate JSON and SSE with the same payload and accounti
   const decoder = createReplyDecoder({ replySchema });
   decoder.feed('event: reply\ndata: ' + JSON.stringify(reply) + '\n\n');
   assert.deepEqual(await decoder.finish(), { ...reply, finishReason: 'completed' });
-  assert.deepEqual(await createReplyDecoder({ replySchema }).finish(JSON.stringify(reply)), { ...reply, finishReason: 'completed' });
-  for (const invalid of [envelope({ stock: '12' }), envelope(reply.data, { usage: { totalTokens: -1 } }), envelope(reply.data, { budget: {} })]) {
+  assert.deepEqual(await createReplyDecoder({ replySchema }).finish(JSON.stringify(reply)), {
+    ...reply,
+    finishReason: 'completed',
+  });
+  for (const invalid of [
+    envelope({ stock: '12' }),
+    envelope(reply.data, { usage: { totalTokens: -1 } }),
+    envelope(reply.data, { budget: {} }),
+  ]) {
     await assert.rejects(createReplyDecoder({ replySchema }).finish(JSON.stringify(invalid)), {
       status: 502,
       code: 'invalid_response',
@@ -413,10 +444,16 @@ test('XHR and fetch agree on stream type and error envelopes', () => {
 
 test('client accepts async Valibot validation without a model converter', async () => {
   const v = await import('valibot');
-  const replySchema = v.pipeAsync(v.strictObject({ n: v.number() }), v.transformAsync(async ({ n }) => ({ count: n })));
+  const replySchema = v.pipeAsync(
+    v.strictObject({ n: v.number() }),
+    v.transformAsync(async ({ n }) => ({ count: n })),
+  );
   const decoder = createReplyDecoder({ replySchema });
   decoder.feed('event: reply\ndata: {"data":{"n":2},"meta":{"threadId":null,"usage":{"totalTokens":4}}}\n\n');
-  assert.deepEqual(await decoder.finish(), { ...envelope({ count: 2 }, { usage: { totalTokens: 4 } }), finishReason: 'completed' });
+  assert.deepEqual(await decoder.finish(), {
+    ...envelope({ count: 2 }, { usage: { totalTokens: 4 } }),
+    finishReason: 'completed',
+  });
   await assert.rejects(decoder.finish(), AgentClientError);
 });
 
@@ -425,7 +462,8 @@ test('cancellation settles a pending reply without waiting for validation or adv
   const started = Promise.withResolvers();
   const pending = Promise.withResolvers();
   const client = createAgentClient({
-    endpoint: '/chat', fetch: async () => Response.json(envelope({ message: 'ok' })),
+    endpoint: '/chat',
+    fetch: async () => Response.json(envelope({ message: 'ok' })),
     replySchema: z.unknown().transform(async () => {
       started.resolve();
       return pending.promise;
@@ -445,7 +483,7 @@ test('structured clients validate controls before application schemas over JSON 
   const data = { text: interrupt.summary };
   const replySchema = z.any().transform(() => assert.fail('Control reached business validation'));
   for (const stream of [true, false]) {
-    const decode = (payload) => {
+    const decode = payload => {
       const decoder = createReplyDecoder({ replySchema });
       if (!stream) return decoder.finish(JSON.stringify(payload));
       decoder.feed('event: reply\ndata: ' + JSON.stringify(payload) + '\n\n');
@@ -455,27 +493,35 @@ test('structured clients validate controls before application schemas over JSON 
     assert.equal(result.finishReason, 'interrupted');
     assert.deepEqual(result.interrupt, interrupt);
     const detailed = {
-      ...interrupt, title: 'Wine reservation',
+      ...interrupt,
+      title: 'Wine reservation',
       changes: { fee: { before: 0, after: 3000 }, seat: { after: { tables: ['A', 'B'], note: null } } },
       warnings: ['Outdoor seating only'],
     };
     assert.deepEqual((await decode({ data, meta: { ...meta, interrupt: detailed } })).interrupt, detailed);
     for (const fields of [
-      { changes: null }, { changes: [] }, { changes: { fee: {} } },
-      { changes: { fee: 3000 } }, { changes: { fee: { after: 0, extra: 3000 } } },
-      { warnings: 'Fee' }, { warnings: [true] }, { warnings: ['€'.repeat(6000)] },
-      { title: 42 }, { revision: 'hidden' }, { idempotencyKey: 'private' },
+      { changes: null },
+      { changes: [] },
+      { changes: { fee: {} } },
+      { changes: { fee: 3000 } },
+      { changes: { fee: { after: 0, extra: 3000 } } },
+      { warnings: 'Fee' },
+      { warnings: [true] },
+      { warnings: ['€'.repeat(6000)] },
+      { title: 42 },
+      { revision: 'hidden' },
+      { idempotencyKey: 'private' },
     ]) {
-      await assert.rejects(
-        decode({ data, meta: { ...meta, interrupt: { ...detailed, ...fields } } }),
-        { code: 'invalid_response' },
-      );
+      await assert.rejects(decode({ data, meta: { ...meta, interrupt: { ...detailed, ...fields } } }), {
+        code: 'invalid_response',
+      });
     }
     for (const malformed of [
       { data, meta: { ...meta, threadId: null } },
       { data, meta: { ...meta, checkpoint: { through: '1', summary: 'unsafe' } } },
       { data: { text: 'different' }, meta },
       { data: { ...data, finishReason: 'completed' }, meta },
-    ]) await assert.rejects(decode(malformed), { code: 'invalid_response' });
+    ])
+      await assert.rejects(decode(malformed), { code: 'invalid_response' });
   }
 });

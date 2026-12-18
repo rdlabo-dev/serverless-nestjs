@@ -3,7 +3,8 @@ export function inventory() {
   const calls: string[] = [];
   const counts: number[] = [];
   return {
-    calls, counts,
+    calls,
+    counts,
     async stock({ sku }: { sku: string }) {
       calls.push('stock:' + sku);
       const count = sku === 'red' ? 12 : 4;

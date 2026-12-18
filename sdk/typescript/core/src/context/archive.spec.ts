@@ -16,7 +16,11 @@ it('keeps only a continuous readable suffix and stops at gaps', async () => {
 
 it('retries a failed page, bounds work per turn and stops cursor cycles', async () => {
   const archive = createTranscriptArchive('a');
-  await expect(archive.extend(async () => { throw Error('offline'); })).rejects.toThrow('offline');
+  await expect(
+    archive.extend(async () => {
+      throw Error('offline');
+    }),
+  ).rejects.toThrow('offline');
   const load = vi.fn(async (before: string) => ({ items: [], nextCursor: before === 'a' ? 'b' : 'a' }));
   await archive.extend(load);
   await archive.extend(load);
@@ -44,18 +48,26 @@ it('keeps a leading orphan visible to compaction after the last page', () => {
       { ...answer, id: 'a' + i, replyTo: 'q' + i },
     ]).flat(),
   ]);
-  const { memory } = openTranscript(rows, { project: (q) => q.id });
+  const { memory } = openTranscript(rows, { project: q => q.id });
   expect(memory.incomplete).toBe(true);
   expect(memory.batch).toBeUndefined();
 });
 
 it('reports retryable gaps separately from pagination and a complete empty archive', async () => {
   const archive = createTranscriptArchive('next');
-  const boundary = [question, answer, { ...answer, id: 'next', checkpoint: { through: answer.id, summary: 'Prior pair' } }];
+  const boundary = [
+    question,
+    answer,
+    { ...answer, id: 'next', checkpoint: { through: answer.id, summary: 'Prior pair' } },
+  ];
   expect(archive.status()).toBe('pending');
   expect(archive.retryable()).toBe(false);
   expect(archive.canCompact(boundary)).toBe(true);
-  await expect(archive.extend(() => { throw Error('offline'); })).rejects.toThrow('offline');
+  await expect(
+    archive.extend(() => {
+      throw Error('offline');
+    }),
+  ).rejects.toThrow('offline');
   expect(archive.status()).toBe('incomplete');
   expect(archive.retryable()).toBe(true);
   expect(archive.canCompact(boundary)).toBe(false);
@@ -70,10 +82,12 @@ it('reports retryable gaps separately from pagination and a complete empty archi
 
 it('an obsolete failed load cannot invalidate a completed archive', async () => {
   const archive = createTranscriptArchive('older');
-  await expect(archive.extend(async () => {
-    await archive.extend(async () => ({ items: [] }));
-    throw Error('late');
-  })).rejects.toThrow('late');
+  await expect(
+    archive.extend(async () => {
+      await archive.extend(async () => ({ items: [] }));
+      throw Error('late');
+    }),
+  ).rejects.toThrow('late');
   expect(archive.status()).toBe('complete');
   expect(archive.retryable()).toBe(false);
 });

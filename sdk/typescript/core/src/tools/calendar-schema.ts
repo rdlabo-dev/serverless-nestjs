@@ -26,7 +26,7 @@ function compile(schema: z.ZodType): Factory | undefined {
     const iso = schema as z.ZodISODate;
     // Construct the preprocessing step from the caller's Zod instance.
     const pattern = iso.def.pattern;
-    return (date) => {
+    return date => {
       const preprocess = iso.transform((value, ctx) => {
         const day = date(value);
         if (!day || (pattern && !pattern.test(day))) ctx.addIssue({ code: 'custom', message: 'Expected a date' });
@@ -49,19 +49,19 @@ function compile(schema: z.ZodType): Factory | undefined {
       return bind ? [{ key, bind }] : [];
     });
     if (fields.length)
-      return (date) => object.safeExtend(Object.fromEntries(fields.map(({ key, bind }) => [key, bind(date)])));
+      return date => object.safeExtend(Object.fromEntries(fields.map(({ key, bind }) => [key, bind(date)])));
   }
   const def = schema.def;
   for (const key of ['innerType', 'element', 'in'] as const) {
     if (!Object.hasOwn(def, key)) continue;
     const child = factoryFor(Reflect.get(def, key));
-    if (child) return (date) => schema.clone({ ...def, [key]: child(date) }).meta(schema.meta() ?? {});
+    if (child) return date => schema.clone({ ...def, [key]: child(date) }).meta(schema.meta() ?? {});
   }
   if (schema.type === 'union') {
     const union = schema as z.ZodUnion;
     const children = union.options.map(factoryFor);
     if (children.some(Boolean))
-      return (date) =>
+      return date =>
         union.clone({ ...union.def, options: union.options.map((item, i) => children[i]?.(date) ?? item) });
   }
 }

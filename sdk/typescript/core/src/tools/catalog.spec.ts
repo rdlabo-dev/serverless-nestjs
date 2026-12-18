@@ -26,18 +26,17 @@ it('shares only explicit reads, including checks and excluding chat formatting',
   const chat = {
     tools: {
       local: privateRead,
-      stock: formatReply(shared.stock, value => typeof value === 'string' ? reply(value) : format(value)),
+      stock: formatReply(shared.stock, value => (typeof value === 'string' ? reply(value) : format(value))),
     },
     policies: { local: { enabled: (ctx: Context) => ctx.allowed } },
   };
-  // @ts-expect-error Chat-only entries are absent from the external catalog.
-  shared.local;
+  expectTypeOf(shared).not.toHaveProperty('local');
   const [operation] = bindTools(shared);
   expect(Object.keys(shared)).toEqual(['stock']);
   expect(await operation!.execute({ shop: 'east' }, { context })).toEqual({ count: 12 });
   expect(await operation!.execute({ shop: 'west' }, { context })).toBe('Denied');
   const reads = await prepareReads({ ...chat, reply })({ ...context, allowed: false });
-  expect(reads.map((r) => r.name)).toEqual(['stock']);
+  expect(reads.map(r => r.name)).toEqual(['stock']);
   expect(await reads[0]!.execute({ name: 'stock', args: { shop: 'east' } }, {})).toEqual(reply('12'));
 });
 
@@ -45,7 +44,9 @@ it('preserves permission declarations and scopes error handling to one group', a
   const fail = () => {
     throw Error('unavailable');
   };
-  const { operation } = createToolCatalog({ operation: { tool: tool({ ...base, execute: fail }), permissions: ['read'] } });
+  const { operation } = createToolCatalog({
+    operation: { tool: tool({ ...base, execute: fail }), permissions: ['read'] },
+  });
   const onError = vi.fn(() => reply('Try again'));
   const shared = guardReads(guard, { first: operation });
   const chat = {
@@ -65,33 +66,47 @@ it('preserves permission declarations and scopes error handling to one group', a
 it('keeps screen-only settings out of shared permissions', () => {
   const entry = { tool: privateRead, permissions: ['read'], enabled: () => false } as const;
   expect(() => createToolCatalog({ bad: entry })).toThrow(/tool and permissions/);
-  // @ts-expect-error A screen formatter cannot authorize a shared read.
-  expect(() => createToolCatalog({ bad: { tool: formatReply(privateRead, reply), permissions: ['read'] } })).toThrow();
+  expect(() =>
+    // @ts-expect-error A screen formatter cannot authorize a shared read.
+    createToolCatalog({ bad: { tool: formatReply(privateRead, reply), permissions: ['read'] } }),
+  ).toThrow();
 });
 
 it('infers guard inputs from each schema and requires sufficient context', () => {
   const reads = { stock: privateRead };
-  const byShop = guardReads({
-    fields: guard.fields,
-    check: ({ shop }, ctx: Pick<Context, 'shop'>) => (shop.trim() === ctx.shop ? undefined : 'Denied'),
-  }, reads);
-  const byAccess = guardReads({
-    fields: { qty: z.number() },
-    check: ({ qty }, ctx: Pick<Context, 'allowed'>) => ctx.allowed ? undefined : qty.toFixed(),
-  }, reads);
+  const byShop = guardReads(
+    {
+      fields: guard.fields,
+      check: ({ shop }, ctx: Pick<Context, 'shop'>) => (shop.trim() === ctx.shop ? undefined : 'Denied'),
+    },
+    reads,
+  );
+  const byAccess = guardReads(
+    {
+      fields: { qty: z.number() },
+      check: ({ qty }, ctx: Pick<Context, 'allowed'>) => (ctx.allowed ? undefined : qty.toFixed()),
+    },
+    reads,
+  );
   void bindTools(byShop)[0]!.execute({ shop: 'east' }, { context: { shop: 'east' } });
   const mixed = context.allowed ? byShop : byAccess;
   const conditional = context.allowed ? byShop : reads;
-  function checkContext() {
-    guardReads({
-      fields: { shop: z.number() },
-      // @ts-expect-error The schema supplies numbers.
-      check: ({ shop }: { shop: string }) => shop.trim(),
-    }, reads);
-    const admin = guardReads({
-      fields: {},
-      check: (_, ctx: Context & { admin: boolean }) => ctx.admin ? undefined : 'Denied',
-    }, reads);
+  function _checkContext() {
+    guardReads(
+      {
+        fields: { shop: z.number() },
+        // @ts-expect-error The schema supplies numbers.
+        check: ({ shop }: { shop: string }) => shop.trim(),
+      },
+      reads,
+    );
+    const admin = guardReads(
+      {
+        fields: {},
+        check: (_, ctx: Context & { admin: boolean }) => (ctx.admin ? undefined : 'Denied'),
+      },
+      reads,
+    );
     // @ts-expect-error The screen cannot supply an admin context.
     prepareReads({ tools: admin, reply })(context);
     // @ts-expect-error Both possible guards must be supported.
@@ -119,16 +134,22 @@ it('keeps rejected reads private and preserves the fallback if its reporter fail
   expect(await a!.execute({ name: 'a', args: {} }, {})).toEqual(reply('east'));
   await expect(b!.execute({ name: 'b', args: {} }, {})).rejects.toBe(denied);
   expect(report).toHaveBeenCalledOnce();
-  // @ts-expect-error The handler cannot require additional context.
-  formatToolError<Context, Reply>({ bad: { ...failure, message: (ctx: Context & { admin: string }) => ctx.admin } });
+  formatToolError<Context, Reply>({
+    // @ts-expect-error The handler cannot require additional context.
+    bad: { ...failure, message: (ctx: Context & { admin: string }) => ctx.admin },
+  });
   // @ts-expect-error A tool may throw any value.
   formatToolError<Context, Reply>({ bad: { ...failure, when: (e: TypeError) => !!e.message } });
 });
 
 it('keeps guarded drafting private to chat while sharing the permissioned source', async () => {
-  const { source } = createToolCatalog({ source: { tool: tool({ ...base, execute: () => ({ count: 12 }) }), permissions: ['read'] } });
+  const { source } = createToolCatalog({
+    source: { tool: tool({ ...base, execute: () => ({ count: 12 }) }), permissions: ['read'] },
+  });
   const shared = guardReads(guard, { stock: source });
-  const chat = { tools: { stock: draftReply(shared.stock, { instructions: 'Explain', includeQuestion: false }) } };
+  const chat = {
+    tools: { stock: draftReply(shared.stock, { instructions: 'Explain', includeQuestion: false }) },
+  };
   expectTypeOf(shared.stock).toMatchTypeOf<PortableRead<Context, { count: number } | string, true>>();
   const explicit = draftReply<Context>(stock, { instructions: 'Explain' });
   expect(explicit.source).toBe(stock);
@@ -161,7 +182,11 @@ it('types stream consumers against the last yield and validates it before format
   });
   // @ts-expect-error The schema must accept the yielded value.
   tool({ ...base, execute, outputSchema: z.string() });
-  const checked = tool({ ...base, execute: async () => execute(), outputSchema: z.number().transform(String) });
+  const checked = tool({
+    ...base,
+    execute: async () => execute(),
+    outputSchema: z.number().transform(String),
+  });
   formatReply(checked, value => {
     expectTypeOf(value).toEqualTypeOf<string>();
     return reply(value);

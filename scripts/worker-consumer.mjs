@@ -18,7 +18,10 @@ export async function checkWorker(cwd) {
     write: false,
   });
   const inputs = Object.keys(Object.values(metafile.outputs)[0].inputs);
-  assert.ok(inputs.every(path => !path.includes('/dist/agent/')), 'scopeGrant bundled the agent runtime');
+  assert.ok(
+    inputs.every(path => !path.includes('/dist/agent/')),
+    'scopeGrant bundled the agent runtime',
+  );
 
   const { outputFiles } = await build({
     stdin: {
@@ -46,21 +49,39 @@ export async function checkWorker(cwd) {
     conditions: ['workerd'],
     format: 'esm',
     write: false,
-    plugins: [{ name: 'compiled-wasm', setup(builder) {
-      builder.onResolve({filter: /\.wasm$/}, () => ({path:'./turn.wasm', external:true}));
-    }}],
+    plugins: [
+      {
+        name: 'compiled-wasm',
+        setup(builder) {
+          builder.onResolve({ filter: /\.wasm$/ }, () => ({ path: './turn.wasm', external: true }));
+        },
+      },
+    ],
   });
   const modules = {
     'worker.mjs': { type: 'esm', contents: outputFiles[0].text },
-    'turn.wasm': { type: 'wasm', contents: readFileSync(join(cwd, 'node_modules/@agent-inside/core/turn.wasm')) },
+    'turn.wasm': {
+      type: 'wasm',
+      contents: readFileSync(join(cwd, 'node_modules/@agent-inside/core/turn.wasm')),
+    },
   };
   const worker = new Miniflare({
     telemetry: { enabled: false },
-    workers: [{ config: { name: 'consumer', compatibilityDate: '2026-06-01', manifest: { mainModule: 'worker.mjs', modules } } }],
+    workers: [
+      {
+        config: {
+          name: 'consumer',
+          compatibilityDate: '2026-06-01',
+          manifest: { mainModule: 'worker.mjs', modules },
+        },
+      },
+    ],
   });
   try {
     const response = await worker.dispatchFetch('https://example.test', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'stock?' }),
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'stock?' }),
     });
     assert.deepEqual((await response.json()).data, { message: 'red: 12' });
   } finally {

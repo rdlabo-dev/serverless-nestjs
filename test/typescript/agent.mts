@@ -42,12 +42,12 @@ export const options = {
       event.durationMs.toFixed();
       event.name.toUpperCase();
       // @ts-expect-error Events contain no tool arguments.
-      event.args;
+      void event.args;
     }
     if (event.type === 'run.completed') {
       event.totalTokens?.toFixed();
       // @ts-expect-error Only the trusted result stream includes the RunResult.
-      event.result;
+      void event.result;
     }
     // @ts-expect-error Observers cannot change events.
     event.runId = 'changed';
@@ -63,7 +63,7 @@ agent.run('stock?', { principal, context: {} });
 // @ts-expect-error Protected operations need an authorizer.
 createAgent({ model: provider, tools });
 // @ts-expect-error There is only one text field.
-turn.output;
+void turn.output;
 
 import { createAgentClient } from '@agent-inside/core/client';
 const endpoint = '/screen';
@@ -81,7 +81,10 @@ else screen.data.question.toUpperCase();
 interface Quote {
   message: string;
 }
-const quote = v.pipeAsync(v.object({ message: v.string() }), v.transformAsync(async (reply): Promise<Quote> => reply));
+const quote = v.pipeAsync(
+  v.object({ message: v.string() }),
+  v.transformAsync(async (reply): Promise<Quote> => reply),
+);
 const answer = await createAgentClient({ endpoint, replySchema: quote }).send('quote?');
 if (answer.finishReason === 'completed') answer.data.message.toUpperCase();
 createAgentClient({ endpoint, replySchema: z.union([replySchema, z.object({ usage: z.string() })]) });
@@ -107,7 +110,7 @@ const checked = await typed.result;
 if (checked.finishReason === 'completed') {
   checked.output.total.toFixed();
   // @ts-expect-error No field that was not declared by the schema.
-  checked.output.count;
+  void checked.output.count;
 }
 for await (const event of typed.events) {
   if (event.type === 'run.completed' && event.result.finishReason === 'completed') event.result.output.total.toFixed();
@@ -154,7 +157,8 @@ const action = {
   kind: ToolKind.Action,
   description: 'reserve',
   inputSchema: z.object({}),
-  approval: 'required', preview: () => ({ summary: 'reserve?', revision: 'v1', changes: {} }),
+  approval: 'required',
+  preview: () => ({ summary: 'reserve?', revision: 'v1', changes: {} }),
   execute: () => 1,
 } as const;
 const protectedOptions = {
@@ -303,9 +307,12 @@ restored.startThread(owner).resume(decision);
 createAgent({ model: provider, transcript: {} });
 // @ts-expect-error Misspelled ceilings must not silently disappear.
 createAgent({ model: provider, limits: { maxTokens: 2, maxStep: 1 } });
-createAgent(plain).startThread(owner).run('stock', {
-  context: { inventory: 1 }, output: z.string(),
-});
+createAgent(plain)
+  .startThread(owner)
+  .run('stock', {
+    context: { inventory: 1 },
+    output: z.string(),
+  });
 
 const textSettings: import('@agent-inside/core').AuthenticatedRunOptions<Principal> = { principal };
 injected.runStreamed(input, textSettings);
@@ -321,7 +328,7 @@ createAgent({ ...plain, execution: { ...checkpoints, ttl: 1 } });
 // @ts-expect-error A reservation adapter has no stable recovery account.
 createAgent({ ...plain, model: preset, execution: checkpoints, budget: adapter });
 // @ts-expect-error Dependency injection cannot discard the requirement for a trusted owner.
-const anonymous: AgentOf<{ provider: Provider }> = createAgent({ model: provider, storage });
+createAgent({ model: provider, storage }) satisfies AgentOf<{ provider: Provider }>;
 
 const projected = await injected.run('stock', { principal, ...shape });
 if (projected.finishReason === 'completed') {
@@ -330,7 +337,7 @@ if (projected.finishReason === 'completed') {
 }
 
 // @ts-expect-error Keeping only the factory cannot discard its owner parameter.
-const ownerless: Pick<import('@agent-inside/core').Agent, 'startThread'> = createAgent({ model: provider, storage });
+createAgent({ model: provider, storage }) satisfies Pick<import('@agent-inside/core').Agent, 'startThread'>;
 export function forwardProtected(o: AuthenticatedAgentOptions<typeof tools, Principal>) {
   // @ts-expect-error The forwarded registration could enable checkpoints.
   return createAgent(o).run('x', { principal, ...shape });
@@ -339,7 +346,9 @@ const invalidAuth = { ...options, execution: { ...checkpoints, ttl: 1 }, storage
 // @ts-expect-error Authenticated configurations reject the same unknown execution keys.
 createAgent(invalidAuth);
 
-interface Answer { count: number }
+interface Answer {
+  count: number;
+}
 if (projected.finishReason === 'completed') {
   projected.toResponse({ serialize: ({ total }): Answer => ({ count: total }) });
   projected.toResponse({ serialize: ({ total }) => ({ report: { count: total, optional: undefined } }) });
@@ -351,40 +360,54 @@ if (projected.finishReason === 'completed') {
   projected.toResponse({ serialize: value => ({ nested: Promise.resolve(value) }) });
 }
 
-const firstChatId: string = (await agent.run('red', { principal })).threadId;
-const temporaryId: null = (await agent.runStreamed('red', { principal, threadId: null }).result).threadId;
+(await agent.run('red', { principal })).threadId satisfies string;
+(await agent.runStreamed('red', { principal, threadId: null }).result).threadId satisfies null;
 const maybeTemporary: { threadId?: null } = {};
 // @ts-expect-error An omitted threadId starts a conversation.
-const unsafeId: null = (await agent.run('red', { principal, ...maybeTemporary })).threadId;
+(await agent.run('red', { principal, ...maybeTemporary })).threadId satisfies null;
 // @ts-expect-error A thread always owns its ID.
 ordinary.run<null>('red');
 // @ts-expect-error Checkpoints need persistent state.
 durable.run('red', { principal, threadId: null });
 
 import { toStandardJsonSchema } from '@valibot/to-json-schema';
-const inventorySchema = v.pipe(v.object({ quantity: v.number() }), v.transform(value => String(value.quantity)));
+const inventorySchema = v.pipe(
+  v.object({ quantity: v.number() }),
+  v.transform(value => String(value.quantity)),
+);
 // @ts-expect-error The validator alone lacks the model schema converter.
 agent.run('stock', { principal, output: inventorySchema });
 const inventoryResult = await agent.run('stock', { principal, output: toStandardJsonSchema(inventorySchema) });
 if (inventoryResult.finishReason === 'completed') {
   inventoryResult.output.toUpperCase();
   // @ts-expect-error The parsed output has already been transformed.
-  inventoryResult.output.quantity;
+  void inventoryResult.output.quantity;
 }
 
-interface InventoryCount { remaining: number }
-const converted = toStandardJsonSchema(v.pipe(
-  v.object({ count: v.number() }), v.transform(({ count }): InventoryCount => ({ remaining: count })),
-));
+interface InventoryCount {
+  remaining: number;
+}
+const converted = toStandardJsonSchema(
+  v.pipe(
+    v.object({ count: v.number() }),
+    v.transform(({ count }): InventoryCount => ({ remaining: count })),
+  ),
+);
 const valibotStock = tool({
-  kind: ToolKind.Read, description: 'stock', inputSchema: converted,
-  execute: (input) => {
+  kind: ToolKind.Read,
+  description: 'stock',
+  inputSchema: converted,
+  execute: input => {
     // @ts-expect-error Only the transformed value reaches the handler.
-    input.count;
+    void input.count;
     return input.remaining.toFixed();
   },
 });
-createAgent({ model: provider, tools: createToolCatalog({ valibotStock: { tool: valibotStock, permissions: ['inventory.read'] } }), auth });
+createAgent({
+  model: provider,
+  tools: createToolCatalog({ valibotStock: { tool: valibotStock, permissions: ['inventory.read'] } }),
+  auth,
+});
 
 const arrayTool = { kind: ToolKind.Read, description: 'list', execute: () => 0 } as const;
 // @ts-expect-error Tool inputs must be objects.
@@ -401,8 +424,10 @@ createAgent({ ...protectedOptions, storage, execution: interrupts, budget: witho
 
 import { asTool } from '@agent-inside/core';
 const publicLookup = tool({
-  kind: ToolKind.Read, description: 'Public lookup',
-  inputSchema: z.object({ sku: z.string() }), execute: ({ sku }) => ({ sku }),
+  kind: ToolKind.Read,
+  description: 'Public lookup',
+  inputSchema: z.object({ sku: z.string() }),
+  execute: ({ sku }) => ({ sku }),
 });
 const childOptions = { model: provider, tools: { stock: publicLookup } };
 export const delegate = asTool(createAgent(childOptions), { description: 'Look up stock' });
@@ -429,7 +454,10 @@ asTool(writer, { action: 'cancel', description: 'Cancel' });
 createAgent({ model: provider, tools: { reserve } });
 createAgent({ model: provider, tools: { reserve }, storage, execution: { interrupts: true, version: 'v1' } });
 // @ts-expect-error Only a single action may be delegated.
-asTool(createAgent({ model: provider, tools: { reserve: tool(action), other: tool(action) } }), { action: 'reserve', description: 'Reserve' });
+asTool(createAgent({ model: provider, tools: { reserve: tool(action), other: tool(action) } }), {
+  action: 'reserve',
+  description: 'Reserve',
+});
 // @ts-expect-error A parent cannot rename the persisted child command.
 createAgent({ model: provider, tools: { other: reserve }, storage, execution: { interrupts: true, version: 'v1' } });
 
@@ -443,11 +471,16 @@ tieredProtected.run('stock?');
 createAgent({ model: tiered, models: { advanced: 'other' } });
 
 const stockChoices = createAgent({
-  model: provider, replies: {},
-  tools: { stock: tool({
-    kind: ToolKind.Read, description: 'Read stock', inputSchema: z.object({}),
-    execute: (_, { context }: ToolContext<{ shop: string }>) => context.shop,
-  }) },
+  model: provider,
+  replies: {},
+  tools: {
+    stock: tool({
+      kind: ToolKind.Read,
+      description: 'Read stock',
+      inputSchema: z.object({}),
+      execute: (_, { context }: ToolContext<{ shop: string }>) => context.shop,
+    }),
+  },
 });
 stockChoices.run('Stock?', { context: { shop: 'a' } });
 // @ts-expect-error A reply with private services still needs its context.
@@ -456,10 +489,13 @@ stockChoices.run('Stock?');
 stockChoices.startThread().runStreamed('Stock?', { context: { shop: 42 } });
 
 const customScreen = createAgent({
-  model: provider, tools: {},
+  model: provider,
+  tools: {},
   request: {
     schema: z.object({ sku: z.string() }),
-    prepare(input) { return { message: input.sku, context: {} }; },
+    prepare(input) {
+      return { message: input.sku, context: {} };
+    },
   },
 });
 customScreen.run({ sku: 'red' });
@@ -468,16 +504,21 @@ customScreen.run({ sku: 1 });
 // @ts-expect-error Authenticated HTTP calls require a principal.
 agent.handle(incoming);
 agent.handle(incoming, { principal });
-const taggedScreen = createAgent({
-  model: provider, tools: {},
+const _taggedScreen = createAgent({
+  model: provider,
+  tools: {},
   request: {
     schema: z.object({ text: z.string() }),
-    transcript: { read(input) { return { latest: input.text, history: [], selected: true }; } },
+    transcript: {
+      read(input) {
+        return { latest: input.text, history: [], selected: true };
+      },
+    },
     prepare(input, question) {
       input.text.toUpperCase();
       const selected: boolean = question.selected;
       // @ts-expect-error Never expose fields missing from the reader output.
-      question.unknown;
+      void question.unknown;
       return { context: { selected } };
     },
   },

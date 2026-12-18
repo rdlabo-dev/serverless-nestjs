@@ -42,13 +42,13 @@ test('nested dates preserve strictness and refinements. Literal fields stay lite
       kind: ToolKind.Read,
       description: 'read',
       inputSchema: z.strictObject({
-        dates: z.array(z.iso.date().refine((date) => date !== '2026-12-01')).nullable(),
+        dates: z.array(z.iso.date().refine(date => date !== '2026-12-01')).nullable(),
         birthday: z.iso.date().meta({ relative: false }),
       }),
-      execute: (args) => args,
+      execute: args => args,
     }),
   });
-  const query = (args) =>
+  const query = args =>
     read.execute(
       { birthday: '1990-01-01', dates: ['tomorrow'], ...args },
       { context: {}, calendar: { today: '2026-12-01' } },
@@ -63,12 +63,12 @@ test('portable reads use the same calendar with screen guards', async () => {
     provider: { models: { routine: 'a', reasoning: 'b', advanced: 'c' } },
     tools,
     schema: z.object({}),
-    reply: (message) => ({ message }),
+    reply: message => ({ message }),
     guard: { fields: { shop: z.string() }, check: ({ shop }) => (shop === 'north' ? undefined : 'denied') },
     prepare: async () => ({ message: 'stock', context: {}, calendar: { today: '2028-02-28' } }),
   });
   const plan = await agent.plan({});
-  const read = plan.tools.find((t) => t.name === 'stock');
+  const read = plan.tools.find(t => t.name === 'stock');
   for (const [shop, message] of [
     ['north', '2028-02-29'],
     ['west', 'denied'],
@@ -79,14 +79,15 @@ test('portable reads use the same calendar with screen guards', async () => {
   }
 });
 
-test('an approved date cannot drift across midnight', async (t) => {
+test('an approved date cannot drift across midnight', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T15:05Z') });
   const seen = [];
   const reserve = tool({
     kind: ToolKind.Action,
     description: 'Reserve',
     inputSchema,
-    approval: 'required', preview: ({ date }) => ({ summary: date, revision: 'v1', changes: {} }),
+    approval: 'required',
+    preview: ({ date }) => ({ summary: date, revision: 'v1', changes: {} }),
     execute: ({ date }) => {
       seen.push(date);
       return { ok: true };

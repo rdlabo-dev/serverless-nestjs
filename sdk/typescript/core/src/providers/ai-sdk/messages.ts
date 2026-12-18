@@ -21,8 +21,8 @@ export function aiSdkUsage(
   // The runtime calls generateText once per step. The SDK may strip raw
   // provider fields from totalUsage while retaining them on the step.
   const cost = [metadata?.gateway, metadata?.openrouter?.usage, metadata?.cloudflare, usage.raw, result.usage?.raw]
-    .map((source) => (source && typeof source === 'object' && 'cost' in source ? reportedCost(source.cost) : undefined))
-    .find((value) => value !== undefined);
+    .map(source => (source && typeof source === 'object' && 'cost' in source ? reportedCost(source.cost) : undefined))
+    .find(value => value !== undefined);
   const raw = result.usage?.raw ?? usage.raw;
   const total = raw && typeof raw === 'object' && 'total_tokens' in raw ? tokenCount(raw.total_tokens) : undefined;
   // OpenRouter's SDK synthesizes zero counts even when usage is absent.
@@ -34,7 +34,9 @@ export function aiSdkUsage(
       usageStatus: 'unknown' as const,
     }),
     inputTokens: missing ? undefined : usage.inputTokens,
-    ...(usage.inputTokenDetails?.cacheReadTokens !== undefined && { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens }),
+    ...(usage.inputTokenDetails?.cacheReadTokens !== undefined && {
+      cachedInputTokens: usage.inputTokenDetails.cacheReadTokens,
+    }),
     outputTokens: missing ? undefined : usage.outputTokens,
     cost,
   };
@@ -125,17 +127,18 @@ export async function fromAiSdkResult(result: {
     }
   };
   // Only remote results need ID matching here. The turn checks all IDs before local dispatch.
-  const invalid = !truncated && toolCalls?.some(call => call.providerExecuted)
-    ? invalidCallIds(toolCalls.map(call => call.toolCallId))
-    : undefined;
-  const calls = (toolCalls ?? []).map((call) => {
+  const invalid =
+    !truncated && toolCalls?.some(call => call.providerExecuted)
+      ? invalidCallIds(toolCalls.map(call => call.toolCallId))
+      : undefined;
+  const calls = (toolCalls ?? []).map(call => {
     // A truncated response is unvalidated: nothing in it executes and
     // partial provider-executed results do not replay.
     const id = call.toolCallId;
     const eligible = !truncated && call.providerExecuted === true && id !== undefined && !invalid?.has(id);
-    const successes = eligible ? (toolResults?.filter((result) => result.toolCallId === id) ?? []) : [];
+    const successes = eligible ? (toolResults?.filter(result => result.toolCallId === id) ?? []) : [];
     const failures = eligible
-      ? (content?.filter((part) => part.type === 'tool-error' && part.toolCallId === id) ?? [])
+      ? (content?.filter(part => part.type === 'tool-error' && part.toolCallId === id) ?? [])
       : [];
     const unique = successes.length + failures.length === 1;
     const providerResult = unique && successes[0]?.toolName === call.toolName ? successes[0] : undefined;
@@ -241,11 +244,7 @@ export function toModelMessages(items: readonly Item[], maxToolOutputBytes?: num
   flush();
   // Only paired results compete for space. An orphan cannot hide valid evidence.
   if (maxToolOutputBytes !== undefined) {
-    const omitted = omittedOutputs(
-      paired,
-      ({ part }) => part.output.value,
-      outputLimit(maxToolOutputBytes),
-    );
+    const omitted = omittedOutputs(paired, ({ part }) => part.output.value, outputLimit(maxToolOutputBytes));
     for (const [{ part, output, remote }, notice] of omitted) part.output = feedback(output, remote, notice);
   }
   return messages;

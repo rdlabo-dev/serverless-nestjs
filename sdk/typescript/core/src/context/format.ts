@@ -29,7 +29,7 @@ export function taggedDialogue(tags: Format) {
   const prefixes = [tags.user, tags.assistant, ...(tags.events ?? [])];
   if (prefixes.some((prefix, i) => !prefix || prefixes.some((other, j) => i !== j && prefix.startsWith(other))))
     throw new TypeError('Expected distinct non-overlapping dialogue prefixes');
-  const isEvent = (text: string) => !!tags.events?.some((prefix) => text.startsWith(prefix));
+  const isEvent = (text: string) => !!tags.events?.some(prefix => text.startsWith(prefix));
   const isReply = (text: string) => text.startsWith(tags.assistant);
   const isUser = (text: string) => !isEvent(text) && !isReply(text);
   function previous(messages: readonly string[]) {
@@ -81,7 +81,10 @@ export function taggedDialogue(tags: Format) {
   function parse(text: string) {
     if (isEvent(text)) return;
     if (isReply(text)) return { role: 'assistant' as const, content: text.slice(tags.assistant.length) };
-    return { role: 'user' as const, content: text.startsWith(tags.user) ? text.slice(tags.user.length) : text };
+    return {
+      role: 'user' as const,
+      content: text.startsWith(tags.user) ? text.slice(tags.user.length) : text,
+    };
   }
   return { isEvent, isUser, isReply, previous, inspect, parse };
 }
@@ -152,7 +155,7 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
       {
         activeBudget: search ? Math.floor(budget / 2) : budget,
         locale: options.locale,
-        startsTurn: (row) => row.speaker === 'user',
+        startsTurn: row => row.speaker === 'user',
         include,
         project(row, old) {
           const reply = row.speaker === 'assistant';
@@ -183,7 +186,7 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
       maxTextLength: options.maxTextLength,
       tailEntry: format.isEvent,
       startsTurn: format.isUser,
-      archived: (entry) => typeof entry !== 'string' && !!entry.context.origin?.archived,
+      archived: entry => typeof entry !== 'string' && !!entry.context.origin?.archived,
     });
   }
   // Rebuild a turn from an authorized, client-owned timeline. A filtered
@@ -203,7 +206,7 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
   ) {
     const { date, saved, scope, include } = config;
     const previous = config.previous?.scope === scope && (!include || scope) ? config.previous?.events : undefined;
-    const prior = saved ? rows.filter((row) => row.id !== saved.id) : rows;
+    const prior = saved ? rows.filter(row => row.id !== saved.id) : rows;
     const history: Entry<Observation>[] = restore(prior, question, date, include);
     if (history.length && previous) history.push(...previous.filter(format.isEvent));
     const text = options.tags.user + question;
@@ -211,7 +214,10 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
     const input = saved
       ? {
           text,
-          context: { ...empty, origin: { ...options.metadata(date(saved.time)), id: saved.id, time: saved.time } },
+          context: {
+            ...empty,
+            origin: { ...options.metadata(date(saved.time)), id: saved.id, time: saved.time },
+          },
         }
       : text;
     const transcript = config.memory === false || include ? undefined : memory(prior, date, config.canCompact);
@@ -267,7 +273,7 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
       const { role, content: text } = parsed;
       const origin = entry?.origin;
       const facts = role === 'assistant' ? evidence?.(turn) : undefined;
-      if (facts && ['origin', 'reply', 'readTurn'].some((key) => Object.hasOwn(facts, key)))
+      if (facts && ['origin', 'reply', 'readTurn'].some(key => Object.hasOwn(facts, key)))
         throw new TypeError('Reserved dialogue evidence field');
       const content = facts ? { origin, reply: text, readTurn: turn, ...facts } : origin ? { origin, text } : text;
       return { role, content };
@@ -276,7 +282,7 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
   function read(input: PackedTurns<Observation>) {
     const question = format.inspect(input);
     const subjects = new Set<string>();
-    const history = dialogue(input, (turn) => {
+    const history = dialogue(input, turn => {
       const row = question.replies.get(turn);
       if (!row) return;
       const evidence = options.evidence?.(factFields(row) as Projection);
@@ -305,5 +311,5 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
 }
 
 export function visibleTurnIds(request: { observations?: readonly { origin?: { id: string } }[] }) {
-  return new Set(request.observations?.flatMap((row) => (row.origin ? [row.origin.id] : [])));
+  return new Set(request.observations?.flatMap(row => (row.origin ? [row.origin.id] : [])));
 }

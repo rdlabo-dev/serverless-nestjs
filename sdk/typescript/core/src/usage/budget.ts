@@ -188,7 +188,7 @@ function createBudget(
   const accountKey = () => JSON.stringify(period ? [scope, period()] : [scope]);
   const initialKey = usedTokens ? accountKey() : undefined;
   function account<T>(key: string, change: (row: MonthlyAccount, now: number) => T) {
-    return store.update(key, (row) => {
+    return store.update(key, row => {
       if (typeof row.usd !== 'string') throw new TypeError('Expected decimal USD balance');
       row.usd = amount([[row.usd, 1]]);
       if (key === initialKey) row.tokens = Math.max(row.tokens, usedTokens);
@@ -203,7 +203,7 @@ function createBudget(
   return {
     maxTurnTokens,
     maxOutputTokens,
-    snapshot: () => account(accountKey(), (row) => structuredClone(row)),
+    snapshot: () => account(accountKey(), row => structuredClone(row)),
     async reserve(requested: number) {
       if (!Number.isSafeInteger(requested) || requested < 1) throw new RangeError('Invalid reservation');
       const key = accountKey();
@@ -211,12 +211,19 @@ function createBudget(
       const grant = await account(key, (row, createdAt) => {
         const holds = Object.values(row.holds);
         const pending = holds.reduce((sum, hold) => sum + hold.tokens, row.tokens);
-        const tokens = policy().token_grant(limitTokens ?? Number.MAX_SAFE_INTEGER,
-          limitTokens === undefined ? 0 : pending, Math.min(requested, maxTurnTokens), partial,
-          limitTokens !== undefined && !!row.incompleteTokens);
+        const tokens = policy().token_grant(
+          limitTokens ?? Number.MAX_SAFE_INTEGER,
+          limitTokens === undefined ? 0 : pending,
+          Math.min(requested, maxTurnTokens),
+          partial,
+          limitTokens !== undefined && !!row.incompleteTokens,
+        );
         if (!tokens) return 0;
-        if (monthlyUSD !== undefined && !within(monthlyUSD, row.unpriced > 0,
-          [row.usd, reserveUSD, ...holds.map(h => h.usd)])) return 0;
+        if (
+          monthlyUSD !== undefined &&
+          !within(monthlyUSD, row.unpriced > 0, [row.usd, reserveUSD, ...holds.map(h => h.usd)])
+        )
+          return 0;
         row.holds[id] = { tokens, usd: reserveUSD, createdAt, expiresAt: createdAt + holdTtlMs };
         return { grantedTokens: tokens };
       });
@@ -227,7 +234,7 @@ function createBudget(
       // Expiry releases capacity only. The original grant may still report billed
       // work after another worker reclaimed its hold, even across a UTC rollover.
       async function commit(usage: TurnUsage) {
-        return store.update(key, (row) => {
+        return store.update(key, row => {
           if (
             !Number.isSafeInteger(usage.totalTokens) ||
             usage.totalTokens < 0 ||
@@ -242,7 +249,10 @@ function createBudget(
           if (Number.isNaN(settledTokens)) throw new RangeError('Invalid token balance');
           row.tokens = settledTokens;
           if (totalTokens === null) row.incompleteTokens = true;
-          const updated = amount([[row.usd, 1], [settledUSD(usage), 1]]);
+          const updated = amount([
+            [row.usd, 1],
+            [settledUSD(usage), 1],
+          ]);
           if (!Number.isFinite(Number(updated))) throw new RangeError('Invalid cost');
           if (cost === null) row.unpriced++;
           row.usd = updated;

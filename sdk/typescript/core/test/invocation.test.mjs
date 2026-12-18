@@ -8,7 +8,7 @@ import { createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 
-const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+const choice = choice => ({ type: 'choice', choice, confidence: 1 });
 function setup(kind, options = {}) {
   const requests = [];
   let failures = options.failures ?? 0;
@@ -32,12 +32,18 @@ function setup(kind, options = {}) {
         {
           async run(model, body) {
             if (body.questions)
-              return { result: { answers: answers(body.questions), usage: { input_tokens: 1, output_tokens: 1 } } };
+              return {
+                result: { answers: answers(body.questions), usage: { input_tokens: 1, output_tokens: 1 } },
+              };
             generate(body.max_output_tokens);
             return {
               status: 'completed',
               output: [
-                { type: 'function_call', name: 'answer_question', arguments: JSON.stringify({ message: answer() }) },
+                {
+                  type: 'function_call',
+                  name: 'answer_question',
+                  arguments: JSON.stringify({ message: answer() }),
+                },
               ],
               usage: { total_tokens: 5 },
             };
@@ -164,7 +170,7 @@ for (const kind of ['sdk', 'workers']) {
   test(kind + ' validates and repairs output before accepting and saving exactly one reviewed turn', async () => {
     const { provider, requests } = setup(kind, { answers: ['{"count":"invalid"}', '{"count":12}'] });
     const events = [];
-    const thread = createAgent({ provider, onEvent: (e) => events.push(e) }).startThread();
+    const thread = createAgent({ provider, onEvent: e => events.push(e) }).startThread();
     let parsed = 0;
     const output = z.object({ count: z.number() }).transform(async ({ count }) => {
       parsed++;
@@ -177,13 +183,24 @@ for (const kind of ['sdk', 'workers']) {
     assert.equal(parsed, 1);
     assert.equal(requests.length, 2);
     assert.equal(result.usage.totalTokens, 14);
-    assert.equal(events.filter((e) => e.type === 'review.completed').length, 1);
+    assert.equal(events.filter(e => e.type === 'review.completed').length, 1);
     assert.throws(() => result.toResponse(), /serialize/);
     assert.throws(() => result.toResponse({ serialize: () => runInNewContext('Promise.reject(1)') }), /synchronously/);
     assert.throws(() => result.toResponse({ serialize: async () => ({ ok: true }) }), /synchronously/);
-    assert.throws(() => result.toResponse({ serialize: async () => { throw Error('failed'); } }), /synchronously/);
+    assert.throws(
+      () =>
+        result.toResponse({
+          serialize: async () => {
+            throw Error('failed');
+          },
+        }),
+      /synchronously/,
+    );
     assert.throws(() => result.toResponse({ serialize: () => ({ n: NaN }) }), /synchronously/);
-    assert.throws(() => result.toResponse({ serialize: () => ({ nested: Promise.reject(Error('failed')) }) }), /synchronously/);
+    assert.throws(
+      () => result.toResponse({ serialize: () => ({ nested: Promise.reject(Error('failed')) }) }),
+      /synchronously/,
+    );
     for (const data of [undefined, [undefined]]) {
       assert.throws(() => result.toResponse({ serialize: () => data }), TypeError);
     }
@@ -192,12 +209,26 @@ for (const kind of ['sdk', 'workers']) {
     let invoked = false;
     for (const value of [
       new Date(0),
-      { get data() { invoked = true; return 1; } },
-      { toJSON() { invoked = true; return 'hidden'; } },
-    ]) assert.throws(() => result.toResponse({ serialize: () => ({ value }) }), TypeError);
+      {
+        get data() {
+          invoked = true;
+          return 1;
+        },
+      },
+      {
+        toJSON() {
+          invoked = true;
+          return 'hidden';
+        },
+      },
+    ])
+      assert.throws(() => result.toResponse({ serialize: () => ({ value }) }), TypeError);
     assert.equal(invoked, false);
     const wire = result.toResponse({ serialize: ({ remaining }) => ({ available: remaining > 0 }) });
-    assert.deepEqual(await wire.json(), { data: { available: true }, meta: { threadId: result.threadId, usage: { totalTokens: 14 } } });
+    assert.deepEqual(await wire.json(), {
+      data: { available: true },
+      meta: { threadId: result.threadId, usage: { totalTokens: 14 } },
+    });
     assert.equal(wire.headers.get('cache-control'), 'no-store');
     assert.equal(wire.headers.get('x-thread-id'), result.threadId);
     const sse = await stream.toResponse({ serialize: ({ remaining }) => ({ available: remaining > 0 }) });
@@ -211,7 +242,8 @@ for (const kind of ['sdk', 'workers']) {
   test(kind + ' validates output even with model review disabled', async () => {
     const { provider, requests } = setup(kind, { answers: ['{"count":false}', '{"count":12}'] });
     const result = await createAgent({ provider, review: 'off' }).run('quantity', {
-      output: z.object({ count: z.number() }), limits: { maxSteps: 3 },
+      output: z.object({ count: z.number() }),
+      limits: { maxSteps: 3 },
     });
     assert.deepEqual(result.output, { count: 12 });
     assert.equal(requests.length, 2);
@@ -230,7 +262,11 @@ for (const kind of ['sdk', 'workers']) {
         },
       },
     });
-    const turn = await agent.run('quantity', { scope: ['local'], output: z.object({ count: z.number() }), limits: { maxSteps: 1 } });
+    const turn = await agent.run('quantity', {
+      scope: ['local'],
+      output: z.object({ count: z.number() }),
+      limits: { maxSteps: 1 },
+    });
     assert.notEqual(turn.finishReason, 'completed');
     assert.equal(requests.length, 1);
     assert.equal(saves, 0);
@@ -244,7 +280,7 @@ for (const kind of ['sdk', 'workers']) {
       storage: {
         conversations: {
           async load() {
-            await new Promise((r) => setTimeout(r, 25));
+            await new Promise(r => setTimeout(r, 25));
           },
           async save() {
             throw Error();
@@ -375,8 +411,18 @@ test('a history-free request cannot bypass a revoked grant or opt out of durable
   assert.equal(denied.errorCode, 'forbidden');
   assert.equal(denied.threadId, null);
   const storage = { conversations: { load: assert.fail, save: assert.fail, withLock: assert.fail } };
-  const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => 1 });
-  const durable = createAgent({ provider, tools: { stock }, storage, execution: { version: '1', checkpoints: true } });
+  const stock = tool({
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: z.object({}),
+    execute: () => 1,
+  });
+  const durable = createAgent({
+    provider,
+    tools: { stock },
+    storage,
+    execution: { version: '1', checkpoints: true },
+  });
   await assert.rejects(durable.run('hi', { scope, threadId: null }), /requires a thread/);
   assert.deepEqual(requests, []);
 });
@@ -421,15 +467,21 @@ test('the same projection round trips through JSON and SSE without reserving bus
   for (const data of [null, 0, false, 'ok', [12], { budget: 15000, usage: 'daily', checkpoint: 'restaurant' }]) {
     for (const stream of [true, false]) {
       const client = createAgentClient({
-        endpoint: '/stock', replySchema: z.unknown(),
+        endpoint: '/stock',
+        replySchema: z.unknown(),
         fetch: async () => {
           const response = turn.toResponse({ serialize: () => data });
-          return stream ? new Response('event: reply\ndata: ' + await response.text() + '\n\n',
-            { headers: { 'content-type': 'text/event-stream' } }) : response;
+          return stream
+            ? new Response('event: reply\ndata: ' + (await response.text()) + '\n\n', {
+                headers: { 'content-type': 'text/event-stream' },
+              })
+            : response;
         },
       });
       assert.deepEqual(await client.send('stock'), {
-        finishReason: 'completed', data, meta: { threadId: turn.threadId, usage: { totalTokens: turn.usage.totalTokens } },
+        finishReason: 'completed',
+        data,
+        meta: { threadId: turn.threadId, usage: { totalTokens: turn.usage.totalTokens } },
       });
     }
   }

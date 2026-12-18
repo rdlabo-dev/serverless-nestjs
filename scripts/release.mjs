@@ -9,7 +9,7 @@ if (git('branch', '--show-current') !== 'main' || git('status', '--porcelain'))
   throw new Error('Release from a clean main branch.');
 
 const parts = JSON.parse(readFileSync('package.json')).version.split('.').map(Number);
-const version = parts.map((n, i) => i < index ? n : i === index ? n + 1 : 0).join('.');
+const version = parts.map((n, i) => (i < index ? n : i === index ? n + 1 : 0)).join('.');
 const tag = 'v' + version;
 const notes = readFileSync('CHANGELOG.md', 'utf8').split(/^## /m);
 if (!notes.some(section => section.startsWith(version + '\n') && section.slice(version.length).trim()))
@@ -19,7 +19,9 @@ const remote = git('ls-remote', '--refs', 'origin', 'refs/heads/main', 'refs/tag
 if (remote !== git('rev-parse', 'HEAD') + '\trefs/heads/main' || git('tag', '--list', tag))
   throw new Error('Sync main with origin and check that ' + tag + ' is unused.');
 
-execFileSync('npm', ['version', version, '--no-git-tag-version', '--ignore-scripts=false'], { stdio: 'inherit' });
+execFileSync('npm', ['version', version, '--no-git-tag-version', '--ignore-scripts=false'], {
+  stdio: 'inherit',
+});
 git('add', 'package.json', 'package-lock.json');
 git('commit', '-m', 'chore(release): ' + tag);
 git('tag', '-a', tag, '-m', tag);

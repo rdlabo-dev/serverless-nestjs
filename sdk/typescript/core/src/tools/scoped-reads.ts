@@ -53,7 +53,7 @@ export function bindReads<Context extends object, Reply extends object>(
   options: { context: Context; onError?(error: unknown, name: string): Reply | Promise<Reply> },
 ): BoundRead<Reply>[] {
   return reads
-    .filter((tool) => {
+    .filter(tool => {
       if (tool.enabled === undefined) return true;
       const enabled = tool.enabled(options.context);
       if (typeof enabled !== 'boolean') throw new TypeError('Expected a synchronous boolean for enabled: ' + tool.name);

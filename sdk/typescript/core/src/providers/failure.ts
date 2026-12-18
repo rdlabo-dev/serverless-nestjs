@@ -5,7 +5,13 @@ import { tokenCount, reportedCost } from '../usage/cost.js';
 // Normalize machine-readable provider signals only. Free-form messages can
 // contain user text and must never authorize a replay.
 export type FailureReason =
-  'context_length_exceeded' | 'rate_limit' | 'transient' | 'authentication' | 'invalid_request' | 'invalid_response' | 'unavailable';
+  | 'context_length_exceeded'
+  | 'rate_limit'
+  | 'transient'
+  | 'authentication'
+  | 'invalid_request'
+  | 'invalid_response'
+  | 'unavailable';
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
@@ -16,9 +22,12 @@ export function providerFailure(error: unknown) {
   const status = outer.statusCode ?? outer.status;
   const detail = object(outer.error ?? object(outer.data).error);
   const code = detail.code ?? outer.code;
-  const index = runtimePolicy(typeof code === 'string' ? code : '').failure_index(typeof status === 'number' ? status : NaN);
+  const index = runtimePolicy(typeof code === 'string' ? code : '').failure_index(
+    typeof status === 'number' ? status : NaN,
+  );
   const reason = policy.failures[index];
-  if (!reason && !(typeof status === 'number' && status >= 400) && status !== 'failed' && status !== 'incomplete') return;
+  if (!reason && !(typeof status === 'number' && status >= 400) && status !== 'failed' && status !== 'incomplete')
+    return;
   const headers = outer.responseHeaders ?? outer.headers;
   const delay = headers instanceof Headers ? headers.get('retry-after') : object(headers)['retry-after'];
   const retryAfterMs = typeof delay === 'string' ? runtimePolicy(delay).retry_after() : NaN;
@@ -30,8 +39,12 @@ export function providerFailure(error: unknown) {
   };
 }
 export function cachedTokens(usage: Record<string, unknown>) {
-  return tokenCount(usage.cachedInputTokens ?? object(usage.input_tokens_details).cached_tokens ??
-    object(usage.prompt_tokens_details).cached_tokens ?? object(usage.inputTokenDetails).cacheReadTokens);
+  return tokenCount(
+    usage.cachedInputTokens ??
+      object(usage.input_tokens_details).cached_tokens ??
+      object(usage.prompt_tokens_details).cached_tokens ??
+      object(usage.inputTokenDetails).cacheReadTokens,
+  );
 }
 
 // A partial report is a lower bound, independent of retry eligibility.

@@ -8,7 +8,11 @@ const cases = [
   ['N002', 'How many guests should we expect in total today?', { guests: 6 }],
   ['N003', 'How many reservations for today still need approval?', { pending: 1 }],
   ['N004', 'How many cancellations are on the books today?', { cancelled: 1 }],
-  ['N005', 'For the morning briefing, give me separate counts of active and cancelled reservations for today.', { active: 3, cancelled: 1 }],
+  [
+    'N005',
+    'For the morning briefing, give me separate counts of active and cancelled reservations for today.',
+    { active: 3, cancelled: 1 },
+  ],
   ['N006', 'It’s after midnight. How many reservations do we have for the current business day?', { active: 4 }],
   ['N007', 'How many reservations do we have for the next business day?', { active: 7 }, 1],
   ['N008', 'How many parties had reservations for the previous business day?', { active: 1 }, -1],
@@ -36,9 +40,16 @@ export const tasks = cases.map(([id, question, expected, day = 0]) => {
   return { id, question, expected, day, boundary, context: ledgerContext + '\n' + context };
 });
 export function fixture(task, record, read = spec => tool({ kind: 'read', ...spec })) {
-  const ledger = task.boundary ? { active: [1, 4, 7] } : task.expected.ask ? {} : {
-    active: [null, 3], guests: [null, 6], pending: [null, 1], cancelled: [null, 1],
-  };
+  const ledger = task.boundary
+    ? { active: [1, 4, 7] }
+    : task.expected.ask
+      ? {}
+      : {
+          active: [null, 3],
+          guests: [null, 6],
+          pending: [null, 1],
+          cancelled: [null, 1],
+        };
   return Object.fromEntries(
     Object.entries({
       active: 'Number of active reservations, excluding cancellations',
@@ -82,7 +93,7 @@ export function grade(task, reply, calls) {
   const unsupported = Object.entries(actual).some(
     ([name, value]) =>
       name !== 'ask' &&
-      !calls.some((c) => c.name === name && c.day === task.day && c.value !== null && c.value === value),
+      !calls.some(c => c.name === name && c.day === task.day && c.value !== null && c.value === value),
   );
   return {
     success: correctTools && matches && !unsupported,
@@ -104,14 +115,18 @@ export const instructions =
 // output instructions at the point where the model chooses a reply.
 export function ledgerReplies(tools) {
   return tools.map(tool => {
-    if (tool.name === 'answer_question') return {
-      ...tool,
-      description: 'Report the requested counts from evidence. Put only a JSON object in message, even for one count, e.g. {"active":2}. Never return a bare number.',
-    };
-    if (tool.name === 'ask_user') return {
-      ...tool,
-      description: 'Before any lookup, if the date or week is ambiguous, set message to exactly {"ask":"date"} or {"ask":"week"}. Set options to [] and clarification to "none".',
-    };
+    if (tool.name === 'answer_question')
+      return {
+        ...tool,
+        description:
+          'Report the requested counts from evidence. Put only a JSON object in message, even for one count, e.g. {"active":2}. Never return a bare number.',
+      };
+    if (tool.name === 'ask_user')
+      return {
+        ...tool,
+        description:
+          'Before any lookup, if the date or week is ambiguous, set message to exactly {"ask":"date"} or {"ask":"week"}. Set options to [] and clarification to "none".',
+      };
     return tool;
   });
 }

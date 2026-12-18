@@ -14,7 +14,7 @@ try {
   await client.connect(transport);
   const { tools } = await client.listTools();
   const server = client.getServerVersion();
-  console.log(server.title ?? server.name, tools.map((tool) => tool.title ?? tool.name).join(', '));
+  console.log(server.title ?? server.name, tools.map(tool => tool.title ?? tool.name).join(', '));
   const result = await client.callTool({ name: 'stock', arguments: { sku: 'red' } });
   if (result.isError) throw new Error(result.content[0].text);
   console.log('Red bottles:', result.structuredContent.count);

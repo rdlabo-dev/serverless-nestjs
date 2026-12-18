@@ -25,16 +25,23 @@ export async function checkLabels(model, images, decide = aiSdkDecisions(model))
     },
   });
   const agent = createAgent({
-    model: aiSdk(provider), tools: { stock },
+    model: aiSdk(provider),
+    tools: { stock },
     instructions: 'The images show one item. Call stock once. Return only the integer returned by stock.',
     limits: { maxSteps: 2, maxRetries: 0, maxOutputTokens: 128 },
   });
-  const result = await agent.run({
-    content: [
-      { type: 'text', text: 'Call stock with the solid label color in English and return only the integer count.' },
-      ...images.map(({ mediaType, data }) => ({ type: 'image', mediaType, data })),
-    ],
-  }, { threadId: null });
+  const result = await agent.run(
+    {
+      content: [
+        {
+          type: 'text',
+          text: 'Call stock with the solid label color in English and return only the integer count.',
+        },
+        ...images.map(({ mediaType, data }) => ({ type: 'image', mediaType, data })),
+      ],
+    },
+    { threadId: null },
+  );
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(reads, ['blue']);
   assert.equal(result.text.trim(), '17');

@@ -15,7 +15,7 @@ test('only constant not_required can omit a preview', () => {
   expectTypeOf({ approval: 'required' } as const).not.toMatchTypeOf<Policy>();
   expectTypeOf({ approval: () => 'not_required' as const }).not.toMatchTypeOf<Policy>();
   const policy: Policy = {
-    approval: async ({ quantity }, { context }) => quantity > context.limit ? 'required' : 'not_required',
+    approval: async ({ quantity }, { context }) => (quantity > context.limit ? 'required' : 'not_required'),
     preview: async ({ quantity }) => ({ ...preview, changes: { guests: { after: quantity } } }),
   };
   expectTypeOf(policy.preview).toBeFunction();
@@ -30,19 +30,39 @@ test('snapshot detaches all fields and ignores only object key order', async () 
   const { guests, fee } = preview.changes;
   expect(await previewMatches(saved, { ...preview, changes: { guests, fee } })).toBe(true);
   for (const change of [
-    { revision: 'r2' }, { summary: 'Cancel' }, { changes: source.changes },
-    { warnings: ['b', 'a'] }, { warnings: source.warnings },
-  ]) expect(await previewMatches(saved, { ...preview, ...change })).toBe(false);
+    { revision: 'r2' },
+    { summary: 'Cancel' },
+    { changes: source.changes },
+    { warnings: ['b', 'a'] },
+    { warnings: source.warnings },
+  ])
+    expect(await previewMatches(saved, { ...preview, ...change })).toBe(false);
 });
 
 test('invalid or lossy previews cannot be used for approval', () => {
   for (const change of [
-    { revision: ' ' }, { summary: '\n' }, { changes: [] }, { changes: { fee: {} } },
-    { changes: { fee: { before: 1, extra: 2 } } }, { warnings: null }, { warnings: [false] },
-    { ignored: true }, { changes: { fee: { before: undefined } } }, { changes: { fee: { after: Infinity } } },
-  ]) expect(() => validatePreview({ ...preview, ...change })).toThrow(TypeError);
+    { revision: ' ' },
+    { summary: '\n' },
+    { changes: [] },
+    { changes: { fee: {} } },
+    { changes: { fee: { before: 1, extra: 2 } } },
+    { warnings: null },
+    { warnings: [false] },
+    { ignored: true },
+    { changes: { fee: { before: undefined } } },
+    { changes: { fee: { after: Infinity } } },
+  ])
+    expect(() => validatePreview({ ...preview, ...change })).toThrow(TypeError);
   let calls = 0;
-  expect(() => validatePreview({ ...preview, get revision() { calls++; return 'r2'; } })).toThrow(TypeError);
+  expect(() =>
+    validatePreview({
+      ...preview,
+      get revision() {
+        calls++;
+        return 'r2';
+      },
+    }),
+  ).toThrow(TypeError);
   expect(calls).toBe(0);
 });
 

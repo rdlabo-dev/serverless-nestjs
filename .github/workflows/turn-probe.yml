@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'runtime/**'
+      - 'ruff.toml'
       - 'sdk/python/**'
       - 'examples/python/**'
       - 'test/native/**'
@@ -31,6 +32,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
+      - run: python3 -m pip install ruff==0.17.8
+      - run: ruff check && ruff format --check
       - run: npm ci
       - run: node --test eval/journeys/*.test.mjs
       - uses: actions/cache@v4
@@ -39,8 +42,9 @@ jobs:
           path: ~/.cargo/bin/wasm-bindgen
           key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-0.2.105-rust-1.100.1
       - run: |
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --target wasm32-unknown-unknown
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
           rustup default 1.100.1
+          cargo clippy --locked --manifest-path runtime/Cargo.toml --all-targets
           sh runtime/npm.sh --check
       - if: steps.bindgen.outputs.cache-hit != 'true'
         run: cargo install wasm-bindgen-cli --version 0.2.105 --locked --bin wasm-bindgen

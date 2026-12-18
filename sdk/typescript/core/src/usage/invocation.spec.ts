@@ -36,6 +36,6 @@ it.each([
   { timeoutMs: 0 },
   { timeoutMs: 2 ** 31 },
   { usedTokens: 2 },
-])('rejects invalid invocation limits %j before merging', (value) => {
+])('rejects invalid invocation limits %j before merging', value => {
   expect(() => mergeLimits({ maxSteps: 2 }, value as InvocationLimits)).toThrow();
 });

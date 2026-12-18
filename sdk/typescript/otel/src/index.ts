@@ -1,5 +1,14 @@
 import type { AgentEvent } from '@agent-inside/core';
-import { context, metrics, SpanStatusCode, trace, type Context, type Meter, type Span, type Tracer } from '@opentelemetry/api';
+import {
+  context,
+  metrics,
+  SpanStatusCode,
+  trace,
+  type Context,
+  type Meter,
+  type Span,
+  type Tracer,
+} from '@opentelemetry/api';
 
 interface ActiveRun {
   span: Span;
@@ -23,8 +32,7 @@ function optional<T>(work: () => T): T | undefined {
 
 function finish(span: Span, status: string, timestamp: number) {
   optional(() => span.setAttribute('agent.status', status));
-  if (status === 'failed' || status === 'error')
-    optional(() => span.setStatus({ code: SpanStatusCode.ERROR }));
+  if (status === 'failed' || status === 'error') optional(() => span.setStatus({ code: SpanStatusCode.ERROR }));
   optional(() => span.end(timestamp));
 }
 
@@ -84,5 +92,7 @@ export function openTelemetry(options: { tracer?: Tracer; meter?: Meter } = {}):
       if (event.type === 'tool.started') optional(() => span.setAttribute('agent.tool.name', event.name));
     }
   }
-  return event => { optional(() => record(event)); };
+  return event => {
+    optional(() => record(event));
+  };
 }

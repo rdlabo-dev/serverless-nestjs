@@ -28,7 +28,9 @@ it('keeps parallel streaming and JSON costs scoped to their own log ID', async (
         const response = { usage: { total_tokens: 5 } };
         const headers = { 'cf-aig-log-id': body.stream ? 'stream' : 'json' };
         return body.stream
-          ? new Response('data: ' + JSON.stringify({ type: 'response.completed', response }) + '\n\n', { headers })
+          ? new Response('data: ' + JSON.stringify({ type: 'response.completed', response }) + '\n\n', {
+              headers,
+            })
           : Response.json({ success: true, result: response }, { headers });
       },
     },
@@ -106,7 +108,7 @@ it('preserves retry-after and context errors across the Workers binding', async 
 
 it.each(['failed', 'incomplete', 'partial', 'stream', 'http', 'free'])(
   'resolves each failed charge once: %s',
-  async (kind) => {
+  async kind => {
     const getLog = vi.fn(async (id: string) => ({ id, cost: kind === 'http' ? undefined : 0.02 }));
     const provider = workersProvider(
       {
@@ -122,7 +124,9 @@ it.each(['failed', 'incomplete', 'partial', 'stream', 'http', 'free'])(
             },
           };
           return kind === 'stream'
-            ? new Response('data: ' + JSON.stringify({ type: 'response.failed', response }) + '\n\n', { headers })
+            ? new Response('data: ' + JSON.stringify({ type: 'response.failed', response }) + '\n\n', {
+                headers,
+              })
             : Response.json(response, { headers, status: kind === 'http' ? 503 : 200 });
         },
       },

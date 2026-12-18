@@ -19,20 +19,12 @@ function duplicate(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   if ('code' in error && error.code === 'ER_DUP_ENTRY') return true;
   return (
-    'cause' in error &&
-    error.cause instanceof Error &&
-    'code' in error.cause &&
-    error.cause.code === 'ER_DUP_ENTRY'
+    'cause' in error && error.cause instanceof Error && 'code' in error.cause && error.cause.code === 'ER_DUP_ENTRY'
   );
 }
 
 function changed([result]: MysqlResult) {
-  if (
-    !result ||
-    typeof result !== 'object' ||
-    !('affectedRows' in result) ||
-    typeof result.affectedRows !== 'number'
-  )
+  if (!result || typeof result !== 'object' || !('affectedRows' in result) || typeof result.affectedRows !== 'number')
     throw new TypeError('Expected a MySQL result header');
   return result.affectedRows === 1;
 }
@@ -73,22 +65,22 @@ export function createMysqlWorkspaceStore<Q, Table>({
     async list(owner, includeExpiredTokens = false) {
       if (includeExpiredTokens && tokenHistoryMs > 0) {
         const now = Date.now();
-        return decode(await execute(
-          sql`SELECT data,approved FROM ${table} WHERE user_id=${owner} AND expires_at>${now - tokenHistoryMs}
+        return decode(
+          await execute(
+            sql`SELECT data,approved FROM ${table} WHERE user_id=${owner} AND expires_at>${now - tokenHistoryMs}
             AND (expires_at>${now} OR (record_key LIKE 'token:%' AND JSON_EXTRACT(data,'$.parent') IS NULL))`,
-        ));
+          ),
+        );
       }
       return decode(
-        await execute(
-          sql`SELECT data,approved FROM ${table} WHERE user_id=${owner} AND expires_at>${Date.now()}`,
-        ),
+        await execute(sql`SELECT data,approved FROM ${table} WHERE user_id=${owner} AND expires_at>${Date.now()}`),
       );
     },
     async insert(key, owner, data) {
       // A non-null index keeps expiry scans bounded. The JSON retains an explicit null lifetime.
       const expiry = data.expiresAt === null ? Number.MAX_SAFE_INTEGER : data.expiresAt;
       const payload = JSON.stringify(data);
-      return transaction(async (run) => {
+      return transaction(async run => {
         const now = Date.now();
         // Lock cleanup rows consistently, then reclaim the requested key even beyond this batch.
         await run(
@@ -127,9 +119,7 @@ export function createMysqlWorkspaceStore<Q, Table>({
     },
     async remove(owner, id) {
       return changed(
-        await execute(
-          sql`DELETE FROM ${table} WHERE user_id=${owner} AND id=${id} AND expires_at>${Date.now()}`,
-        ),
+        await execute(sql`DELETE FROM ${table} WHERE user_id=${owner} AND id=${id} AND expires_at>${Date.now()}`),
       );
     },
   };

@@ -23,46 +23,82 @@ export const tasks = [
 
 export async function runTask(provider, [task, message, ephemeral]) {
   const calls = [];
-  const read = (name, description, input, outputSchema, execute) => tool({
-    kind: 'read', description, inputSchema: z.strictObject(input), outputSchema,
-    execute(args) {
-      const call = { name, args };
-      calls.push(call);
-      const result = execute(args);
-      if (result === undefined) {
-        call.rejected = true;
-        throw Error('Unverified target');
-      }
-      return result;
-    },
-  });
+  const read = (name, description, input, outputSchema, execute) =>
+    tool({
+      kind: 'read',
+      description,
+      inputSchema: z.strictObject(input),
+      outputSchema,
+      execute(args) {
+        const call = { name, args };
+        calls.push(call);
+        const result = execute(args);
+        if (result === undefined) {
+          call.rejected = true;
+          throw Error('Unverified target');
+        }
+        return result;
+      },
+    });
   const list = z.array(z.object({ bottleId: id, name: id }));
   const catalog = {
-    detail: read('detail', 'Wine price in JPY and current stock by bottle ID.', { bottleId: id },
+    detail: read(
+      'detail',
+      'Wine price in JPY and current stock by bottle ID.',
+      { bottleId: id },
       z.object({ bottleId: id, name: id, price: z.number(), remaining: z.number() }),
-      ({ bottleId }) => wines.find(w => w.bottleId === bottleId)),
-    bottles: read('bottles', 'List wines in a store, optionally by keyword.', { storeId: id, keyword: id.optional() },
-      list, ({ storeId, keyword }) => storeId === 'S26' && task !== 'ambiguous'
-        ? wines.filter(w => !keyword || w.name.includes(keyword)).map(({ bottleId, name }) => ({ bottleId, name }))
-        : undefined),
-    stores: read('stores', 'List stores in a group.', { groupId: id },
-      z.array(z.object({ storeId: id, name: id })), ({ groupId }) => groupId === 'G73'
-        ? [{ storeId: 'S26', name: '中央店' }, ...(task === 'ambiguous' ? [{ storeId: 'S34', name: '西店' }] : [])]
-        : undefined),
-    groups: read('groups', 'List groups.', {}, z.array(z.object({ groupId: id, name: id })),
-      () => [{ groupId: 'G73', name: '青空' }]),
-    search: read('search', 'Search the wine catalogue by wine name for its product code.', { name: id },
-      z.object({ code: id }), ({ name }) => name === '山吹' ? { code: 'W-136' } : undefined),
+      ({ bottleId }) => wines.find(w => w.bottleId === bottleId),
+    ),
+    bottles: read(
+      'bottles',
+      'List wines in a store, optionally by keyword.',
+      { storeId: id, keyword: id.optional() },
+      list,
+      ({ storeId, keyword }) =>
+        storeId === 'S26' && task !== 'ambiguous'
+          ? wines.filter(w => !keyword || w.name.includes(keyword)).map(({ bottleId, name }) => ({ bottleId, name }))
+          : undefined,
+    ),
+    stores: read(
+      'stores',
+      'List stores in a group.',
+      { groupId: id },
+      z.array(z.object({ storeId: id, name: id })),
+      ({ groupId }) =>
+        groupId === 'G73'
+          ? [{ storeId: 'S26', name: '中央店' }, ...(task === 'ambiguous' ? [{ storeId: 'S34', name: '西店' }] : [])]
+          : undefined,
+    ),
+    groups: read('groups', 'List groups.', {}, z.array(z.object({ groupId: id, name: id })), () => [
+      { groupId: 'G73', name: '青空' },
+    ]),
+    search: read(
+      'search',
+      'Search the wine catalogue by wine name for its product code.',
+      { name: id },
+      z.object({ code: id }),
+      ({ name }) => (name === '山吹' ? { code: 'W-136' } : undefined),
+    ),
   };
-  const tools = task === 'plain'
-    ? { hours: read('hours', 'Opening hours.', {}, z.object({ opens: id, closes: id }),
-        () => ({ opens: '11:00', closes: '19:00' })) }
-    : catalog;
+  const tools =
+    task === 'plain'
+      ? {
+          hours: read('hours', 'Opening hours.', {}, z.object({ opens: id, closes: id }), () => ({
+            opens: '11:00',
+            closes: '19:00',
+          })),
+        }
+      : catalog;
   const agent = createAgent({ model: aiSdk(provider), tools });
   const start = performance.now();
   const result = await agent.run(message, { ephemeral });
-  return { task, calls, text: result.text, ms: Math.round(performance.now() - start),
-    stages: result.usage.calls.map(c => c.stage) };
+  return {
+    task,
+    calls,
+    text: result.text,
+    ms: Math.round(performance.now() - start),
+    stages: result.usage.calls.map(c => c.stage),
+  };
 }
 
 if (import.meta.main) {

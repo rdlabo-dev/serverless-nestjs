@@ -42,7 +42,7 @@ if (!rejected) throw new Error('Workers OAuth must own the grant');
 
 export default createWorkersOAuthProvider({
   permissions,
-  restrictions: { apply: (ctx, value) => value === 'limited' ? { ...ctx, tenant: 'limited' } : null },
+  restrictions: { apply: (ctx, value) => (value === 'limited' ? { ...ctx, tenant: 'limited' } : null) },
   resourceMetadata: { resource: 'https://shop.example/mcp' },
   requiredScopes: ['mcp.access'],
   scopesSupported: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
@@ -61,20 +61,23 @@ export default createWorkersOAuthProvider({
       const grant = await env.OAUTH_PROVIDER.parseAuthRequest(request);
       const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
         request: grant,
-        ...workersGrant({ userId: 'alice', tenantId: 'shop', scopeId: 'paris' }, '1',
-          new URL(request.url).searchParams.get('state') === 'limited' ? 'limited' : undefined),
+        ...workersGrant(
+          { userId: 'alice', tenantId: 'shop', scopeId: 'paris' },
+          '1',
+          new URL(request.url).searchParams.get('state') === 'limited' ? 'limited' : undefined,
+        ),
         scope: ['mcp.access', 'inventory.read', 'tokens.issue'],
       });
       return Response.redirect(redirectTo);
     },
   },
-  storage: (env) => ({
-    put: (record) => env.OAUTH_KV.put('pat:' + record.id, JSON.stringify(record)),
+  storage: env => ({
+    put: record => env.OAUTH_KV.put('pat:' + record.id, JSON.stringify(record)),
     async get(id) {
       if (await env.OAUTH_KV.get('test-store-failure')) throw new Error('private storage details');
       return env.OAUTH_KV.get('pat:' + id, 'json');
     },
-    delete: (id) => env.OAUTH_KV.delete('pat:' + id),
+    delete: id => env.OAUTH_KV.delete('pat:' + id),
     list: async () => [],
   }),
   authorize: async ({ userId, tenantId, scopeId }, env) => {

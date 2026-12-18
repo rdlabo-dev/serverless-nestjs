@@ -1,4 +1,13 @@
-import { createAgent, type Provider, type Tools, tool, createToolCatalog, definePermissions, ToolKind, type ToolContext } from '@agent-inside/core';
+import {
+  createAgent,
+  type Provider,
+  type Tools,
+  tool,
+  createToolCatalog,
+  definePermissions,
+  ToolKind,
+  type ToolContext,
+} from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
@@ -7,28 +16,39 @@ const inputSchema = z.strictObject({ wine: z.string() });
 const Permission = { InventoryRead: 'inventory.read' } as const;
 const permissions = definePermissions(Permission);
 const draft = tool({ kind: ToolKind.Proposal, description: 'Draft', inputSchema });
-// @ts-expect-error Misspelled application permission.
-createToolCatalog({ draft: { tool: draft, permissions: ['inventory.raed' satisfies typeof Permission.InventoryRead] } });
+createToolCatalog({
+  // @ts-expect-error Misspelled application permission.
+  draft: { tool: draft, permissions: ['inventory.raed' satisfies typeof Permission.InventoryRead] },
+});
 // @ts-expect-error Protected tools require permissions.
 createToolCatalog({ draft: { tool: draft } });
 // @ts-expect-error Empty permission lists cannot grant access.
 createToolCatalog({ draft: { tool: draft, permissions: [] } });
 const stock = tool({
   kind: ToolKind.Read,
-  title: 'Stock', description: 'Count bottles',
+  title: 'Stock',
+  description: 'Count bottles',
   inputSchema,
   execute: ({ wine }, { context }: ToolContext<Services>) => context.inventory.count(wine),
 });
 const { inventory } = createToolCatalog({ inventory: { tool: stock, permissions: [Permission.InventoryRead] } });
 const propose = tool({ kind: ToolKind.Proposal, description: 'Propose', inputSchema });
 const mcp = createMcpServer({
-  name: 'inventory', version: '1', pageSize: 20, title: 'Wine shop', description: 'Manage inventory',
-  websiteUrl: 'https://shop.example/', icons: [{ src: 'https://shop.example/shop.png', theme: 'light' }],
+  name: 'inventory',
+  version: '1',
+  pageSize: 20,
+  title: 'Wine shop',
+  description: 'Manage inventory',
+  websiteUrl: 'https://shop.example/',
+  icons: [{ src: 'https://shop.example/shop.png', theme: 'light' }],
   tools: { inventory, propose },
-  annotations: { inventory: { icons: [{ src: 'https://shop.example/wine.png' }], _meta: { 'shop.example/category': 'wine' } } } });
+  annotations: {
+    inventory: { icons: [{ src: 'https://shop.example/wine.png' }], _meta: { 'shop.example/category': 'wine' } },
+  },
+});
 declare const request: Request;
 declare const context: Services;
-const result: Promise<Response> = mcp.handle(request, { context, allowedTools: ['propose'] });
+mcp.handle(request, { context, allowedTools: ['propose'] }) satisfies Promise<Response>;
 mcp.handle(request, { context, permissions: [Permission.InventoryRead] });
 // @ts-expect-error A tool name cannot substitute for its permission.
 mcp.handle(request, { context, allowedTools: ['inventory'] });
@@ -39,9 +59,10 @@ const inventoryOnly = createMcpServer({ name: 'inventory', version: '1', tools: 
 inventoryOnly.handle(request, { context, allowedTools: [] });
 inventoryOnly.handle(request, { context, permissions: [] });
 inventoryOnly.handle(request, {
-  context, permissions: [Permission.InventoryRead],
+  context,
+  permissions: [Permission.InventoryRead],
   async consumeApproval(name, input, preview) {
-    const target: [string, unknown, string] = [name, input, preview.revision];
+    [name, input, preview.revision] satisfies [string, unknown, string];
     return undefined;
   },
 });
@@ -76,10 +97,10 @@ first.execute({}, { context });
 
 import { createAuth } from '@agent-inside/auth';
 const fromDatabase: string[] = ['inventory.read', 'other'];
-const grants: 'inventory.read'[] = fromDatabase.filter(permissions.isPermission);
+fromDatabase.filter(permissions.isPermission) satisfies 'inventory.read'[];
 createAuth({
   permissions,
-// @ts-expect-error The application's permission catalog owns the allowed grant names.
+  // @ts-expect-error The application's permission catalog owns the allowed grant names.
   authorize: async () => ({ context, permissions: ['inventory.raed'], accessVersion: '1' }),
 });
 const auth = createAuth({
@@ -139,7 +160,8 @@ catalogMcp.handle(request, context, ['lookup']);
 type Staff = { member: { canRead: boolean }; shop: string };
 const shared = {
   wines: tool({
-    kind: ToolKind.Read, description: 'Count bottles',
+    kind: ToolKind.Read,
+    description: 'Count bottles',
     enabled: ({ member }) => member.canRead,
     inputSchema: z.object({ qty: z.string().transform(Number) }),
     execute: ({ qty }, { context }) => context.shop + qty.toFixed(),

@@ -68,7 +68,7 @@ export function reviewHistory<T>(messages: T[], current: unknown, control?: Cont
 
 export function controlled(start: (emit: (event: StreamSignal) => void, control: Control) => Promise<RunResult>) {
   const control = new Control();
-  const run = streamTurn((emit) => start(emit, control).finally(control.close));
+  const run = streamTurn(emit => start(emit, control).finally(control.close));
   let consumed = false;
   const events = {
     [Symbol.asyncIterator]() {

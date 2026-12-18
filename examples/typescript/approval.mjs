@@ -16,16 +16,22 @@ import { fileThreads } from './file-threads.mjs';
 import { connect, localAuth, principal } from './support/local-auth.mjs';
 import { offlineProvider } from './support/local-provider.mjs';
 
-const permissions = definePermissions({ View: 'booking.view', Change: 'booking.change', Issue: 'tokens.issue' });
+const permissions = definePermissions({
+  View: 'booking.view',
+  Change: 'booking.change',
+  Issue: 'tokens.issue',
+});
 const total = guests => 3500 + 4000 * guests;
 const update = tool({
-  kind: ToolKind.Action, description: 'Change the party size of the selected booking',
+  kind: ToolKind.Action,
+  description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1).max(6) }),
   approval: 'required',
   preview({ guests }, { context }) {
     const current = context.current();
     return {
-      revision: String(current.version), summary: 'Change booking A for December 24?',
+      revision: String(current.version),
+      summary: 'Change booking A for December 24?',
       changes: {
         guests: { before: current.guests, after: guests },
         totalJPY: { before: total(current.guests), after: total(guests) },
@@ -49,10 +55,14 @@ db.exec(`CREATE TABLE booking (version INTEGER PRIMARY KEY, guests INTEGER, rece
          INSERT INTO booking VALUES (1, 2, NULL)`);
 const current = () => db.prepare('SELECT version, guests FROM booking ORDER BY version DESC LIMIT 1').get();
 function change(guests, expectedVersion, key) {
-  const result = db.prepare(`INSERT INTO booking
+  const result = db
+    .prepare(
+      `INSERT INTO booking
     SELECT version + 1, ?, ? FROM booking
     WHERE version = ? AND version = (SELECT MAX(version) FROM booking)
-    ON CONFLICT(receipt) DO NOTHING`).run(guests, key, expectedVersion);
+    ON CONFLICT(receipt) DO NOTHING`,
+    )
+    .run(guests, key, expectedVersion);
   if (!result.changes && !db.prepare('SELECT 1 FROM booking WHERE receipt = ? AND guests = ?').get(key, guests))
     return { status: 'version_conflict' };
   return { guests };
@@ -60,7 +70,11 @@ function change(guests, expectedVersion, key) {
 
 const auth = localAuth(permissions, async ({ tenantId, userId, scopeId }) => {
   if (tenantId !== principal.tenantId || userId !== principal.userId || scopeId !== null) return null;
-  return { context: { current, change }, permissions: ['booking.view', 'booking.change', 'tokens.issue'], accessVersion: '1' };
+  return {
+    context: { current, change },
+    permissions: ['booking.view', 'booking.change', 'tokens.issue'],
+    accessVersion: '1',
+  };
 });
 
 // The external assistant only gets a quote, even though the guest can edit in the app.
@@ -68,14 +82,19 @@ async function quote() {
   const mcp = createMcpServer({ name: 'restaurant', version: '1', tools, auth });
   const client = await connect(mcp, auth, ['booking.view']);
   try {
-    assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['preview_update']);
+    assert.deepEqual(
+      (await client.listTools()).tools.map(t => t.name),
+      ['preview_update'],
+    );
     const args = { guests: 4 };
     const result = await client.callTool({ name: 'preview_update', arguments: args });
     assert.equal(result.structuredContent.changes.totalJPY.after, 19500);
     await assert.rejects(client.callTool({ name: 'update', arguments: args }), { code: -32602 });
     assert.equal(current().version, 1);
     console.log('MCP quote for four: ¥19,500. Booking still for two.');
-  } finally { await client.close(); }
+  } finally {
+    await client.close();
+  }
 }
 
 async function openAgent() {
@@ -84,14 +103,25 @@ async function openAgent() {
   conversations.withLock = async (_, work) => {
     const lock = join(directory, 'busy');
     await mkdir(lock);
-    try { return await work(); } finally { await rmdir(lock); }
+    try {
+      return await work();
+    } finally {
+      await rmdir(lock);
+    }
   };
   return createAgent({
-    tools, auth, storage: { conversations },
+    tools,
+    auth,
+    storage: { conversations },
     execution: { interrupts: true, version: 'booking-v1' },
-    model: aiSdk(offlineProvider('update', () => ({
-      type: 'tool-call', toolCallId: crypto.randomUUID(), toolName: 'update', input: '{"guests":3}',
-    }))),
+    model: aiSdk(
+      offlineProvider('update', () => ({
+        type: 'tool-call',
+        toolCallId: crypto.randomUUID(),
+        toolName: 'update',
+        input: '{"guests":3}',
+      })),
+    ),
   });
 }
 
@@ -101,7 +131,8 @@ async function requestChange() {
     model: workersProvider({ run: async () => assert.fail('Unexpected inference') }, 'offline'),
     tools: {},
     request: {
-      reply: message => ({ message }), schema: z.object({ message: z.string() }),
+      reply: message => ({ message }),
+      schema: z.object({ message: z.string() }),
       prepare: () => immediateReply({ message: 'Select a booking first.' }),
     },
   });
@@ -123,7 +154,8 @@ async function requestChange() {
   const result = await client.send('Change booking A to three.');
   assert.equal(result.finishReason, 'interrupted');
   assert.deepEqual(result.interrupt.changes, {
-    guests: { before: 2, after: 3 }, totalJPY: { before: 11500, after: 15500 },
+    guests: { before: 2, after: 3 },
+    totalJPY: { before: 11500, after: 15500 },
   });
   assert.equal(current().version, 1);
   console.log(result.interrupt.summary, result.interrupt.changes);

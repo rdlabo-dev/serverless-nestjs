@@ -4,18 +4,26 @@ import { createApprovalChat } from '../../../../examples/typescript/approval-cha
 
 const meta = { threadId: 'booking', usage: { totalTokens: 0 } };
 function card(interruptId, summary) {
-  return { data: { text: summary }, meta: { ...meta, interrupt: { interruptId, summary, expiresAt: Date.now() + 60000 } } };
+  return {
+    data: { text: summary },
+    meta: { ...meta, interrupt: { interruptId, summary, expiresAt: Date.now() + 60000 } },
+  };
 }
 
 test('a renewed price needs a fresh decision and stale buttons cannot confirm it', async () => {
   const requests = [];
   const chat = createApprovalChat({
-    chatEndpoint: '/chat', resumeEndpoint: '/resume',
+    chatEndpoint: '/chat',
+    resumeEndpoint: '/resume',
     async fetch(url, { body }) {
       requests.push(JSON.parse(body));
-      if (url === '/chat') return new Response(
-        'event: progress\ndata: {"stage":"generate"}\n\nevent: reply\ndata: ' +
-        JSON.stringify(card('first', 'Pay 100?')) + '\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      if (url === '/chat')
+        return new Response(
+          'event: progress\ndata: {"stage":"generate"}\n\nevent: reply\ndata: ' +
+            JSON.stringify(card('first', 'Pay 100?')) +
+            '\n\n',
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
       if (requests.length === 2) return Response.json(card('second', 'Pay 120?'));
       return Response.json({ data: { text: 'Declined', finishReason: 'completed' }, meta });
     },
@@ -41,7 +49,8 @@ test('a renewed price needs a fresh decision and stale buttons cannot confirm it
 test('an uncertain resume blocks both automatic and repeated writes', async () => {
   let attempts = 0;
   const chat = createApprovalChat({
-    chatEndpoint: '/chat', resumeEndpoint: '/resume',
+    chatEndpoint: '/chat',
+    resumeEndpoint: '/resume',
     async fetch(url) {
       if (url === '/chat') return Response.json(card('first', 'Confirm?'));
       attempts++;

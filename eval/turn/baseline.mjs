@@ -30,18 +30,25 @@ function sdkEvidence(messages) {
 
 function workersEvidence(messages) {
   return messages.flatMap(({ role, content }) =>
-    role === 'user' && content.startsWith('{') ? JSON.parse(content).evidence ?? [] : []);
+    role === 'user' && content.startsWith('{') ? (JSON.parse(content).evidence ?? []) : [],
+  );
 }
 
 async function run(scenario, workers, direct) {
   const { calls, counts, stock, reserve } = inventory();
-  const generationEvidence = [], reviewEvidence = [];
+  const generationEvidence = [],
+    reviewEvidence = [];
   const results = scenario.evidence.flat();
-  const expectedReads = scenario.calls.filter(name => name.startsWith('stock:')).map((call, i) => ({
-    name: 'stock', args: { sku: call.slice('stock:'.length) }, result: results[i],
-  }));
+  const expectedReads = scenario.calls
+    .filter(name => name.startsWith('stock:'))
+    .map((call, i) => ({
+      name: 'stock',
+      args: { sku: call.slice('stock:'.length) },
+      result: results[i],
+    }));
   // Use the dispatch count only for timing. Names, arguments and results come from the fixture.
-  const expectedGeneration = [], expectedReview = [];
+  const expectedGeneration = [],
+    expectedReview = [];
   function checkEvidence() {
     assert.deepEqual(generationEvidence, expectedGeneration, scenario.question + ' generation evidence');
     assert.deepEqual(reviewEvidence, expectedReview, scenario.question + ' review evidence');
@@ -51,51 +58,61 @@ async function run(scenario, workers, direct) {
   const prompts = [];
   const rubrics = [];
   const offered = [];
-  const provider = replay({
-    next(input) {
-      expectedGeneration.push(expectedReads.slice(0, calls.length));
-      generationEvidence.push(workers ? workersEvidence(input.input) : sdkEvidence(input.prompt));
-      if (!workers) prompts.push(input.prompt.find(m => m.role === 'system').content);
-      // Workers also advertises built-in reply tools.
-      offered.push((input.tools ?? []).map(t => t.name).filter(name => Object.hasOwn(tools, name)));
-      const step = scenario.steps[offered.length - 1];
-      // Direct Workers asks for a dedicated terminal tool when no business call remains.
-      if (workers && step.text && offered.at(-1).length === 0) {
-        assert.equal(input.tools.length, 1);
-        const name = input.tools[0].name;
-        assert.equal(name, scenario.reviews[reviewed.length - 1][1] === 'clarify' ? 'ask_user' : 'explain_blocker');
-        return { name, args: { message: step.text } };
-      }
-      return structuredClone(step);
+  const provider = replay(
+    {
+      next(input) {
+        expectedGeneration.push(expectedReads.slice(0, calls.length));
+        generationEvidence.push(workers ? workersEvidence(input.input) : sdkEvidence(input.prompt));
+        if (!workers) prompts.push(input.prompt.find(m => m.role === 'system').content);
+        // Workers also advertises built-in reply tools.
+        offered.push((input.tools ?? []).map(t => t.name).filter(name => Object.hasOwn(tools, name)));
+        const step = scenario.steps[offered.length - 1];
+        // Direct Workers asks for a dedicated terminal tool when no business call remains.
+        if (workers && step.text && offered.at(-1).length === 0) {
+          assert.equal(input.tools.length, 1);
+          const name = input.tools[0].name;
+          assert.equal(name, scenario.reviews[reviewed.length - 1][1] === 'clarify' ? 'ask_user' : 'explain_blocker');
+          return { name, args: { message: step.text } };
+        }
+        return structuredClone(step);
+      },
+      review(proposal, input) {
+        expectedReview.push(expectedReads.slice(0, calls.length));
+        reviewEvidence.push((workers ? workersEvidence : sdkEvidence)(input.state.messages));
+        const call = proposal.calls?.[0];
+        // The Workers terminal tools have their own criteria. The portable hosts return text.
+        const review = input.questions.review;
+        if (!workers) rubrics.push(JSON.stringify(review));
+        else if (call) {
+          const kind = { ask_user: 'question', explain_blocker: 'limitation', answer_question: 'answer' };
+          assert.deepEqual(review, reviewQuestion(kind[call.name] ?? 'operation', call.name === 'stock'));
+        }
+        reviewed.push(call?.args.message ?? (call ? call.name + ':' + call.args.sku : proposal.answer));
+        return scenario.reviews[reviewed.length - 1][1];
+      },
     },
-    review(proposal, input) {
-      expectedReview.push(expectedReads.slice(0, calls.length));
-      reviewEvidence.push((workers ? workersEvidence : sdkEvidence)(input.state.messages));
-      const call = proposal.calls?.[0];
-      // The Workers terminal tools have their own criteria. The portable hosts return text.
-      const review = input.questions.review;
-      if (!workers) rubrics.push(JSON.stringify(review));
-      else if (call) {
-        const kind = { ask_user: 'question', explain_blocker: 'limitation', answer_question: 'answer' };
-        assert.deepEqual(review, reviewQuestion(kind[call.name] ?? 'operation', call.name === 'stock'));
-      }
-      reviewed.push(call?.args.message ?? (call ? call.name + ':' + call.args.sku : proposal.answer));
-      return scenario.reviews[reviewed.length - 1][1];
-    },
-  }, workers);
+    workers,
+  );
   const read = tool({ kind: ToolKind.Read, description: 'Count stock', inputSchema, execute: stock });
   const tools = {
     stock: read,
     reserve: tool({
-      kind: ToolKind.Action, description: 'Reserve', inputSchema,
-      approval: direct ? 'required' : function (args) {
-        approvals.push({ name: 'reserve', args });
-        return scenario.approved === true ? 'not_required' : 'required';
-      },
+      kind: ToolKind.Action,
+      description: 'Reserve',
+      inputSchema,
+      approval: direct
+        ? 'required'
+        : function (args) {
+            approvals.push({ name: 'reserve', args });
+            return scenario.approved === true ? 'not_required' : 'required';
+          },
       preview: ({ sku }) => ({
-        revision: '1', summary: 'Reserve ' + sku, changes: { [sku]: { after: 1 } },
+        revision: '1',
+        summary: 'Reserve ' + sku,
+        changes: { [sku]: { after: 1 } },
       }),
-      execute: reserve, reply: receipt => receipt,
+      execute: reserve,
+      reply: receipt => receipt,
     }),
   };
   const limits = { maxSteps: scenario.maxSteps ?? 5, maxParallelReads: 2 };
@@ -103,23 +120,35 @@ async function run(scenario, workers, direct) {
   const tiers = new Map(Object.entries(provider.models).map(([tier, model]) => [model, tier]));
   if (direct) {
     const generations = [];
-    const observed = Object.assign(models => {
-      const client = provider(models);
-      return { ...client, transport(query, selected) {
-        assert.ok(tiers.has(query.model), query.model);
-        generations.push(tiers.get(query.model));
-        return client.transport(query, selected);
-      } };
-    }, { models: provider.models });
+    const observed = Object.assign(
+      models => {
+        const client = provider(models);
+        return {
+          ...client,
+          transport(query, selected) {
+            assert.ok(tiers.has(query.model), query.model);
+            generations.push(tiers.get(query.model));
+            return client.transport(query, selected);
+          },
+        };
+      },
+      { models: provider.models },
+    );
     const { text, errorCode, usage } = await direct({
       routing: async signal => {
-        const { answers, ...usage } = await provider(provider.models).jev({
-          state: { question: scenario.question }, questions: { difficulty: {} },
-        }, signal);
+        const { answers, ...usage } = await provider(provider.models).jev(
+          {
+            state: { question: scenario.question },
+            questions: { difficulty: {} },
+          },
+          signal,
+        );
         return { value: { classification: answers.difficulty }, ...usage };
       },
       journal: {
-        operation: 'inventory', saved: null, version: '1',
+        operation: 'inventory',
+        saved: null,
+        version: '1',
         authorize: () => true,
         approve(record) {
           approvals.push(record.call);
@@ -127,23 +156,43 @@ async function run(scenario, workers, direct) {
         },
         claim: claimed => ({ claimed, authorized: true, valid: true, revision: '1' }),
       },
-      provider: observed, tools, limits, question: scenario.question, signal: new AbortController().signal,
+      provider: observed,
+      tools,
+      limits,
+      question: scenario.question,
+      signal: new AbortController().signal,
     });
     checkEvidence();
     return {
-      approvals, calls, reviewed, offered, generations, counts, generationEvidence, reviewEvidence,
+      approvals,
+      calls,
+      reviewed,
+      offered,
+      generations,
+      counts,
+      generationEvidence,
+      reviewEvidence,
       outcome: errorCode ? { stop: errorCode } : { complete: text },
-      totalTokens: usage.totalTokens, cost: usage.cost, finishReason: errorCode ?? 'completed', text: text ?? null,
+      totalTokens: usage.totalTokens,
+      cost: usage.cost,
+      finishReason: errorCode ?? 'completed',
+      text: text ?? null,
     };
   }
-  const turn = await createAgent({ model: workers ? provider : aiSdk(provider), tools, limits, rates }).run(scenario.question, { scope: ['owner'] });
+  const turn = await createAgent({ model: workers ? provider : aiSdk(provider), tools, limits, rates }).run(
+    scenario.question,
+    { scope: ['owner'] },
+  );
   checkEvidence();
-  assert.deepEqual(reviewed, scenario.reviews.map(([name]) => name));
+  assert.deepEqual(
+    reviewed,
+    scenario.reviews.map(([name]) => name),
+  );
   assert.deepEqual(calls, scenario.calls);
   assert.deepEqual(counts, scenario.evidence.flat());
   assert.equal(offered.length, scenario.steps.length);
   assert.equal(turn.text, scenario.text);
-  assert.equal(turn.finishReason, scenario.error === 'exhausted' ? 'max_steps' : scenario.error ?? 'completed');
+  assert.equal(turn.finishReason, scenario.error === 'exhausted' ? 'max_steps' : (scenario.error ?? 'completed'));
   assert.equal(turn.errorCode, scenario.error);
   assert.equal(turn.usage.totalTokens, scenario.tokens[workers ? 'workers' : 'sdk']);
 
@@ -157,20 +206,38 @@ async function run(scenario, workers, direct) {
   // Core renders the stopped tool as a completed reply. Compare the actual tool decision.
   const pending = turn.trace.some(t => t.stage === 'tool' && t.status === 'confirmation_required');
   assert.equal(pending, scenario.approved === false);
-  const outcome = pending ? { stop: 'confirmation_required' }
-    : turn.errorCode ? { stop: turn.finishReason } : { complete: turn.text };
+  const outcome = pending
+    ? { stop: 'confirmation_required' }
+    : turn.errorCode
+      ? { stop: turn.finishReason }
+      : { complete: turn.text };
   const trace = { approvals, calls, reviewed, offered, generations, outcome };
-  const observed = { ...trace, generationEvidence, reviewEvidence, totalTokens: turn.usage.totalTokens, cost: turn.usage.cost,
-    finishReason: turn.finishReason, text: turn.text };
+  const observed = {
+    ...trace,
+    generationEvidence,
+    reviewEvidence,
+    totalTokens: turn.usage.totalTokens,
+    cost: turn.usage.cost,
+    finishReason: turn.finishReason,
+    text: turn.text,
+  };
   if (workers) {
     assert.equal(turn.usage.cost, null);
     return { trace, observed };
   }
   // Give Rust the original counts and reported prices. Withhold estimates.
-  const charges = turn.usage.calls.map(({ tokens, inputTokens, outputTokens, cachedInputTokens, model, costStatus, cost }) => ({
-    tokens,
-    charge: { inputTokens, outputTokens, cachedInputTokens, rate: rates[model], cost: costStatus === 'reported' ? cost : undefined },
-  }));
+  const charges = turn.usage.calls.map(
+    ({ tokens, inputTokens, outputTokens, cachedInputTokens, model, costStatus, cost }) => ({
+      tokens,
+      charge: {
+        inputTokens,
+        outputTokens,
+        cachedInputTokens,
+        rate: rates[model],
+        cost: costStatus === 'reported' ? cost : undefined,
+      },
+    }),
+  );
   return { trace, charges, observed, expected: { ...trace, prompts, rubrics, cost: turn.usage.cost } };
 }
 

@@ -7,7 +7,12 @@ import { wait } from '../../sdk/typescript/core/dist/loop/generation.js';
 import { readChoice } from '../../sdk/typescript/core/dist/routing/jev.js';
 import { Turn } from './dist/turn_probe.js';
 import { replyKind, replyTools } from '../../sdk/typescript/core/dist/tools/replies.js';
-import { reviewParameters, dispatchCall, signature, trackParallelReads } from '../../sdk/typescript/core/dist/tools/arguments.js';
+import {
+  reviewParameters,
+  dispatchCall,
+  signature,
+  trackParallelReads,
+} from '../../sdk/typescript/core/dist/tools/arguments.js';
 import { needsOwner } from '../../sdk/typescript/core/dist/tools/collection.js';
 import { agentPermissions, toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { checkReads, isRead } from '../../sdk/typescript/core/dist/tools/reads.js';
@@ -18,10 +23,13 @@ import { invalidCallIds } from '../../sdk/typescript/core/dist/loop/turn.js';
 function rejectionReason(detail) {
   switch (detail) {
     case 'mixed_reply':
-    case 'duplicate_call': return 'multiple_calls';
+    case 'duplicate_call':
+      return 'multiple_calls';
     case 'completed_read':
-    case 'invalid_call': return 'invalid_arguments';
-    default: return detail;
+    case 'invalid_call':
+      return 'invalid_arguments';
+    default:
+      return detail;
   }
 }
 
@@ -55,15 +63,16 @@ async function prepare(result, offered) {
   for (const [index, source] of result.calls.entries()) {
     const tool = tools[index];
     const call = dispatchCall(source, 'agent');
-    if (!await tool.validate(call)) return { rejection: 'invalid_call' };
+    if (!(await tool.validate(call))) return { rejection: 'invalid_call' };
     pending.push({ tool, call });
   }
   const first = pending[0];
   const reply = replyKind(first.tool);
-  const proposal = reply ? { text: first.call.args.message, reply }
+  const proposal = reply
+    ? { text: first.call.args.message, reply }
     : { calls: pending.map(({ call }) => ({ name: call.name, args: call.args })) };
-  const lookup = approved => 'text' in approved ? first
-    : pending.find(({ call }) => signature(call) === signature(approved));
+  const lookup = approved =>
+    'text' in approved ? first : pending.find(({ call }) => signature(call) === signature(approved));
   return { proposal, lookup };
 }
 
@@ -79,11 +88,26 @@ function reviewInput(question, messages, request, tool, call) {
 /** @param {{ provider: Function, tools: object, instructions: string, limits: object,
  * question: string, signal: AbortSignal, selected?: Function, onRejected?: Function,
  * steering?: object, prior?: string[][], routing?: unknown, journal?: object, budget?: object, onEvent?: Function }} options */
-export async function direct({ provider, tools: definitions, instructions, limits, question, signal, selected, onRejected, steering, prior = [], routing, budget, journal, onEvent }) {
+export async function direct({
+  provider,
+  tools: definitions,
+  instructions,
+  limits,
+  question,
+  signal,
+  selected,
+  onRejected,
+  steering,
+  prior = [],
+  routing,
+  budget,
+  journal,
+  onEvent,
+}) {
   // Non-numbers and non-finite values can disappear or become null in JSON.
   const { maxSteps, maxTokens, maxParallelReads = 1 } = limits;
-  if (![maxSteps, maxParallelReads].every(Number.isFinite) ||
-      (maxTokens !== undefined && !Number.isFinite(maxTokens))) invalid('invalid_limit');
+  if (![maxSteps, maxParallelReads].every(Number.isFinite) || (maxTokens !== undefined && !Number.isFinite(maxTokens)))
+    invalid('invalid_limit');
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;
   const tools = bindOperations(definitions, journal);
@@ -91,14 +115,24 @@ export async function direct({ provider, tools: definitions, instructions, limit
     // Only an explicit null permits a new run. Reject lossy JSON before
     // choosing whether to reserve funds or recover an existing operation.
     const { operation, version, saved } = journal;
-    if (typeof operation !== 'string' || !operation.trim() ||
-        typeof version !== 'string' || !version.trim() ||
-        ['claim', 'approve', 'authorize'].some(key => typeof journal[key] !== 'function') ||
-        (budget && (typeof budget.scope !== 'string' || !budget.scope.trim())) ||
-        (saved !== null && !record(saved)) || steering) invalid('invalid_journal');
+    if (
+      typeof operation !== 'string' ||
+      !operation.trim() ||
+      typeof version !== 'string' ||
+      !version.trim() ||
+      ['claim', 'approve', 'authorize'].some(key => typeof journal[key] !== 'function') ||
+      (budget && (typeof budget.scope !== 'string' || !budget.scope.trim())) ||
+      (saved !== null && !record(saved)) ||
+      steering
+    )
+      invalid('invalid_journal');
     journal = {
-      operation, version, saved: JSON.parse(encode(saved)),
-      authorize: journal.authorize.bind(journal), approve: journal.approve.bind(journal), claim: journal.claim.bind(journal),
+      operation,
+      version,
+      saved: JSON.parse(encode(saved)),
+      authorize: journal.authorize.bind(journal),
+      approve: journal.approve.bind(journal),
+      claim: journal.claim.bind(journal),
     };
   }
   const recovery = journal && journal.saved !== null;
@@ -108,9 +142,15 @@ export async function direct({ provider, tools: definitions, instructions, limit
   };
   const catalog = Object.values(tools).map(tool => {
     const { name, parameters } = tool;
-    return isRead(tool) ? { name, kind: 'read', parameters: readParameters(parameters) }
-      : { name, kind: 'action', parameters, contractVersion: journal.version,
-          capabilities: { approval: true, preview: true } };
+    return isRead(tool)
+      ? { name, kind: 'read', parameters: readParameters(parameters) }
+      : {
+          name,
+          kind: 'action',
+          parameters,
+          contractVersion: journal.version,
+          capabilities: { approval: true, preview: true },
+        };
   });
   let turn;
   try {
@@ -123,8 +163,7 @@ export async function direct({ provider, tools: definitions, instructions, limit
   let request;
   const id = budget && crypto.randomUUID();
   let grant, pendingCharge;
-  const update = data => budget.update(account =>
-    JSON.parse(turn.budget(JSON.stringify({ account, id, ...data }))));
+  const update = data => budget.update(account => JSON.parse(turn.budget(JSON.stringify({ account, id, ...data }))));
   const step = (value, metadata) => {
     const steer = request?.steerable && !metadata?.failure ? steering?.peek() : undefined;
     const input = JSON.stringify({ value, ...metadata, steer });
@@ -138,12 +177,17 @@ export async function direct({ provider, tools: definitions, instructions, limit
     charge: { cost, inputTokens, outputTokens, cachedInputTokens },
   });
   const evidence = [];
-  let messages, pending, history = [];
+  let messages,
+    pending,
+    history = [];
   try {
     if (budget && !recovery) {
       const reservation = await update({ policy: budget.policy });
       if (!reservation.granted) {
-        return { errorCode: 'budget_exceeded', usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, cost: 0 } };
+        return {
+          errorCode: 'budget_exceeded',
+          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, cost: 0 },
+        };
       }
       grant = { tokens: reservation.tokens, cost: reservation.cost };
     }
@@ -154,7 +198,9 @@ export async function direct({ provider, tools: definitions, instructions, limit
     const route = typeof routing === 'function' ? await routing(signal) : { value: routing ?? null };
     pendingCharge = typeof routing === 'function' ? receipt(route) : undefined;
     request = step(route.value, {
-      ...initial, grant, ...pendingCharge,
+      ...initial,
+      grant,
+      ...pendingCharge,
       dialogue: prior.length ? { question, prior } : undefined,
       terminalInstructions: instructions ?? '',
     });
@@ -169,24 +215,28 @@ export async function direct({ provider, tools: definitions, instructions, limit
           evidence.length = 0;
           pending = undefined;
         }
-        if (g.prior) history = g.prior.flatMap(([user, assistant]) => [
-          { role: 'user', content: user }, { role: 'assistant', content: assistant },
-        ]);
+        if (g.prior)
+          history = g.prior.flatMap(([user, assistant]) => [
+            { role: 'user', content: user },
+            { role: 'assistant', content: assistant },
+          ]);
         if (g.delayMs) {
           await wait(g.delayMs, signal);
           signal.throwIfAborted();
         }
-        const offered = [...(g.replies ? replies : []), ...g.tools.map(name => tools[name])]
-          .filter(tool => !g.required || tool.name === g.required);
+        const offered = [...(g.replies ? replies : []), ...g.tools.map(name => tools[name])].filter(
+          tool => !g.required || tool.name === g.required,
+        );
         messages = g.system.map(content => ({ role: 'system', content }));
         messages.push(...history);
         const input = [...messages, { role: 'user', content: question }];
         const message = data => ({ role: 'user', content: JSON.stringify(data) });
         if (evidence.length) {
-          const visible = plan => Object.entries(plan).map(([index, replacement]) => {
-            const row = evidence[index];
-            return replacement === null ? row : { ...row, result: replacement };
-          });
+          const visible = plan =>
+            Object.entries(plan).map(([index, replacement]) => {
+              const row = evidence[index];
+              return replacement === null ? row : { ...row, result: replacement };
+            });
           messages.push(message({ evidence: visible(g.view.review) }));
           input.push(message({ evidence: visible(g.view.generation) }));
         }
@@ -198,28 +248,45 @@ export async function direct({ provider, tools: definitions, instructions, limit
         // A selection is tentative. Do not expose partial arguments or answer text.
         const id = request.events?.at(-1)?.stepId;
         let open = true;
-        const announce = selected && (async name => {
-          if (!open || signal.aborted || typeof name !== 'string') return;
-          const event = turn.selection(id, name);
-          if (!event) return;
-          observe(onEvent, Object.freeze(JSON.parse(event)));
-          if (!signal.aborted) await selected(name);
-        });
+        const announce =
+          selected &&
+          (async name => {
+            if (!open || signal.aborted || typeof name !== 'string') return;
+            const event = turn.selection(id, name);
+            if (!event) return;
+            observe(onEvent, Object.freeze(JSON.parse(event)));
+            if (!signal.aborted) await selected(name);
+          });
         pendingCharge = {};
         let result;
         try {
-          result = await transport({ input, tools: offered, model: provider.models[g.tier],
-            required: g.required ?? undefined, maxParallelReads: g.maxParallelReads, signal }, announce);
+          result = await transport(
+            {
+              input,
+              tools: offered,
+              model: provider.models[g.tier],
+              required: g.required ?? undefined,
+              maxParallelReads: g.maxParallelReads,
+              signal,
+            },
+            announce,
+          );
         } finally {
           open = false; // Late callbacks must never cross a freed Wasm handle.
         }
         pendingCharge = receipt(result);
         signal.throwIfAborted();
         if (result.status === 'unavailable') {
-          request = step(null, { ...pendingCharge, failure: {
-            reason: result.reason, status: result.statusCode, code: result.code,
-            retryAfterMs: result.retryAfterMs, replaySafe: true,
-          } });
+          request = step(null, {
+            ...pendingCharge,
+            failure: {
+              reason: result.reason,
+              status: result.statusCode,
+              code: result.code,
+              retryAfterMs: result.retryAfterMs,
+              replaySafe: true,
+            },
+          });
           continue;
         }
         pending = await prepare(result, offered);
@@ -240,16 +307,27 @@ export async function direct({ provider, tools: definitions, instructions, limit
       } else if (request.execute) {
         const reads = request.execute.map(pending.lookup);
         trackParallelReads(reads.map(({ call }) => call));
-        const rows = await Promise.all(reads.map(async ({ tool, call }) => {
-          signal.throwIfAborted();
-          return { name: call.name, args: call.args, result: await tool.read(call, { abortSignal: signal }) };
-        }));
+        const rows = await Promise.all(
+          reads.map(async ({ tool, call }) => {
+            signal.throwIfAborted();
+            return {
+              name: call.name,
+              args: call.args,
+              result: await tool.read(call, { abortSignal: signal }),
+            };
+          }),
+        );
         signal.throwIfAborted();
         evidence.push(...rows);
         const results = rows.map(row => row.result);
         request = step(results, { resultBytes: results.map(jsonBytes) });
       } else {
-        return { text: request.complete, errorCode: request.stop, usage: request.usage, ...(request.pending && { pending: request.pending }) };
+        return {
+          text: request.complete,
+          errorCode: request.stop,
+          usage: request.usage,
+          ...(request.pending && { pending: request.pending }),
+        };
       }
     }
   } catch (error) {

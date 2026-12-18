@@ -9,7 +9,11 @@ export function prose(file) {
 export function headings(file) {
   const ids = new Set();
   for (const [, title] of prose(file).matchAll(/^#{1,6} +(.+)$/gm)) {
-    const slug = title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N} _-]/gu, '').replaceAll(' ', '-');
+    const slug = title
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N} _-]/gu, '')
+      .replaceAll(' ', '-');
     let id = slug;
     for (let suffix = 1; ids.has(id); suffix++) id = slug + '-' + suffix;
     ids.add(id);
@@ -27,7 +31,10 @@ export function pinDocs(text, version) {
 }
 
 export function checkDocs(text, version) {
-  const links = text.split(repo).slice(1).filter(link => /^(blob|tree)\//.test(link));
+  const links = text
+    .split(repo)
+    .slice(1)
+    .filter(link => /^(blob|tree)\//.test(link));
   assert.ok(links.length, 'Missing package documentation links');
   for (const link of links) {
     const [kind, ref, ...rest] = link.split(/[\s)"<>]/, 1)[0].split('/');

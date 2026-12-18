@@ -1,4 +1,12 @@
-import { createAgent, tool, formatToolError, formatReply, type ChatRead, type Provider, type ToolContext } from '@agent-inside/core';
+import {
+  createAgent,
+  tool,
+  formatToolError,
+  formatReply,
+  type ChatRead,
+  type Provider,
+  type ToolContext,
+} from '@agent-inside/core';
 import { createAuth, type TokenStore } from '@agent-inside/auth';
 import { replyTools } from '@agent-inside/core/structured';
 import { createToolCatalog, definePermissions, ToolKind } from '@agent-inside/core';
@@ -40,22 +48,43 @@ export const chat = {
   onToolError: formatToolError<Context, Reply>({ inventory: () => ({ message: 'Unavailable' }) }),
 };
 // @ts-expect-error Only explicitly shared entries exist.
-tools.local;
+void tools.local;
 // @ts-expect-error A business record needs a chat formatter.
-const invalid: ChatRead<Context, Reply> = tools.inventory;
-// @ts-expect-error Formatting does not remove the underlying permission requirement.
-createMcpServer({ name: 'inventory', version: '1', tools: { inventory: stock.source } }).handle(new Request('https://example.com'), { context: { count: 1 }, allowedTools: ['inventory'] });
+tools.inventory satisfies ChatRead<Context, Reply>;
+createMcpServer({ name: 'inventory', version: '1', tools: { inventory: stock.source } }).handle(
+  new Request('https://example.com'),
+  // @ts-expect-error Formatting does not remove the underlying permission requirement.
+  { context: { count: 1 }, allowedTools: ['inventory'] },
+);
 
 // A consumer can publish a typed wrapper without naming private Core modules.
-export const checked = guardReads({ fields: { shop: z.string() }, check() { return undefined; } }, tools);
+export const checked = guardReads(
+  {
+    fields: { shop: z.string() },
+    check() {
+      return undefined;
+    },
+  },
+  tools,
+);
 export const replies = replyTools();
-export const guarded = guardReads({
-  fields: { shop: z.string() },
-  check({ shop }) { return shop || undefined; },
-}, tools);
+export const guarded = guardReads(
+  {
+    fields: { shop: z.string() },
+    check({ shop }) {
+      return shop || undefined;
+    },
+  },
+  tools,
+);
 const definition = { description: 'Inventory', inputSchema: z.object({ sku: z.string() }) };
 export const read = tool({ ...definition, kind: ToolKind.Read, execute: ({ sku }) => sku });
-export const write = tool({ ...definition, kind: ToolKind.Action, approval: 'not_required', execute: () => true });
+export const write = tool({
+  ...definition,
+  kind: ToolKind.Action,
+  approval: 'not_required',
+  execute: () => true,
+});
 export const proposal = tool({ ...definition, kind: ToolKind.Proposal });
 // @ts-expect-error Catalog entries are fixed at registration.
 tools.inventory = stock.source;
@@ -64,13 +93,17 @@ import { asTool, type ReadAgent, type ActionAgent } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 declare const child: ReadAgent<'stock'>;
 declare const writer: ActionAgent<'reserve'>;
-const delegated = { wine: asTool(child, { description: 'Find wine' }) } satisfies import('@agent-inside/core').AgentTools;
+const delegated = {
+  wine: asTool(child, { description: 'Find wine' }),
+} satisfies import('@agent-inside/core').AgentTools;
 createAgent({ model: provider, tools: delegated });
 // @ts-expect-error A standalone invocation has no parent run.
 bindTools(delegated);
 // @ts-expect-error MCP cannot register a delegated read even inside a mixed catalog.
 createMcpServer({ name: 'wine', version: '1', tools: { ...tools, ...delegated } });
-const actionTools = { reserve: asTool(writer, { description: 'Reserve', action: 'reserve', permissions: ['inventory.read'] }) };
+const actionTools = {
+  reserve: asTool(writer, { description: 'Reserve', action: 'reserve', permissions: ['inventory.read'] }),
+};
 // @ts-expect-error Authentication does not supply a parent run.
 createMcpServer({ name: 'wine', version: '1', tools: actionTools, auth });
 const widened: import('@agent-inside/core').AgentTools = delegated;

@@ -64,17 +64,20 @@ export function screenStep({ maxLength = 1200, maxFields = 16, maxValueLength = 
 }
 
 /** A fresh or amended lookup, a repeat, or a selection from one particular prior reply. */
-export function readSelection<const F extends z.ZodRawShape, C extends z.ZodArray>(
-  fields: F,
-  choices: C,
-) {
+export function readSelection<const F extends z.ZodRawShape, C extends z.ZodArray>(fields: F, choices: C) {
   if ('readTurn' in fields || 'choiceSelections' in fields) throw new TypeError('Reserved historical selection field');
-  return z.union([
-    z.strictObject({ ...fields, readTurn: readTurn.nullable().prefault(null) }),
-    z.strictObject({ readTurn }),
-    z.strictObject({ readTurn, choiceSelections: choices })
-      .describe('Copy the original readTurn and select positions in each offered group. Positions start at 1 in display order.'),
-  ]).nullable().describe(
-    'Repeat an unchanged lookup with only its original readTurn, even after a topic switch. Null selection means the immediately preceding reply only. For changes include the full updated selection and the original readTurn. Use a null readTurn for a new selection.',
-  );
+  return z
+    .union([
+      z.strictObject({ ...fields, readTurn: readTurn.nullable().prefault(null) }),
+      z.strictObject({ readTurn }),
+      z
+        .strictObject({ readTurn, choiceSelections: choices })
+        .describe(
+          'Copy the original readTurn and select positions in each offered group. Positions start at 1 in display order.',
+        ),
+    ])
+    .nullable()
+    .describe(
+      'Repeat an unchanged lookup with only its original readTurn, even after a topic switch. Null selection means the immediately preceding reply only. For changes include the full updated selection and the original readTurn. Use a null readTurn for a new selection.',
+    );
 }

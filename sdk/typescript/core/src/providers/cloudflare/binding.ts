@@ -38,8 +38,8 @@ function connectJev(ai: JevBinding, gatewayId: string, deadline = Infinity): Jev
           gateway: { id: gatewayId, skipCache: true, collectLog: false, requestTimeoutMs },
         },
       )
-      .then((raw) => usage.read(raw))
-      .catch((error) => new FailedDecision(error, model));
+      .then(raw => usage.read(raw))
+      .catch(error => new FailedDecision(error, model));
     if (response instanceof FailedDecision) return response;
     const result = record(response) && 'result' in response ? response.result : response;
     const report = record(result) && record(result.usage) ? result.usage : {};
@@ -49,7 +49,7 @@ function connectJev(ai: JevBinding, gatewayId: string, deadline = Infinity): Jev
       !record(result) ||
       typeof inputTokens !== 'number' ||
       typeof outputTokens !== 'number' ||
-      ![inputTokens, outputTokens].every((n) => Number.isSafeInteger(n) && n >= 0)
+      ![inputTokens, outputTokens].every(n => Number.isSafeInteger(n) && n >= 0)
     )
       return new FailedDecision({ usage: { ...report, cost } }, model);
     return {
@@ -129,7 +129,7 @@ export function workersProvider(
   const { deadlineMs, deadline: absolute } = options;
   if (deadlineMs !== undefined && (absolute !== undefined || !Number.isSafeInteger(deadlineMs) || deadlineMs < 1))
     throw new RangeError('Supply one positive provider deadline');
-  const connect: StructuredFactory = (models) => {
+  const connect: StructuredFactory = models => {
     const deadline = deadlineMs === undefined ? absolute : Date.now() + deadlineMs;
     const max = options.maxOutputTokens ?? defaultMaxOutputTokens;
     if (!Number.isSafeInteger(max) || max < 1) throw new RangeError('Invalid output limit');
@@ -138,7 +138,7 @@ export function workersProvider(
       timeoutMs: options.timeoutMs,
       settings:
         options.settings ??
-        ((model) =>
+        (model =>
           model === models.routine
             ? { effort: 'low', maxOutputTokens: Math.ceil(max / 2) }
             : { effort: 'medium', maxOutputTokens: max }),

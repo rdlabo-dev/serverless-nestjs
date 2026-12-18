@@ -26,7 +26,9 @@ const decoder = new TextDecoder();
 export function readSummaries(reads: readonly Read[]): string[] | undefined {
   if (!hasMultipleReadsWithPublicOutput(reads)) return;
   const facts = reads.map(read => [
-    read.name, fields(read.parameters), publicOutput in read ? outputShape(read[publicOutput]) : null,
+    read.name,
+    fields(read.parameters),
+    publicOutput in read ? outputShape(read[publicOutput]) : null,
   ]);
   const core = policy(JSON.stringify(facts));
   const length = core.read_summaries();

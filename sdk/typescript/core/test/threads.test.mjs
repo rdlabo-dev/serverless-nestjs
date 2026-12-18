@@ -8,13 +8,13 @@ import { transcriptFormat } from '@agent-inside/core/context';
 import { z } from 'zod';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
-const message = (text) => ({
+const message = text => ({
   status: 'calls',
   calls: [{ name: ReplyTool.Answer, args: { message: text } }],
   tokens: 2,
 });
-const answer = (choice) => ({ type: 'choice', choice, confidence: 1 });
-const request = (body) =>
+const answer = choice => ({ type: 'choice', choice, confidence: 1 });
+const request = body =>
   new Request('https://app.test/', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -80,7 +80,7 @@ test('a new assistant can resume from an authorized store without access to anot
   assert.match(JSON.stringify(next.seen), /stored/);
   const foreign = setup({ threads: repository() });
   const handle = foreign.agent.resumeThread(original.id);
-  await assert.rejects(handle.run('no'), (e) => e instanceof StructuredThreadError && e.response.status === 404);
+  await assert.rejects(handle.run('no'), e => e instanceof StructuredThreadError && e.response.status === 404);
   assert.equal((await handle.handle(request({ message: 'no' }))).status, 404);
   assert.equal(foreign.seen.length, 0);
   assert.throws(() => foreign.agent.resumeThread('../unknown'), TypeError);
@@ -96,7 +96,7 @@ test('HTTP parsing, streaming and a second assistant queue behind the same save'
   assert.deepEqual((await (await first).json()).data, { message: 'reply-1' });
   const observed = await collect(events);
   assert.deepEqual(
-    observed.map((e) => (e.type === 'stage.started' ? e.stage : e.type)),
+    observed.map(e => (e.type === 'stage.started' ? e.stage : e.type)),
     [
       'run.started',
       'classify',
@@ -178,10 +178,7 @@ test('the same account covers all threads and no partial turn is saved', async (
   const { agent, seen } = setup({ threads, budget: { limitTokens: 5 } });
   const first = agent.startThread();
   assert.deepEqual((await first.run('ok')).budget, { limitTokens: 5, usedTokens: 4, remainingTokens: 1 });
-  await assert.rejects(
-    agent.startThread().run('stopped'),
-    (e) => e.response.status === 429 && e.usage.totalTokens === 1,
-  );
+  await assert.rejects(agent.startThread().run('stopped'), e => e.response.status === 429 && e.usage.totalTokens === 1);
   assert.equal((await first.handle(request({ message: 'denied' }))).status, 429);
   assert.equal(threads.rows.size, 1);
   assert.equal(seen.length, 1);
@@ -195,7 +192,7 @@ test('read results survive resumption but progress events only expose the name',
   );
   const thread = agent.startThread();
   const events = await collect(thread.runStreamed('stock?').events);
-  assert.ok(events.some((e) => e.type === 'tool.started' && e.name === 'stock'));
+  assert.ok(events.some(e => e.type === 'tool.started' && e.name === 'stock'));
   assert.doesNotMatch(JSON.stringify(events), /private-fact/);
   const next = setup({ threads, tools });
   await next.agent.resumeThread(thread.id).run('repeat');
@@ -210,7 +207,7 @@ test('a fixed conversation cannot silently become shared thread memory', () => {
 const timeline = transcriptFormat({
   tags: { user: 'Q ', assistant: 'A ', events: ['UI '] },
   maxTextLength: 100,
-  metadata: (date) => ({ date }),
+  metadata: date => ({ date }),
   facts: () => ({}),
 });
 const rows = [
@@ -247,8 +244,7 @@ test('a filtered selection cannot inherit an unrelated summary or UI operation',
 
 test('changing selection drops old screen actions even when the destination has prior turns', () => {
   const previous = { scope: 'B', events: ['UI private B'] };
-  const open = (scope) =>
-    timeline.openTurn(rows, 'again', { date: String, scope, previous, include: (q) => q.id === 'u' });
+  const open = scope => timeline.openTurn(rows, 'again', { date: String, scope, previous, include: q => q.id === 'u' });
   assert.deepEqual(open('A').request({}, { maxBytes: 4096 }).messages, ['Q old', 'A done', 'Q again']);
   assert.deepEqual(open('B').request({}, { maxBytes: 4096 }).messages, ['Q old', 'A done', 'UI private B', 'Q again']);
   assert.equal(open('A').request({}, { maxBytes: 4096 }).memory, undefined);
@@ -320,7 +316,7 @@ for (const stage of ['classify', 'generate', 'review', 'tool']) {
       exhausted: () => 'exhausted',
       unavailable: () => 'offline',
     });
-    const result = await assistant.ask('change', controller.signal, (event) => {
+    const result = await assistant.ask('change', controller.signal, event => {
       if ((event.type === 'tool.started' ? 'tool' : event.stage) === stage) controller.abort();
     });
     assert.equal(result.reply, 'aborted');
@@ -344,9 +340,9 @@ test('scoped storage keys isolate tenants, users, delimiters and legacy handles'
     ['changed', 'c'],
     ['a/b', 'other'],
   ]) {
-    await assert.rejects(agent.thread({ scope: foreign, id }).run('foreign'), (e) => e.response.status === 404);
+    await assert.rejects(agent.thread({ scope: foreign, id }).run('foreign'), e => e.response.status === 404);
   }
-  await assert.rejects(agent.resumeThread(id).run('legacy'), (e) => e.response.status === 404);
+  await assert.rejects(agent.resumeThread(id).run('legacy'), e => e.response.status === 404);
   for (const invalid of [null, [], [''], ['x', '  '], ['x', 1], Array(2), 'user'])
     assert.throws(() => agent.thread({ scope: invalid }), /scope/);
   assert.throws(() => agent.thread({ scope, id: '' }), /thread id/);
@@ -368,29 +364,29 @@ test('unscoped structured methods never discard an owner supplied by a JavaScrip
 
 test('structured SSE headers do not close the run while generation is pending', async () => {
   let release;
-  const gate = new Promise((resolve) => {
+  const gate = new Promise(resolve => {
     release = resolve;
   });
   const events = [];
-  const { agent } = setup({ onEvent: (e) => events.push(e) }, async () => {
+  const { agent } = setup({ onEvent: e => events.push(e) }, async () => {
     await gate;
     return message('private');
   });
   const response = await agent.handle(request({ message: 'private' }), { stream: true });
   assert.match(response.headers.get('content-type'), /event-stream/);
   assert.equal(events[0].type, 'run.started');
-  assert.ok(!events.some((e) => e.type === 'run.completed'));
+  assert.ok(!events.some(e => e.type === 'run.completed'));
   release();
   const body = await response.text();
   assert.doesNotMatch(body, /runId|stepId/);
-  assert.equal(events.filter((e) => e.type === 'run.completed').length, 1);
+  assert.equal(events.filter(e => e.type === 'run.completed').length, 1);
   assert.equal(events.at(-1).totalTokens, 4);
   assert.doesNotMatch(JSON.stringify(events), /private/);
 });
 
 test('custom presentation cannot turn a provider failure into an observed success', async () => {
   const events = [];
-  const { agent } = setup({ onEvent: (e) => events.push(e), unavailable: () => ({ message: 'custom' }) }, () => ({
+  const { agent } = setup({ onEvent: e => events.push(e), unavailable: () => ({ message: 'custom' }) }, () => ({
     status: 'unavailable',
     tokens: 5,
   }));
@@ -409,10 +405,10 @@ test('thread HTTP observes lock release failures after a successful write', asyn
       throw Error('release');
     },
   };
-  const { agent } = setup({ threads, onEvent: (e) => events.push(e) });
+  const { agent } = setup({ threads, onEvent: e => events.push(e) });
   await assert.rejects(agent.startThread().handle(request({ message: 'question' })), /release/);
   assert.deepEqual(
-    events.filter((e) => e.type === 'run.completed').map((e) => [e.status, e.totalTokens]),
+    events.filter(e => e.type === 'run.completed').map(e => [e.status, e.totalTokens]),
     [['error', 4]],
   );
 });
@@ -431,7 +427,7 @@ test('custom admission denials share the same code across turn and observer with
         maxOutputTokens: 50,
         reserve: async () => ({ reply: new Response('original', { status }) }),
       },
-      onEvent: (e) => events.push(e),
+      onEvent: e => events.push(e),
     };
     const provider = { models, jev: assert.fail, transport: assert.fail };
     const agent = createAgent({ provider, ...options });
@@ -441,7 +437,7 @@ test('custom admission denials share the same code across turn and observer with
     assert.equal(await turn.toResponse().text(), 'original');
     await createStructuredAgent({ provider, ...options }).ask('hi');
     assert.deepEqual(
-      events.filter((e) => e.type === 'run.completed').map((e) => e.errorCode),
+      events.filter(e => e.type === 'run.completed').map(e => e.errorCode),
       [code, code],
     );
   }
@@ -452,12 +448,18 @@ test('a live reply excludes private transcript fields and always keeps the curre
     tags: { user: 'Q ', assistant: 'A ' },
     maxTextLength: 100,
     metadata: () => ({}),
-    facts: (row) => row,
+    facts: row => row,
   });
   const turn = format.openTurn([], 'hello', { date: String });
   for (const trimTail of ['messages', 'observations', 'memory'])
     assert.throws(() => turn.request({}, { maxBytes: 20, trimTail }), /Cannot trim/);
-  turn.reply('safe', { ...rows[1], context: 'private', checkpoint: { summary: 'secret' }, stock: 5, turn: 3 });
+  turn.reply('safe', {
+    ...rows[1],
+    context: 'private',
+    checkpoint: { summary: 'secret' },
+    stock: 5,
+    turn: 3,
+  });
   const wire = turn.request({}, { maxBytes: 4096 });
   assert.deepEqual(wire.messages, ['Q hello', 'A safe']);
   assert.deepEqual(JSON.parse(JSON.stringify(wire.observations)), [{ turn: 1, stock: 5 }]);

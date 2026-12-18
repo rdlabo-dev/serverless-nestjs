@@ -6,7 +6,17 @@ import { checkDocs, headings, pinDocs, prose } from '../scripts/package-docs.mjs
 
 test('local links in the guides resolve to files and headings in this checkout', () => {
   const missing = [];
-  const guides = ['*.md', 'docs/**/*.md', 'sdk/typescript/*/README.md', 'sdk/typescript/core/src/*.md', 'examples/typescript/*/README.md', 'test/README.md', 'runtime/*.md', 'sdk/python/README.md', 'eval/turn/*.md'];
+  const guides = [
+    '*.md',
+    'docs/**/*.md',
+    'sdk/typescript/*/README.md',
+    'sdk/typescript/core/src/*.md',
+    'examples/typescript/*/README.md',
+    'test/README.md',
+    'runtime/*.md',
+    'sdk/python/README.md',
+    'eval/turn/*.md',
+  ];
   for (const file of globSync(guides)) {
     for (const [, link] of prose(file).matchAll(/\]\(([^\s)]+)\)/g)) {
       const repo = 'https://github.com/rdlabo-dev/agent-inside/';
@@ -14,14 +24,17 @@ test('local links in the guides resolve to files and headings in this checkout',
       if (!local && /^\w+:/.test(link)) continue;
       const [path, fragment] = link.slice(local?.length ?? 0).split('#');
       const target = path ? resolve(local ? '.' : dirname(file), decodeURIComponent(path)) : file;
-      if (!existsSync(target) || (fragment && target.endsWith('.md') && !headings(target).has(decodeURIComponent(fragment))))
+      if (
+        !existsSync(target) ||
+        (fragment && target.endsWith('.md') && !headings(target).has(decodeURIComponent(fragment)))
+      )
         missing.push(file + ' → ' + link);
     }
   }
   assert.deepEqual(missing, []);
 });
 
-test('the first conversation stops before the follow-up when authentication fails', async (t) => {
+test('the first conversation stops before the follow-up when authentication fails', async t => {
   const example = file => readFileSync(file, 'utf8').split('```js\n')[1].split('```')[0];
   const guide = example('docs/typescript/README.md');
   assert.equal(example('sdk/typescript/core/README.md'), guide);
@@ -40,7 +53,10 @@ test('the first conversation stops before the follow-up when authentication fail
 });
 
 test('each shared documentation topic has its own page in both SDKs', () => {
-  const table = prose('README.md').split('## Documentation')[1].trim().split(/\r?\n\s*\r?\n/)[0];
+  const table = prose('README.md')
+    .split('## Documentation')[1]
+    .trim()
+    .split(/\r?\n\s*\r?\n/)[0];
   const rows = table.split(/\r?\n/).slice(2);
   assert.ok(rows.length);
   const pages = new Set();

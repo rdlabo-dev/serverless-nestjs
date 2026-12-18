@@ -11,7 +11,7 @@ export function scriptedProvider() {
     toolName,
     input: JSON.stringify({ sku }),
   });
-  const text = (value) => ({ type: 'text', text: value });
+  const text = value => ({ type: 'text', text: value });
   const steps = [
     call('stock', 'blue'), // Intentional error. Review should prevent this lookup.
     call('stock', 'red'),
@@ -22,10 +22,10 @@ export function scriptedProvider() {
   ];
   const tiers = ['routine', 'routine', 'reasoning', 'routine'];
   const verdicts = ['arguments', 'accept', 'accept', 'accept', 'accept', 'accept', 'accept'];
-  const choice = (value) => ({ type: 'choice', choice: value, confidence: 1 });
+  const choice = value => ({ type: 'choice', choice: value, confidence: 1 });
   const prompts = [];
   const proposed = [];
-  const model = (modelId) =>
+  const model = modelId =>
     new MockLanguageModelV3({
       modelId,
       async doGenerate({ prompt }) {

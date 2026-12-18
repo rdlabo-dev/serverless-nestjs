@@ -46,7 +46,13 @@ export function workersGrant(principal: Principal, credentialVersion: string, re
   return {
     userId,
     metadata: { grantId, ...selection },
-    props: { credentialVersion: storedVersion(credentialVersion, restriction), grantId, tenantId, scopeId, ...selection },
+    props: {
+      credentialVersion: storedVersion(credentialVersion, restriction),
+      grantId,
+      tenantId,
+      scopeId,
+      ...selection,
+    },
   };
 }
 
@@ -54,8 +60,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
   options: WorkersAuthOptions<Env, C, P>,
 ) {
   const { mcp, authorize, restrictions, permissions, storage: configure, ...provider } = options;
-  if (mcp.authorization !== 'manual')
-    throw new TypeError('Workers OAuth requires an MCP server without auth');
+  if (mcp.authorization !== 'manual') throw new TypeError('Workers OAuth requires an MCP server without auth');
   const resource = new URL(provider.resourceMetadata.resource);
   const routes = resourceRoutes(resource);
   if (provider.resourceMetadata.scopes_supported !== undefined)
@@ -80,13 +85,10 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
           do {
             const page = await api.listUserGrants(principal.userId, { cursor, limit: 100 });
             const parent = page.items.find(
-              (item) =>
-                item.userId === principal.userId &&
-                item.clientId === clientId &&
-                item.metadata?.grantId === grantId,
+              item =>
+                item.userId === principal.userId && item.clientId === clientId && item.metadata?.grantId === grantId,
             );
-            if (parent)
-              return parent.expiresAt && parent.expiresAt * 1000 <= Date.now() ? null : parent.scope;
+            if (parent) return parent.expiresAt && parent.expiresAt * 1000 <= Date.now() ? null : parent.scope;
             cursor = page.cursor;
           } while (cursor);
           return null;
@@ -143,8 +145,7 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
               expiresAt: auth.expiresAt === undefined ? undefined : auth.expiresAt * 1000,
             };
           } else {
-            if (!configure || !auth.token.startsWith('ai_pat_'))
-              return new Response('Forbidden', { status: 403 });
+            if (!configure || !auth.token.startsWith('ai_pat_')) return new Response('Forbidden', { status: 403 });
             identity = props as Identity;
           }
           if (issue) {

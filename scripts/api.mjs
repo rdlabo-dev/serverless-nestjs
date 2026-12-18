@@ -4,7 +4,7 @@ import ts from 'typescript';
 
 const write = process.argv.includes('--write');
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
-const read = (file) => readFileSync(file, 'utf8');
+const read = file => readFileSync(file, 'utf8');
 const packages = readdirSync('sdk/typescript').sort();
 if (write) mkdirSync('test/api', { recursive: true });
 for (const name of packages) {
@@ -53,8 +53,20 @@ for (const name of packages) {
     '',
   ];
   const publicContext = new Map([
-    ['@agent-inside/core/context', ['Checkpoint', 'Transcript', 'TranscriptMessage', 'ReplyClaim',
-      'transcriptFormat', 'createTranscriptArchive', 'openTranscript', 'createReplySession', 'textPage']],
+    [
+      '@agent-inside/core/context',
+      [
+        'Checkpoint',
+        'Transcript',
+        'TranscriptMessage',
+        'ReplyClaim',
+        'transcriptFormat',
+        'createTranscriptArchive',
+        'openTranscript',
+        'createReplySession',
+        'textPage',
+      ],
+    ],
     ['@agent-inside/core/context/schema', ['storedCheckpoint']],
   ]);
   for (const [specifier, file] of entries) {
@@ -68,8 +80,16 @@ for (const name of packages) {
       for (const name of stable) {
         if (!names.includes(name)) throw new Error('Missing public export ' + specifier + ': ' + name);
       }
-      lines.push('Public', '', ...names.filter(n => stable.includes(n)).map(n => '- ' + n), '',
-        'Experimental', '', ...names.filter(n => !stable.includes(n)).map(n => '- ' + n), '');
+      lines.push(
+        'Public',
+        '',
+        ...names.filter(n => stable.includes(n)).map(n => '- ' + n),
+        '',
+        'Experimental',
+        '',
+        ...names.filter(n => !stable.includes(n)).map(n => '- ' + n),
+        '',
+      );
     } else {
       lines.push('Public', '', ...names.map(n => '- ' + n), '');
     }
@@ -78,7 +98,7 @@ for (const name of packages) {
   }
   lines.push('## Reachable declarations', '', '```ts');
   let last;
-  const path = (d) => relative(dist, d.getSourceFile().fileName).split(sep).join('/');
+  const path = d => relative(dist, d.getSourceFile().fileName).split(sep).join('/');
   for (const decl of [...declarations].sort((a, b) =>
     path(a) === path(b) ? a.pos - b.pos : path(a) < path(b) ? -1 : 1,
   )) {

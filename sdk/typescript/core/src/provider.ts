@@ -54,7 +54,7 @@ function connect<Id extends string>(options: ProviderOptions<Id>, decisionModel?
       for (const id of Object.values(selected)) {
         if (!eligible.has(id)) throw new TypeError('Unsupported provider model');
       }
-      const limited = (id: string, higher?: string) => eligible.get(id) ? id : higher;
+      const limited = (id: string, higher?: string) => (eligible.get(id) ? id : higher);
       const top = limited(selected.advanced);
       const mid = limited(selected.reasoning, top);
       const low = limited(selected.routine, mid);
@@ -80,9 +80,12 @@ export function openAICompatible<const Id extends string>(options: {
   reviewer?: string;
 }): DirectProvider<Id> {
   const { model } = options;
-  return connect<Id>({
-    models: model,
-    capabilities: { [model]: { tools: true, maxOutputTokens: true } } as Record<Id, ModelCapabilities>,
-    generate: chatCompletions(options),
-  }, options.reviewer);
+  return connect<Id>(
+    {
+      models: model,
+      capabilities: { [model]: { tools: true, maxOutputTokens: true } } as Record<Id, ModelCapabilities>,
+      generate: chatCompletions(options),
+    },
+    options.reviewer,
+  );
 }

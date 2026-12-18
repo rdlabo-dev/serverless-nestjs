@@ -4,7 +4,10 @@ import { threadSnapshot } from '../context/snapshot.js';
 import type { Conversation } from '../context/conversation.js';
 import type { Pending } from '../tools/confirmation.js';
 export type Receipt =
-  | { interruptId: string; state: 'claimed' } & Pick<Pending, 'budgetScope' | 'tokenScope' | 'delegated' | 'name' | 'version'>
+  | ({ interruptId: string; state: 'claimed' } & Pick<
+      Pending,
+      'budgetScope' | 'tokenScope' | 'delegated' | 'name' | 'version'
+    >)
   | { interruptId: string; state: 'completed' | 'declined' | 'expired' | 'invalidated' };
 export interface ThreadState extends Conversation {
   execution?: import('./checkpoint.js').ExecutionCheckpoint;
@@ -13,7 +16,8 @@ export interface ThreadState extends Conversation {
 
 export function recovery(state: keyof typeof writePolicy.recover | undefined) {
   return typeof state === 'string' && Object.hasOwn(writePolicy.recover, state)
-    ? writePolicy.recover[state] : 'conflict';
+    ? writePolicy.recover[state]
+    : 'conflict';
 }
 
 export function pendingApproval(receipt: ThreadState['interrupt']): receipt is Pending & { state: 'pending' } {
@@ -98,7 +102,9 @@ export function withThreadLock<T>(store: StateStore, id: string, task: () => Pro
 
 // Queue parsing too, so a later in-process submission cannot overtake a request body.
 export function enqueue<T>(
-  store: StateStore, id: string, task: () => Promise<T>,
+  store: StateStore,
+  id: string,
+  task: () => Promise<T>,
   waiting?: { signal: AbortSignal; cancelled: () => T },
 ) {
   let queue = queues.get(store);

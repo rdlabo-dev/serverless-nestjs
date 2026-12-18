@@ -26,17 +26,17 @@ export function acceptsEvents(request: Request) {
     .toLowerCase()
     .split(',')
     .map((part, index) => {
-      const [type, ...params] = part.split(';').map((value) => value.trim());
-      const weight = params.find((value) => value.startsWith('q='));
+      const [type, ...params] = part.split(';').map(value => value.trim());
+      const weight = params.find(value => value.startsWith('q='));
       const q = weight === undefined ? 1 : Number(weight.slice(2));
       return { type, index, q: q >= 0 && q <= 1 ? q : 0 };
     });
-  const events = entries.find((entry) => entry.type === 'text/event-stream');
+  const events = entries.find(entry => entry.type === 'text/event-stream');
   if (!events?.q) return false;
   const json =
-    entries.find((entry) => entry.type === 'application/json') ??
-    entries.find((entry) => entry.type === 'application/*') ??
-    entries.find((entry) => entry.type === '*/*');
+    entries.find(entry => entry.type === 'application/json') ??
+    entries.find(entry => entry.type === 'application/*') ??
+    entries.find(entry => entry.type === '*/*');
   return !json || events.q > json.q || (events.q === json.q && events.index < json.index);
 }
 
@@ -104,11 +104,11 @@ export async function streamResponse(
   const response = await Promise.race([started, work]);
   if (output) {
     const sending = work
-      .then(async (result) => {
+      .then(async result => {
         if (result.ok) event('reply', await result.text());
         else event('error', streamError(result.status, result));
       })
-      .catch((error) => {
+      .catch(error => {
         if (!abort.signal.aborted) event('error', streamError(delivery.errorStatus?.(error) ?? 500));
       })
       .finally(() => {

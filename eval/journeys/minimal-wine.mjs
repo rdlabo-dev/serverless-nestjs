@@ -5,10 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { bindTools } from '@agent-inside/core/tools';
 import { inventory, questions, answers, sources } from './wine.mjs';
 
-const tools = bindTools(inventory()).map(({ name, description, parameters }) =>
-  ({ name, description, inputSchema: parameters }));
+const tools = bindTools(inventory()).map(({ name, description, parameters }) => ({
+  name,
+  description,
+  inputSchema: parameters,
+}));
 const variant = process.argv[2] ?? 'base';
-if (!['base', 'schema', 'history', 'both', 'description', 'choice', 'combined'].includes(variant)) throw Error('Unknown variant');
+if (!['base', 'schema', 'history', 'both', 'description', 'choice', 'combined'].includes(variant))
+  throw Error('Unknown variant');
 if (variant === 'schema' || variant === 'both')
   tools.find(t => t.name === 'stock').inputSchema.properties.sku.description =
     'Omit for a list. Specify only for a single wine.';
@@ -29,14 +33,34 @@ const prompts = questions.map((question, i) => {
 });
 const adapter = fileURLToPath(new URL('local-choice.swift', import.meta.url));
 const answer = process.argv.includes('--answer');
-const result = spawnSync('swift', answer ? [adapter, '--answer'] : [adapter], { input: prompts.join('\n') + '\n', encoding: 'utf8' });
+const result = spawnSync('swift', answer ? [adapter, '--answer'] : [adapter], {
+  input: prompts.join('\n') + '\n',
+  encoding: 'utf8',
+});
 if (result.status !== 0) throw result.error ?? Error(result.stderr);
-const rows = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+const rows = result.stdout
+  .trim()
+  .split('\n')
+  .map(line => JSON.parse(line));
 if (rows.length !== prompts.length) throw Error('Incomplete model responses');
 for (const [i, row] of rows.entries()) {
   let args;
-  try { args = JSON.parse(row.arguments); } catch { /* Invalid JSON fails argument grading. */ }
+  try {
+    args = JSON.parse(row.arguments);
+  } catch {
+    /* Invalid JSON fails argument grading. */
+  }
   const selection = row.name === (sources[i] ?? 'none');
   const ok = selection && isDeepStrictEqual(args, i && sources[i] ? { sku: 'R42' } : {});
-  console.log(JSON.stringify({ variant, answer, question: questions[i], ...row, selection, ok, bytes: Buffer.byteLength(prompts[i]) }));
+  console.log(
+    JSON.stringify({
+      variant,
+      answer,
+      question: questions[i],
+      ...row,
+      selection,
+      ok,
+      bytes: Buffer.byteLength(prompts[i]),
+    }),
+  );
 }

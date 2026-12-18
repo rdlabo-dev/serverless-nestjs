@@ -40,7 +40,7 @@ for (const [question, mistake, expected, value] of [
         warnings: [],
       };
     };
-    const choice = (choice) => ({ type: 'choice', choice, confidence: 1 });
+    const choice = choice => ({ type: 'choice', choice, confidence: 1 });
     provider.jev = async ({ questions, state }) => {
       if (questions.review) reviews.push(state);
       return {
@@ -76,16 +76,19 @@ for (const [question, mistake, expected, value] of [
         executed.push('write');
       },
     });
-    const result = await createAgent({ model: aiSdk(provider), tools: write ? { lookup, change } : { lookup } }).run(question);
+    const result = await createAgent({
+      model: aiSdk(provider),
+      tools: write ? { lookup, change } : { lookup },
+    }).run(question);
     assert.deepEqual(executed, [expected]);
     assert.equal(result.text, String(value));
     for (const { messages } of reviews) assert.ok(!JSON.stringify(messages).includes(question));
     assert.deepEqual(
-      reviews.map((r) => r.question),
+      reviews.map(r => r.question),
       [question, question, question],
     );
     assert.deepEqual(
-      reviews.slice(0, 2).map((r) => r.proposal.calls[0].args.field),
+      reviews.slice(0, 2).map(r => r.proposal.calls[0].args.field),
       [mistake, expected],
     );
   });
@@ -93,36 +96,53 @@ for (const [question, mistake, expected, value] of [
 
 for (const workers of [true, false]) {
   test((workers ? 'Workers' : 'SDK') + ' asks after two retries of the same validated action', async () => {
-    const offered = [], reviewed = [], effects = [], rubrics = [];
+    const offered = [],
+      reviewed = [],
+      effects = [],
+      rubrics = [];
     const question = 'Which quantity should I use?';
-    const connection = replay({
-      next(input) {
-        const names = input.tools?.map(tool => tool.name) ?? [];
-        offered.push(names);
-        if (names.includes('reserve'))
-          return { name: 'reserve', args: { sku: offered.length === 1 ? 'red ' : 'red' } };
-        return workers
-          ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
-          : { text: offered.length === 3 ? 'malformed' : JSON.stringify({ question }) };
+    const connection = replay(
+      {
+        next(input) {
+          const names = input.tools?.map(tool => tool.name) ?? [];
+          offered.push(names);
+          if (names.includes('reserve'))
+            return { name: 'reserve', args: { sku: offered.length === 1 ? 'red ' : 'red' } };
+          return workers
+            ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
+            : { text: offered.length === 3 ? 'malformed' : JSON.stringify({ question }) };
+        },
+        review(proposal, { questions }) {
+          rubrics.push(questions.review);
+          const name = proposal.calls?.[0].name;
+          reviewed.push(name ?? 'answer');
+          if (name === 'reserve') return 'retry';
+          return !workers && reviewed.length === 3 ? 'clarify' : 'accept';
+        },
       },
-      review(proposal, { questions }) {
-        rubrics.push(questions.review);
-        const name = proposal.calls?.[0].name;
-        reviewed.push(name ?? 'answer');
-        if (name === 'reserve') return 'retry';
-        return !workers && reviewed.length === 3 ? 'clarify' : 'accept';
-      },
-    }, workers);
+      workers,
+    );
     const reserve = tool({
-      kind: 'action', approval: 'required', description: 'Reserve an item',
+      kind: 'action',
+      approval: 'required',
+      description: 'Reserve an item',
       inputSchema: z.strictObject({ sku: z.string().trim() }),
-      preview() { effects.push('preview'); return { revision: '1', summary: 'Reserve', changes: {} }; },
-      execute() { effects.push('write'); },
+      preview() {
+        effects.push('preview');
+        return { revision: '1', summary: 'Reserve', changes: {} };
+      },
+      execute() {
+        effects.push('write');
+      },
     });
     const agent = createAgent({
-      model: workers ? connection : aiSdk(connection), tools: { reserve },
+      model: workers ? connection : aiSdk(connection),
+      tools: { reserve },
     });
-    const result = await agent.run('Go ahead', workers ? {} : { output: z.strictObject({ question: z.string() }), limits: { maxSteps: 5 } });
+    const result = await agent.run(
+      'Go ahead',
+      workers ? {} : { output: z.strictObject({ question: z.string() }), limits: { maxSteps: 5 } },
+    );
     assert.deepEqual(effects, []);
     assert.deepEqual(reviewed, ['reserve', 'reserve', ...(workers ? ['ask_user'] : ['answer', 'answer'])]);
     assert.deepEqual(offered[2], workers ? ['ask_user'] : []);
@@ -137,17 +157,26 @@ test('corrected arguments do not turn an ordinary SDK reply retry into another c
   const steps = [
     { name: 'reserve', args: { sku: 'red' } },
     { name: 'reserve', args: { sku: 'blue' } },
-    { text: 'Which?' }, { text: 'Which size?' },
+    { text: 'Which?' },
+    { text: 'Which size?' },
   ];
   const verdicts = ['arguments', 'clarify', 'retry', 'accept'];
   const provider = replay({
-    next(input) { prompts.push(input.prompt[0].content); return steps.shift(); },
-    review() { return verdicts.shift(); },
+    next(input) {
+      prompts.push(input.prompt[0].content);
+      return steps.shift();
+    },
+    review() {
+      return verdicts.shift();
+    },
   });
   const reserve = tool({
-    kind: 'action', approval: 'required', description: 'Reserve an item',
+    kind: 'action',
+    approval: 'required',
+    description: 'Reserve an item',
     inputSchema: z.strictObject({ sku: z.string() }),
-    preview: assert.fail, execute: assert.fail,
+    preview: assert.fail,
+    execute: assert.fail,
   });
   const result = await createAgent({ model: aiSdk(provider), tools: { reserve } }).run('Reserve blue');
   assert.equal(result.text, 'Which size?');

@@ -15,19 +15,33 @@ const content = [
 ];
 
 function setup(reviewMedia) {
-  const log = [], actions = [], events = [];
+  const log = [],
+    actions = [],
+    events = [];
   const provider = {
     ...actionSdk(log),
     media: { stock: { mediaTypes: ['image/png', 'audio/wav', 'application/pdf'], maxBytes: 32 } },
     reviewMedia,
   };
   const reserve = tool({
-    kind: 'action', description: 'Reserve', inputSchema: z.object({ sku: z.string() }),
-    approval: () => { actions.push('approve'); return 'not_required'; },
+    kind: 'action',
+    description: 'Reserve',
+    inputSchema: z.object({ sku: z.string() }),
+    approval: () => {
+      actions.push('approve');
+      return 'not_required';
+    },
     preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
-    execute: () => { actions.push('write'); return { ok: true }; },
+    execute: () => {
+      actions.push('write');
+      return { ok: true };
+    },
   });
-  const agent = createAgent({ model: aiSdk(provider), tools: { reserve }, onEvent: event => events.push(event) });
+  const agent = createAgent({
+    model: aiSdk(provider),
+    tools: { reserve },
+    onEvent: event => events.push(event),
+  });
   return { agent, actions, log, events };
 }
 
@@ -47,20 +61,36 @@ test('only the selected reviewer sees a copy before the operation', async () => 
   const result = await thread.run({ content });
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(actions, ['approve', 'write']);
-  assert.deepEqual(reviews.map(input => input.media), [content]);
+  assert.deepEqual(
+    reviews.map(input => input.media),
+    [content],
+  );
   assert.ok(reviews[0].state.proposal.calls);
   assert.deepEqual([...content[0].data], [87, 88, 89, 90]);
-  assert.deepEqual(result.usage.calls.filter(c => c.stage === 'review').map(c => c.tokens), [7]);
+  assert.deepEqual(
+    result.usage.calls.filter(c => c.stage === 'review').map(c => c.tokens),
+    [7],
+  );
   const later = await thread.run('Was that done?');
   assert.equal(later.finishReason, 'completed');
   assert.equal(reviews.length, 1);
-  assert.doesNotMatch(JSON.stringify([events, log.filter(entry => !Array.isArray(entry))]), /image\/png|audio\/wav|V1hZWg/);
+  assert.doesNotMatch(
+    JSON.stringify([events, log.filter(entry => !Array.isArray(entry))]),
+    /image\/png|audio\/wav|V1hZWg/,
+  );
 });
 
 test('media review refuses MIME mismatches, files and oversized inputs before any provider work', async () => {
-  const { agent, actions, log } = setup({ mediaTypes: ['image/png', 'application/pdf'], maxBytes: 8, decide: assert.fail });
-  for (const parts of [content, [...content.slice(0, 1), { ...content[0], type: 'file', mediaType: 'application/pdf' }],
-    [content[0], content[0], content[0]]]) {
+  const { agent, actions, log } = setup({
+    mediaTypes: ['image/png', 'application/pdf'],
+    maxBytes: 8,
+    decide: assert.fail,
+  });
+  for (const parts of [
+    content,
+    [...content.slice(0, 1), { ...content[0], type: 'file', mediaType: 'application/pdf' }],
+    [content[0], content[0], content[0]],
+  ]) {
     await assert.rejects(agent.run({ content: parts }), /reviewer/);
   }
   assert.deepEqual([log, actions], [[], []]);
@@ -85,7 +115,10 @@ for (const unsupported of [true, false]) {
     const result = await agent.run({ content });
     const parts = prompts[0].at(-1).content;
     assert.doesNotMatch(parts[0].text, /image\/png|audio\/wav|V1hZWg/);
-    assert.deepEqual(parts.slice(1).map(p => p.mediaType ?? p.text), ['image/png', content[1].text, 'audio/wav']);
+    assert.deepEqual(
+      parts.slice(1).map(p => p.mediaType ?? p.text),
+      ['image/png', content[1].text, 'audio/wav'],
+    );
     assert.equal(result.usage.calls.find(c => c.stage === 'review').tokens, 4);
     assert.equal(result.finishReason === 'completed', !unsupported);
     assert.deepEqual(actions, unsupported ? [] : ['approve', 'write']);

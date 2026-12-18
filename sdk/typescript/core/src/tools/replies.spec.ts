@@ -19,7 +19,11 @@ it.each([
   ['Continue? Yes／No', ['Yes', 'No']],
   ['¿Continuar? Sí o No', ['Si\u0301', 'No']],
 ] as const)('preserves the supplied order and spelling for %s', async (message, labels) => {
-  expect(await question(message, labels, 'yes_no')).toEqual({ message, clarification: 'yes_no', replyOptions: labels });
+  expect(await question(message, labels, 'yes_no')).toEqual({
+    message,
+    clarification: 'yes_no',
+    replyOptions: labels,
+  });
 });
 
 it('never infers intent from labels or the number of choices', async () => {
@@ -36,7 +40,7 @@ it('never infers intent from labels or the number of choices', async () => {
 });
 
 it.each(
-  [undefined, null, [], ['Sí'], ['Sí', 'No'], ['Sí', 'Si\u0301'], ['Sí', 'Sí', 'A'], ['Sí', 1]].map((options) => ({
+  [undefined, null, [], ['Sí'], ['Sí', 'No'], ['Sí', 'Si\u0301'], ['Sí', 'Sí', 'A'], ['Sí', 1]].map(options => ({
     options,
   })),
 )('falls back to free text for invalid or missing choices $options', async ({ options }) => {
@@ -48,5 +52,7 @@ it('requires separate occurrences for overlapping labels, in either order', asyn
     message: 'Is 11 AM OK?',
     clarification: 'none',
   });
-  expect(await question('11 AM or 1 AM?', ['1 AM', '11 AM'])).toMatchObject({ replyOptions: ['1 AM', '11 AM'] });
+  expect(await question('11 AM or 1 AM?', ['1 AM', '11 AM'])).toMatchObject({
+    replyOptions: ['1 AM', '11 AM'],
+  });
 });

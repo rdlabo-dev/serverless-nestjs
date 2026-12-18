@@ -34,7 +34,11 @@ it('never substitutes the latest reply for a missing explicit turn', () => {
   const format = taggedDialogue({ user: 'U ', assistant: 'A ', events: ['UI '] });
   const history = format.inspect({
     messages: ['U first', 'A list', 'U next', 'A answer', 'UI click', 'U again'],
-    observations: [{ turn: 1, id: 'list' }, { turn: 3, id: 'answer' }, { turn: 4, id: 'ignored' }],
+    observations: [
+      { turn: 1, id: 'list' },
+      { turn: 3, id: 'answer' },
+      { turn: 4, id: 'ignored' },
+    ],
   });
   expect(history.replyAt(null)).toEqual({ id: 'answer' });
   expect(history.replyAt(1)).toEqual({ id: 'list' });
@@ -43,11 +47,12 @@ it('never substitutes the latest reply for a missing explicit turn', () => {
 });
 
 it('matches complete labels independently per list and rejects ambiguous or partial matches', () => {
-  const items = (key: string) => key === 'a' ? ['Red', 'Red Large'] : ['Red Large', 'Red'];
+  const items = (key: string) => (key === 'a' ? ['Red', 'Red Large'] : ['Red Large', 'Red']);
   expect(matchChoices(['a', 'b'], ['Red Large'], items)).toEqual([
-    { key: 'a', numbers: [2] }, { key: 'b', numbers: [1] },
+    { key: 'a', numbers: [2] },
+    { key: 'b', numbers: [1] },
   ]);
-  expect(matchChoices(['a', 'b'], ['Red'], key => key === 'a' ? items(key) : [])).toBeUndefined();
+  expect(matchChoices(['a', 'b'], ['Red'], key => (key === 'a' ? items(key) : []))).toBeUndefined();
   expect(matchChoices(['a'], ['Red'], () => ['Red', 'Red'])).toBeUndefined();
   expect(matchChoices(['a'], ['Large'], items)).toBeUndefined();
 });

@@ -42,8 +42,8 @@ const output = z.object({
         }),
       ]),
     )
-    .transform((items) => items.filter((item) => item.type === 'function_call'))
-    .refine((calls) => calls.length > 0),
+    .transform(items => items.filter(item => item.type === 'function_call'))
+    .refine(calls => calls.length > 0),
 });
 
 // Only announce a function name. Its arguments and answer are usable after completion and validation.
@@ -104,15 +104,20 @@ function callResult(
     return rejectBatch({ status: 'calls', ...sample, calls: [] }, raw);
   }
   if (results.length > maximum || results.some(r => requiredName !== undefined && r.name !== requiredName))
-    return rejectBatch({
-      status: 'calls', ...sample, calls: [],
-      rejection: results.length > maximum ? 'multiple_calls' : 'unavailable',
-    }, results);
+    return rejectBatch(
+      {
+        status: 'calls',
+        ...sample,
+        calls: [],
+        rejection: results.length > maximum ? 'multiple_calls' : 'unavailable',
+      },
+      results,
+    );
   try {
     return {
       status: 'calls',
       ...sample,
-      calls: results.map((r) => ({
+      calls: results.map(r => ({
         name: r.name,
         args: JSON.parse(r.arguments),
         ...(r.call_id !== undefined && { id: r.call_id }),
@@ -153,7 +158,7 @@ export function responsesTransport(
         ...(maxOutputTokens !== undefined && { max_output_tokens: maxOutputTokens }),
         ...(selected && { stream: true as const }),
         store: false,
-      }).then((body) => (selected && isStream(body) ? readResponsesStream(body, selected) : body));
+      }).then(body => (selected && isStream(body) ? readResponsesStream(body, selected) : body));
       return callResult(body, required, maxParallelReads);
     } catch (error) {
       return providerFailure(error) ?? { status: 'unavailable', ...failureUsage(error) };
