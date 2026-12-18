@@ -44,6 +44,8 @@ a scope prevents approval and reconciliation of an existing operation.
   return the record under `approved` with current `authorized`, `valid` and
   `revision` facts. A changed preview requires new consent.
 - `journal.pending(record)` stores a deferred request or verifies an identical pending record.
+  When the preview changes, atomically replace only the previous pending
+  record for the same operation after checking it still matches the record loaded.
   Return literal `True` on success. Any other result, including `None`, stops the run with `thread_conflict`. Never overwrite a claim.
 - `journal.claim(record)` rechecks permission and expiry, atomically claims
   the operation and returns the acquired record under `claimed` with those

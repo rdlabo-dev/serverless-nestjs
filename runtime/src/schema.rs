@@ -173,6 +173,27 @@ impl Schema {
             .then(|| Self::Bounded(Box::new(shape), min, max))
     }
 
+    // A scalar mismatch can be retried. Dropping an unknown field can change the target.
+    pub fn undeclared(&self, value: &Value) -> bool {
+        match self {
+            Self::Object(fields) => value.as_object().is_some_and(|args| {
+                args.iter().any(|(key, item)| {
+                    fields
+                        .get(key)
+                        .is_none_or(|(_, field)| field.undeclared(item))
+                })
+            }),
+            Self::Array(item) => value
+                .as_array()
+                .is_some_and(|items| items.iter().any(|v| item.undeclared(v))),
+            Self::Bounded(inner, ..) => inner.undeclared(value),
+            Self::AnyOf(branches) => {
+                !self.accepts(value) && branches.iter().any(|branch| branch.undeclared(value))
+            }
+            _ => false,
+        }
+    }
+
     pub fn accepts(&self, value: &Value) -> bool {
         match self {
             Self::String => value.is_string(),

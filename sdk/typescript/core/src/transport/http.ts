@@ -1,3 +1,4 @@
+import { withSignal } from './abort.js';
 import { usageSummary } from '../usage/cost.js';
 import { projectedResponse } from './projection.js';
 import { InvalidAdmission } from '../usage/limits.js';
@@ -54,7 +55,8 @@ export async function requestMessage(request: Request, validated?: string) {
   if (validated !== undefined) return validated.trim() ? validated : agentError('invalid_request');
   if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
     return agentError('unsupported_media_type');
-  const body: unknown = await request.json().catch(() => null);
+  const body: unknown = await withSignal(() => request.json(), request.signal).catch(() => null);
+  if (request.signal.aborted) return agentError('cancelled');
   if (
     !body ||
     typeof body !== 'object' ||

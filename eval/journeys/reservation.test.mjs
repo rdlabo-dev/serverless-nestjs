@@ -65,20 +65,30 @@ for (const channel of ['sdk', 'workers']) {
     ['off', true],
     ['all', false],
     ['all', true, 'batch'],
+    ['all', true, undefined, true],
   ];
   if (channel === 'workers') attempts.push(['all', true, 'mixed response'], ['all', true, 'malformed call']);
-  for (const [review, conflict, batch] of attempts) {
+  for (const [review, conflict, batch, patterns] of attempts) {
     const scenario = conflict
       ? 'cannot retry a write by dropping an undeclared booking'
       : 'can correct the type of a declared write argument';
-    test(channel + ' ' + scenario + (batch ? ' in a rejected ' + batch : '') + ' (review ' + review + ')', async () => {
+    const detail = patterns ? ' with patternProperties' : batch ? ' in a rejected ' + batch : '';
+    test(channel + ' ' + scenario + detail + ' (review ' + review + ')', async () => {
       const writes = [];
       let generation = 0;
+      const shape = z.object({ change: z.object({ guests: z.int() }) });
+      const input = () => {
+        const schema = z.toJSONSchema(shape);
+        schema.properties.change.patternProperties = { '^x-': { type: 'string' } };
+        return schema;
+      };
       const update = tool({
         kind: 'action',
         approval: 'not_required',
         description: 'Update the selected booking',
-        inputSchema: z.object({ change: z.object({ guests: z.int() }) }),
+        inputSchema: patterns
+          ? { '~standard': { ...shape['~standard'], vendor: 'test', jsonSchema: { input, output: input } } }
+          : shape,
         execute({ change }, { context }) {
           writes.push({ booking: context.booking, change, generation });
           return { ok: true };

@@ -182,20 +182,25 @@ export function threadMethods<R extends object | string>(
       handle(request, options = {}) {
         checkOptions(options, true);
         const { context } = options;
-        return enqueue(store, key, async () => {
-          const message = await requestMessage(request);
-          if (message instanceof Response) return message;
-          try {
-            const result = await observeRun(onEvent, request.signal, obs =>
-              withThreadLock(store, key, () => turn(message, obs, request.signal, undefined, context)),
-            );
-            const { reply } = result;
-            return replyResponse(typeof reply === 'string' ? { reply } : reply, result);
-          } catch (error) {
-            if (error instanceof BudgetDenied || error instanceof StructuredThreadError) return error.response;
-            throw error;
-          }
-        });
+        return enqueue(
+          store,
+          key,
+          async () => {
+            const message = await requestMessage(request);
+            if (message instanceof Response) return message;
+            try {
+              const result = await observeRun(onEvent, request.signal, obs =>
+                withThreadLock(store, key, () => turn(message, obs, request.signal, undefined, context)),
+              );
+              const { reply } = result;
+              return replyResponse(typeof reply === 'string' ? { reply } : reply, result);
+            } catch (error) {
+              if (error instanceof BudgetDenied || error instanceof StructuredThreadError) return error.response;
+              throw error;
+            }
+          },
+          { signal: request.signal, cancelled: () => agentError('cancelled') },
+        );
       },
     };
   }

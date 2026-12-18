@@ -58,7 +58,7 @@ export function modelSchema(input: object, strict?: boolean) {
       if (node.additionalProperties !== false) closed = false;
     }
     for (const key of ['items', 'additionalProperties', 'not']) visit(node[key]);
-    for (const key of ['anyOf', 'oneOf', 'allOf', 'definitions', '$defs', 'prefixItems'])
+    for (const key of ['anyOf', 'oneOf', 'allOf', 'patternProperties', 'definitions', '$defs', 'prefixItems'])
       if (node[key] && typeof node[key] === 'object') Object.values(node[key]).forEach(visit);
   }
   visit(parameters);
@@ -93,10 +93,18 @@ export function hasUndeclaredFields(root: object, input: unknown): boolean {
       return value.some((item, i) => check(prefix[i] ?? schema.items, item));
     }
     const fields = record(schema.properties) ? schema.properties : {};
+    const patterns = Object.entries(schema.patternProperties ?? {}).map(
+      ([pattern, child]) => [new RegExp(pattern, 'u'), child] as const,
+    );
     return Object.entries(value).some(([key, item]) => {
-      if (Object.hasOwn(fields, key)) return check(fields[key], item);
-      if (schema.patternProperties) return false;
-      return schema.additionalProperties === false || check(schema.additionalProperties, item);
+      let declared = Object.hasOwn(fields, key);
+      if (declared && check(fields[key], item)) return true;
+      for (const [pattern, child] of patterns) {
+        if (!pattern.test(key)) continue;
+        declared = true;
+        if (check(child, item)) return true;
+      }
+      return !declared && (schema.additionalProperties === false || check(schema.additionalProperties, item));
     });
   }
   return check(root, input);

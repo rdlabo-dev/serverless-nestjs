@@ -1,5 +1,5 @@
 import { extendInput } from '../dist/tools/guard.js';
-import { toolSchema } from '../dist/tools/schema.js';
+import { hasUndeclaredFields, toolSchema } from '../dist/tools/schema.js';
 import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { bindOperation } from '../dist/tools/define.js';
 import test from 'node:test';
@@ -7,6 +7,17 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { tool, createToolCatalog } from '@agent-inside/core';
 import { guardReads, approvedAction, bindTools } from '@agent-inside/core/tools';
+
+test('every matching property schema checks nested targets', () => {
+  const schema = {
+    properties: { 'x-id': {} },
+    patternProperties: { '^x-': {}, id$: { items: { properties: { guests: {} }, additionalProperties: false } } },
+    additionalProperties: false,
+  };
+  assert.equal(hasUndeclaredFields(schema, { 'x-id': [{ guests: 3 }], 'x-note': 'ok' }), false);
+  assert.equal(hasUndeclaredFields(schema, { 'x-id': [{ guests: 3, booking: 'B' }] }), true);
+  assert.equal(hasUndeclaredFields(schema, { booking: 'B' }), true);
+});
 
 test('closed model inputs reject extra keys before transforms and open inputs preserve them', async () => {
   const call = { name: 'quote', args: { guests: 3, booking: 'K8' } };
