@@ -1,3 +1,4 @@
+import { hasMultipleReadsWithPublicOutput } from '../tools/read-summaries.js';
 import { jevMessage } from './jev.js';
 import type { ChoiceQuestion, createJevClassifier } from './jev.js';
 
@@ -7,11 +8,14 @@ export function needsConfidence(key: string) {
   return key === 'difficulty' || Object.hasOwn(routingConfidence, key);
 }
 
-export function lookupQuestion(candidates: readonly { name: string; description: string }[], guidance?: string) {
+export function lookupQuestion(candidates: readonly { name: string; description: string; parameters: object }[], readOnly: boolean, guidance?: string) {
   const names = new Set(candidates.map((t) => t.name));
   if (names.size !== candidates.length || names.has('other') || names.has(''))
     throw new TypeError('Expected unique read names other than "other"');
-  return candidates.length
+  // A single forced read can prevent a multi-step lookup, even when the
+  // current offer is too large to summarize for review.
+  const leaveChoiceOpen = readOnly && hasMultipleReadsWithPublicOutput(candidates);
+  return candidates.length && !leaveChoiceOpen
     ? {
         type: 'choice' as const,
         instructions: [

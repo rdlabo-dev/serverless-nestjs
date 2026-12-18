@@ -76,7 +76,7 @@ function checkRequestBudget({ budget, storage }: Pick<ResponsePlan<object>, 'bud
 /** A plan for plain-text replies: the built-in reply tools plus optional evidence reads. */
 export type TextPlan = Omit<
   ResponsePlan<TextReply>,
-  'tools' | 'required' | 'branches' | 'routes' | 'directReads' | 'answerTools' | 'memory'
+  'tools' | 'required' | 'branches' | 'routes' | 'directReads' | 'memory'
 > & {
   /** Host-authorized operations. Only reads may be selected before generation. */
   tools?: readonly ReadTool[] | Record<string, ToolOperation<object, false>>;
@@ -86,7 +86,6 @@ export type TextPlan = Omit<
   routes?: never;
   branches?: never;
   directReads?: never;
-  answerTools?: never;
 };
 
 interface Outcome<Reply extends object, U = TurnAccounting['usage']> extends TurnAccounting<U> {
@@ -173,8 +172,7 @@ export function textPlan(
     plan.required !== undefined ||
     plan.routes !== undefined ||
     plan.branches !== undefined ||
-    plan.directReads !== undefined ||
-    plan.answerTools !== undefined
+    plan.directReads !== undefined
   )
     throw new TypeError('Supply an explicit tool list when configuring routes');
   const { tools } = replyTools({ maxLength: plan.maxAnswerLength });

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { createToolCatalog, definePermissions, tool } from '@agent-inside/core';
+import { ToolKind, createToolCatalog, definePermissions, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -19,7 +19,7 @@ import { offlineProvider } from './support/local-provider.mjs';
 const permissions = definePermissions({ View: 'booking.view', Change: 'booking.change', Issue: 'tokens.issue' });
 const total = guests => 3500 + 4000 * guests;
 const update = tool({
-  kind: 'action', description: 'Change the party size of the selected booking',
+  kind: ToolKind.Action, description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1).max(6) }),
   approval: 'required',
   preview({ guests }, { context }) {

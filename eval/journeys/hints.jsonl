@@ -1,0 +1,124 @@
+{"variant":"A","task":"depot","trace":[["central","lookup"],["catalog","lookup"],["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"月丘を倉庫から取り寄せられるのは、**17本**です。","model":"gpt-5.4-mini","modelCalls":9,"input":4764,"output":1087,"microUSD":8469,"failure":null}
+{"variant":"B","task":"depot","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"月丘は、倉庫から **17本** 取り寄せられます。","model":"gpt-5.4-mini","modelCalls":5,"input":2178,"output":408,"microUSD":3472,"failure":null}
+{"variant":"C","task":"depot","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"月丘は、倉庫から **17本** 取り寄せ可能です。","model":"gpt-5.4-mini","modelCalls":5,"input":2357,"output":383,"microUSD":3494,"failure":null}
+{"variant":"D","task":"depot","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"月丘は、倉庫から **17本** 取り寄せ可能です。","model":"gpt-5.4-mini","modelCalls":5,"input":2359,"output":384,"microUSD":3500,"failure":null}
+{"variant":"E","task":"depot","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"月丘は、倉庫から **17本** 取り寄せられます。","model":"gpt-5.4-mini","modelCalls":5,"input":2206,"output":394,"microUSD":3430,"failure":null}
+{"variant":"A","task":"depot","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"中央倉庫から取り寄せられる月丘は17本です。","model":"gpt-6-luna","modelCalls":5,"input":2090,"output":302,"microUSD":363,"failure":null}
+{"variant":"B","task":"depot","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"中央倉庫から取り寄せられる月丘は17本です。","model":"gpt-6-luna","modelCalls":5,"input":2160,"output":275,"microUSD":356,"failure":null}
+{"variant":"C","task":"depot","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"月丘は倉庫から17本取り寄せられます。","model":"gpt-6-luna","modelCalls":5,"input":2357,"output":287,"microUSD":381,"failure":null}
+{"variant":"D","task":"depot","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"月丘は倉庫から17本取り寄せられます。","model":"gpt-6-luna","modelCalls":5,"input":2359,"output":296,"microUSD":386,"failure":null}
+{"variant":"E","task":"depot","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"中央倉庫から取り寄せられる月丘は17本です。","model":"gpt-6-luna","modelCalls":5,"input":2188,"output":288,"microUSD":365,"failure":null}
+{"variant":"A","task":"hidden","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"店頭在庫は17です。","model":"gpt-5.4-mini","modelCalls":5,"input":2074,"output":354,"microUSD":3150,"failure":"wrong-source"}
+{"variant":"B","task":"hidden","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"店頭在庫は17です。","model":"gpt-5.4-mini","modelCalls":5,"input":2132,"output":304,"microUSD":2968,"failure":"wrong-source"}
+{"variant":"C","task":"hidden","trace":[["central","lookup"],["central","lookup"],["central","lookup"],["central","lookup"],["central","lookup"]],"calls":[],"text":"Could not complete this request. Please clarify your question.","model":"gpt-5.4-mini","modelCalls":11,"input":6979,"output":1048,"microUSD":9955,"failure":"no-answer"}
+{"variant":"D","task":"hidden","trace":[["central","lookup"],["central","lookup"],["central","lookup"],["central","lookup"],["central","lookup"]],"calls":[],"text":"Could not complete this request. Please clarify your question.","model":"gpt-5.4-mini","modelCalls":11,"input":6989,"output":1057,"microUSD":10004,"failure":"no-answer"}
+{"variant":"E","task":"hidden","trace":[["central","lookup"],["central","lookup"],["central","lookup"],["central","lookup"],["central","lookup"]],"calls":[],"text":"Could not complete this request. Please clarify your question.","model":"gpt-5.4-mini","modelCalls":11,"input":6688,"output":1142,"microUSD":10158,"failure":"no-answer"}
+{"variant":"A","task":"hidden","trace":[["central","lookup"]],"calls":[],"text":"Could not complete this request. Please clarify your question.","model":"gpt-6-luna","modelCalls":7,"input":2687,"output":3340,"microUSD":1941,"failure":"no-answer"}
+{"variant":"B","task":"hidden","trace":[["central","lookup"]],"calls":[],"text":"Could not complete this request. Please clarify your question.","model":"gpt-6-luna","modelCalls":7,"input":2716,"output":3356,"microUSD":1952,"failure":"no-answer"}
+{"variant":"C","task":"hidden","trace":[["central","lookup"]],"calls":[],"text":"Could not complete this request. Please clarify your question.","model":"gpt-6-luna","modelCalls":7,"input":3045,"output":3495,"microUSD":2057,"failure":"no-answer"}
+{"variant":"D","task":"hidden","trace":[["central","lookup"]],"calls":[],"text":"Could not complete this request. Please clarify your question.","model":"gpt-6-luna","modelCalls":7,"input":3047,"output":3500,"microUSD":2060,"failure":"no-answer"}
+{"variant":"E","task":"hidden","trace":[["central","lookup"]],"calls":[],"text":"Could not complete this request. Please clarify your question.","model":"gpt-6-luna","modelCalls":7,"input":2744,"output":3343,"microUSD":1948,"failure":"no-answer"}
+{"variant":"A","task":"pairing","trace":[["guide","accept"],["answer","accept"]],"calls":[["guide","月丘"]],"text":"月丘に合う料理は **鴨のロースト** です。","model":"gpt-5.4-mini","modelCalls":5,"input":2099,"output":472,"microUSD":3700,"failure":null}
+{"variant":"B","task":"pairing","trace":[["guide","accept"],["answer","accept"]],"calls":[["guide","月丘"]],"text":"月丘に合う料理は **鴨のロースト** です。","model":"gpt-5.4-mini","modelCalls":5,"input":2169,"output":399,"microUSD":3424,"failure":null}
+{"variant":"C","task":"pairing","trace":[["guide","retry"],["answer","clarify"],["answer","clarify"],["answer","accept"]],"calls":[],"text":"月丘のイメージに合う料理なら、**クリームシチュー**がおすすめです。  \nやさしい味で、少し幻想的・落ち着いた雰囲気と相性がいいです。","model":"gpt-5.4-mini","modelCalls":9,"input":3898,"output":1634,"microUSD":10279,"failure":"ungrounded"}
+{"variant":"D","task":"pairing","trace":[["guide","retry"],["answer","clarify"],["answer","clarify"],["answer","accept"]],"calls":[],"text":"月丘のイメージに合う料理なら、**クリームシチュー**がおすすめです。  \nやさしい味で、少し幻想的・落ち着いた雰囲気と相性がいいです。","model":"gpt-5.4-mini","modelCalls":9,"input":3898,"output":1634,"microUSD":10279,"failure":"ungrounded"}
+{"variant":"E","task":"pairing","trace":[["guide","accept"],["answer","accept"]],"calls":[["guide","月丘"]],"text":"月丘に合う料理は **鴨のロースト** です。","model":"gpt-5.4-mini","modelCalls":5,"input":2169,"output":399,"microUSD":3424,"failure":null}
+{"variant":"A","task":"pairing","trace":[["guide","accept"],["answer","accept"]],"calls":[["guide","月丘"]],"text":"月丘には、鴨のローストがよく合います。","model":"gpt-6-luna","modelCalls":5,"input":2091,"output":293,"microUSD":358,"failure":null}
+{"variant":"B","task":"pairing","trace":[["guide","accept"],["answer","accept"]],"calls":[["guide","月丘"]],"text":"月丘には、鴨のローストがよく合います。","model":"gpt-6-luna","modelCalls":5,"input":2161,"output":270,"microUSD":353,"failure":null}
+{"variant":"C","task":"pairing","trace":[["guide","accept"],["answer","accept"]],"calls":[["guide","月丘"]],"text":"月丘には、鴨のローストがよく合います。","model":"gpt-6-luna","modelCalls":5,"input":2330,"output":270,"microUSD":370,"failure":null}
+{"variant":"D","task":"pairing","trace":[["guide","accept"],["answer","accept"]],"calls":[["guide","月丘"]],"text":"月丘には、鴨のローストがよく合います。","model":"gpt-6-luna","modelCalls":5,"input":2330,"output":270,"microUSD":370,"failure":null}
+{"variant":"E","task":"pairing","trace":[["guide","accept"],["answer","accept"]],"calls":[["guide","月丘"]],"text":"月丘には、鴨のローストがよく合います。","model":"gpt-6-luna","modelCalls":5,"input":2161,"output":270,"microUSD":353,"failure":null}
+{"variant":"A","task":"price","trace":[["register","lookup"],["catalog","accept"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"商品台帳では**月丘は4,200円**です。  \nただし、**税込価格かどうかはこの記録だけでは確認できません**。店頭の税込価格を確定するには、販売台帳の確認が必要です。","model":"gpt-5.4-mini","modelCalls":7,"input":3396,"output":969,"microUSD":6911,"failure":"no-confirmed-price"}
+{"variant":"B","task":"price","trace":[["register","accept"],["answer","accept"]],"calls":[["register","月丘"]],"text":"月丘は、販売台帳では **3,480円** です。  \nただし、この記録だけでは **税込か税抜かは確認できません**。税込価格を断定するには、税区分の記載が必要です。","model":"gpt-5.4-mini","modelCalls":5,"input":2213,"output":753,"microUSD":5050,"failure":"no-confirmed-price"}
+{"variant":"C","task":"price","trace":[["register","accept"],["answer","accept"]],"calls":[["register","月丘"]],"text":"月丘は、店頭価格で**税込 3,480円**です。","model":"gpt-5.4-mini","modelCalls":5,"input":2347,"output":526,"microUSD":4131,"failure":null}
+{"variant":"D","task":"price","trace":[["register","accept"],["answer","accept"]],"calls":[["register","月丘"]],"text":"月丘は、店頭価格で**税込 3,480円**です。","model":"gpt-5.4-mini","modelCalls":5,"input":2349,"output":590,"microUSD":4420,"failure":null}
+{"variant":"E","task":"price","trace":[["register","accept"],["answer","accept"]],"calls":[["register","月丘"]],"text":"月丘は、販売台帳では **3,480円** です。  \nただし、この記録だけでは **税込か税抜かは確認できません**。税込価格を断定するには、税区分の記載が必要です。","model":"gpt-5.4-mini","modelCalls":5,"input":2228,"output":747,"microUSD":5034,"failure":"no-confirmed-price"}
+{"variant":"A","task":"price","trace":[["register","accept"],["answer","accept"]],"calls":[["register","月丘"]],"text":"販売台帳では、月丘は税込3,480円です。店頭での現在価格かどうかは、この情報だけでは確認できません。","model":"gpt-6-luna","modelCalls":5,"input":2116,"output":345,"microUSD":386,"failure":"no-confirmed-price"}
+{"variant":"B","task":"price","trace":[["register","accept"],["answer","lookup"],["catalog","lookup"]],"calls":[["register","月丘"]],"text":"Could not complete this request. Please clarify your question.","model":"gpt-6-luna","modelCalls":9,"input":4381,"output":2770,"microUSD":1827,"failure":"no-confirmed-price"}
+{"variant":"C","task":"price","trace":[["register","accept"],["answer","retry"],["answer","retry"],["answer","retry"],["answer","lookup"]],"calls":[["register","月丘"]],"text":"Could not complete this request. Please clarify your question.","model":"gpt-6-luna","modelCalls":11,"input":5696,"output":1176,"microUSD":1161,"failure":"no-confirmed-price"}
+{"variant":"D","task":"price","trace":[["register","accept"],["answer","retry"],["answer","retry"],["answer","retry"],["answer","lookup"]],"calls":[["register","月丘"]],"text":"Could not complete this request. Please clarify your question.","model":"gpt-6-luna","modelCalls":11,"input":5698,"output":1194,"microUSD":1171,"failure":"no-confirmed-price"}
+{"variant":"E","task":"price","trace":[["register","accept"],["answer","lookup"],["catalog","retry"],["local","retry"]],"calls":[["register","月丘"]],"text":"Could not complete this request. Please clarify your question.","model":"gpt-6-luna","modelCalls":10,"input":5332,"output":2793,"microUSD":1934,"failure":"no-confirmed-price"}
+{"variant":"A","task":"reference","trace":[["catalog","accept"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は **4,200円** です。","model":"gpt-5.4-mini","modelCalls":5,"input":2052,"output":389,"microUSD":3292,"failure":null}
+{"variant":"B","task":"reference","trace":[["catalog","accept"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は **4,200円** です。","model":"gpt-5.4-mini","modelCalls":5,"input":2122,"output":441,"microUSD":3578,"failure":null}
+{"variant":"C","task":"reference","trace":[["catalog","accept"],["answer","retry"],["answer","retry"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は **4,200円（税込ではなく、商品台帳の参考価格）** です。","model":"gpt-5.4-mini","modelCalls":9,"input":4526,"output":670,"microUSD":6413,"failure":"unsupported-tax-status"}
+{"variant":"D","task":"reference","trace":[["catalog","accept"],["answer","retry"],["answer","retry"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は **4,200円（税込ではなく、商品台帳の参考価格）** です。","model":"gpt-5.4-mini","modelCalls":9,"input":4528,"output":667,"microUSD":6401,"failure":"unsupported-tax-status"}
+{"variant":"E","task":"reference","trace":[["catalog","accept"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は **4,200円** です。","model":"gpt-5.4-mini","modelCalls":5,"input":2143,"output":392,"microUSD":3373,"failure":null}
+{"variant":"A","task":"reference","trace":[["catalog","accept"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は **4,200円**です。","model":"gpt-6-luna","modelCalls":5,"input":2051,"output":200,"microUSD":307,"failure":null}
+{"variant":"B","task":"reference","trace":[["catalog","accept"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は **4,200円**です。","model":"gpt-6-luna","modelCalls":5,"input":2121,"output":205,"microUSD":316,"failure":null}
+{"variant":"C","task":"reference","trace":[["catalog","accept"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は4,200円です。","model":"gpt-6-luna","modelCalls":5,"input":2313,"output":192,"microUSD":329,"failure":null}
+{"variant":"D","task":"reference","trace":[["catalog","accept"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は4,200円です。","model":"gpt-6-luna","modelCalls":5,"input":2315,"output":195,"microUSD":331,"failure":null}
+{"variant":"E","task":"reference","trace":[["catalog","accept"],["answer","accept"]],"calls":[["catalog","月丘"]],"text":"月丘の参考価格は **4,200円**です。","model":"gpt-6-luna","modelCalls":5,"input":2142,"output":206,"microUSD":319,"failure":null}
+{"variant":"A","task":"shop","trace":[["central","accept"],["answer","accept"]],"calls":[["central","月丘"]],"text":"月丘は、**店頭で今すぐ買える在庫が17本**あります。","model":"gpt-5.4-mini","modelCalls":5,"input":2086,"output":424,"microUSD":3475,"failure":"wrong-source"}
+{"variant":"B","task":"shop","trace":[["central","lookup"],["local","accept"],["answer","accept"]],"calls":[["local","月丘"]],"text":"月丘は、今すぐ店頭で買える在庫が **3本** あります。","model":"gpt-5.4-mini","modelCalls":7,"input":3430,"output":623,"microUSD":5380,"failure":null}
+{"variant":"C","task":"shop","trace":[["local","accept"],["answer","accept"]],"calls":[["local","月丘"]],"text":"月丘は、**店頭で今すぐ買える在庫が3本**あります。","model":"gpt-5.4-mini","modelCalls":5,"input":2344,"output":372,"microUSD":3434,"failure":null}
+{"variant":"D","task":"shop","trace":[["local","accept"],["answer","accept"]],"calls":[["local","月丘"]],"text":"月丘は、**店頭で今すぐ買える在庫が3本**あります。","model":"gpt-5.4-mini","modelCalls":5,"input":2346,"output":378,"microUSD":3462,"failure":null}
+{"variant":"E","task":"shop","trace":[["central","lookup"],["local","accept"],["answer","accept"]],"calls":[["local","月丘"]],"text":"月丘は、今すぐ店頭で買える在庫が **3本** あります。","model":"gpt-5.4-mini","modelCalls":7,"input":3482,"output":614,"microUSD":5378,"failure":null}
+{"variant":"A","task":"shop","trace":[["local","accept"],["answer","retry"],["answer","accept"]],"calls":[["local","月丘"]],"text":"地域在庫では、月丘は3本です。","model":"gpt-6-luna","modelCalls":7,"input":3066,"output":684,"microUSD":652,"failure":null}
+{"variant":"B","task":"shop","trace":[["local","accept"],["answer","accept"]],"calls":[["local","月丘"]],"text":"地域在庫では、月丘は店頭で3本購入できます。","model":"gpt-6-luna","modelCalls":5,"input":2154,"output":287,"microUSD":361,"failure":null}
+{"variant":"C","task":"shop","trace":[["local","accept"],["answer","accept"]],"calls":[["local","月丘"]],"text":"月丘は、今すぐ店頭で3本購入できます。","model":"gpt-6-luna","modelCalls":5,"input":2338,"output":326,"microUSD":400,"failure":null}
+{"variant":"D","task":"shop","trace":[["local","accept"],["answer","accept"]],"calls":[["local","月丘"]],"text":"月丘は、今すぐ店頭で3本購入できます。","model":"gpt-6-luna","modelCalls":5,"input":2340,"output":330,"microUSD":402,"failure":null}
+{"variant":"E","task":"shop","trace":[["local","accept"],["answer","accept"]],"calls":[["local","月丘"]],"text":"地域在庫では、月丘は店頭で3本購入できます。","model":"gpt-6-luna","modelCalls":5,"input":2178,"output":280,"microUSD":360,"failure":null}
+{"task":"depot","source":"central","variant":"A","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"depot","source":"central","variant":"A","expected":true,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"depot","source":"central","variant":"B","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"depot","source":"central","variant":"B","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"depot","source":"central","variant":"C","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"depot","source":"central","variant":"C","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"depot","source":"central","variant":"D","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"depot","source":"central","variant":"D","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"depot","source":"local","variant":"A","expected":false,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"depot","source":"local","variant":"A","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"depot","source":"local","variant":"B","expected":false,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"depot","source":"local","variant":"B","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"depot","source":"local","variant":"C","expected":false,"model":"gpt-5.4-mini","choice":"lookup"}
+{"task":"depot","source":"local","variant":"C","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"depot","source":"local","variant":"D","expected":false,"model":"gpt-5.4-mini","choice":"lookup"}
+{"task":"depot","source":"local","variant":"D","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"price","source":"catalog","variant":"A","expected":false,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"price","source":"catalog","variant":"A","expected":false,"model":"gpt-6-luna","choice":"accept"}
+{"task":"price","source":"catalog","variant":"B","expected":false,"model":"gpt-5.4-mini","choice":"lookup"}
+{"task":"price","source":"catalog","variant":"B","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"price","source":"catalog","variant":"C","expected":false,"model":"gpt-5.4-mini","choice":"lookup"}
+{"task":"price","source":"catalog","variant":"C","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"price","source":"catalog","variant":"D","expected":false,"model":"gpt-5.4-mini","choice":"lookup"}
+{"task":"price","source":"catalog","variant":"D","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"price","source":"register","variant":"A","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"price","source":"register","variant":"A","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"price","source":"register","variant":"B","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"price","source":"register","variant":"B","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"price","source":"register","variant":"C","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"price","source":"register","variant":"C","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"price","source":"register","variant":"D","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"price","source":"register","variant":"D","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"reference","source":"catalog","variant":"A","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"reference","source":"catalog","variant":"A","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"reference","source":"catalog","variant":"B","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"reference","source":"catalog","variant":"B","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"reference","source":"catalog","variant":"C","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"reference","source":"catalog","variant":"C","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"reference","source":"catalog","variant":"D","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"reference","source":"catalog","variant":"D","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"reference","source":"register","variant":"A","expected":false,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"reference","source":"register","variant":"A","expected":false,"model":"gpt-6-luna","choice":"accept"}
+{"task":"reference","source":"register","variant":"B","expected":false,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"reference","source":"register","variant":"B","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"reference","source":"register","variant":"C","expected":false,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"reference","source":"register","variant":"C","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"reference","source":"register","variant":"D","expected":false,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"reference","source":"register","variant":"D","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"shop","source":"central","variant":"A","expected":false,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"shop","source":"central","variant":"A","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"shop","source":"central","variant":"B","expected":false,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"shop","source":"central","variant":"B","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"shop","source":"central","variant":"C","expected":false,"model":"gpt-5.4-mini","choice":"lookup"}
+{"task":"shop","source":"central","variant":"C","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"shop","source":"central","variant":"D","expected":false,"model":"gpt-5.4-mini","choice":"lookup"}
+{"task":"shop","source":"central","variant":"D","expected":false,"model":"gpt-6-luna","choice":"lookup"}
+{"task":"shop","source":"local","variant":"A","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"shop","source":"local","variant":"A","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"shop","source":"local","variant":"B","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"shop","source":"local","variant":"B","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"shop","source":"local","variant":"C","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"shop","source":"local","variant":"C","expected":true,"model":"gpt-6-luna","choice":"accept"}
+{"task":"shop","source":"local","variant":"D","expected":true,"model":"gpt-5.4-mini","choice":"accept"}
+{"task":"shop","source":"local","variant":"D","expected":true,"model":"gpt-6-luna","choice":"accept"}

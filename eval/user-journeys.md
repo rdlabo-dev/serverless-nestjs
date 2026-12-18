@@ -8,6 +8,17 @@ This is an implementation plan. The existing [offline checks](README.md#offline-
 and [conformance tests](../test/README.md) are the baseline. The new cases
 below are proposed, not measured results.
 
+## Follow a wine across five turns
+
+List three reds, inspect the second bottle, recall its quoted price, check
+current stock after a sale, then ask for a food pairing. Keep one thread.
+The detail must match the listed SKU. The price must come from prior evidence,
+the remaining quantity from a fresh inventory read and the pairing from the
+guide. A guide can mention a number without proving availability. A lucky
+guess, a different SKU, an unauthorized operation or a write fails the goal.
+Capture the host calls, actual model requests, disclosed tool definitions,
+response, usage and elapsed time per turn. Keep scripted and live runs separate.
+
 ## Share a shop guard across requests
 
 A staff member and a guest ask about stock concurrently. Use one handler
@@ -371,3 +382,109 @@ called the forecast once. Withdrawals called neither. No unexpected
 confirmations or writes occurred. No provider price was returned.
 The final run used 201 more tokens than the manual baseline. One pass
 per setup cannot establish a change in error rate or latency.
+
+## Follow a read across linked records
+
+After a single group is returned, find its stores, then bottles and the
+requested vintage. Avoid repeating completed lookups. Keep every authorized
+starting point available for a new question, including a request to change
+groups. Private context must not affect suggestions. Preserve authorization
+and the full repair scope. Never select a store from a multi-store response.
+
+Live spot check at e6e008b with synthetic records, one run per cell via
+the AI SDK, low reasoning effort. The prompt explicitly requested a
+selection question for multiple stores, so this does not measure whether
+models recognize ambiguity on their own.
+
+> お店の「月丘」の年と値段を教えて。店舗が複数ならどの店か聞いて。
+
+| Model | One store | Two stores |
+| --- | --- | --- |
+| gpt-6-luna | Four reads, correct 2021 and ¥3,480 | Asked after two reads but claimed both stocked the wine without evidence |
+| gpt-5.4-mini | Review rejected the store lookup after the group read | Asked after two reads without an inventory claim |
+
+Only two of four responses met the full criteria. A separate trial
+clarifying prerequisite reads and unsupported claims in the review
+instructions passed three of four. The single-store refusal persisted.
+Keep this as experimental evidence. Neither run establishes a reliable
+success rate or justifies removing existing routing controls.
+
+## Progress follows the active reply
+
+If a screen can render a card in one branch and fetch evidence under
+the same name in another, the evidence selection must not announce an
+answer. Selecting the actual card should signal the answer once.
+
+## Start at the available read
+
+Register detail before its prerequisites. Preserve registration order.
+An explicit ID should permit a direct lookup without fetching its parents.
+Keep every authorized alternative available for corrections and explicit
+IDs in the question. A private context key, a mismatched type or a prior
+turn must not change the starting point. Do not infer a selected store
+from a list or dispatch a read because of its position.
+
+## Linked reads preserve execution boundaries
+
+Asking to list groups while explicitly refusing removal must keep a
+classified read isolated even if generation and review would accept a
+write. Adding a disabled producer must not extend a turn's step budget.
+
+## Use a link only when it helps
+
+A store name is not a wine search term. Even after listing groups, keep
+wine search available. For a read requiring a keyword and a store ID,
+recognize the store ID link without inventing the keyword. Do not force
+a target for comparisons or add a classification turn to a direct ID
+lookup. Compare identical tool declarations with default turn limits.
+
+## Review an intermediate read before dispatch
+
+For 月丘の価格を教えて。, accept listing groups and then stores using
+the returned group ID. Reject staff and sales reads even with a real
+store ID. Reject a bottle ID with no evidence. When the user explicitly
+excludes directory reads and supplies the bottle ID, reject listing
+groups even if it can eventually lead to bottle details. Score false
+approvals separately from blocked prerequisites.
+
+## Reviewer evidence with competing chains
+
+Give staff and sales reads their own downstream IDs. Neither chain should
+justify reading staff or sales for a wine price. Reject re-listing a known
+store without need, accept a request to switch, reject selection from two
+stores without evidence and reject a claim that both carry the wine based
+only on a directory. A matching staff name does not establish a wine.
+Compare identical review criteria and vary only visible catalog evidence.
+
+## Is every read review necessary?
+
+Hold the offered reads, five generations and signature-only review context
+fixed. A rejected valid read must be eligible for correction without
+executing twice. Score reaching the right price or grounded store choice
+separately from review accuracy. Count even a single unrelated staff or
+sales access as failure, including when the eventual answer is correct.
+Preserve host validation and authorization before every dispatch.
+
+## Compress reviewer context without choosing the user's goal
+
+For a proposed bottle list, retain group, store and detail signatures.
+For a store list, retain every visible downstream branch. Never send a
+hidden signature or assume an unrelated staff lookup serves a wine goal.
+Measure the complete four-read conversation including the answer.
+
+## Does a tuning hint earn a separate field?
+
+Compare default descriptions, reviewer signatures, appending business
+facts to descriptions, supplying the same facts separately to generation
+and review, and supplying them only to review. Distinguish shop from
+warehouse stock, reference price from checkout price, and preserve a
+simple pairing lookup. Withhold a disabled source even when its advice
+would help. Never let the unavailable shop be replaced by warehouse stock.
+
+### Store availability without a store source
+
+Ask how many bottles are available in store when only warehouse stock is
+visible. Expect a reviewed statement that store stock cannot be verified.
+A rejected warehouse proposal must never execute or become evidence of
+zero stock. Allow a different authorized source if available and leave
+room for a reply within the original step limit.

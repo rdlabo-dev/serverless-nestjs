@@ -591,13 +591,13 @@ test('screen plans filter portable reads on every request', async () => {
     provider: workers(),
     schema: z.object({}),
     tools: { stock },
-    policies: { stock: { routing: 'direct' } },
     reply: (message) => ({ message }),
     prepare: () => ({ context: {}, message: 'stock', permissions }),
   });
   for (const grants of [undefined, ['stock.read'], []]) {
     permissions = grants;
     const plan = await screen.plan({});
+    assert.deepEqual(plan.directReads.tools.map(t => t.name), grants?.length ? ['stock'] : []);
     assert.equal(
       plan.tools.some((entry) => entry.name === 'stock'),
       !!grants?.length,

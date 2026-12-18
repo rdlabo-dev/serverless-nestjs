@@ -59,8 +59,6 @@ export interface StructuredPlan<Context, Reply> extends Selection<Context, Reply
   routes?: readonly (Selection<Context, Reply> & { when: Record<string, string> })[];
   /** Progress callback for the interpret and answer stages. */
   onProgress?(stage: 'interpret' | 'answer'): Promise<void>;
-  /** Tool names that trigger the answer progress stage. Does not grant execution privileges. */
-  answerTools?: readonly string[];
   /** Character limit for evidence drafts and automatically created text replies. @default 1200 */
   maxAnswerLength?: number;
 }
@@ -77,7 +75,8 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
   const names = new Set(candidates.map((t) => t.name));
   const authorized = new Set<object>([...candidates, ...(reads?.grouped ?? [])]);
   if (candidates.length && plan.required) throw new TypeError('Choose directReads or a required tool');
-  const readQuestion = lookupQuestion(candidates, reads?.guidance);
+  const readOnly = !plan.branches && !plan.routes && plan.tools.every(t => authorized.has(t) || replyKind(t));
+  const readQuestion = lookupQuestion(candidates, readOnly, reads?.guidance);
   const direct = candidates.map((tool) => ({
     when: { read: tool.name },
     tools: [tool],
@@ -100,12 +99,8 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
     return Object.entries(choices).map(([value, selection]) => ({ ...selection, when: { [key]: value } }));
   });
   const routes = [...direct, ...branches, ...(plan.routes ?? [])];
-  const answers = new Set<string>(plan.answerTools ?? Object.values(ReplyTool));
   for (const selection of [plan, ...routes]) {
-    for (const tool of selection.tools) {
-      checkBoundTool(tool);
-      if (tool.presentation) answers.add(tool.name);
-    }
+    for (const tool of selection.tools) checkBoundTool(tool);
   }
   const limit = plan.maxAnswerLength ?? 1200;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid answer length');
@@ -219,11 +214,7 @@ export function preparePlan<C, R>(plan: StructuredPlan<C, R>, question: string) 
       if (required && names.has(required)) rejectedRead = required;
     },
     progress: progress && (() => progress('interpret')),
-    selected:
-      progress &&
-      (async (name: string) => {
-        if (answers.has(name)) await progress('answer');
-      }),
+    answerProgress: progress && (() => progress('answer')),
     answerFor(
       compose: StructuredStep['compose'],
       outputBytes: number,

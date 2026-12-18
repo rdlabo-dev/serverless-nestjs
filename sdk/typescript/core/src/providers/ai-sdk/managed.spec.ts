@@ -1,3 +1,4 @@
+import { ToolKind } from '../../tools/define.js';
 import { threadSnapshot } from '../../context/snapshot.js';
 import { threadKey } from '../../conversation/thread-store.js';
 import { managedRuntime, type AssistantOptions } from './managed.js';
@@ -56,7 +57,7 @@ function setup(outputs: (string | ReturnType<typeof call>[])[], verdicts: string
     });
   const models = { routine: model('small'), reasoning: model('medium'), advanced: model('large') };
   const read = vi.fn(async ({ sku }: { sku: string }) => ({ sku, count: 12 }));
-  const tools = { stock: tool({ kind: 'read', description: 'Stock', inputSchema: z.strictObject({ sku: z.string() }), execute: read }) };
+  const tools = { stock: tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.strictObject({ sku: z.string() }), execute: read }) };
   const decide: JevDecision = vi.fn(async ({ questions }) => {
     const key = questions.difficulty ? 'difficulty' : 'review';
     const choice = key === 'difficulty' ? 'routine' : (verdicts.shift() ?? 'accept');
@@ -510,10 +511,10 @@ it('routes a catalog read, reconsiders only reads and repairs prose without repe
       },
     },
     tools: {
-      wrong: portable({ kind: 'read', description: 'Wrong', inputSchema: schema, execute: wrong }),
-      stock: portable({ kind: 'read', description: 'Stock', inputSchema: schema, execute: h.read }),
+      wrong: portable({ kind: ToolKind.Read, description: 'Wrong', inputSchema: schema, execute: wrong }),
+      stock: portable({ kind: ToolKind.Read, description: 'Stock', inputSchema: schema, execute: h.read }),
       write: portable({
-        kind: 'action',
+        kind: ToolKind.Action,
         description: 'Write',
         inputSchema: schema,
         approval: 'required', preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
@@ -541,7 +542,7 @@ it('mixes hosted tools and portable reads while restricting an evidence retry to
     jev: h.decide,
     tools: {
       stock: portable({
-        kind: 'read',
+        kind: ToolKind.Read,
         description: 'Read stock',
         inputSchema: z.strictObject({ sku: z.string() }),
         execute: h.read,
@@ -698,8 +699,8 @@ it.each([false, true])(
     const agent = createAgent({
       provider: { models: h.models, jev: h.decide },
       tools: {
-        reserve: tool({ description: 'Reserve', kind: 'action', inputSchema, approval: () => approved ? 'not_required' : 'required', preview, execute: write }),
-        draft: tool({ description: 'Draft only', kind: 'proposal', inputSchema }),
+        reserve: tool({ description: 'Reserve', kind: ToolKind.Action, inputSchema, approval: () => approved ? 'not_required' : 'required', preview, execute: write }),
+        draft: tool({ description: 'Draft only', kind: ToolKind.Proposal, inputSchema }),
       },
     });
     const turn = await agent.startThread().run('Reserve red');
@@ -802,7 +803,7 @@ it('keeps a blocked action unavailable while revising the refusal', async () => 
     provider: { models: h.models, jev: h.decide },
     tools: {
       reserve: tool({
-        kind: 'action',
+        kind: ToolKind.Action,
         description: 'Reserve',
         inputSchema: z.strictObject({ sku: z.string() }),
         approval: 'not_required',
@@ -865,7 +866,7 @@ it.each(['wrapped', 'read'])(
     const h = setup([[call('red')], '12']);
     const description = 'Read available inventory';
     const stock = tool({
-      kind: 'read', description,
+      kind: ToolKind.Read, description,
       inputSchema: z.strictObject({ sku: z.string() }),
       execute: h.read,
     });
@@ -926,7 +927,7 @@ it('caps the managed classifier cues without truncating the verbatim tail', asyn
 
 it('rejects equivalent portable calls before a second review', async () => {
   const h = setup([[call('white')], [call(' white ', 'b')]], ['arguments', 'accept']);
-  const stock = tool({ kind: 'read', description: 'Stock', inputSchema: z.strictObject({ sku: z.string().trim() }), execute: h.read });
+  const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.strictObject({ sku: z.string().trim() }), execute: h.read });
   const result = await managedFixture({ models: h.models, jev: h.decide, tools: { stock } }).ask('red stock');
   expect(result.errorCode).toBe('exhausted');
   expect(h.read).not.toHaveBeenCalled();

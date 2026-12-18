@@ -4,15 +4,19 @@
 
 Use the guest’s authorized venue for this request. The model supplies
 the party size. Your app decides which restaurant to query.
+Define the arguments with `inputSchema` and the public result with
+`outputSchema`. Here the caller supplies a positive guest count and
+receives a list of times.
 
 ```ts
-import { tool } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { z } from 'zod';
 
 const tables = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Find tables tonight',
   inputSchema: z.object({ guests: z.int().min(1) }),
+  outputSchema: z.array(z.string()),
   execute: ({ guests }) => venue.findTables(guests),
 });
 ```
@@ -21,6 +25,20 @@ Pass `tools: { tables }` to `createAgent` or [serve the same lookup over MCP](mc
 For a shared server, resolve the venue from the authenticated caller on every
 request. Return only the times the caller may see.
 
+If the function takes no arguments, omit `inputSchema`. Core supplies an
+empty object schema and rejects extra arguments before calling the function.
+This lookup needs no schema library.
+
+```ts
+import { ToolKind, tool } from '@agent-inside/core';
+
+const listGroups = tool({
+  kind: ToolKind.Read,
+  description: 'List accessible groups.',
+  execute: () => getGroups(),
+});
+```
+
 ## Offer a tool only when it is available
 
 Build the tools once. Load the current membership and venue once per request
@@ -28,16 +46,17 @@ and pass them in the host context. Both chat and MCP infer that context from
 the same map.
 
 ```ts
-import { tool, type Tools } from '@agent-inside/core';
+import { ToolKind, tool, type Tools } from '@agent-inside/core';
 import { z } from 'zod';
 
 type Context = { canViewTables: boolean; venue: Venue };
 
 const tools = {
   tables: tool({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Find tables tonight',
     inputSchema: z.object({ guests: z.int().min(1) }),
+    outputSchema: z.array(z.string()),
     enabled: ({ canViewTables }) => canViewTables,
     execute: ({ guests }, { context }) => context.venue.findTables(guests),
   }),
@@ -75,15 +94,16 @@ Its `quote` method reads the current booking and calculates the new total
 without saving anything.
 
 ```ts
-import { tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
+import { ToolKind, tool, createToolCatalog, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 type BookingContext = ToolContext<{ booking: BookingService }>;
 
 const updateBooking = tool({
-  kind: 'action',
+  kind: ToolKind.Action,
   description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1) }),
+  outputSchema: z.object({ guests: z.int(), totalJPY: z.int() }),
   approval: 'required',
   async preview({ guests }, { context }: BookingContext) {
     const { revision, date, current, totalJPY } = await context.booking.quote(guests);
@@ -99,6 +119,7 @@ const updateBooking = tool({
     if (!expectedVersion || !idempotencyKey) throw new Error('Missing approval data');
     return context.booking.change(guests, { expectedVersion, idempotencyKey });
   },
+  toModelOutput: receipt => ({ guests: receipt.guests, totalJPY: receipt.totalJPY }),
 });
 
 const bookingTools = createToolCatalog({
@@ -115,6 +136,8 @@ For “Change it to three,” [pause for confirmation](confirmation.md)
 and show the returned changes. Bind the revision to the booking and quoted
 price. On approval, `booking.change` must recheck access, verify that revision
 and apply the change once per idempotency key in the same transaction.
+The service returns the confirmed guest count and total in yen. Only those
+two fields of the receipt are projected for output validation.
 
 For a reusable entry, use `satisfies ToolRegistration` from
 `@agent-inside/core` to check both grants while preserving the inferred
@@ -209,6 +232,7 @@ const inventory = tool({
   kind: ToolKind.Read,
   description: 'Look up current stock by SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
+  outputSchema: z.number().int(),
   execute: ({ sku }, { context }: ToolContext<Services>) => context.inventory.count(sku),
 });
 
@@ -312,7 +336,7 @@ accepts reads and actions. Register each read once to keep its direct
 invocation bound to one permission policy.
 
 ```ts
-import { createToolCatalog, tool, type ToolContext } from '@agent-inside/core';
+import { ToolKind, createToolCatalog, tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
 type Services = {
@@ -321,9 +345,10 @@ type Services = {
   count(sku: string): Promise<number>;
 };
 const stock = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Count stock by SKU',
   inputSchema: z.strictObject({ sku: z.string() }),
+  outputSchema: z.number().int(),
   execute: ({ sku }, { context }: ToolContext<Services>) => context.count(sku),
 });
 const entries = { stock: { tool: stock, permissions: ['inventory.read'] } } as const;
@@ -437,6 +462,8 @@ Use the input name `cursor` for automatic restart handling. Within a turn,
 a restart replaces earlier pages of the same tool and filters in model input
 and saved conversation evidence. The execution journal still records each read.
 The default managed loop can read three 8 KiB pages and answer in four steps.
+A read-only AI SDK catalog with multiple reads and at least one public output schema gets five steps
+by default, enough for four reads and an answer. Explicit limits still apply.
 For larger comparisons, return a compact projection or aggregate from the tool.
 A missing page cannot support a complete total.
 
@@ -520,6 +547,7 @@ const countStock = tool({
   title: 'Check stock',
   description: 'Count an item at the selected shop.',
   inputSchema: z.strictObject({ item: z.string().trim().min(1) }),
+  outputSchema: z.object({ stock: z.number().int() }),
   async execute({ item }, { context }: ToolContext<Shop>) {
     return { stock: await context.count(item) };
   },
@@ -571,3 +599,34 @@ Portable actions and proposals cannot run on this read-only path.
 Register another tool in `tools` to inherit the same check. The optional `guard` extends each tool's Zod 4 object with shared fields, validates all inputs, checks the scope, then removes the shared fields before execution. A returned message or reply stops the call. The server must still authorize every operation. In the restaurant app, `policies` explicitly exempts the few tools that accept no branch name with `scoped: false`.
 
 Only register read-only server tools with validated inputs here. Provider tools and SDK approval flows are rejected. Strings pass through `reply`, structured replies and `fromEvidence` results pass through unchanged, and an absent result requests a retry. For HTTP delivery see [custom requests](screen.md#custom-requests).
+
+### Reviewing related reads
+
+A group list can return a `groupId` that a store lookup accepts. Describe
+what the tools do and declare their inputs and public outputs. For example,
+the reviewer can see these signatures for the reads offered in a step.
+
+```text
+listGroups() -> { groupId, name }[]
+listStores(groupId) -> { storeId, name }[]
+getStock(storeId) -> number
+listTags() -> string[]
+```
+
+Direct and AI SDK agents derive this context when multiple reads are
+available and at least one declares a public output schema. The summary
+shows field names, primitive types and arrays. It omits record values. A read-only catalog
+meeting these conditions leaves the first choice to generation, so the
+model can start with a prerequisite. Mixed catalogs keep their usual
+classification.
+
+The reviewer receives the summary only when it fits within 4,096 UTF-16
+code units, counting each JSON-encoded signature plus one separator.
+Omitting a large summary changes neither the first choice nor the step
+limit.
+
+Matching field names confer no permissions. Validate the requested record
+in the application. If no authorized source can establish a fact, the
+agent can explain that limitation. Repeated lookup rejections of the same
+read and arguments lead to a reviewed explanation. A required lookup with
+one generation left reserves that step for the explanation.

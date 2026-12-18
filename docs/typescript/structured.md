@@ -97,13 +97,14 @@ The runtime turns the lookup result into a reviewed message. It never
 serializes the raw result as the HTTP reply.
 
 ```ts
-import { tool } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { z } from 'zod';
 
 const stock = tool({
-  kind: 'read', description: 'Read stock',
+  kind: ToolKind.Read, description: 'Read stock',
   inputSchema: z.strictObject({ sku: z.string() }),
+  outputSchema: z.number().int(),
   execute: ({ sku }) => inventory.count(sku),
 });
 

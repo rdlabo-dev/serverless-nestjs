@@ -98,6 +98,13 @@ pub enum Rejection {
 }
 
 impl<T: PartialEq> Flow<T> {
+    // A second rejection of the same read supplies no new evidence.
+    pub fn repeated_lookup(&mut self, read: Option<T>) -> bool {
+        let repeated = read.is_some() && self.declined_lookup == read;
+        self.declined_lookup = read;
+        repeated
+    }
+
     // Allow a fresh review after promotion. A second retry of the same
     // operation without new evidence can only lead to clarification.
     pub fn repeated_retry(&mut self, operation: Option<T>) -> bool {
@@ -153,6 +160,7 @@ pub struct Flow<T> {
     pub completed: Vec<T>,
     pub rejected: Vec<T>,
     retrying: Option<T>,
+    declined_lookup: Option<T>,
     pub retry_question: bool,
 }
 
@@ -171,9 +179,20 @@ impl<T> Flow<T> {
             completed: vec![],
             rejected: vec![],
             retrying: None,
+            declined_lookup: None,
             retry_question: false,
         }
     }
+    // Check at generation time: a malformed or completed call may have
+    // consumed a step without producing a new reviewer verdict.
+    pub fn reserve_reply(&mut self) -> bool {
+        if self.scope == Access::Lookup && self.remaining == 1 {
+            self.transition(Event::Blocked);
+            return true;
+        }
+        false
+    }
+
     // A second request may have spent the retry while the host was waiting.
     pub fn admit(&mut self, retry: bool) -> bool {
         if self.remaining == 0 || (retry && self.retries == 0) {
@@ -186,6 +205,9 @@ impl<T> Flow<T> {
         true
     }
     pub fn transition(&mut self, event: Event) -> bool {
+        if !matches!(event, Event::Lookup) {
+            self.declined_lookup = None;
+        }
         if !matches!(event, Event::Retry(..)) {
             self.retrying = None;
             if !matches!(event, Event::Clarify) {

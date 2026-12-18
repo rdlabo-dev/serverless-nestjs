@@ -5,31 +5,31 @@ const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
 import { type Agent } from '@agent-inside/core';
 import { createAgent, type AgentOptions } from '@agent-inside/core';
 import { aiSdk, type AiSdkConnection } from '@agent-inside/core/ai-sdk';
-import { tool } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { vercelGateway } from '@agent-inside/core/vercel';
 import { openRouter } from '@agent-inside/core/openrouter';
 const base = { description: 'Reserve one bottle', inputSchema: z.strictObject({ sku: z.string() }) };
 const action = tool({
   ...base,
-  kind: 'action',
+  kind: ToolKind.Action,
   approval: ({ sku }) => sku === 'red' ? 'not_required' : 'required',
   preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
   execute: ({ sku }) => sku.toUpperCase(),
 });
-const proposal = tool({ ...base, kind: 'proposal' });
+const proposal = tool({ ...base, kind: ToolKind.Proposal });
 const config = { model: aiSdk(openRouter('test')), tools: { reserve: action, draft: proposal } } satisfies AgentOptions;
 const agent: Agent<object, 'reserve' | 'draft'> = createAgent(config);
 const response: string = (await agent.startThread().run('reserve one')).text;
 // @ts-expect-error A write cannot run without a confirmation policy.
-tool({ ...base, kind: 'action', execute: () => 1 });
+tool({ ...base, kind: ToolKind.Action, execute: () => 1 });
 // @ts-expect-error Static approval requires a preview.
-tool({ ...base, kind: 'action', approval: 'required', execute: () => 1 });
+tool({ ...base, kind: ToolKind.Action, approval: 'required', execute: () => 1 });
 // @ts-expect-error Dynamic approval can request confirmation and requires a preview.
-tool({ ...base, kind: 'action', approval: () => 'not_required' as const, execute: () => 1 });
+tool({ ...base, kind: ToolKind.Action, approval: () => 'not_required' as const, execute: () => 1 });
 // @ts-expect-error The old boolean approval handler cannot be merged with the new policy.
-tool({ ...base, kind: 'action', approval: 'not_required', approve: () => true, execute: () => 1 });
+tool({ ...base, kind: ToolKind.Action, approval: 'not_required', approve: () => true, execute: () => 1 });
 // @ts-expect-error Proposals do not execute.
-tool({ ...base, kind: 'proposal', execute: () => 1 });
+tool({ ...base, kind: ToolKind.Proposal, execute: () => 1 });
 // @ts-expect-error A read cannot silently ignore an approval guard.
 tool({ ...base, approve: () => true, execute: () => 1 });
 const guarded = { ...base, needsApproval: true, execute: () => 1 };
@@ -57,7 +57,6 @@ workersProvider(workers, 'gw');
 // @ts-expect-error A Jev-only binding cannot generate model responses.
 workersProvider(classifier, 'gw');
 
-import { ToolKind } from '@agent-inside/core';
 import type { ModelProvider } from '@agent-inside/core/ai-sdk';
 import { tool as operation } from '@agent-inside/core';
 import { tool as sdkTool } from 'ai';
@@ -499,7 +498,7 @@ if (!(standardTurn instanceof Response) && standardTurn.finishReason === 'comple
 const missingFormatter: import('@agent-inside/core').RequestAgent<{message:string}, {message:string; tag:string}> = createAgent({ model: direct, tools: {}, request: standardRequest });
 
 import { createToolCatalog } from '@agent-inside/core';
-const readStock = tool({ ...base, kind: 'read', execute: ({sku}) => sku.length });
+const readStock = tool({ ...base, kind: ToolKind.Read, execute: ({sku}) => sku.length });
 const entries = { stock: { tool: readStock, permissions: ['see'] } } as const;
 const catalog = createToolCatalog<typeof entries, { userId: number }>(entries, {
   visible: () => true, authorize: async () => {},
@@ -513,7 +512,7 @@ const delegatedCatalog = createToolCatalog<typeof delegatedEntries, { userId: nu
 const inspected: readonly string[] | null = delegatedCatalog.inspect({ userId: 1 }, false)[0]!.missingScopes;
 void inspected;
 const privateEntries = { special: { tool: tool({
-  ...base, kind: 'read', execute: (_, { context }: ToolContext<{ id: number }>) => context.id,
+  ...base, kind: ToolKind.Read, execute: (_, { context }: ToolContext<{ id: number }>) => context.id,
 }), permissions: ['see'] } } as const;
 // @ts-expect-error The host must supply the service required by the handler.
 createToolCatalog<typeof privateEntries, {}>(privateEntries, { visible: () => true, authorize: async () => {} });
@@ -558,11 +557,11 @@ storedAgent.run('red', {scope:['tenant','staff']});
 
 import { tool as portableOperation } from '@agent-inside/core';
 const pageConfig = { inputSchema: base.inputSchema, description: base.description, paginate: true } as const;
-portableOperation({ ...pageConfig, kind: 'read', execute: ({ sku }) => sku.toUpperCase() });
+portableOperation({ ...pageConfig, kind: ToolKind.Read, execute: ({ sku }) => sku.toUpperCase() });
 // @ts-expect-error Only reads can paginate.
-portableOperation({ ...pageConfig, kind: 'action', approval: 'not_required', execute: () => 1 });
+portableOperation({ ...pageConfig, kind: ToolKind.Action, approval: 'not_required', execute: () => 1 });
 // @ts-expect-error A proposal cannot be paged.
-registerTools({ stock: { tool: portable({ ...pageConfig, kind: 'proposal' }), permissions: ['read'] } });
+registerTools({ stock: { tool: portable({ ...pageConfig, kind: ToolKind.Proposal }), permissions: ['read'] } });
 
 import { tool as sdkDefinition } from '@agent-inside/core';
 // @ts-expect-error A portable paged read requires a kind, including when options are spread.
@@ -585,19 +584,19 @@ defineProvider({ ...service, models: 'missing' });
 // @ts-expect-error Overrides cannot introduce undeclared model IDs.
 createAgent({ model: defineProvider(service), models: { routine: 'typo' } });
 
-const checkedRead = { description: 'Read', kind: 'read', inputSchema: z.object({}), outputSchema: z.string().transform(Number) } as const;
+const checkedRead = { description: 'Read', kind: ToolKind.Read, inputSchema: z.object({}), outputSchema: z.string().transform(Number) } as const;
 const transformedRead = portable({ ...checkedRead, execute: () => '2' });
 // @ts-expect-error The read returns the transformed value.
 const wrongRead: typeof transformedRead = portable({ ...checkedRead, outputSchema: z.string(), execute: () => '2' });
 // @ts-expect-error The executor must produce valid schema input.
 portable({ ...checkedRead, execute: () => 2 });
 // @ts-expect-error Actions require an explicit public projection.
-portable({ ...checkedRead, kind: 'action', approval: 'not_required', execute: () => 'private', outputSchema: z.object({}) });
+portable({ ...checkedRead, kind: ToolKind.Action, approval: 'not_required', execute: () => 'private', outputSchema: z.object({}) });
 // @ts-expect-error Proposals never execute.
-portable({ ...checkedRead, kind: 'proposal' });
+portable({ ...checkedRead, kind: ToolKind.Proposal });
 const outputShape = z.object({ n: z.number() });
 const badAction = {
-  ...checkedRead, kind: 'action', outputSchema: outputShape, execute: async () => 'ok',
+  ...checkedRead, kind: ToolKind.Action, outputSchema: outputShape, execute: async () => 'ok',
   approval: 'not_required', toModelOutput: () => ({ n: 'wrong' }),
 } as const;
 // @ts-expect-error Projections produce schema input, not arbitrary fields.
@@ -607,7 +606,7 @@ registerTools({ stock: { tool: portable(badAction), permissions: ['read'] } });
 // @ts-expect-error Every catalog entry has a nonempty permission list.
 createToolCatalog({ stock: { tool: readStock, permissions: [] } });
 // @ts-expect-error SDK approval cannot override portable registration.
-createToolCatalog({ stock: { tool: tool({ ...base, kind: 'read', execute: () => 1, needsApproval: true }), permissions: ['read'] } });
+createToolCatalog({ stock: { tool: tool({ ...base, kind: ToolKind.Read, execute: () => 1, needsApproval: true }), permissions: ['read'] } });
 // @ts-expect-error Optional null must be declared in the schema.
 portable({ ...checkedRead, outputSchema: outputShape, execute: () => Math.random() > .5 ? null : { n: 1 } });
 // @ts-expect-error Low-level tools must never silently ignore validation.
@@ -618,12 +617,12 @@ const validAction = {
 portable(validAction);
 portable({ ...validAction, toModelOutput: ({ id }) => ({ n: id }) });
 registerTools({ stock: { tool: portable(validAction), permissions: ['read'] } });
-const stockOutput = { kind: 'read', description: 'Stock', inputSchema: z.object({ sku: z.string() }), outputSchema: z.number() } as const;
+const stockOutput = { kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({ sku: z.string() }), outputSchema: z.number() } as const;
 portable({ ...stockOutput, execute: ({ sku }) => sku.length });
 registerTools({ stock: { tool: portable({ ...stockOutput, execute: async ({ sku }) => sku.length }), permissions: ['read'] } });
 // @ts-expect-error Unchecked null is not valid catalog output.
 registerTools({ stock: { tool: portable({ ...stockOutput, execute: async () => Math.random() > .5 ? null : 2 }), permissions: ['read'] } });
-const untransformed = { kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: async () => '12' } as const;
+const untransformed = { kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: async () => '12' } as const;
 const conditionalRead = Math.random() > .5
   ? portable({ ...untransformed, outputSchema: z.string().transform(Number) })
   : portable(untransformed);

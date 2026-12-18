@@ -1,3 +1,4 @@
+import { ToolKind } from '../../tools/define.js';
 import { expect, it } from 'vitest';
 import { aiSdkUsage, fromAiSdkResult, offerOnly, toModelMessages } from './messages.js';
 import type { Item } from '../../loop/turn.js';
@@ -353,7 +354,7 @@ it('runs an AI SDK model through the public assistant and feeds back validated o
   });
   const session = createModelAssistant({
     model,
-    tools: { lookup: tool({ kind: 'read', description: 'lookup', inputSchema: z.strictObject({}), execute: async () => 7 }) },
+    tools: { lookup: tool({ kind: ToolKind.Read, description: 'lookup', inputSchema: z.strictObject({}), execute: async () => 7 }) },
     onUsage: (tokens) => usage.push(tokens),
   }).open();
   expect(await session.send('read')).toBe('done');

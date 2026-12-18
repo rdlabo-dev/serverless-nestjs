@@ -49,7 +49,7 @@ function checkToolContract(cwd, sdk) {
       reserve: {
         permissions: ['write'],
         tool: tool({
-          kind: 'action', description: 'Reserve', inputSchema,
+          kind: ToolKind.Action, description: 'Reserve', inputSchema,
           approval: 'not_required',
           preview: ({ sku }) => ({ revision: 'v1', summary: 'Reserve ' + sku, changes: { sku: { after: sku } } }),
           execute({ sku }, { expectedVersion }) {
@@ -63,7 +63,7 @@ function checkToolContract(cwd, sdk) {
     if (writes !== 1) throw Error('Expected one write');
   `;
   writeFileSync(join(cwd, 'contract.mts'), checks + `
-    import { tool, createToolCatalog } from '@agent-inside/core';
+    import { ToolKind, tool, createToolCatalog } from '@agent-inside/core';
     import { bindTools } from '@agent-inside/core/tools';
     import { z } from 'zod';
     const inputSchema = z.object({ sku: z.string() });
@@ -210,21 +210,23 @@ try {
         export { stock, reserve };
       `);
       const toolsGuide = readFileSync('docs/typescript/tools.md', 'utf8');
-      const toolExample = heading => {
-        const section = toolsGuide.split('## ' + heading + '\n')[1]?.split('\n## ')[0];
+      const toolExample = (heading, guide = toolsGuide) => {
+        const section = guide.split('## ' + heading + '\n')[1]?.split('\n## ')[0];
         const code = section?.match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
         assert.ok(code, 'Missing TypeScript example in ' + heading);
         return code;
       };
       writeFileSync(join(cwd, 'tables.mts'), toolExample('Look up tables') +
         '\ndeclare const venue: { findTables(guests: number): string[] };\nexport { tables };');
+      writeFileSync(join(cwd, 'migration.mts'), toolExample('Define each operation once',
+        readFileSync('docs/typescript/tool-migration.md', 'utf8')));
       const booking = toolExample('Ask what would change');
       writeFileSync(join(cwd, 'booking.mts'), booking + `
         interface BookingService {
           quote(guests: number): Promise<{
             revision: string; date: string; current: { guests: number; totalJPY: number }; totalJPY: number;
           }>;
-          change(guests: number, options: { expectedVersion: string; idempotencyKey: string }): Promise<void>;
+          change(guests: number, options: { expectedVersion: string; idempotencyKey: string }): Promise<{ guests: number; totalJPY: number }>;
         }
         export { bookingTools };
       `);
@@ -301,7 +303,7 @@ try {
     const guides = name === 'agent' ? ['provider.mts', 'invocation.mts', 'first.mts', 'lookup.mts', 'http.mts'] : [];
     for (const flags of modes)
       compile(cwd, ...flags, '--declaration', '--emitDeclarationOnly', 'consumer.mts', ...guides,
-        ...(name === 'agent' && !flags.length ? ['assistant-types.mts', 'actions.mts', 'tables.mts', 'booking.mts', 'screen.mts'] : []));
+        ...(name === 'agent' && !flags.length ? ['assistant-types.mts', 'actions.mts', 'tables.mts', 'booking.mts', 'migration.mts', 'screen.mts'] : []));
     console.log(name + ' installed, executed and emitted declarations');
   }
   assert.equal(checked.size, packs.length);

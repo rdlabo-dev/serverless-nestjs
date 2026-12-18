@@ -61,7 +61,7 @@ Use the same instance for all three tiers and for routing and review.
 Each stage still makes its own billable call.
 
 ```ts
-import { createAgent, tool } from '@agent-inside/core';
+import { ToolKind, createAgent, tool } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import type { LanguageModel } from 'ai';
 import { z } from 'zod';
@@ -70,9 +70,10 @@ export function connect(languageModel: LanguageModel, count: (sku: string) => nu
   const model = aiSdk(languageModel);
   const tools = {
     stock: tool({
-      kind: 'read',
+      kind: ToolKind.Read,
       description: 'Check stock by SKU',
       inputSchema: z.object({ sku: z.string() }),
+      outputSchema: z.number().int(),
       execute: ({ sku }) => count(sku),
     }),
   };

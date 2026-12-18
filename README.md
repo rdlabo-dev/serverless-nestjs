@@ -70,14 +70,15 @@ npm install @agent-inside/core 'zod@^4.5.4'
 ```
 
 ```js
-import { createAgent, tool } from '@agent-inside/core';
+import { ToolKind, createAgent, tool } from '@agent-inside/core';
 import { z } from 'zod';
 
 const tools = {
   tables: tool({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Find tables tonight',
     inputSchema: z.object({ guests: z.int().min(1) }),
+    outputSchema: z.array(z.string()),
     execute: ({ guests }) => venue.findTables(guests),
   }),
 };
@@ -115,6 +116,11 @@ if result.finish_reason != "completed":
     raise RuntimeError(result.finish_reason)
 print(result.text)
 ```
+
+Try “And tomorrow?” with the same tool. It only covers tonight. A useful
+answer explains that tomorrow’s availability is unknown. “No tables left”
+would require a lookup for tomorrow. A completed turn can be a question or
+an explanation, and a booking still needs a receipt from your service.
 
 ### Serve the same tool over MCP
 

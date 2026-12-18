@@ -1,3 +1,4 @@
+import { readSummaries } from '../../tools/read-summaries.js';
 import { descriptionOf } from '../../tools/contract.js';
 import type { ToolSet } from 'ai';
 import type { AssistantTool, AiAssistantOptions } from './model-session.js';
@@ -20,8 +21,10 @@ export function managedTools(
   let advertised: ToolSet = {};
   const check: NonNullable<AiAssistantOptions<object>['review']> = async (proposal, messages) => {
     const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
-    if (!call) return review(proposal, messages);
-    return review(proposal, messages, undefined, advertised[call.name]?.description, reads.find(t => t.name === call.name)?.parameters);
+    const read = call && reads.find(t => t.name === call.name);
+    return review(proposal, messages, undefined, call && advertised[call.name]?.description,
+      read?.parameters, undefined,
+      (!call || read) ? readSummaries(reads.filter(t => Object.hasOwn(advertised, t.name))) : undefined);
   };
   return {
     review: check,

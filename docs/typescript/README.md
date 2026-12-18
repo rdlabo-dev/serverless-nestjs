@@ -18,7 +18,7 @@ with forced function selection and `parallel_tool_calls` support.
 Run `node first.mjs`. **This makes paid requests**, including review calls.
 
 ```js
-import { createAgent, tool } from '@agent-inside/core';
+import { ToolKind, createAgent, tool } from '@agent-inside/core';
 import { openAICompatible } from '@agent-inside/core/provider';
 import { z } from 'zod';
 
@@ -40,9 +40,10 @@ const venue = {
 
 const tools = {
   tables: tool({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Find tables tonight',
     inputSchema: z.object({ guests: z.int().min(1) }),
+    outputSchema: z.array(z.string()),
     execute: ({ guests }) => venue.findTables(guests),
   }),
 };
@@ -58,6 +59,10 @@ for (const question of ['A table for four tonight?', 'For six?']) {
 The first answer should offer 7 and 8 pm. The second should offer only 8 pm.
 Wording can vary. Change `guests <= 4` to `guests <= 6` and repeat the
 conversation. Both parties should now have the same choice.
+
+Now replace the second question with “For six tomorrow?” The sample
+only knows tonight’s times. Check that the answer explains this limit
+and makes no claim about tomorrow. See [how review works](../architecture.md#the-turn-loop).
 
 ## Use it in your app
 

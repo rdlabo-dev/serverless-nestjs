@@ -8,7 +8,7 @@ Core proposes a control or fields. The app owns the page, visibility,
 permissions, localization, confirmation and submission. Plain conversation
 and structured text replies require no screen configuration.
 
-Use `tool({ kind: 'proposal', description, inputSchema })` for a proposal
+Use `tool({ kind: ToolKind.Proposal, description, inputSchema })` for a proposal
 without a handler. A proposed form value grants no permission to write.
 For a [confirmed action](confirmation.md), show the interrupt summary,
 changes and warnings again whenever its ID changes. Keep the approval
@@ -143,7 +143,7 @@ A guard explanation goes directly to the chat reply. An allowed result goes thro
 Use `screenReply` from `@agent-inside/core/structured` for a message with empty fields and no proposed action.
 Use `stepSchema` with a `screenStep` schema to inherit the message length limit.
 Declare permissions in `createToolCatalog` and authorize current access on each request.
-Chat routing (`direct`, `reference`, or `model`) and `enabled` control discovery in chat only.
+Chat routing (direct by default, with `reference` or `model` overrides) and `enabled` control discovery in chat only.
 Return `context: null` to exclude scoped operations and drop checkpoint memory by default.
 The supplied dialogue stays visible. Filter it by authorized scope before submission.
 
@@ -204,13 +204,14 @@ Use [the structured example](../../examples/typescript/structured.ts) with Zod 4
 transport. The structured entry loads no AI SDK and needs no Workers binding.
 
 ```ts
-import { tool } from '@agent-inside/core';
+import { ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 
 const lookup = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Look up stock by SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
+  outputSchema: z.object({ sku: z.string(), count: z.number().int() }),
   execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
 });
 
@@ -250,7 +251,7 @@ The restaurant app adds policies for its staff workflow.
   Use `classification.context.dialogue` to override this projection.
 - **Progress.** `onProgress` reports interpretation and drafting. Built-in
   replies and tools marked `presentation: true` signal the answer stage
-  on selection. Use `answerTools` for a custom list of names.
+  on selection. Only the active branch contributes progress.
 - **Budget.** Optional `budget.reserve(estimatedTokens)` runs before any model call.
   The estimate uses the largest initial route and `budget.maxOutputTokens`.
   Return `{ reply }` to decline or `{ settle }` to admit. The runtime calls
@@ -304,3 +305,15 @@ selection kind as an authorization decision.
 For optional reads, put public hints in `lookup.facts` on the primary tool
 policy. Core merges them with request facts only for eligible tools.
 Duplicate keys are rejected.
+
+### Migrating progress and direct reads
+
+Remove `routing: 'direct'` from ordinary screen reads. They already take
+part in direct selection when enabled and authorized. Keep the
+`reference` or `model` override where it restricts selection.
+
+Remove `answerTools` from reply plans. Built-in replies, presentations
+and evidence drafts report answer progress automatically. A custom name
+alone no longer signals an answer. For custom status text use the tool's
+progress callback. Marking an evidence read as a presentation changes
+which tools are eligible for lookup, so keep that flag for renderers.

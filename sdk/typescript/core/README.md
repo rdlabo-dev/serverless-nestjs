@@ -21,7 +21,7 @@ Choose a model and endpoint that support forced function selection and
 the server. Save this file as `first.mjs` and run `node first.mjs`.
 
 ```js
-import { createAgent, tool } from '@agent-inside/core';
+import { ToolKind, createAgent, tool } from '@agent-inside/core';
 import { openAICompatible } from '@agent-inside/core/provider';
 import { z } from 'zod';
 
@@ -43,9 +43,10 @@ const venue = {
 
 const tools = {
   tables: tool({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Find tables tonight',
     inputSchema: z.object({ guests: z.int().min(1) }),
+    outputSchema: z.array(z.string()),
     execute: ({ guests }) => venue.findTables(guests),
   }),
 };

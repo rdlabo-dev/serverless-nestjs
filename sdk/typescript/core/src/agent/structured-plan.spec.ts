@@ -705,3 +705,20 @@ it.each([undefined, 2])('respects the question budget after repeated rejected re
   if (maxSteps) expect(result.reply).toBe('exhausted');
   else expect(result.reply).toMatchObject({ message: 'Which day?' });
 });
+
+it.each([true, false])('reports answer progress only for the active renderer (%s)', async (presentation) => {
+  const stages: string[] = [];
+  const transport: StructuredTransport = async (_, selected) => {
+    await selected?.('clarify');
+    return call('clarify');
+  };
+  const result = await createStructuredAssistant<string>({
+    ...common,
+    tools: [{ ...fallback, presentation: !presentation }],
+    routes: [{ when: { stock: 'yes' }, tools: [{ ...fallback, presentation }] }],
+    onProgress: async stage => { stages.push(stage); },
+    transport,
+  }).ask('stock?');
+  expect(result.reply).toBe('clarify');
+  expect(stages).toEqual(presentation ? ['interpret', 'answer'] : ['interpret']);
+});

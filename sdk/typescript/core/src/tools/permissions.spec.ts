@@ -1,3 +1,4 @@
+import { ToolKind } from './define.js';
 import { expect, expectTypeOf, test } from 'vitest';
 import { z } from 'zod';
 import { createToolCatalog, type ToolRegistration } from './permissions.js';
@@ -7,7 +8,7 @@ import type { ToolContext } from './terminal.js';
 type Inventory = { stock: number };
 const inputSchema = z.object({});
 const stock = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   inputSchema,
   description: 'Stock',
   execute(_, { context }: ToolContext<Inventory>) {
@@ -48,7 +49,7 @@ test('registration preserves the read and snapshots all required grants', async 
 
 test('only explicitly published action previews add a typed read', () => {
   const action = tool({
-    kind: 'action', approval: 'required', description: 'Reserve', inputSchema,
+    kind: ToolKind.Action, approval: 'required', description: 'Reserve', inputSchema,
     preview: (_, { context }: ToolContext<Inventory>) => ({
       revision: '1', summary: 'Reserve', changes: { stock: { before: context.stock } },
     }),
@@ -65,6 +66,6 @@ test('only explicitly published action previews add a typed read', () => {
   expect(() => createToolCatalog({ stock: { ...policy, tool: stock } })).toThrow();
   // @ts-expect-error A scope without a scoped catalog would be ignored.
   expect(() => createToolCatalog({ reserve: { tool: action, ...policy, preview: { ...policy.preview, scopes: [] } } })).toThrow();
-  const immediate = tool({ kind: 'action', approval: 'not_required', description: 'Write', inputSchema, execute() {} });
+  const immediate = tool({ kind: ToolKind.Action, approval: 'not_required', description: 'Write', inputSchema, execute() {} });
   expect(() => createToolCatalog({ write: { ...policy, tool: immediate } })).toThrow(/preview/);
 });

@@ -202,6 +202,10 @@ impl Turn {
     }
 
     fn request_generation(&mut self, evidence: Value, retry: bool) -> Value {
+        if self.flow.reserve_reply() {
+            self.required_reply = Some(Reply::Limitation);
+            self.correction = Some("blocked".into());
+        }
         if !self.flow.admit(retry) {
             return json!({"stop":"max_steps"});
         }
@@ -250,6 +254,14 @@ impl Turn {
             );
         let verdict = if repeated {
             Some("clarify")
+        } else if verdict == "lookup"
+            && self.flow.repeated_lookup(
+                rejected
+                    .filter(|(_, kind)| *kind == Kind::Read)
+                    .map(|(call, _)| call.clone()),
+            )
+        {
+            Some("blocked")
         } else {
             verdict.as_str()
         };

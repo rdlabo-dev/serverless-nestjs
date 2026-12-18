@@ -72,7 +72,8 @@ schema conversion and telemetry export belong at the edges. The current
 | “Can we seat four at 7 pm?” with no date                               | Ask for the date and wait. Clarifying a missing fact is a successful turn. |
 | “Tomorrow.”                                                            | Preserve time and party size. Check live availability for tomorrow.        |
 | The model proposes today                                               | Correct the date before calling the tool. Keep the current tier.           |
-| A fact is missing                                                      | Request an authorized read and keep the evidence already obtained.         |
+| An authorized source can supply a missing fact | Read it and keep the evidence already obtained. |
+| The guest asks about tomorrow but the venue only reports tonight | Explain that tomorrow cannot be checked. Do not infer that the venue is full. |
 | The model miscalculates from valid results                             | Revise using those results. A stronger model may help.                     |
 | Review is unavailable or rejected arguments recur without new evidence | Stop before dispatch and account for completed work.                       |
 
@@ -113,7 +114,8 @@ flowchart TD
   I -->|Yes| R["Return reply, history and usage"]
   I -->|No| X
   X --> J{"What needs repair?"}
-  J -->|Missing detail or limitation| Q["Ask or explain without executing"]
+  J -->|Missing detail or limitation| Q["Restrict the next proposal to a question or explanation"]
+  J -->|Same lookup rejected twice or only one lookup step left| Q
   J -->|Arguments or lookup| P["Repair within authorized scope at the same tier"]
   J -->|Invalid output or faulty reasoning| M["Promote if a higher tier is available"]
   J -->|Missing review or repeated rejected arguments| L
@@ -142,7 +144,10 @@ flowchart TD
   output, a misunderstood task, unsupported facts or faulty reasoning can
   promote one tier. A `lookup` verdict may request another authorized read
   before a write.
-- **Count every generation.** The managed assistant defaults to four steps.
+- **Count every generation.** The managed AI SDK path defaults to four steps.
+  [Read-only catalogs with multiple reads and a public output schema](typescript/tools.md#reviewing-related-reads)
+  get five. When a required lookup has one generation left, the agent uses
+  it to explain what is missing. The reviewer still checks that explanation.
   Structured plans default to two proposals with room for a final draft.
   An explicit `maxSteps` includes drafts and corrections.
 - **Fail safely.** A missing review ends the turn as unavailable. Repeating

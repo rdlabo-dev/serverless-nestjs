@@ -23,8 +23,10 @@ fields explicitly and keep app-owned identifiers in context.
 ## Breaking changes from 0.1.0
 
 Chat, structured plans and MCP now share one [tool contract](../tool-contract.md).
-Import `tool` from `@agent-inside/core`, declare the kind and choose an
-explicit approval policy for each action.
+Import `ToolKind` and `tool` from `@agent-inside/core`. Replace the TypeScript
+literals `'read'`, `'action'` and `'proposal'` with `ToolKind.Read`,
+`ToolKind.Action` and `ToolKind.Proposal`. The serialized values are unchanged.
+Choose an explicit approval policy for each action.
 
 For direct registration, change `createAgent({ provider, tools })` to
 `createAgent({ model: provider, tools })`. The existing provider instance
@@ -108,7 +110,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 | AI SDK `tool()`, `@agent-inside/core/ai-sdk`'s `tool()`, raw SDK tools and `fromAiSdkTool()` | Define the handler again with `tool` from `@agent-inside/core`. Do not spread an SDK object into the definition. |
 | `defineTool()`, `defineTerminalTool()` | Pass a named map of Core tools to `createAgent`. Move the name to the map key. Keep presentation and structured reply controls in the host. |
 | `approvedAction(...).approve` | Spread the helper into a Core action. The helper consumes a trusted, single-use host receipt. Its low-level method is now named `consume`. |
-| Implicit kind or handler-free write | Specify `kind: 'read'`, `'action'` or `'proposal'`. Proposals have no handler and never execute. |
+| Implicit kind or handler-free write | Use `ToolKind.Read`, `ToolKind.Action` or `ToolKind.Proposal` from `@agent-inside/core`. Proposals have no handler and never execute. |
 | `ServerTool`, SDK `ToolExecutionOptions` | Infer the registered tool type. Use `ToolContext<Services>` for reads, policy and preview, and `ActionContext<Services>` for writes. |
 | `toolContext(options)`, `experimental_context`, `toolProgress(options)` | Use `options.context` and `await options.progress?.(stage, detail)`. Forward `options.abortSignal`. Use `options.toolCallId` for tracing. |
 | SDK `messages` | Pass only the trusted facts the operation needs through application context. |
@@ -125,7 +127,7 @@ The inventory service below is bound to the authenticated tenant. Its write meth
 
 ```ts
 import {
-  createToolCatalog, tool, type ActionContext, type ToolContext,
+  ToolKind, createToolCatalog, tool, type ActionContext, type ToolContext,
 } from '@agent-inside/core';
 import { z } from 'zod';
 
@@ -139,9 +141,10 @@ type Services = {
 
 const item = z.strictObject({ sku: z.string().trim().min(1) });
 const getStock = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Look up current stock.',
   inputSchema: item,
+  outputSchema: z.object({ quantity: z.number().int() }),
   async execute({ sku }, { context }: ToolContext<Services>) {
     const { quantity } = await context.inventory.get(sku);
     return { quantity };
@@ -149,9 +152,13 @@ const getStock = tool({
 });
 
 const updateStock = tool({
-  kind: 'action',
+  kind: ToolKind.Action,
   description: 'Set stock for one item.',
   inputSchema: item.extend({ quantity: z.number().int().nonnegative() }),
+  outputSchema: z.union([
+    z.object({ quantity: z.int().nonnegative() }),
+    z.object({ status: z.literal('version_conflict') }),
+  ]),
   approval: 'required',
   async preview({ sku, quantity }, { context }: ToolContext<Services>) {
     const current = await context.inventory.get(sku);
@@ -165,6 +172,9 @@ const updateStock = tool({
     if (!expectedVersion || !idempotencyKey) throw new Error('Missing write preconditions');
     return context.inventory.updateOnce(sku, quantity, expectedVersion, idempotencyKey);
   },
+  toModelOutput: result => 'quantity' in result
+    ? { quantity: result.quantity }
+    : { status: result.status },
 });
 
 export const tools = createToolCatalog({

@@ -6,7 +6,7 @@ import type { CalendarOptions } from './calendar.js';
 import { bindTools, tool, publicOutput, previewPair, type PreviewPair, requirements, definitions, toolEntries, type PortableRead, type ToolOperation } from './registry.js';
 import { approvedAction, deferredStart, receiptReviews } from './receipt.js';
 import { approvalKey } from './confirmation.js';
-import { previewRead } from './define.js';
+import { previewRead, ToolKind } from './define.js';
 import { inspectAction } from './preview.js';
 import type { ToolContext } from './terminal.js';
 
@@ -32,7 +32,7 @@ export interface CatalogAccess<C> {
 
 interface Rule {
   name: string;
-  kind: 'read' | 'action';
+  kind: ToolKind.Read | ToolKind.Action;
   permissions: readonly string[];
   scopes?: readonly string[];
   description: string;
@@ -135,9 +135,9 @@ export function ownedCatalog<C extends object>(
           await check(input, request);
           return (await lookup(input, { ...request, context: request.context.services })) ?? null;
         });
-      const read = tool({ kind: 'read', title, description, inputSchema, enabled, execute, [previewRead]: definition[previewRead] });
+      const read = tool({ kind: ToolKind.Read, title, description, inputSchema, enabled, execute, [previewRead]: definition[previewRead] });
       tools[name] = paginate
-        ? tool({ kind: 'read', title, description, inputSchema, enabled, execute, paginate: true })
+        ? tool({ kind: ToolKind.Read, title, description, inputSchema, enabled, execute, paginate: true })
         : read;
       // Trusted composition uses the original schema and the same authorization boundary.
       const bindRead = () => bindTools<CatalogRequest<C>>({ [name]: read })[0]!;
@@ -195,7 +195,7 @@ export function ownedCatalog<C extends object>(
       );
       const { toModelOutput: project, reconcile } = definition;
       tools[name] = tool({
-        kind: 'action',
+        kind: ToolKind.Action,
         enabled,
         title,
         description,

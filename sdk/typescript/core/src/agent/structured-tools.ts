@@ -1,3 +1,4 @@
+import { readSummaries } from '../tools/read-summaries.js';
 import { descriptionOf } from '../tools/contract.js';
 import { currentFacts, omittedOutputs } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
@@ -159,12 +160,14 @@ export function structuredTools<Context extends object, Reply>(options: {
         : proposal;
     const tool = queryInput.tools.find((tool) => tool.name === call?.name);
     const accepted = await review(
-      checked, queryInput.input, tool?.reviewKind, tool?.description, tool && lookup in tool ? tool.parameters : undefined,
+      checked, queryInput.input, tool?.reviewKind, tool?.description,
+      tool && lookup in tool ? tool.parameters : undefined,
       name => {
         if (!plan?.replyForRead(ReplyTool.Ask, name)) return false;
         plan.reconsiderRead(name);
         return true;
       },
+      readSummaries(queryInput.tools.filter(t => lookup in t)),
     );
     const reason = progress.repair?.reason;
     if ((reason === 'retry' || reason === 'lookup') && queryInput.required === routing().read)

@@ -31,7 +31,7 @@ export function turnProgress(restoredReads = false) {
     record(outcome: keyof typeof outcomes, call?: ToolCall, read = false, operation = false) {
       if (outcome === 'arguments' && call) selected = call.name;
       proposal = outcome === 'lookup' || outcome === 'blocked' ? undefined : call;
-      const identify = outcome === 'arguments' || (outcome === 'retry' && operation && !read);
+      const identify = outcome === 'arguments' || (operation && (read ? outcome === 'lookup' : outcome === 'retry'));
       return !!core.record(outcomes[outcome], call && identify ? id(signature(call)) : 0, !!call, read, restoredReads);
     },
     canGenerate(remaining: number, hasTool = true, reply: 'tool' | 'text' = 'tool') {

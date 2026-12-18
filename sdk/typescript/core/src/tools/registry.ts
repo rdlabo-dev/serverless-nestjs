@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { finalOutput, checkedOutput, type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
-import { fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
+import { emptyInput, fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
 import { displaySchema, inspectAction, type ToolPreview } from './preview.js';
 import { reconcilers, resolveWrite } from './confirmation.js';
 import { observe } from '../observe.js';
@@ -212,12 +212,13 @@ export type PortableTools = Tools<never>;
 export type ToolServices<T extends AgentTools> = T[keyof T & string] extends AgentOperation<infer C> ? C : never;
 
 // Narrow both halves before contextual typing so reads and actions infer distinct execution contexts.
-type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> =
-  Extract<Operation<S, Result, C, FinalOutput<Result>>, { kind: K }> &
+type InputOf<S> = S extends ToolInput ? S : typeof emptyInput;
+type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> =
+  Extract<Operation<InputOf<S>, Result, C, FinalOutput<Result>>, { kind: K }> &
   Extract<
-    | ({ kind: 'read'; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<S>, ToolContext<C>]>)
-    | ({ kind: 'action'; paginate?: never } & Projection<FinalOutput<Result>, Raw>)
-    | { kind: 'proposal'; paginate?: never; outputSchema?: never },
+    | ({ kind: ToolKind.Read; paginate?: boolean } & OutputPolicy<Output, Raw, [ArgumentsOf<InputOf<S>>, ToolContext<C>]>)
+    | ({ kind: ToolKind.Action; paginate?: never } & Projection<FinalOutput<Result>, Raw>)
+    | { kind: ToolKind.Proposal; paginate?: never; outputSchema?: never },
     { kind: K }
   > & {
     [previewRead]?: boolean;
@@ -226,35 +227,35 @@ type Explicit<S extends ToolInput, Result, C = unknown, Output = FinalOutput<Res
     /** Human-readable label for app and MCP displays. */
     title?: string;
     description: string;
-    inputSchema: S;
     name?: never;
     readonly [bind]?: never;
     needsApproval?: never;
     constraints?: never;
-  };
+  } & ({ inputSchema: S } | ([S] extends [undefined] ? { inputSchema?: never } : never));
 
 /** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
-  options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate?: false; permissions?: never },
-): PortableRead<C extends object ? C : object, Output, false, S>;
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
-  options: Explicit<S, Result, C, Output, Raw, 'read'> & { paginate: boolean; permissions?: never },
-): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, S, Output>;
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-  options: Explicit<S, Result, C, unknown, Raw, 'action'> & { permissions?: never },
+export function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
+  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate?: false; permissions?: never },
+): PortableRead<C extends object ? C : object, Output, false, InputOf<S>>;
+export function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(
+  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { paginate: boolean; permissions?: never },
+): PortableRead<C extends object ? C : object, Awaited<ReturnType<typeof pageToolResult<Output>>>, false, InputOf<S>, Output>;
+export function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(
+  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action> & { permissions?: never },
 ): PortableAction<C extends object ? C : object>;
-export function tool<S extends ToolInput, Result, C extends object | undefined = undefined, Raw = Fields>(
-  options: Explicit<S, Result, C, unknown, Raw, 'action' | 'proposal'> & { permissions?: never },
+export function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(
+  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal> & { permissions?: never },
 ): ToolOperation<C extends object ? C : object, false>;
 export function tool(options: object): unknown {
   checkNoPermissions(options);
   if (!('kind' in options)) throw new TypeError('A tool requires an explicit kind');
   // Resolve getters once so the policy checked here is also the one dispatched.
   const definition = { ...options } as Explicit<ToolInput, unknown>;
-  for (const key of [bind, 'enabled', 'name', 'paginate', 'outputSchema', 'approve', 'approval', 'preview', 'consume', 'needsApproval', 'constraints', 'reconcile']) {
+  for (const key of [bind, 'inputSchema', 'enabled', 'name', 'paginate', 'outputSchema', 'approve', 'approval', 'preview', 'consume', 'needsApproval', 'constraints', 'reconcile']) {
     if (key in options && !Object.hasOwn(definition, key))
       throw new TypeError('Tool policies must be own enumerable properties');
   }
+  if (definition.inputSchema === undefined) definition.inputSchema = emptyInput;
   if (definition.title !== undefined && (typeof definition.title !== 'string' || !definition.title.trim()))
     throw new TypeError('Expected a nonempty tool title');
   if ('approve' in options) throw new TypeError('Use approval and preview for actions');
@@ -366,7 +367,13 @@ function bindTool(name: string, entry: object, io: SchemaView) {
   checkBoundTool(entry);
   if ('execute' in entry || typeof entry[bind] !== 'function')
     throw new TypeError('Cannot override a registered operation');
-  return (entry as ToolOperation)[bind](name, io);
+  const operation = (entry as ToolOperation)[bind](name, io);
+  const output = (entry as ToolOperation)[publicOutput];
+  if (io === 'model' && output && readDefinition in entry) {
+    const schema = output();
+    if (schema) Object.assign(operation, { [publicOutput]: schema });
+  }
+  return operation;
 }
 
 // A host may combine catalogs or rename operations. A name alone never establishes a pair.

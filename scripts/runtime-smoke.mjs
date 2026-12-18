@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createAgent, memoryBudgetStore, memoryThreadStore, tool } from '@agent-inside/core';
+import { createAgent, memoryBudgetStore, memoryThreadStore, ToolKind, tool } from '@agent-inside/core';
 import { createAgentClient } from '@agent-inside/core/client';
 import { defineProvider } from '@agent-inside/core/provider';
 import { testBudgetStore, testThreadStore } from '@agent-inside/core/testing';
@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 const reads = [];
 const readStock = tool({
-  kind: 'read',
+  kind: ToolKind.Read,
   description: 'Read stock level',
   inputSchema: z.strictObject({ sku: z.string() }),
   execute: async ({ sku }) => {

@@ -1,3 +1,4 @@
+import { ToolKind } from '../tools/define.js';
 import { bindReads, requestPlan, bindRequestHandler } from './index.js';
 import { createAgentHandler as appAssistant } from './register.js';
 import { tool } from '../tools/registry.js';
@@ -325,7 +326,7 @@ it('rejects a lookup with no supporting record instead of offering unrelated too
 });
 
 it('keeps presentation tools off direct read paths by default', async () => {
-  const card = tool({ kind: 'read', description: 'Display card', inputSchema: z.strictObject({}), execute: () => 'card' });
+  const card = tool({ kind: ToolKind.Read, description: 'Display card', inputSchema: z.strictObject({}), execute: () => 'card' });
   const assistant = appAssistant({
     schema: z.object({ message: z.string() }),
     provider: { models, jev: decide, transport: generate },
@@ -345,7 +346,7 @@ it('assembles a restricted lookup only when its primary is available, with the v
   const lookup = vi.fn(({ shop }: Shop) => ({ key: 'inventory', data: { shop } }));
   const run = vi.fn();
   const stock = tool({
-    kind: 'read',
+    kind: ToolKind.Read,
     description: 'Available stock',
     inputSchema: z.strictObject({}),
     execute(_, options: ToolContext<Shop>) {
@@ -420,7 +421,7 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
   const assistant = appAssistant({
     provider: { models, jev: decide, transport },
     schema: z.object({ message: z.string().min(1) }),
-    tools: { stock: tool({ kind: 'read', description: 'Read stock', inputSchema: z.strictObject({}), execute }) },
+    tools: { stock: tool({ kind: ToolKind.Read, description: 'Read stock', inputSchema: z.strictObject({}), execute }) },
     budget: { limitTokens: 20, usedTokens: 2 },
     instructions: 'Read inventory',
     reply: (message) => ({ message }),
@@ -443,7 +444,7 @@ it('uses only server-provided scope and budget with portable reads on HTTP', asy
 });
 
 it('offers only explicit renderers without scope and rejects collisions even with disabled tools', async () => {
-  const card = tool({ kind: 'read', description: 'Read', inputSchema: z.strictObject({}), execute: () => 'display' });
+  const card = tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.strictObject({}), execute: () => 'display' });
   const app = appAssistant({
     schema: z.object({ message: z.string() }),
     provider: { models, jev: decide, transport: generate },
@@ -452,7 +453,7 @@ it('offers only explicit renderers without scope and rejects collisions even wit
     prepare: ({ message }) => ({ message, context: null }),
     presentation: ({ message }) => ({
       [message]: tool({
-        kind: 'read',
+        kind: ToolKind.Read,
         description: 'Display',
         inputSchema: z.strictObject({}),
         execute: () => 'display',
@@ -517,7 +518,7 @@ it('projects prior dialogue before routing and generation without interpreting a
   const assistant = appAssistant({
     provider: { models, jev, transport },
     schema: z.object({}),
-    tools: { stock: tool({ kind: 'read', description: 'Read', inputSchema: z.strictObject({}), execute: () => '7' }) },
+    tools: { stock: tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.strictObject({}), execute: () => '7' }) },
     reply: (message) => ({ message }),
     prepare: () => ({
       message: 'stock?',
@@ -539,7 +540,7 @@ it('shares the application reply format between acknowledgements and follow-up t
   const assistant = appAssistant({
     provider: { models, jev: decide, transport: generate },
     schema: z.object({}),
-    tools: { stock: tool({ kind: 'read', description: 'Read', inputSchema: z.strictObject({}), execute: () => '7' }) },
+    tools: { stock: tool({ kind: ToolKind.Read, description: 'Read', inputSchema: z.strictObject({}), execute: () => '7' }) },
     policies: { stock: { lookup: { key: 'inventory' } } },
     reply: (message) => ({ message, kind: 'notice' }),
     prepare: () => ({

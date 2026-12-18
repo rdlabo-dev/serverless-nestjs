@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { createToolCatalog, tool } from '@agent-inside/core';
+import { ToolKind, createToolCatalog, tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
 // A personal session already has its own data. No selection or delegation.
 const notes = tool({
-  kind: 'read', description: 'List my notes', inputSchema: z.strictObject({}),
+  kind: ToolKind.Read, description: 'List my notes', inputSchema: z.strictObject({}),
+  outputSchema: z.array(z.string()),
   async execute(_, { context }) { return context.notes; },
 });
 const personal = createToolCatalog({ notes: { tool: notes, permissions: ['read'] } }, {
@@ -18,7 +19,7 @@ console.log(await personal.read(notes, {}, { signedIn: true, notes: ['Remember t
 
 // This app can share projects. The host provides current membership and scopes.
 const expense = tool({
-  kind: 'action', approval: 'not_required', description: 'Submit an expense for approval',
+  kind: ToolKind.Action, approval: 'not_required', description: 'Submit an expense for approval',
   inputSchema: z.strictObject({ project: z.string(), amount: z.int().positive() }),
   preview({ project, amount }) {
     return { revision: '1', summary: project, changes: { submitted: { after: amount } } };
@@ -28,7 +29,8 @@ const expense = tool({
 const member = { permissions: ['member'], scopes: ['projects.read'] };
 const team = createToolCatalog({
   projects: { ...member, tool: tool({
-    kind: 'read', description: 'List shared projects', inputSchema: z.strictObject({}),
+    kind: ToolKind.Read, description: 'List shared projects', inputSchema: z.strictObject({}),
+    outputSchema: z.array(z.string()),
     async execute(_, { context }) { return context.projects; },
   }) },
   submit: { preview: member, permissions: ['submit'], scopes: ['projects.read', 'expenses.submit'], tool: expense },
