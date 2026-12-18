@@ -35,7 +35,13 @@ Expect 7 or 8 pm for four guests. Try six and only 8 pm is available.
 See the [Python guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/README.md)
 for model configuration and approval handling.
 
-## Serve reads over MCP
+For follow-ups and recovery after a restart, use [a thread](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/conversations.md).
+For a screen, pass a [typed output](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/api.md#structured-answers)
+to `agent.run` and render `result.output` after completion. In a Starlette
+route, [agent.handle](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/api.md#agenthandle)
+serves JSON and SSE with the same public fields.
+
+## Share tools over MCP
 
 ```sh
 # From the repository root with Rust installed
@@ -44,4 +50,7 @@ python -m pip install './sdk/python[mcp]'
 
 The [MCP guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/mcp.md)
 shows how to reuse the same typed functions and permissions over Streamable HTTP.
-Keep writes in the app’s approval flow.
+Reads work without a journal. To [offer a change](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/python/mcp.md#offer-a-change),
+bind a versioned action to a stable operation ID and durable journal.
+The app verifies approval and commits the change. A client requesting
+an approval check cannot authorize a write.

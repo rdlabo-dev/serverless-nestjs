@@ -102,6 +102,58 @@ class TurnReplayTests(unittest.TestCase):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_typed_price_maps_preserve_finite_decimals(self):
+        class Stock(TypedDict):
+            prices: dict[str, float]
+
+        for price in (12.5, 12, 2**70 + 1, True, "private", float("nan"), float("inf")):
+            def stock() -> list[Stock]:
+                return [{"prices": {"red": price}}]
+
+            provider = Script({"calls": [call("stock")]}, {"text": "OK"})
+            task = Agent(provider, tools=[stock]).run("Prices?")
+            if type(price) in (float, int) and price in (12.5, 12):
+                self.assertEqual((await task).text, "OK")
+            else:
+                with self.assertRaisesRegex(ValueError, "^Invalid read result$"):
+                    await task
+
+    def test_unsupported_return_annotation_points_to_public_fields(self):
+        class Stock(TypedDict):
+            detail: dict
+
+        def inventory() -> list[Stock]:
+            return []
+
+        with self.assertRaisesRegex(TypeError, r"inventory.*detail.*TypedDict"):
+            Agent(None, tools=[inventory])
+
+    async def test_invalid_read_output_stays_out_of_history(self):
+        def price() -> int:
+            return "private"
+
+        model = Script({"calls": [call("price")]}, {"text": "private"})
+        with self.assertRaisesRegex(ValueError, "^Invalid read result$"):
+            await Agent(model, tools=[price]).run("Price?")
+        self.assertEqual(model.reviews, [call("price")])
+
+    async def test_review_observes_the_recovery_offer(self):
+        class Provider(Script):
+            def review(self, question, proposal, *, tools, **kwargs):
+                if "name" in proposal:
+                    return "lookup"
+                self.final_tools = tools
+                return "accept"
+
+        def stock() -> int:
+            self.fail("rejected read executed")
+
+        request = {"calls": [call("stock")]}
+        provider = Provider(request, request, {"text": "Cannot confirm."})
+        result = await Agent(provider, tools=[stock]).run("Store stock?")
+        self.assertEqual(result.text, "Cannot confirm.")
+        self.assertEqual(provider.final_tools, {})
+
     async def test_model_is_required_only_for_inference_when_explicitly_none(self):
         with self.assertRaisesRegex(TypeError, "model"):
             Agent()
@@ -264,6 +316,21 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.text, "cancelled")
         self.assertEqual(pending, [])
         self.assertEqual(writes, [])
+
+    async def test_resumed_thread_keeps_acknowledged_corrections(self):
+        for streamed in (False, True):
+            model = Script({"text": "four"}, {"text": "updated"})
+            agent = Agent(model)
+            thread = agent.start_thread(scope="guest")
+            pending = Steering(["actually three"])
+            if streamed:
+                async for _ in thread.stream("four", steering=pending):
+                    pass
+            else:
+                await thread.run("four", steering=pending)
+            resumed = agent.resume_thread(thread.snapshot(), scope="guest")
+            self.assertEqual(pending, [])
+            self.assertEqual(resumed.snapshot()["prior"], [("four\nactually three", "updated")])
 
     async def test_write_seals_steering_before_approval(self):
         pending = Steering()

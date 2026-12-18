@@ -7,6 +7,8 @@ pub enum Schema {
     String,
     Boolean,
     Integer,
+    Number,
+    Map(Box<Schema>),
     Null,
     Choices(Vec<Value>),
     Bounded(Box<Schema>, i64, i64),
@@ -47,6 +49,12 @@ impl Schema {
     }
 
     pub fn parse(node: &Value) -> Option<Self> {
+        Self::compile(node, false)
+    }
+
+    // Read results can carry measurements and keyed collections. Tool
+    // arguments still require closed objects and safe integer numbers.
+    pub fn compile(node: &Value, output: bool) -> Option<Self> {
         let fields = node.as_object()?;
         let shape = if let Some(any) = fields.get("anyOf") {
             // Every branch must compile. Sibling constraints would apply to every branch.
@@ -57,7 +65,12 @@ impl Schema {
             if branches.is_empty() {
                 return None;
             }
-            Self::AnyOf(branches.iter().map(Self::parse).collect::<Option<_>>()?)
+            Self::AnyOf(
+                branches
+                    .iter()
+                    .map(|branch| Self::compile(branch, output))
+                    .collect::<Option<_>>()?,
+            )
         } else if let Some(types) = node["type"].as_array() {
             let [a, b] = types.as_slice() else {
                 return None;
@@ -69,9 +82,12 @@ impl Schema {
             } else {
                 return None;
             };
-            Self::AnyOf(vec![Self::Null, Self::typed(other.as_str()?, node)?])
+            Self::AnyOf(vec![
+                Self::Null,
+                Self::typed(other.as_str()?, node, output)?,
+            ])
         } else {
-            Self::typed(node["type"].as_str()?, node)?
+            Self::typed(node["type"].as_str()?, node, output)?
         };
         let choices = match (fields.get("enum"), fields.get("const")) {
             (None, None) => return Some(shape),
@@ -86,7 +102,7 @@ impl Schema {
         .then_some(Self::Choices(choices))
     }
 
-    fn typed(name: &str, node: &Value) -> Option<Self> {
+    fn typed(name: &str, node: &Value, output: bool) -> Option<Self> {
         let keys: &[&str] = match name {
             "object" => &["type", "properties", "required", "additionalProperties"],
             "array" => &["type", "items", "minItems", "maxItems"],
@@ -104,11 +120,14 @@ impl Schema {
             return None;
         }
         let shape = match name {
-            "array" => Some(Self::Array(Box::new(Self::parse(&node["items"])?))),
+            "array" => Some(Self::Array(Box::new(Self::compile(
+                &node["items"],
+                output,
+            )?))),
             "object" if node["additionalProperties"] == false => {
                 let mut fields = BTreeMap::new();
                 for (key, child) in node["properties"].as_object()? {
-                    fields.insert(key.clone(), (false, Self::parse(child)?));
+                    fields.insert(key.clone(), (false, Self::compile(child, output)?));
                 }
                 if let Some(required) = node.get("required") {
                     for key in required.as_array()? {
@@ -116,6 +135,15 @@ impl Schema {
                     }
                 }
                 Some(Self::Object(fields))
+            }
+            "number" if output => Some(Self::Number),
+            "object"
+                if output && node.get("properties").is_none() && node.get("required").is_none() =>
+            {
+                Some(Self::Map(Box::new(Self::compile(
+                    &node["additionalProperties"],
+                    true,
+                )?)))
             }
             _ => Self::scalar(name),
         }?;
@@ -150,6 +178,10 @@ impl Schema {
             Self::String => value.is_string(),
             Self::Boolean => value.is_boolean(),
             Self::Integer => value.as_i64().is_some_and(|n| n.unsigned_abs() < (1 << 53)),
+            Self::Number => value.is_f64() || Self::Integer.accepts(value),
+            Self::Map(item) => value
+                .as_object()
+                .is_some_and(|map| map.values().all(|v| item.accepts(v))),
             Self::Null => value.is_null(),
             Self::Bounded(inner, min, max) => {
                 inner.accepts(value)
@@ -178,6 +210,16 @@ impl Schema {
 mod tests {
     use super::Schema;
     use serde_json::json;
+
+    #[test]
+    fn keyed_measurements_are_output_only() {
+        let node = json!({"type":"object","additionalProperties":{"type":"number"}});
+        assert!(Schema::parse(&node).is_none());
+        assert!(Schema::parse(&node["additionalProperties"]).is_none());
+        let shape = Schema::compile(&node, true).unwrap();
+        assert!(shape.accepts(&json!({"red":1.5,"white":2})));
+        assert!(!shape.accepts(&json!({"red":true})));
+    }
 
     #[test]
     fn any_of_requires_a_valid_schema_for_every_branch_and_one_match_per_value() {

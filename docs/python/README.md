@@ -41,19 +41,18 @@ model = openai_compatible(
 agent = Agent(model=model, tools=[tables])
 
 async def main():
-    prior = []
+    thread = agent.start_thread()
     for question in ("A table for four tonight?", "For six?"):
-        result = await agent.run(question, prior=prior)
+        result = await thread.run(question)
         if result.finish_reason != "completed":
             raise RuntimeError(result.finish_reason)
         print(result.text)
-        prior.append((question, result.text))
 
 asyncio.run(main())
 ```
 
 Expect **7 or 8 pm** for four, then **8 pm** for six. The second question
-uses the first exchange in `prior`. Change `guests <= 4` to `guests <= 6`
+uses the first exchange in the [thread](conversations.md). Change `guests <= 4` to `guests <= 6`
 and run again. Both parties should now have the same choice.
 
 Now replace the second question with “For six tomorrow?” The sample
@@ -65,5 +64,7 @@ and makes no claim about tomorrow. See [how review works](../architecture.md#the
 Replace the sample times with [a lookup scoped to the caller](tools.md).
 Keep [each guest’s conversation](conversations.md) private. To let an external
 assistant check the same times, [serve the lookup over MCP](mcp.md).
+
+For a screen, [serve a typed result](api.md#agenthandle) over JSON or SSE.
 
 A lookup never holds a table. To change a booking, [ask for approval](confirmation.md).

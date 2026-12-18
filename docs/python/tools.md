@@ -14,25 +14,42 @@ def tables(guests: int) -> list[str]:
 ```
 
 Pass `tools=[tables]` to `Agent` or [serve the same lookup over MCP](mcp.md).
-The docstring describes the lookup and the type hint defines its input.
+The docstring describes the lookup and the parameter types define its input. The return type defines the public result.
 Register only functions the caller can use. Names must be unique.
 
 ## Preview a change
 
-For “What would four cost?”, register a read that returns a quote without
-saving anything. Bind `booking` to the guest’s selected reservation. For a
-booking for two at ¥11,500, the service quotes ¥19,500 for four.
+Share one preview function across a quote and an approval. The action
+declares the inputs. A keyword-only `context` receives private services
+from the host. Reserve this name for trusted data. Rename an existing
+keyword-only business parameter named `context` before upgrading.
 
 ```python
-def quote(guests: int) -> int:
-    """Quote the total in yen for a different party size."""
-    if guests < 1:
-        raise ValueError("Expected at least one guest")
-    return booking.quote(guests).total_jpy
+from agent_inside import Agent, action
+
+def quote(guests, *, context):
+    return context.booking.preview(guests)
+
+@action(preview=quote, preview_enabled=lambda ctx: ctx.can_view)
+def update(guests: int, *, context, expected_version):
+    """Change the number of guests."""
+    return context.booking.commit(guests, expected_version, context.operation_id)
+
+def build_agent(model, approve):
+    return Agent(model, actions=[update], contract_version="1", approve=approve,
+                 enabled=lambda name, ctx: ctx.can_edit if name == "update" else ctx.can_view)
 ```
 
-For “Change it to three,” register a separate [action that requires approval](confirmation.md)
-in `actions` and recheck access when saving.
+For “What would four cost?”, call `await agent.run(question, context=ctx)`.
+The available read is `preview_update`. It returns summary, changes and
+optional warnings. It cannot consume approval. The preview function must
+be side-effect free and return only public fields plus a private revision.
+Omit `preview_enabled` to keep the entire preview private.
+
+For “Change it to three”, supply `operation=ctx.operation_id` and
+`journal=ctx.journal` as well. Only then can the versioned action be offered.
+The host rechecks ownership, version and idempotency in the same transaction.
+See [approval and recovery](confirmation.md) and [MCP actions](mcp.md#offer-a-change).
 
 ## Define inputs
 
@@ -40,6 +57,48 @@ Use named parameters. The SDK accepts `str`, `bool`, safe integers, single-type
 `Literal` values, lists and nonrecursive `TypedDict` objects. A nullable
 parameter such as `sku: str | None` is still required. Give it a default of
 `None` to allow omission. Validate business rules inside the handler.
+
+## Validate a read result
+
+Read results support the input types plus finite `float` measurements and
+`dict[str, T]` collections of public values. For example,
+`-> list[str]` checks each time returned by `tables`. Use a `TypedDict` to
+declare public fields. Select those fields in the function. Unexpected
+fields cause validation to fail before a result reaches the model or MCP.
+Chat raises `ValueError` and MCP returns a tool error.
+
+Before sharing an existing function, check the whole return annotation.
+MCP clients can see every declared field name, including optional fields,
+and every `Literal` choice even when no matching records are returned.
+Use a dedicated public type when an internal record contains private fields.
+
+```python
+from typing import TypedDict
+
+class PublicStock(TypedDict):
+    available: int
+    price: float
+
+def stock(sku: str) -> PublicStock:
+    """Check availability and price."""
+    row = inventory.get(sku)
+    return {"available": row.available, "price": row.price}
+```
+
+For a fixed record previously annotated as `dict` or `dict[str, Any]`,
+declare the public fields as above. For a collection such as per-store
+counts, use `dict[str, int]` only if every key and count can be disclosed.
+An unsupported annotation can prevent the whole MCP catalog from loading.
+
+A function with no parameters accepts only empty arguments. Omitting the
+return annotation keeps the existing JSON result behavior. An unsupported
+annotation raises `TypeError` when the read is registered. Action receipts
+keep their own [approval contract](confirmation.md).
+
+With multiple reads and at least one annotated result, the built-in
+Chat Completions reviewer can see signatures such as `tables(guests) -> string[]`.
+Only reads offered in that step contribute. Both SDKs omit the entire
+summary above 4,096 UTF-16 code units.
 
 ## Read from a database
 
@@ -68,3 +127,47 @@ Use async handlers for network I/O. Synchronous handlers run inline.
 Return JSON-compatible values and copy mutable buffers before returning.
 
 [Run the SQLite inventory example](examples.md) to see two reads in one turn.
+
+## Select public fields
+
+When your existing function returns private fields, project the result before
+validation, paging or disclosure to chat and MCP. The projection's return
+annotation describes the public result.
+
+```python
+from agent_inside import read
+
+def public_names(rows) -> list[str]:
+    return [row["name"] for row in rows]
+
+@read(to_model_output=public_names, paginate=True)
+def inventory(*, context):
+    """List wines in the current shop."""
+    return context.shop.inventory()
+```
+
+Calling `inventory` in your own application still returns the original rows.
+With paging enabled, a small first result is unchanged. For larger results,
+collect the JSON text excerpts using `nextCursor` with the same filters.
+Discard older excerpts when `restarted` is true. A page alone cannot establish
+a total. Each call rechecks access and reads current data. For a native
+cursor, omit `paginate`. An action can use `@action(to_model_output=...)`
+to select a public receipt string. For a projected action, return the same raw receipt shape under
+`text` from `journal.reconcile` when completed. Both paths apply the same
+projection. Without one, reconciliation must return public text.
+
+## Draft a change
+
+```python
+from agent_inside import Agent
+
+def edit(guests: int):
+    """Propose a party size for the user to review."""
+
+def draft_agent(model):
+    return Agent(model, proposals=[edit])
+```
+
+A reviewed proposal returns `result.proposal` with `name` and `args`.
+The function describes the form and is never executed. Render the draft
+in your app. A write still requires its own authorization and approval.

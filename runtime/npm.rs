@@ -12,6 +12,9 @@ mod limits;
 #[cfg(target_arch = "wasm32")]
 #[path = "src/meter.rs"]
 mod meter;
+#[cfg(target_arch = "wasm32")]
+#[path = "src/read_summaries.rs"]
+mod read_summaries;
 #[path = "src/signals.rs"]
 mod signals;
 #[path = "src/tiers.rs"]
@@ -38,6 +41,7 @@ macro_rules! binding {
             println!("export interface Runtime {{");
             println!("  readonly memory: WebAssembly.Memory;");
             println!("  buffer(size: number): number;");
+            println!("  read_summaries(): number;");
             println!("  measure(): number;");
             println!("  failure_index(status: number): number;");
             println!("  retry_after(): number;");

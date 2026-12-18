@@ -108,6 +108,56 @@ impl Turn {
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pymethods]
 impl Turn {
+    fn attempts(&self) -> String {
+        serde_json::to_string(&self.usage.attempts).unwrap()
+    }
+
+    // A direct call already has a target. Enter the same journal and approval
+    // phases as a reviewed action without manufacturing a model receipt.
+    fn begin_action(&mut self, operation: String, call: &str, saved: &str) -> PyResult<String> {
+        use pyo3::exceptions::PyValueError;
+        let invalid = || PyValueError::new_err("invalid action");
+        let call: super::Call = serde_json::from_str(call).map_err(|_| invalid())?;
+        if !matches!(self.phase, Phase::Start)
+            || !self.catalog.iter().any(|tool| {
+                tool.name == call.name
+                    && tool.kind == super::Kind::Action
+                    && tool.preview
+                    && tool.contract_version.is_some()
+                    && tool.accepts(&call.args)
+            })
+        {
+            return Err(invalid());
+        }
+        let journal = super::Journal {
+            question: format!("tools/call {}", call.name),
+            saved: serde_json::from_str(saved).map_err(|_| invalid())?,
+            budget_scope: None,
+        };
+        self.bind(operation, &journal)
+            .map_err(PyValueError::new_err)?;
+        self.journaled = true;
+        let next = if journal.saved.is_null() {
+            self.preview_or_approve(call)
+        } else if journal.saved["call"] == json!(call) {
+            self.recover(journal)
+        } else {
+            self.phase = Phase::End;
+            json!({"stop":"thread_conflict"})
+        };
+        Ok(next.to_string())
+    }
+
+    #[staticmethod]
+    fn public_preview(data: &str) -> PyResult<String> {
+        let mut value: serde_json::Value = serde_json::from_str(data).unwrap_or_default();
+        if !super::journal::valid_preview(&value) {
+            return Err(pyo3::exceptions::PyValueError::new_err("invalid preview"));
+        }
+        value.as_object_mut().unwrap().remove("revision");
+        Ok(value.to_string())
+    }
+
     #[pyo3(name = "can_classify")]
     fn can_classify_py(&self) -> bool {
         self.can_classify()
@@ -155,11 +205,18 @@ impl Turn {
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pyfunction]
-fn accepts_arguments(schema: &str, arguments: &str) -> bool {
+fn read_summaries(input: &str) -> Option<String> {
+    crate::read_summaries::summarize(input)
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
+#[pyfunction]
+#[pyo3(signature = (schema, arguments, *, output=false))]
+fn accepts_arguments(schema: &str, arguments: &str, output: bool) -> bool {
     let Ok(node) = serde_json::from_str(schema) else {
         return false;
     };
-    let Some(shape) = crate::schema::Schema::parse(&node) else {
+    let Some(shape) = crate::schema::Schema::compile(&node, output) else {
         return false;
     };
     serde_json::from_str(arguments).is_ok_and(|args| shape.accepts(&args))
@@ -170,6 +227,7 @@ fn accepts_arguments(schema: &str, arguments: &str) -> bool {
 fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(crate::access::visible_tools, module)?)?;
     module.add_function(wrap_pyfunction!(crate::access::can_delegate, module)?)?;
+    module.add_function(wrap_pyfunction!(read_summaries, module)?)?;
     module.add_function(wrap_pyfunction!(accepts_arguments, module)?)?;
     module.add_class::<Turn>()
 }

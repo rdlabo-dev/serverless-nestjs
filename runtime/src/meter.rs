@@ -1,5 +1,5 @@
-// Synchronous scratch space for numeric facts and provider signals. No account identifiers,
-// callbacks, tool data or conversation state cross this boundary.
+// Synchronous scratch space for numeric facts, public signatures and provider signals. No account identifiers,
+// callbacks, tool results or conversation state cross this boundary.
 use crate::billing::*;
 use serde_json::Value;
 use std::cell::RefCell;
@@ -11,6 +11,17 @@ pub extern "C" fn buffer(size: usize) -> *mut u8 {
     BUFFER.with_borrow_mut(|bytes| {
         bytes.resize(size, 0);
         bytes.as_mut_ptr()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn read_summaries() -> usize {
+    BUFFER.with_borrow_mut(|bytes| {
+        let value = std::str::from_utf8(bytes)
+            .ok()
+            .and_then(crate::read_summaries::summarize);
+        *bytes = value.unwrap_or_default().into_bytes();
+        bytes.len()
     })
 }
 

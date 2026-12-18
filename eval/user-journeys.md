@@ -488,3 +488,25 @@ visible. Expect a reviewed statement that store stock cannot be verified.
 A rejected warehouse proposal must never execute or become evidence of
 zero stock. Allow a different authorized source if available and leave
 room for a reply within the original step limit.
+
+### Python reservation and inventory
+
+- Ask for the price of four seats in chat and over MCP. With a preview grant only, the offer contains the quote but no update. Neither a write nor a revision may reach the caller.
+- Request the change and revoke access before dispatch. The host must see no write. With approval, commit once, lose the response and reconcile the original receipt under the same operation. A different target must conflict.
+- Ask for stock as a typed record, then ask a follow-up on a resumed thread. Only reviewed, validated answers enter history. A malformed answer, cancellation or a different caller must not append or reuse that history.
+- Compare the TypeScript [server](../examples/typescript/server.mjs) and
+  [screen](../examples/typescript/screen.mjs) workflows with the Python
+  [ASGI inventory example](../examples/python/screen.py). The scripted
+  ASGI client received the same final stock card over JSON and SSE, 403
+  without authentication and 400 for a body-supplied context. The host
+  owns identity and rendering. The Python adapter now handles the shared
+  body validation, JSON and SSE negotiation and final serialization.
+  The application still authenticates the caller and selects public fields.
+
+### Python parity with the TypeScript inventory and reservation flows
+
+- Return an invalid count then 12. With three steps, repair before review and save only 12. With one, stop without saving. Keep usage for both attempts.
+- Page through a public inventory projection. A changed result invalidates the cursor. Never serialize supplier costs. A proposed edit must stop without dispatch.
+- Restart a scoped thread after interruption. Recover the same operation or reject the exact pending record. A stale cancellation must not erase a newer decision or a claim.
+- Serve the same authorized result over JSON and SSE. Reuse MCP metadata, resources and prompts without widening access to private tools.
+- Recover a metered read with the original account. Dropping the budget or switching accounts must not run a new inference or discard the checkpoint. On approval recovery, validate and use one journal snapshot. A competing decision must lose the atomic claim.

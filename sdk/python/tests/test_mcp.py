@@ -2,6 +2,7 @@
 import asyncio
 import json
 import unittest
+from typing import TypedDict
 from unittest.mock import patch
 
 import httpx2 as httpx
@@ -19,7 +20,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
         self.grants = ["read", "staff"]
 
         def tools_for(venue, scopes):
-            async def tables(guests: int, terrace: bool | None = None):
+            async def tables(guests: int, terrace: bool | None = None) -> list[str]:
                 """Find tables tonight"""
                 await asyncio.sleep(0)
                 self.calls.append((venue, guests, terrace))
@@ -54,6 +55,44 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["result"]
 
+    async def test_sdk_resources_prompts_and_tool_metadata(self):
+        from mcp import types
+        from agent_inside import read
+
+        @read(to_model_output=lambda row: row["public"])
+        def stock():
+            return {"public": 12, "cost": "private"}
+
+        async def resources(ctx, params):
+            return types.ListResourcesResult(resources=[types.Resource(uri="shop://stock", name="stock")])
+
+        async def resource(ctx, params):
+            return types.ReadResourceResult(contents=[types.TextResourceContents(uri=params.uri, text="12")])
+
+        async def prompts(ctx, params):
+            return types.ListPromptsResult(prompts=[types.Prompt(name="count")])
+
+        async def prompt(ctx, params):
+            return types.GetPromptResult(messages=[types.PromptMessage(role="user", content=types.TextContent(type="text", text="count"))])
+
+        app = create_mcp_server("shop", title="Shop", tools=Agent(None, tools=[stock]), allowed_hosts=["test"],
+                                tool_metadata={"stock": {"title": "Inventory", "_meta": {"app/view": "card"}}},
+                                on_list_resources=resources, on_read_resource=resource,
+                                on_list_prompts=prompts, on_get_prompt=prompt)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="https://test") as client:
+            self.client = client
+            async def fetch(method, **params):
+                return (await self.send(method, params)).json()["result"]
+            tool = (await fetch("tools/list"))["tools"][0]
+            self.assertEqual(tool["title"], "Inventory")
+            self.assertEqual(tool["_meta"]["app/view"], "card")
+            self.assertNotIn("private", str(await self.call("stock", {})))
+            self.assertEqual((await fetch("resources/list"))["resources"][0]["name"], "stock")
+            self.assertEqual((await fetch("resources/read", uri="shop://stock"))["contents"][0]["text"], "12")
+            self.assertEqual((await fetch("prompts/list"))["prompts"][0]["name"], "count")
+            self.assertEqual((await fetch("prompts/get", name="count"))["messages"][0]["content"]["text"], "count")
+
     async def test_chat_and_official_client(self):
         async with self.app.router.lifespan_context(self.app):
             class Model:
@@ -77,6 +116,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 tools = (await client.list_tools()).tools
                 self.assertEqual([t.name for t in tools], ["tables"])
                 self.assertEqual(tools[0].input_schema, self.schema)
+                self.assertEqual(tools[0].output_schema, {"type": "array", "items": {"type": "string"}})
                 before = self.lookups
                 reply = await client.call_tool("tables", {"guests": 4})
                 self.assertEqual(self.lookups, before + 1)
@@ -87,6 +127,101 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                     await client.call_tool("tables", {"guests": 4})
                 self.assertEqual((await client.list_tools()).tools, [])
             self.assertEqual(self.calls, [("North", 4, None)] * 2)
+
+    async def test_versioned_action_requires_host_approval_and_recovers_after_disconnect(self):
+        from agent_inside import action
+
+        state = {"revision": "internal", "allowed": True, "approved": False}
+        writes = []
+
+        class Journal:
+            saved = None
+
+            def load(self):
+                return self.saved
+
+            def pending(self, record):
+                if self.saved and self.saved["state"] == "claimed":
+                    return False
+                self.saved = record
+                return True
+
+            def claim(self, record):
+                if self.saved != {**record, "state": "pending"}:
+                    return False
+                self.saved = record
+                return {"claimed": record, "valid": True, "revision": state["revision"], "authorized": True}
+
+            def reconcile(self, call):
+                return {"status": "completed", "text": "private receipt"} if writes and state.get("online") else {"status": "unknown"}
+
+        journal = Journal()
+
+        def preview(guests: int, note, *, context):
+            self.assertIsNone(note)
+            return {"summary": "Change", "changes": {"guests": {"after": guests}}, "revision": context["revision"]}
+
+        @action(preview=preview, preview_enabled=True)
+        def update(guests: int, note: str | None = None, *, context, expected_version):
+            """Update seats."""
+            self.assertIs(context, state)
+            self.assertEqual(expected_version, context["revision"])
+            writes.append(guests)
+            raise OSError("connection lost")
+
+        def approve(record, *, context):
+            if not context["approved"] or record != journal.saved:
+                return False
+            return {"approved": record, "authorized": True, "valid": True, "revision": context["revision"]}
+
+        agent = Agent(None, actions=[update], approve=approve, contract_version="1",
+                      enabled=lambda name, ctx: name == "preview_update" or ctx["allowed"])
+        app = create_mcp_server("test", tools=agent, context=lambda req: state, allowed_hosts=["test"],
+                                operation=lambda req, name, args: ("booking-1", journal))
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="https://test") as client:
+            self.client = client
+            args = {"guests": 4}
+            offered = (await self.send("tools/list", {})).json()["result"]["tools"]
+            self.assertEqual({t["name"]: t["annotations"]["readOnlyHint"] for t in offered},
+                             {"update": False, "preview_update": True})
+            quote = await self.call("preview_update", args)
+            self.assertEqual(quote["structuredContent"]["summary"], "Change")
+            self.assertNotIn("internal", str(quote))
+            self.assertIsNone(journal.saved)
+            self.assertTrue((await self.call("update", {**args, "context": {}}))["isError"])
+            self.assertEqual((await self.call("update", args))["structuredContent"]["status"], "confirmation_required")
+            checks = []
+
+            async def recheck(ctx, params):
+                from mcp import types
+                checks.append(params.message)
+                return types.ElicitResult(action="accept", content={"recheck": True})
+
+            transport = streamable_http_client("https://test/mcp", http_client=client)
+            async with Client(transport, elicitation_callback=recheck) as peer:
+                await peer.list_tools()
+                result = await peer.call_tool("update", args)
+                self.assertEqual(result.structured_content, {"status": "confirmation_required"})
+                self.assertEqual(len(checks), 1)
+                self.assertEqual(writes, [])
+            state["approved"] = True
+            state["allowed"] = False
+            self.assertEqual((await self.send("tools/call", {"name": "update", "arguments": args})).json()["error"]["code"], -32602)
+            state.update(allowed=True, revision="v2")
+            self.assertEqual((await self.call("update", args))["structuredContent"]["status"], "confirmation_required")
+            self.assertEqual(writes, [])
+            self.assertTrue((await self.call("update", {"guests": 5}))["isError"])
+            uncertain = await self.call("update", args)
+            self.assertTrue(uncertain["isError"])
+            self.assertEqual(uncertain["structuredContent"], {"status": "outcome_unknown"})
+            self.assertEqual(writes, [4])
+            state["online"] = True
+            for _ in range(2):
+                reply = await self.call("update", args)
+                self.assertEqual(reply["structuredContent"], {"status": "completed"})
+                self.assertNotIn("private", str(reply))
+            self.assertEqual(writes, [4])
 
     async def test_isolation_and_direct_calls(self):
         async with self.app.router.lifespan_context(self.app):
@@ -101,6 +236,41 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             replies = await asyncio.gather(*(self.call("tables", {"guests": 4}, token) for token in ("a", "b")))
             self.assertEqual([r["structuredContent"]["result"][0] for r in replies], ["North", "South"])
             self.assertEqual(len(self.calls), 2)
+
+    async def test_legacy_nullable_record_preserves_the_existing_wire_shape(self):
+        class Price(TypedDict):
+            value: int
+
+        def price(available: bool) -> Price | None:
+            return {"value": 12} if available else None
+
+        app = create_mcp_server("test", tools=lambda _: [price], allowed_hosts=["test"])
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="https://test") as client:
+            self.client = client
+            tool = (await self.send("tools/list", {})).json()["result"]["tools"][0]
+            record, missing = tool["outputSchema"]["anyOf"]
+            self.assertEqual(record["required"], ["value"])
+            self.assertEqual(missing["properties"]["result"], {"type": "null"})
+            self.assertEqual((await self.call("price", {"available": True}))["structuredContent"], {"value": 12})
+            self.assertEqual((await self.call("price", {"available": False}))["structuredContent"], {"result": None})
+
+    async def test_mismatched_result_never_reaches_the_client(self):
+        class Slot(TypedDict):
+            time: str
+
+        def tables() -> list[Slot]:
+            return [{"time": "19:00", "guest": "private"}]
+
+        app = create_mcp_server("test", tools=lambda _: [tables], allowed_hosts=["test"])
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="https://test") as client:
+            self.client = client
+            schema = (await self.send("tools/list", {})).json()["result"]["tools"][0]["outputSchema"]
+            self.assertEqual(schema["properties"]["result"]["type"], "array")
+            result = await self.call("tables", {})
+            self.assertTrue(result["isError"])
+            self.assertNotIn("private", str(result))
 
     async def test_catalog_failure_keeps_private_details_out_of_responses(self):
         def resolve(request):

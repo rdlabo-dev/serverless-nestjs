@@ -1,3 +1,4 @@
+import { policy } from '../wasm.js';
 import { record } from '../json.js';
 import { publicOutput } from './registry.js';
 
@@ -9,29 +10,27 @@ export function hasMultipleReadsWithPublicOutput(reads: readonly Read[]) {
 }
 
 function fields(schema: unknown) {
-  if (!record(schema)) return;
-  const array = schema.type === 'array';
-  const shape = array ? schema.items : schema;
-  if (!record(shape)) return;
-  if (record(shape.properties)) {
-    const names = Object.keys(shape.properties).join(', ');
-    return array ? '{ ' + names + ' }[]' : names;
-  }
-  if (typeof shape.type === 'string' && ['string', 'number', 'integer', 'boolean', 'null'].includes(shape.type))
-    return shape.type + (array ? '[]' : '');
+  if (record(schema) && record(schema.properties)) return Object.keys(schema.properties);
 }
 
+function outputShape(schema: unknown) {
+  if (!record(schema)) return;
+  const array = schema.type === 'array';
+  const item = array ? schema.items : schema;
+  return [fields(item) ?? (record(item) && typeof item.type === 'string' ? item.type : null), array];
+}
+
+const decoder = new TextDecoder();
+
 // Only the current offer is eligible. Never include examples, defaults or records.
-export function readSummaries(reads: readonly Read[]) {
+export function readSummaries(reads: readonly Read[]): string[] | undefined {
   if (!hasMultipleReadsWithPublicOutput(reads)) return;
-  const tools: string[] = [];
-  let codeUnits = 0;
-  for (const read of reads) {
-    const output = publicOutput in read && fields(read[publicOutput]);
-    const line = read.name + '(' + (fields(read.parameters) ?? '?') + ')' + (output ? ' -> ' + output : '');
-    codeUnits += JSON.stringify(line).length + 1;
-    if (codeUnits > 4096) return;
-    tools.push(line);
-  }
-  return tools;
+  const facts = reads.map(read => [
+    read.name, fields(read.parameters), publicOutput in read ? outputShape(read[publicOutput]) : null,
+  ]);
+  const core = policy(JSON.stringify(facts));
+  const length = core.read_summaries();
+  if (!length) return;
+  const offset = core.buffer(length);
+  return JSON.parse(decoder.decode(new Uint8Array(core.memory.buffer, offset, length)));
 }

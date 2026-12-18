@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import signatures from '../../test/fixtures/tool-contract/read-signatures.json' with { type: 'json' };
 import test from 'node:test';
 import { replay } from '../replay.mjs';
 import { candidates, compareStart, journey } from './dependencies.mjs';
@@ -175,13 +176,13 @@ for (const direct of [true, false]) test((direct ? 'direct' : 'SDK') + ' summari
     stores: tool({ kind: 'read', description: 'List stores',
       outputSchema: z.array(z.object({ storeId: field, name: field, id: field })),
       execute: () => [{ storeId: 'S', name: '中央店', id: '1' }] }),
-    stock: tool({ kind: 'read', description: 'Stock', outputSchema: z.number(), execute: () => 1 }),
+    stock: tool({ kind: 'read', description: 'Stock', inputSchema: z.object({ sku: field }), outputSchema: z.int(), execute: () => 1 }),
     tags: tool({ kind: 'read', description: 'Tags', outputSchema: z.array(field), execute: () => [] }),
     wines: read({ keyword: field, storeId: field, limit: z.number().optional() }),
     search: read({ name: field }), lookup: read({ id: field }),
   };
   await createAgent({ model: direct ? provider : aiSdk(provider), tools }).run('Search for a wine');
-  assert.deepEqual(summaries[0], ['stores() -> { storeId, name, id }[]', 'stock() -> number', 'tags() -> string[]', 'wines(keyword, storeId, limit)', 'search(name)', 'lookup(id)']);
+  assert.deepEqual(summaries[0], [...signatures, 'wines(keyword, storeId, limit)', 'search(name)', 'lookup(id)']);
   assert.deepEqual(offers[1].filter(t => Object.hasOwn(tools, t)).sort(), Object.keys(tools).sort());
 });
 

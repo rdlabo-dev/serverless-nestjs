@@ -38,7 +38,7 @@ If you supply a budget, give it a stable, nonempty `scope` string that
 identifies the account and billing policy. Changing, removing or adding
 a scope prevents approval and reconciliation of an existing operation.
 
-- `journal.preview(name, args)` reads the current revision, summary and changes.
+- If the action declares a [preview](tools.md#preview-a-change), both paths use that function. Otherwise `journal.preview(name, args)` reads the current revision, summary and changes.
 - `approve(pending)` checks consent for that exact record. Return `False` to
   defer. On approval,
   return the record under `approved` with current `authorized`, `valid` and
@@ -57,3 +57,25 @@ a scope prevents approval and reconciliation of an existing operation.
 Run the [offline recovery example](examples.md) to see a lost response reconciled.
 See the [SQLite reservation tests](../../sdk/python/tests/test_agent.py) for versioned writes.
 The [unversioned journal](../../runtime/README.md#resume-a-pending-approval) uses a different `claim` callback that returns `True` on success.
+
+## Cancel before dispatch
+
+From an authenticated application route, use
+`await thread.discard(run_id, context=shop, operation=key, journal=journal)`
+for a checkpointed request. For a standalone chat or MCP operation, pass
+the exact host-held record to
+`await agent.cancel_pending(record, context=shop, operation=key, journal=journal)`.
+When using a budget, also pass the original `budget` to `discard`.
+Both require `journal.cancel(expected, replacement)` to atomically compare
+the entire pending record and persist the cancelled replacement only on a
+match. Return literal `True` on success. Recheck ownership in that transaction.
+
+If a thread stops before any journal entry exists, `discard` calls
+`journal.cancel(None, replacement)`. In the same transaction, verify the
+owner and insert the cancellation only if the operation ID is still unused.
+An existing pending record or claim must win over this insert.
+
+Keep the cancelled record under the original ID so retries return `cancelled`.
+A stale decision or a claim cannot be cancelled this way. Reconcile any
+claimed operation before starting a new one. Closing a stream or declining
+an MCP approval recheck does not cancel an existing business operation.

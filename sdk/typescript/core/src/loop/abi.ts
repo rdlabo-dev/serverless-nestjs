@@ -65,6 +65,7 @@ export enum Reservation {
 export interface Runtime {
   readonly memory: WebAssembly.Memory;
   buffer(size: number): number;
+  read_summaries(): number;
   measure(): number;
   failure_index(status: number): number;
   retry_after(): number;
