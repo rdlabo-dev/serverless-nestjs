@@ -786,6 +786,20 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reads, ["red"])
         self.assertEqual(provider.reviews, [red, {"text": "one"}])
 
+    async def test_mixed_batch_is_discarded_before_retry(self):
+        def stock(sku: str):
+            self.fail("read dispatched")
+
+        def reserve(sku: str):
+            self.fail("write dispatched")
+
+        calls = [call("stock", sku="red"), call("stock", sku="blue"), call("reserve", sku="red")]
+        for limit in (2, 3):
+            provider = Script({"calls": calls}, {"text": "Which one?"})
+            result = await Agent(provider, tools=[stock], actions=[reserve]).run("compare", max_parallel_reads=limit)
+            self.assertEqual(result.text, "Which one?")
+            self.assertEqual(provider.reviews, [{"text": "Which one?"}])
+
     async def test_three_reads_are_reviewed_before_dispatch(self):
         calls = [call("stock", sku=sku) for sku in ("red", "blue", "white")]
         provider = Script({"calls": calls}, {"text": "done"})

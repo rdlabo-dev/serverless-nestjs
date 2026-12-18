@@ -43,8 +43,8 @@ function setup(kind, options = {}) {
               output: [
                 {
                   type: 'function_call',
-                  name: 'answer_question',
-                  arguments: JSON.stringify({ message: answer() }),
+                  name: options.read ? 'stock' : 'answer_question',
+                  arguments: JSON.stringify(options.read ? {} : { message: answer() }),
                 },
               ],
               usage: { total_tokens: 5 },
@@ -157,6 +157,17 @@ for (const kind of ['workers', 'sdk']) {
     }
   });
 }
+test('a retry that spends the last generation on a read stops at max_steps', async () => {
+  const { provider, requests } = setup('workers', { failures: 1, read: true });
+  let reads = 0;
+  const stock = tool({ kind: ToolKind.Read, description: 'Stock', inputSchema: z.object({}), execute: () => ++reads });
+  const turn = await createAgent({ provider, tools: { stock }, limits: { maxSteps: 2 } }).run('Stock?');
+  assert.equal(requests.length, 2);
+  assert.equal(reads, 1);
+  assert.equal(turn.finishReason, 'max_steps');
+  assert.equal(turn.errorCode, 'exhausted');
+});
+
 test('Workers cannot widen the provider ceiling through an invocation', async () => {
   const { provider, requests } = setup('workers');
   await createAgent({ provider }).run('hi', { limits: { maxOutputTokens: 250 } });

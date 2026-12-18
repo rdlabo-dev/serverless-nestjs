@@ -274,7 +274,10 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           if (signal?.aborted) observation.failure = 'cancelled';
           else if (ledger.total().budgetStopped) observation.failure = 'budget_exceeded';
           else if (progress.stopped === 'unavailable') return unavailable();
-          else observation.failure = 'exhausted';
+          else {
+            observation.failure = 'exhausted';
+            observation.maxStepsReached = progress.core.remaining() === 0;
+          }
           return options.exhausted(ledger.total().budgetStopped ? 'budget' : undefined);
         }
         function aborted() {
@@ -282,11 +285,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           return options.aborted ? options.aborted() : exhausted();
         }
         if (signal?.aborted) return aborted();
-        if (!maxSteps) {
-          observation.maxStepsReached = true;
-          return exhausted();
-        }
-        if (!ledger.canStart()) return exhausted();
+        if (!maxSteps || !ledger.canStart()) return exhausted();
         await options.progress?.();
         checkpoint = await advance(options.memory, signal, inference.summarize);
         if (signal?.aborted) return aborted();
@@ -414,10 +413,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           },
           unavailable: () =>
             draft.started || progress.stopped || ledger.total().budgetStopped ? exhausted() : unavailable(),
-          exhausted() {
-            observation.maxStepsReached = generation.remaining === 0;
-            return exhausted();
-          },
+          exhausted,
           aborted,
           answer: exhausted,
         });

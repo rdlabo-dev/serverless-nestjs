@@ -194,14 +194,14 @@ fn reject_mixed_or_duplicate_batches_before_review() {
         turn.advance(Value::Null).unwrap();
         let batch = json!({"calls":[{"name":"stock","args":{"sku":"red","qty":2}},
                                     {"name":name,"args":{"qty":2,"sku":"red"}}]});
-        let next = turn.advance(batch);
-        if name == "reserve" {
-            assert!(next.is_err());
+        let retry = turn.advance(batch).unwrap();
+        let reason = if name == "reserve" {
+            "multiple_calls"
         } else {
-            let retry = next.unwrap();
-            assert_eq!(retry["rejection"], "duplicate_call");
-            assert!(retry.get("generate").is_some());
-        }
+            "duplicate_call"
+        };
+        assert_eq!(retry["rejection"], reason);
+        assert!(retry.get("generate").is_some());
     }
 }
 

@@ -698,7 +698,7 @@ for (const kind of ['sdk', 'direct']) {
     ['previous', ['red', 'blue'], 1],
     ['failure', ['red', 'blue'], 2],
     ['ambiguous', ['red', 'blue'], 0],
-    ['mixed', ['red', 'blue'], 0],
+    ['mixed', ['red', 'blue', 'white'], 0],
     ['invalid', ['red', 42], 0],
   ])
     test(kind + ' parallel reads ' + label, async () => {
@@ -731,7 +731,7 @@ for (const kind of ['sdk', 'direct']) {
           },
         });
       const id = i => 'id' + (label === 'ambiguous' ? 0 : i);
-      const name = i => (label === 'mixed' && i ? 'reserve' : 'stock');
+      const name = i => (label === 'mixed' && i === 2 ? 'reserve' : 'stock');
       const batch = () => (label === 'previous' && log.length === 1 ? ['red'] : values);
       const events = [];
       let reviews = 0;
@@ -794,11 +794,12 @@ for (const kind of ['sdk', 'direct']) {
         'gw',
       );
       const result = await register(kind === 'sdk' ? sdk : workers, tools, lockedStore(), {
-        limits: { maxParallelReads: 2, ...(rejected && { maxSteps: 1 }) },
+        limits: { maxParallelReads: label === 'mixed' ? 3 : 2, ...(rejected && { maxSteps: 1 }) },
         onEvent: event => events.push(event),
       }).run('Compare stock', { scope });
       assert.equal(started.length, expected, JSON.stringify(result));
 
+      if (label === 'mixed') assert.equal(result.finishReason, 'completed');
       if (label === 'ordered' || rejected) {
         const generation = result.trace.find(e => e.stage === 'generate');
         const verdict = label === 'ordered' ? 'accept' : label;

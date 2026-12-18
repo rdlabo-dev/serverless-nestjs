@@ -331,7 +331,14 @@ impl Turn {
                 })
             }) {
                 Batch::MultipleCalls => return Ok(self.reject("multiple_calls")),
-                Batch::InvalidBatch => return Err("invalid batch"),
+                Batch::InvalidBatch => {
+                    // Unavailable tools still close the turn. A mixed proposal
+                    // of offered tools can be corrected without dispatch.
+                    self.flow
+                        .scope
+                        .validate(&self.catalog, self.selected(), &calls)?;
+                    return Ok(self.reject("multiple_calls"));
+                }
                 Batch::Parallel => {}
             }
         }
