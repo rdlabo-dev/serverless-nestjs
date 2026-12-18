@@ -75,6 +75,16 @@ test('recursive and tagged model inputs reject extra keys on the selected branch
   assert.equal(await quote.validate(call), false);
 });
 
+test('nullable inputs can project a declared booking to its ID', async () => {
+  const booking = z
+    .object({ id: z.string() })
+    .transform(value => value.id)
+    .nullable();
+  const quote = defineTerminalTool('quote', 'Quote', z.object({ booking }), input => input);
+  const call = { name: 'quote', args: { booking: { id: 'K8' } } };
+  assert.deepEqual(await quote.execute(call, {}), { booking: 'K8' });
+});
+
 test('a union accepts a declared array of records alongside a scalar array', async () => {
   const change = z.union([z.array(z.int()), z.array(z.object({ booking: z.string() }))]);
   const quote = defineTerminalTool('quote', 'Quote', z.object({ change }), assert.fail);
