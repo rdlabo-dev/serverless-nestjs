@@ -1,0 +1,118 @@
+<app-toolbar [active]="active()" (changeProvider)="changeProvider($event); message.value = ''" [(language)]="language" [demo]="demoId()" [busy]="!!pending()" (demoChange)="start($event); message.value = ''" />
+<main class="grid gap-3.5 px-[2vw] pb-[2vw] max-[901px]:flex max-[901px]:flex-col max-[901px]:px-3">
+  <section class="source" [class.expanded]="expanded() === 'code'">
+    <div class="bar">
+      <mat-button-toggle-group aria-label="Source file" [hideSingleSelectionIndicator]="true"
+        [value]="file()" (change)="file.set($event.value)">
+        @for (item of files; track item) {
+          <mat-button-toggle [value]="item">{{ item === 'mcp' && language() === 'py' ? 'server' : item }}.{{ language() }}</mat-button-toggle>
+        }
+      </mat-button-toggle-group>
+      <small class="max-sm:hidden">Read only</small>
+      <app-copy class="max-sm:ml-auto" label="Copy source" [text]="code() ?? ''" />
+      <button class="icon" [attr.aria-label]="expanded() === 'code' ? 'Restore split view' : 'Expand code'" (click)="expand('code')">
+        <app-icon [name]="expanded() === 'code' ? 'shrink' : 'expand'" />
+      </button>
+    </div>
+    @if (file() === 'tools' && source.error()) {
+      <button (click)="source.reload()">Retry loading source</button>
+    } @else if (code(); as text) {
+      <app-code [text]="text" [wrap]="true" />
+      @if (language() === 'py') {
+        <p class="runtime-note px-6 pb-4 text-sm">Python example · Separate fixture. Chat and Inspector run TypeScript.</p>
+      }
+    }
+  </section>
+
+  <section class="chat" aria-label="Chat">
+    <div class="bar">
+      <app-icon name="chat" /> Chat
+      @if (models().length) {
+        <mat-select class="ml-4 max-w-48" aria-label="ChatGPT model" [value]="slug()" [disabled]="!!pending()"
+          (selectionChange)="slug.set($event.value); clear()">
+          @for (item of models(); track item.slug) {
+            <mat-option [value]="item.slug">{{ item.display_name }}</mat-option>
+          }
+        </mat-select>
+      }
+      <button class="icon ml-auto" title="New conversation" aria-label="New conversation" [disabled]="!!pending()"
+        (click)="clear(); message.value = ''; message.focus()"><app-icon name="reset" /></button>
+    </div>
+    <div #log role="log" class="flex-1 overflow-auto px-5 py-1 max-sm:px-3">
+      @for (turn of turns(); track turn) {
+        <div class="user">{{ turn.question }}</div>
+        <div class="reply"><strong>Agent Inside</strong><p>{{ turn.answer }}</p></div>
+      }
+      @if (pending()) {
+        <div class="user">{{ pending() }}</div>
+      } @else if (!turns().length) {
+        <div class="reply"><strong>Agent Inside</strong><p>{{ demo().prompt }}</p></div>
+      }
+    </div>
+    <div class="px-3 pt-2 max-sm:px-1">
+      <div class="suggestions flex gap-2 mb-2 max-sm:gap-1">
+        @for (suggestion of demo().suggestions; track suggestion) {
+          <button [attr.aria-disabled]="!!pending()" (click)="active() === 'Mock model' ? ask(suggestion) : (message.value = suggestion)">
+            <app-icon [name]="demo().icon" />{{ suggestion }}
+          </button>
+        }
+      </div>
+      <form class="flex items-center gap-2 rounded-full p-1" (submit)="$event.preventDefault(); ask(message.value); message.value = ''; message.focus()">
+        <input #message class="min-w-0 flex-1 pl-4" aria-label="Message" autocomplete="off"
+          [placeholder]="demo().placeholder" [readOnly]="!!pending()" maxlength="1000" required>
+        <button class="size-10 rounded-full" aria-label="Send" [disabled]="!!pending()"><app-icon name="send" /></button>
+      </form>
+      <footer class="text-center mt-1.5">{{ active() === 'Mock model' ? 'Scripted replies · Local data · No API key' : active() + ' · Send uses your account · Mock model disconnects' }}</footer>
+    </div>
+  </section>
+
+  <section aria-label="Inspector" class="inspect" [class.expanded]="expanded() === 'inspector'">
+    <div class="bar">
+      <span class="inspect-title"><app-icon name="inspect" /> Inspector</span>
+      <mat-button-toggle-group [hideSingleSelectionIndicator]="true" aria-label="Inspector view" [value]="tab()" (change)="tab.set($event.value)">
+        @for (view of tabs; track view) {
+          <mat-button-toggle [value]="view">{{ view }}</mat-button-toggle>
+        }
+      </mat-button-toggle-group>
+      <div class="ml-auto flex items-center" aria-live="polite">
+        @if (tab() === 'MCP') {
+          <small>Definition</small>
+        } @else {
+          @if (selected()?.trace?.finishReason === 'completed') {
+            <app-icon name="success" class="run-status" role="img" aria-label="Succeeded" />
+          }
+          @if (runs().length === 1 && selected()) {
+            <small class="pl-2">Run 1</small>
+          } @else if (runs().length) {
+            <mat-select class="runs" aria-label="Inspect run" placeholder="Runs" panelClass="picker-menu" panelWidth="260px"
+              [disabled]="!!pending()" [value]="runIndex()" (selectionChange)="runIndex.set($event.value)">
+              <mat-select-trigger>Run {{ runIndex() + 1 }}</mat-select-trigger>
+              @for (run of runs(); track run) {
+                <mat-option [value]="$index">Run {{ $index + 1 }} · {{ run.question }}</mat-option>
+              }
+            </mat-select>
+          }
+        }
+      </div>
+      <button class="raw rounded-full px-3 text-sm h-11" [disabled]="!detail()" [attr.aria-pressed]="raw()"
+        (click)="raw.set(!raw())">JSON</button>
+      <app-copy label="Copy JSON" [text]="detail()?.json ?? ''" />
+      <button class="icon" [attr.aria-label]="expanded() === 'inspector' ? 'Restore split view' : 'Expand inspector'" (click)="expand('inspector')">
+        <app-icon [name]="expanded() === 'inspector' ? 'shrink' : 'expand'" />
+      </button>
+    </div>
+    @if (detail(); as current) {
+      @if (raw()) {
+        <app-code [text]="current.json" [wrap]="true" />
+      } @else {
+        <dl tabindex="0" class="grid content-start grid-cols-[max-content_1fr] gap-x-4 gap-y-1 overflow-auto px-4 py-2 text-sm">
+          @for (row of current.rows; track $index) {
+            <dt>{{ row[0] }}</dt><dd class="wrap-anywhere">{{ row[1] }}</dd>
+          }
+        </dl>
+      }
+    } @else {
+      <p role="status" class="overflow-auto px-4 py-3 text-sm">{{ pending() ? 'Running…' : notice() || 'Run a lookup to inspect the tool call.' }}</p>
+    }
+  </section>
+</main>

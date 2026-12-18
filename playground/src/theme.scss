@@ -1,0 +1,43 @@
+@use '@angular/material' as mat;
+
+html {
+  @include mat.theme((
+    color: mat.$orange-palette,
+    typography: RobotoFlex,
+    density: 0,
+  ));
+  @include mat.theme-overrides((
+    primary: var(--primary),
+    on-primary: var(--on-primary),
+    primary-container: var(--container),
+    on-primary-container: var(--on-container),
+    secondary-container: var(--container),
+    on-secondary-container: var(--on-container),
+    surface-container: var(--panel),
+    on-surface: var(--ink),
+    on-surface-variant: var(--dim),
+  ));
+}
+
+.picker, .language {
+  @include mat.select-overrides((
+    enabled-trigger-text-color: currentColor,
+    enabled-arrow-color: currentColor,
+    focused-arrow-color: currentColor,
+    trigger-text-size: .9375rem,
+    trigger-text-weight: 575,
+  ));
+}
+
+.source, .inspect {
+  @include mat.button-toggle-overrides((
+    divider-color: transparent,
+    selected-state-background-color: transparent,
+    selected-state-text-color: var(--accent),
+    background-color: transparent,
+    text-color: var(--ink),
+    state-layer-color: var(--label-fill),
+    height: 36px,
+    label-text-weight: 570,
+  ));
+}

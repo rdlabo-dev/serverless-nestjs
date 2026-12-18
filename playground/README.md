@@ -1,0 +1,59 @@
+# Agent Inside Playground
+
+Start with **Mock model**. Chat uses a TypeScript SDK thread with local tools,
+scripted replies and simulated token counts. New conversation resets the thread.
+Inspector shows the model tools, review decisions and SDK events for each turn.
+MCP is a static schema preview generated during the build. No MCP client runs in
+the browser. The Python tab is a separate code sample with its own fixture.
+
+| Demo | Try |
+| --- | --- |
+| Restaurant | Ask for a table for four tonight. |
+| Inventory | Check red (12), blue (8) or an unknown SKU (0). |
+| Shared | Compare Stock red and Shortage red with the same simulated staff permission. |
+| Walkthrough | Follow the five chips in order. Inspect the rejected blue SKU, history, reasoning, unapproved reservation and HTTP 429. Mock only. |
+
+## Use an account
+
+Select OpenRouter or Vercel AI Gateway and paste a temporary, spend-limited
+key into the password field. The browser sends requests directly to the
+selected provider. Use synthetic data. A single Send can share conversation
+history, schemas and results across several paid model and review requests.
+Provider access, browser cross-origin support and model availability apply.
+Selecting a provider, resetting the conversation or clicking a live suggestion
+does not start inference. Select Mock model or reload to discard the key.
+A turn admits up to five steps with a 12,000-token threshold. A call in progress
+can exceed that threshold. Set a spending limit with your provider.
+
+## Development
+
+Use Node 24. From the repository root run:
+
+```sh
+npm ci
+npm run build
+cd playground
+npm ci
+npm test
+npm start
+```
+
+The app consumes the built SDK packages from this checkout. Rebuild them and
+repeat npm ci here after SDK changes. To host the static app, run npm run build
+and serve dist/ over HTTPS at a directory URL ending in a slash.
+
+## Local ChatGPT sign-in
+
+After setup, run `npm run chatgpt` in playground/ and open the printed
+127.0.0.1 URL. Select ChatGPT, then Continue with ChatGPT. After authorizing
+plan usage, select a model in Chat. Only Send starts inference. This uses the
+[local open-source OAuth flow](https://developers.openai.com/siwc/token-sharing-open-source).
+Remote hosting requires a separate OpenAI integration.
+
+This single-user helper listens on IPv4 loopback. It remembers a host ID, issued
+client ID and verified account subject in ~/.config/agent-inside-playground/registration.json.
+OAuth tokens stay in server memory. The session lasts at most one hour, with no
+automatic refresh. Select Mock model to disconnect or stop the local process.
+Reloading drops the tab handle. Reauthorize to resume. To switch accounts stop
+the server and move the registration file aside. Disconnecting locally does not
+revoke the grant in ChatGPT.
