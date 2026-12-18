@@ -1,3 +1,4 @@
+import policy from './policy.js';
 import type { TurnTool, TurnOptions } from '../types/turn.js';
 import { Command, Verdict, Reason } from './abi.js';
 import { binding, runtime } from './runtime.js';
@@ -100,7 +101,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     host.begin(
       calls.length,
       calls.filter(c => c.providerExecuted !== true).length,
-      options.maxParallelReads ?? 1,
+      options.maxParallelReads ?? policy.defaultParallelReads,
       reads,
       options.dispatch === 'each',
     );

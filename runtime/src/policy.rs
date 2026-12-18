@@ -66,7 +66,7 @@ mod export {
                 "// Generated from runtime/src/prompts.json. Run UPDATE_TURN_POLICY=1 cargo test typescript_policy.\nexport default {prompts};\n"
             ),
         );
-        let policy = json!({"failures": SIGNALS.iter().map(|s| s.0).collect::<Vec<_>>()});
+        let policy = json!({"defaultParallelReads": crate::limits::DEFAULT_PARALLEL_READS,"failures": SIGNALS.iter().map(|s| s.0).collect::<Vec<_>>()});
         check("../sdk/typescript/core/src/loop/policy.ts", policy);
         // The standalone tools entry must stay independent of the agent loop.
         check(

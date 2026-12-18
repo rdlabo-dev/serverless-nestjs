@@ -1,3 +1,4 @@
+import policy from '../loop/policy.js';
 import { asObject, isNonArrayObject } from '../utils/json.js';
 import { rejectBatch } from './inference.js';
 import type { StructuredTransport } from '../types/provider.js';
@@ -37,7 +38,7 @@ export function chatCompletions({
   url.pathname = url.pathname.replace(/\/+$/, '') + '/chat/completions';
 
   const generate: StructuredTransport = async (
-    { model, input, tools, required, signal, maxOutputTokens, maxParallelReads = 1 },
+    { model, input, tools, required, signal, maxOutputTokens, maxParallelReads = policy.defaultParallelReads },
     selected,
   ) => {
     signal?.throwIfAborted();

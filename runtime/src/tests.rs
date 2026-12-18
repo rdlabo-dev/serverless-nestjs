@@ -190,6 +190,7 @@ fn reject_mixed_or_duplicate_batches_before_review() {
         ]"#,
         )
         .unwrap();
+        turn.set_limits(None, Some(2)).unwrap();
         turn.advance(Value::Null).unwrap();
         let batch = json!({"calls":[{"name":"stock","args":{"sku":"red","qty":2}},
                                     {"name":name,"args":{"qty":2,"sku":"red"}}]});
@@ -528,7 +529,8 @@ fn configured_limits_are_applied_before_the_first_request() {
     for limits in [
         r#"{"maxSteps":4294967296}"#,
         r#"{"maxSteps":1,"maxTokens":9007199254740992}"#,
-        r#"{"maxSteps":1,"maxParallelReads":3}"#,
+        r#"{"maxSteps":1,"maxParallelReads":0}"#,
+        r#"{"maxSteps":1,"maxParallelReads":9007199254740992}"#,
     ] {
         assert_eq!(Turn::configured(limits, "[]").err(), Some("invalid_limit"));
     }
@@ -537,7 +539,7 @@ fn configured_limits_are_applied_before_the_first_request() {
 #[test]
 fn a_start_receipt_cannot_expand_the_configured_read_limit() {
     let catalog = r#"[{"name":"stock","kind":"read","fields":{"sku":"string"}}]"#;
-    let mut turn = Turn::configured(r#"{"maxSteps":3,"maxParallelReads":1}"#, catalog).unwrap();
+    let mut turn = Turn::configured(r#"{"maxSteps":3}"#, catalog).unwrap();
     let request = turn
         .step_json(r#"{"value":null,"maxParallelReads":2}"#)
         .unwrap();
@@ -570,6 +572,7 @@ fn classification_needs_a_generation_and_token_capacity() {
 #[test]
 fn completed_reads_reject_the_entire_batch_until_steering() {
     let mut turn = inventory();
+    turn.set_limits(None, Some(2)).unwrap();
     let red = json!({"name":"stock","args":{"sku":"red"}});
     let blue = json!({"name":"stock","args":{"sku":"blue"}});
     turn.advance(Value::Null).unwrap();
@@ -1055,4 +1058,17 @@ fn cached_charge_and_reported_cost_fill_the_last_fraction_of_a_budget() {
         json!({"id":"extra","policy":policy,"account":last["account"]}),
     );
     assert_eq!(extra["granted"], false);
+}
+
+#[test]
+fn three_reads_require_explicit_capacity() {
+    let catalog = r#"[{"name":"stock","kind":"read","fields":{"sku":"string"}}]"#;
+    let mut turn = Turn::configured(r#"{"maxSteps":3,"maxParallelReads":3}"#, catalog).unwrap();
+    assert_eq!(
+        turn.advance(Value::Null).unwrap()["generate"]["maxParallelReads"],
+        3
+    );
+    let calls = ["red", "blue", "white"].map(|sku| json!({"name":"stock","args":{"sku":sku}}));
+    let next = turn.advance(json!({"calls":calls})).unwrap();
+    assert!(next.get("review").is_some(), "{next}");
 }

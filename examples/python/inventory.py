@@ -26,7 +26,7 @@ async def compare(db, provider):
         return db.execute("SELECT coalesce(sum(quantity), 0) FROM inventory WHERE sku = ?", (sku,)).fetchone()[0]
 
     agent = Agent(provider, tools=[stock])
-    return await agent.run("赤と白の在庫をそれぞれ教えて")
+    return await agent.run("赤と白の在庫をそれぞれ教えて", max_parallel_reads=2)
 
 
 if __name__ == "__main__":

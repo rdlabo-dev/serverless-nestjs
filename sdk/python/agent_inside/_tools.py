@@ -8,7 +8,7 @@ from typing import Callable, NamedTuple, get_args, get_type_hints
 from ._schema import _matches, _object, _schema
 from ._turn import Turn
 from ._turn import visible_tools as _visible_tools
-from ._utils import _invoke, _wire
+from ._utils import _invoke, _optional_keyword, _wire
 
 
 class _Handler(NamedTuple):
@@ -58,8 +58,7 @@ def _describe(handler, kind, versioned):
 
 
 def _context_args(fn, context):
-    param = inspect.signature(fn).parameters.get("context")
-    return {"context": context} if param and param.kind == param.KEYWORD_ONLY else {}
+    return _optional_keyword(fn, "context", context)
 
 
 def read(*, to_model_output=None, paginate=False):

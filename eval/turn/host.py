@@ -44,6 +44,7 @@ async def replay(case):
     agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=approve)
     result = await agent.run(
         case["question"],
+        max_parallel_reads=2,
         max_steps=case.get("maxSteps", 5),
         routing=Metered(None, **next(charges)),
         max_tokens=case.get("maxTokens"),

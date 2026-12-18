@@ -18,7 +18,7 @@ from ._tools import action as action
 from ._tools import authorized_tools as authorized_tools
 from ._tools import read as read
 from ._turn import Turn
-from ._utils import _invoke, _wire
+from ._utils import _invoke, _optional_keyword, _wire
 
 
 def _unpack(result):
@@ -369,8 +369,10 @@ class Agent:
                     system += "\nThe last answer failed validation. Correct the JSON response."
                 if schema:
                     system += "\nReturn the final answer as JSON matching this schema: " + _wire(schema)
+                generate = self._model.generate
                 response, usage = await infer(
-                    self._model.generate,
+                    generate,
+                    **_optional_keyword(generate, "max_parallel_reads", data["maxParallelReads"]),
                     tools=deepcopy(offered),
                     system=system,
                     history=_visible(history, view["generation"]),

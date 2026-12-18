@@ -1,5 +1,6 @@
 // Quantities are safe JS integers at both ingress points. NaN represents
 // missing data on the numeric Wasm boundary, never a zero charge.
+pub const DEFAULT_PARALLEL_READS: u64 = 1;
 pub const MAX: u64 = (1 << 53) - 1;
 
 pub fn count(n: f64) -> Option<u64> {

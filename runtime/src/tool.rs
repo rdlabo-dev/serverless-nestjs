@@ -162,7 +162,7 @@ impl Access {
         (selection.replies, required.filter(|_| selection.named))
     }
 
-    // A batch is either a single call or two reads. Retain its
+    // A batch is either a single call or a group of reads. Retain its
     // validated kind through review so approval never needs a second lookup.
     // An unavailable capability closes the turn. An argument mismatch can
     // be corrected, but invalidates every call in the same batch.
@@ -179,11 +179,12 @@ impl Access {
                 .ok_or("unavailable tool")?;
             Ok(tool.accepts(&call.args).then_some(tool.kind))
         };
-        match calls {
-            [one] => check(one),
-            [first, second] => Ok(check(first)?.and(check(second)?)),
-            _ => Err("invalid batch"),
+        let (first, rest) = calls.split_first().ok_or("invalid batch")?;
+        let mut kind = check(first)?;
+        for call in rest {
+            kind = kind.and(check(call)?);
         }
+        Ok(kind)
     }
 }
 

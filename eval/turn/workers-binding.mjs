@@ -102,8 +102,12 @@ export async function direct({
   onEvent,
 }) {
   // Non-numbers and non-finite values can disappear or become null in JSON.
-  const { maxSteps, maxTokens, maxParallelReads = 1 } = limits;
-  if (![maxSteps, maxParallelReads].every(Number.isFinite) || (maxTokens !== undefined && !Number.isFinite(maxTokens)))
+  const { maxSteps, maxTokens, maxParallelReads } = limits;
+  if (
+    !Number.isFinite(maxSteps) ||
+    (maxParallelReads !== undefined && !Number.isFinite(maxParallelReads)) ||
+    (maxTokens !== undefined && !Number.isFinite(maxTokens))
+  )
     invalid('invalid_limit');
   const { transport, jev } = provider(provider.models);
   const replies = replyTools().tools;

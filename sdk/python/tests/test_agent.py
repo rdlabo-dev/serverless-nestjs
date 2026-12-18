@@ -265,7 +265,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             {"calls": [active, pending]},
             {"text": "2"},
         )
-        result = await Agent(provider, tools=[count]).run("Total?", max_steps=len(invalid) + 2)
+        result = await Agent(provider, tools=[count]).run("Total?", max_steps=len(invalid) + 2, max_parallel_reads=2)
         self.assertEqual(result.text, "2")
         self.assertEqual(seen, [(active["args"]["filters"], None), (pending["args"]["filters"], "east")])
         normalized = call("count", filters=active["args"]["filters"], venue=None)
@@ -382,7 +382,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             {"calls": [call("page", sku="red", cursor="a")]},
             {"text": "fresh"},
         )
-        result = await Agent(script, tools=[page]).run("red")
+        result = await Agent(script, tools=[page]).run("red", max_parallel_reads=2)
         self.assertEqual(result.text, "fresh")
 
     async def test_versioned_reservation_journal(self):
@@ -590,7 +590,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             return Metered({"classification": None}, 1, {"cost": 0.01})
 
         for limits in (
-            {"max_parallel_reads": 3},
+            {"max_parallel_reads": 0},
+            {"max_parallel_reads": 2**53},
             {"max_parallel_reads": False},
             {"max_tokens": 2**53},
             {"max_steps": True},
@@ -613,7 +614,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_configuration_error_before_classification_never_reserves(self):
         account = Account()
         with self.assertRaises(ValueError):
-            await Agent(None).run("ready", max_parallel_reads=3, budget=account)
+            await Agent(None).run("ready", max_parallel_reads=0, budget=account)
         self.assertIsNone(account.snapshot)
 
     async def test_classifier_failure_still_settles_reported_usage(self):
@@ -768,10 +769,23 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         red = call("stock", sku="red")
         provider = Script({"calls": [red, call("stock", sku="blue")]}, {"calls": [red]}, {"text": "one"})
-        result = await Agent(provider, tools=[stock]).run("red", max_parallel_reads=1)
+        result = await Agent(provider, tools=[stock]).run("red")
         self.assertEqual(result.text, "one")
         self.assertEqual(reads, ["red"])
         self.assertEqual(provider.reviews, [red, {"text": "one"}])
+
+    async def test_three_reads_are_reviewed_before_dispatch(self):
+        calls = [call("stock", sku=sku) for sku in ("red", "blue", "white")]
+        provider = Script({"calls": calls}, {"text": "done"})
+        seen = []
+
+        def stock(sku: str):
+            self.assertEqual(provider.reviews, calls)
+            seen.append(sku)
+            return 1
+
+        await Agent(provider, tools=[stock]).run("compare", max_parallel_reads=3)
+        self.assertEqual(seen, ["red", "blue", "white"])
 
     async def test_blank_receipt_never_completes_or_repeats_a_write(self):
         writes = []
@@ -820,7 +834,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 return "accept"
 
         provider = Provider({"calls": [call("stock", sku="red"), call("stock", sku="blue")]}, {"text": "3"})
-        result = await Agent(provider, tools=[stock]).run("Total?")
+        result = await Agent(provider, tools=[stock]).run("Total?", max_parallel_reads=2)
         self.assertEqual(result.text, "3")
         self.assertEqual(provider.results, [{"count": 1}, {"count": 2}])
 
@@ -1022,7 +1036,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 return {"text": str(history[-1]["results"])}
 
         agent = Agent(Provider(), tools=[stock, price])
-        results = await asyncio.gather(agent.run("red"), agent.run("white"))
+        results = await asyncio.gather(agent.run("red", max_parallel_reads=2), agent.run("white", max_parallel_reads=2))
         self.assertEqual([r.text for r in results], ["[3, 'RED']", "[5, 'WHITE']"])
 
     async def test_validate_the_entire_batch_before_review_or_dispatch(self):
@@ -1043,7 +1057,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         ]:
             provider = Script({"calls": [call("count", qty=1), invalid]})
             with self.assertRaises(ValueError):
-                await Agent(provider, tools=[count]).run("count")
+                await Agent(provider, tools=[count]).run("count", max_parallel_reads=2)
             self.assertEqual(provider.reviews, [])
             self.assertEqual(calls, [])
 
@@ -1056,7 +1070,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             call("count", qty=-(2**53)),
         ]:
             provider = Script({"calls": [call("count", qty=1), invalid]})
-            result = await Agent(provider, tools=[count]).run("count", max_steps=1)
+            result = await Agent(provider, tools=[count]).run("count", max_steps=1, max_parallel_reads=2)
             self.assertEqual(result.finish_reason, "exhausted")
             self.assertEqual(provider.reviews, [])
             self.assertEqual(calls, [])
@@ -1300,7 +1314,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         provider = Script({"calls": [call("count", sku="blue"), call("count", sku="red")]})
         with self.assertRaises(OSError):
-            await Agent(provider, tools=[count]).run("compare")
+            await Agent(provider, tools=[count]).run("compare", max_parallel_reads=2)
         self.assertEqual(completed, ["red"])
 
     async def test_answer_retry_preserves_evidence_and_cannot_become_a_write(self):

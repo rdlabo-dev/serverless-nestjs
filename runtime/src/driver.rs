@@ -294,7 +294,12 @@ impl State {
         }
     }
     pub fn begin(&mut self, count: usize, local: usize, limit: f64, reads: bool, each: bool) {
-        self.parallel = count > 1 && batch(!(count as f64 <= limit), reads) == Batch::Parallel;
+        self.parallel = count > 1
+            && batch(
+                count as u64,
+                limits::count(limit).unwrap_or(limits::DEFAULT_PARALLEL_READS),
+                || reads,
+            ) == Batch::Parallel;
         self.single_violation = !self.parallel && !each && local != 1;
         self.cursor = 0;
         self.missing = false;

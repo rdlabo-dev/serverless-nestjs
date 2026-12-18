@@ -40,12 +40,23 @@ ownership across the runtime and its hosts.
   restart supersedes earlier pages only for the same query. Hosts measure
   wire bytes and keep complete call/result pairs in the journal.
 
-- Workers and Python construct the turn with validated limits before budget
-  reservation or classification. Rust checks the step range, token limit and
-  read concurrency. The adapters guard against lossy JSON conversion. Workers
-  defaults to one read and requires a positive step count. Python defaults to
-  two reads and allows zero generations, including journal recovery. The
-  low-level replay constructor still accepts a step count and a catalog.
+- [Read batches](src/engine.rs) default to one call. Rust exports the
+  [default](src/limits.rs) to TypeScript through the generated policy and
+  checks batch size and read eligibility in both turn drivers. A start
+  receipt can narrow a configured limit. Hosts advertise parallel support
+  to providers and execute approved calls. Delegation can require a
+  stricter serial limit. The comparison harness explicitly enables pairs.
+- [Generation budgets](src/engine.rs) count retries and prevent work once
+  exhausted. Entry points still choose different starting budgets.
+  [TypeScript](../sdk/typescript/core/src/loop/generation.ts) defaults to
+  four managed steps or two structured steps plus a final generation.
+  [Python](../sdk/python/agent_inside/__init__.py) defaults to five and
+  permits zero for journal recovery. Workers require a positive step count.
+  Compare equal explicit budgets when testing equivalent turns.
+- Workers and Python construct the turn before reserving budget or
+  classifying input. Rust validates limits. Adapters reject values that
+  JSON would silently coerce. Native replay can supply limits on its
+  first receipt.
 - Rust selects visible dispatch indices and replacements separately for
   generation and review. A missing index hides a superseded page. A null
   replacement keeps the original host value. The hosts measure serialized

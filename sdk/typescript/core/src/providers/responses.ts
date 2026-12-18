@@ -1,3 +1,4 @@
+import policy from '../loop/policy.js';
 import { record } from '../utils/json.js';
 import { rejectBatch } from './inference.js';
 import { providerFailure, failureUsage } from './failure.js';
@@ -148,7 +149,10 @@ export function responsesTransport(
     },
   ) => Promise<unknown>,
 ): StructuredTransport {
-  return async ({ model, input, tools, required, maxOutputTokens, maxParallelReads = 1 }, selected) => {
+  return async (
+    { model, input, tools, required, maxOutputTokens, maxParallelReads = policy.defaultParallelReads },
+    selected,
+  ) => {
     try {
       const body = await request(model, {
         input,

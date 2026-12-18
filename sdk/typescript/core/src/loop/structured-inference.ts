@@ -1,3 +1,4 @@
+import policy from './policy.js';
 import { modelUsage } from '../providers/inference.js';
 import { jsonBytes } from '../context/outputs.js';
 import { requestFailed } from '../providers/failure.js';
@@ -14,7 +15,7 @@ export function structuredInference(
   limits: ReadonlyMap<string, number>,
   signal?: AbortSignal,
   maxOutputTokens?: number,
-  maxParallelReads = 1,
+  maxParallelReads: number = policy.defaultParallelReads,
 ) {
   async function invoke(stage: 'compact' | 'generate', ...args: Parameters<StructuredTransport>) {
     let result: Awaited<ReturnType<StructuredTransport>>;

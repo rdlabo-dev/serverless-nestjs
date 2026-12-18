@@ -18,7 +18,12 @@ export function turnLimits(mode: 'managed' | 'structured', configured?: number, 
 }
 
 // The turn loop checks read-only eligibility before dispatch.
-export function restrictInference(core: Runtime, result: Inference, allowed: readonly string[], maximum = 1) {
+export function restrictInference(
+  core: Runtime,
+  result: Inference,
+  allowed: readonly string[],
+  maximum: number = policy.defaultParallelReads,
+) {
   if (result.status === 'unavailable') return result;
   const calls = result.status === 'calls' ? result.calls : [];
   const restriction = core.restrict(

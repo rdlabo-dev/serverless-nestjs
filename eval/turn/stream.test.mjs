@@ -226,7 +226,8 @@ test('invalid limits prevent even a metered classifier from starting', async () 
     return { value: null, tokens: 1, cost: 0.01 };
   }
   for (const overrides of [
-    { maxParallelReads: 3 },
+    { maxParallelReads: 0 },
+    { maxParallelReads: 2 ** 53 },
     { maxParallelReads: false },
     { maxTokens: 2 ** 53 },
     { maxSteps: true },

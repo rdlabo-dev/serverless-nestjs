@@ -53,6 +53,15 @@ Pass a question as text. All other arguments are keyword-only.
 | `budget` | Reserve and settle charges against an [application account](../../runtime/README.md#reserve-and-settle-a-private-test-account). |
 | `on_event`, `run_id` | Observe progress and correlate events. A run ID identifies an invocation. Use `operation` for write recovery. |
 
+## Parallel reads
+
+A model step allows one read by default. If you relied on the previous
+two-read default, pass `max_parallel_reads=2` to `agent.run()`. Use a
+positive integer up to `2**53 - 1` and choose a limit your services can
+handle. Only independent reads can run together. The runtime checks the
+entire batch before dispatch. An oversized batch consumes a step and
+executes nothing.
+
 ## Structured answers
 
 ```python
