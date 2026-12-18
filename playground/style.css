@@ -129,7 +129,7 @@ pre, [role=log], dl { scrollbar-width:thin; scrollbar-color:color-mix(in srgb,va
 .inspect mat-select.runs { width:84px; font-size:.875rem; color:var(--accent); border-radius:12px }
 .runs .mat-mdc-select-trigger { min-height:36px; padding-inline:8px; box-sizing:border-box }
 .runs:hover { background:var(--high) }
-.inspect small, .raw, dd:first-of-type { color:var(--accent); font-weight:610 }
+.inspect small, .raw, .inspect dd:first-of-type { color:var(--accent); font-weight:610 }
 .suggestions button {
   font-size:.875rem; min-height:34px; gap:6px; padding:0 12px; border-radius:var(--message-radius);
   color:var(--ink); font-weight:400; background:var(--container);
@@ -228,3 +228,16 @@ form button { background:var(--primary); color:var(--on-primary) }
 .key-dialog button { border-radius:24px; padding:10px 16px; width:100%; cursor:pointer }
 .key-dialog a { color:var(--accent); text-decoration:underline }
 .suggestions { flex-wrap:wrap }
+
+.conversation:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0 }
+.chat .bar { padding-inline:6px; min-height:56px; flex-wrap:wrap }
+.chat mat-button-toggle-group { flex-shrink:0 }
+.chat mat-card { overflow-wrap:anywhere; font:var(--mat-sys-body-medium) }
+.chat mat-card h2 code { font-weight:650; font-size:1rem }
+.chat mat-card small { font:var(--mat-sys-label-medium); margin-right:0 }
+.chat mat-card dt { color:var(--accent); font:var(--mat-sys-label-large) }
+.chat mat-card dd { font-family:monospace }
+@media (max-width:900px) {
+  .chat { order:-1 }
+  .chat.preview { height:auto }
+}

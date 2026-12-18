@@ -48,7 +48,7 @@ export interface Trace {
   }[];
 }
 
-export const tabs = ['Model', 'Reviewer', 'Events', 'MCP'] as const;
+export const tabs = ['Model', 'Reviewer', 'Events'] as const;
 export type View = (typeof tabs)[number];
 
 function fields(schema: Schema) {
@@ -57,12 +57,17 @@ function fields(schema: Schema) {
     .map(([name, item]) => {
       if (!item) return '';
       const type = item.enum?.join(' | ') ?? (item.items ? item.items.type + '[]' : item.type);
-      return name + ' · ' + type + (item.minimum == null ? '' : ' ≥ ' + item.minimum);
+      return (
+        name +
+        ' · ' +
+        type +
+        (item.minimum == null || item.minimum === Number.MIN_SAFE_INTEGER ? '' : ' ≥ ' + item.minimum)
+      );
     })
     .join(', ');
 }
 
-export function inspect(trace: Trace, tab: Exclude<View, 'MCP'>) {
+export function inspect(trace: Trace, tab: View) {
   const rows: [string, string][] = [];
   let data: unknown;
   switch (tab) {
@@ -124,15 +129,14 @@ interface Definition {
 }
 
 export function inspectDefinitions(tools: Definition[]) {
-  const rows: [string, string][] = [];
-  for (const tool of tools) {
-    rows.push(
-      ['Name', tool.name],
-      ['Description', tool.description],
-      ['Input schema', fields(tool.inputSchema)],
-      ['Output schema', tool.outputSchema ? fields(tool.outputSchema) : '—'],
-      ['Read only', String(tool.annotations.readOnlyHint)],
-    );
-  }
-  return { rows, json: JSON.stringify(tools, null, 2) };
+  return {
+    tools: tools.map(tool => ({
+      name: tool.name,
+      description: tool.description,
+      input: fields(tool.inputSchema) || 'No arguments',
+      output: tool.outputSchema ? fields(tool.outputSchema) : 'Not specified',
+      readOnly: tool.annotations.readOnlyHint,
+    })),
+    json: JSON.stringify(tools, null, 2),
+  };
 }

@@ -38,6 +38,7 @@
     "@angular/compiler": "22.3.4",
     "@angular/compiler-cli": "22.3.4",
     "@tailwindcss/postcss": "4.3.5",
+    "playwright-core": "1.66.1",
     "postcss": "^8.5.6",
     "tailwindcss": "4.3.5",
     "typescript": "~6.0.0"

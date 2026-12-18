@@ -54,7 +54,7 @@ a scope prevents approval and reconciliation of an existing operation.
   response is lost, `journal.load()` must return the saved claim so
   `journal.reconcile(call)` can look up the receipt without another write.
 
-Run the [offline recovery example](examples.md) to see a lost response reconciled.
+The [recovery example](examples.md#inspect-a-recovery) shows how a lost response is reconciled.
 See the [SQLite reservation tests](../../sdk/python/tests/test_agent.py) for versioned writes.
 The [unversioned journal](../../runtime/README.md#resume-a-pending-approval) uses a different `claim` callback that returns `True` on success.
 
