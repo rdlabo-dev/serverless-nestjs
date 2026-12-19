@@ -12,6 +12,8 @@ use stdClass;
 
 final readonly class Tool
 {
+    private const TYPES = ['int' => 'integer', 'bool' => 'boolean', 'string' => 'string'];
+
     public string $name;
     public array $parameters;
     public bool $isAction;
@@ -65,12 +67,7 @@ final readonly class Tool
             if (!$type instanceof ReflectionNamedType || $parameter->isVariadic() || $parameter->isPassedByReference()) {
                 throw new InvalidArgumentException("Expected a typed value for $key");
             }
-            $kind = match ($type->getName()) {
-                'int' => 'integer',
-                'bool' => 'boolean',
-                'string' => 'string',
-                default => throw new InvalidArgumentException("Unsupported parameter type for $key"),
-            };
+            $kind = self::TYPES[$type->getName()] ?? throw new InvalidArgumentException("Unsupported parameter type for $key");
             if (!$parameter->isOptional()) {
                 $required[] = $key;
             } elseif ($parameter->getDefaultValue() !== null || !$type->allowsNull()) {
@@ -94,13 +91,11 @@ final readonly class Tool
             return false;
         }
         foreach ((array) $args as $key => $value) {
-            $kind = match (true) {
-                is_string($value) && preg_match('//u', $value) === 1 => 'string',
-                is_int($value) && abs($value) < 9007199254740992 => 'integer',
-                is_bool($value) => 'boolean',
-                $value === null => 'null',
-                default => null,
-            };
+            if ((is_int($value) && abs($value) >= 9007199254740992)
+                || (is_string($value) && preg_match('//u', $value) !== 1)) {
+                return false;
+            }
+            $kind = $value === null ? 'null' : self::TYPES[get_debug_type($value)] ?? null;
             if (!in_array($kind, (array) ($fields[$key]['type'] ?? []), true)) {
                 return false;
             }

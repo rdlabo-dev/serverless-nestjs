@@ -63,3 +63,7 @@ rejectsTool(fn () => Tool::action($preview, $preview, 'missing'));
 checkTool($writes === []);
 checkTool($action->invoke($args, 'v1', 'op') === 'updated');
 checkTool($writes === [[3, 'v1', 'op']]);
+checkTool(!$action->validate((object) ['qty' => 3.0]));
+checkTool(!$action->validate((object) ['qty' => null]));
+checkTool(!$action->validate((object) ['qty' => new stdClass()]));
+checkTool($read->validate((object) ['sku' => 'red', 'sale' => null]));

@@ -84,6 +84,7 @@ Use a named function or method with typed `string`, `int` or `bool`
 parameters. Nullable optional parameters default to null. Wrap anonymous
 functions in `Tool::read($fn, 'stock')`. Return only JSON values suitable for
 the model. For a custom model, see the [offline callable](../../examples/php-laravel/inventory.php).
+The shared Rust runtime supplies the step limit when you omit `maxSteps`.
 Generation proposes calls or text. A separate review returns a verdict.
 An accepted proposal alone cannot approve a write.
 

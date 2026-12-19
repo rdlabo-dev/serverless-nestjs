@@ -21,7 +21,7 @@ final readonly class Agent
         array $tools,
         private ?string $contractVersion = null,
         ?callable $authorize = null,
-        private int $maxSteps = 5,
+        private ?int $maxSteps = null,
     ) {
         $this->model = $model(...);
         $this->authorize = $authorize === null ? null : $authorize(...);
@@ -73,8 +73,7 @@ final readonly class Agent
         return array_values($visible);
     }
 
-    /** Supply the exact server-side record selected by an explicit human decision. */
-    public function run(string $question, ?Journal $journal = null, ?stdClass $approved = null): string
+    private function catalog(?Journal $journal): array
     {
         $catalog = [];
         foreach ($this->tools as $tool) {
@@ -91,6 +90,79 @@ final readonly class Agent
             }
             $catalog[$tool->name] = $spec;
         }
+        return $catalog;
+    }
+
+    private function modelInput(stdClass $request, stdClass $generation, array $rows): array
+    {
+        if (isset($request->review)) {
+            return [
+                'review' => (array) $request->review,
+                'rubric' => $request->rubric,
+                'evidence' => $this->evidence($rows, $generation->view->review),
+            ];
+        }
+        $generate = array_intersect_key((array) $generation, array_flip([
+            'system', 'tools', 'maxParallelReads', 'replies', 'required', 'rejectedArguments',
+        ]));
+        return ['generate' => $generate, 'evidence' => $this->evidence($rows, $generation->view->generation)];
+    }
+
+    /** Recheck access whenever a model receives a definition. */
+    private function offered(array $names, array $catalog): array
+    {
+        $tools = [];
+        foreach ($names as $name) {
+            $this->tool($name);
+            $spec = $catalog[$name];
+            unset($spec['contractVersion']);
+            $tools[] = $spec;
+        }
+        return $tools;
+    }
+
+    private function write(Tool $tool, stdClass $args, string $revision, string $operation): array
+    {
+        try {
+            $result = $tool->invoke($args, $revision, $operation);
+            if ($result === ['status' => 'version_conflict']) {
+                return $result;
+            }
+            if (!is_string($result)) {
+                throw new InvalidArgumentException('Expected a public receipt');
+            }
+            // Encoding can fail after a successful write. Reconcile before retrying.
+            self::wire($result);
+            return [$result];
+        } catch (Throwable $e) {
+            throw new TurnStopped('outcome_unknown', previous: $e);
+        }
+    }
+
+    private function execute(stdClass $request, ?string $claimedOperation, array &$rows): array
+    {
+        $receipt = ['value' => [], 'resultBytes' => []];
+        foreach ($request->execute as $call) {
+            $tool = $this->tool($call->name);
+            if ($tool->isAction) {
+                if ($claimedOperation === null || !isset($request->expectedVersion)) {
+                    throw new TurnStopped('thread_conflict');
+                }
+                return ['value' => $this->write($tool, $call->args, $request->expectedVersion, $claimedOperation)];
+            }
+            $encoded = self::wire($tool->invoke($call->args));
+            $snapshot = json_decode($encoded, flags: JSON_THROW_ON_ERROR);
+            $receipt['resultBytes'][] = strlen($encoded);
+            $receipt['value'][] = $snapshot;
+            $rows[] = ['call' => $call, 'result' => $snapshot];
+        }
+        return $receipt;
+    }
+
+    /** Supply the exact server-side record selected by an explicit human decision. */
+    public function run(string $question, ?Journal $journal = null, ?stdClass $approved = null): string
+    {
+        $catalog = $this->catalog($journal);
         $turn = Turn::open($this->maxSteps, self::wire(array_values($catalog)));
         $saved = $journal?->load();
         $operation = $journal?->operation();
@@ -102,39 +174,16 @@ final readonly class Agent
             $receipt['operation'] = $operation;
             $receipt['journal'] = ['question' => $question, 'saved' => $saved];
         }
-        $offered = [];
-        $plan = null;
+        $generation = null;
         $rows = [];
         $claimed = false;
         $used = [];
         while (true) {
             $request = json_decode($turn->step(self::wire($receipt)), flags: JSON_THROW_ON_ERROR);
-            $receipt = [];
             if (isset($request->generate) || isset($request->review)) {
-                if (isset($request->generate)) {
-                    $generate = (array) $request->generate;
-                    $plan = $generate['view'];
-                    $offered = [];
-                    foreach ($generate['tools'] as $name) {
-                        $this->tool($name);
-                        $spec = $catalog[$name];
-                        unset($spec['contractVersion']);
-                        $offered[] = $spec;
-                    }
-                    unset($generate['view'], $generate['evidence']);
-                    $evidence = $this->evidence($rows, $plan->generation);
-                    $input = ['generate' => $generate, 'evidence' => $evidence];
-                } else {
-                    if ($plan === null) {
-                        throw new TurnStopped('invalid_request');
-                    }
-                    foreach ($offered as $spec) {
-                        $this->tool($spec['name']);
-                    }
-                    $input = ['review' => (array) $request->review, 'rubric' => $request->rubric,
-                        'evidence' => $this->evidence($rows, $plan->review)];
-                }
-                $value = ($this->model)($question, $input, $offered);
+                $generation = $request->generate ?? $generation ?? throw new TurnStopped('invalid_request');
+                $input = $this->modelInput($request, $generation, $rows);
+                $value = ($this->model)($question, $input, $this->offered($generation->tools, $catalog));
             } elseif (isset($request->preview)) {
                 $call = $request->preview;
                 $value = $this->tool($call->name)->preview($call->args);
@@ -153,33 +202,11 @@ final readonly class Agent
                 $used[$request->reconcile->name] = true;
                 $value = $journal->reconcile($request->reconcile);
             } elseif (isset($request->execute)) {
-                $value = [];
+                $receipt = $this->execute($request, $claimed ? $operation : null, $rows);
                 foreach ($request->execute as $call) {
-                    $tool = $this->tool($call->name);
                     $used[$call->name] = true;
-                    if ($tool->isAction) {
-                        if (!$claimed || !isset($request->expectedVersion)) {
-                            throw new TurnStopped('thread_conflict');
-                        }
-                        try {
-                            $result = $tool->invoke($call->args, $request->expectedVersion, $operation);
-                            $value = $result === ['status' => 'version_conflict'] ? $result : [$result];
-                            self::wire($value);
-                            if (!is_string($result) && $result !== ['status' => 'version_conflict']) {
-                                throw new InvalidArgumentException('Expected a public receipt');
-                            }
-                        } catch (Throwable $e) {
-                            throw new TurnStopped('outcome_unknown', previous: $e);
-                        }
-                        break;
-                    }
-                    $result = $tool->invoke($call->args);
-                    $encoded = self::wire($result);
-                    $receipt['resultBytes'][] = strlen($encoded);
-                    $result = json_decode($encoded, flags: JSON_THROW_ON_ERROR);
-                    $value[] = $result;
-                    $rows[] = ['call' => $call, 'result' => $result];
                 }
+                continue;
             } elseif (isset($request->complete)) {
                 foreach ($used as $name => $_) {
                     $this->tool((string) $name);
@@ -189,13 +216,13 @@ final readonly class Agent
                 $pending = $request->pending ?? null;
                 if ($pending) {
                     $this->tool($pending->call->name);
-                }
-                if ($pending && !$journal->replace($saved, $pending)) {
-                    throw new TurnStopped('thread_conflict');
+                    if (!$journal->replace($saved, $pending)) {
+                        throw new TurnStopped('thread_conflict');
+                    }
                 }
                 throw new TurnStopped($request->stop, $pending);
             }
-            $receipt['value'] = $value;
+            $receipt = ['value' => $value];
         }
     }
 }

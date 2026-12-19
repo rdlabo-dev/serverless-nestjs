@@ -150,3 +150,43 @@ try {
 } catch (RuntimeException $closed) {
     check($closed->getMessage() === 'Closed turn');
 }
+
+$scenarios = file_get_contents(__DIR__.'/../../../test/fixtures/tool-contract/agent-reads.v1.json');
+foreach (json_decode($scenarios, flags: JSON_THROW_ON_ERROR) as $scenario) {
+    $inventory = ['red' => 12, 'white' => 4];
+    $reads = [];
+    $allowed = true;
+    $stock = Tool::read(function (string $sku) use (&$reads, $inventory): int {
+        $reads[] = $sku;
+        return $inventory[$sku];
+    }, 'stock');
+    $model = function ($question, $request) use ($scenario, &$allowed, &$reads, $inventory) {
+        $evidence = $request['evidence'];
+        check(count($evidence) === count($reads));
+        foreach ($reads as $index => $sku) {
+            check($evidence[$index]['call']['name'] === 'stock');
+            check((array) $evidence[$index]['call']['args'] === ['sku' => $sku]);
+            check($evidence[$index]['result'] === $inventory[$sku]);
+        }
+        if (isset($request['review'])) {
+            $allowed = $scenario->name !== 'revoked';
+            return array_shift($scenario->review);
+        }
+        check(!array_intersect(['tier', 'view', 'evidence'], array_keys($request['generate'])));
+        $next = array_shift($scenario->generate);
+        return str_starts_with($next, '@')
+            ? ['calls' => [['name' => 'stock', 'args' => ['sku' => substr($next, 1)]]]]
+            : ['text' => $next];
+    };
+    $authorize = function () use (&$allowed) {
+        return $allowed;
+    };
+    $agent = new Agent($model, [$stock], authorize: $authorize, maxSteps: null);
+    if ($scenario->name === 'revoked') {
+        stopped('forbidden', fn () => $agent->run('Stock?'));
+    } else {
+        $expected = end($scenario->generate);
+        check($agent->run('Stock?') === $expected);
+    }
+    check($reads === $scenario->reads && !$scenario->generate && !$scenario->review);
+}

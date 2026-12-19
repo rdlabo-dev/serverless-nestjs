@@ -13,14 +13,14 @@ final class Turn
     private readonly FFI $ffi;
     private ?FFI\CData $handle;
 
-    public static function open(int $steps, string $catalog): self
+    public static function open(?int $steps, string $catalog): self
     {
         return new self($steps, $catalog);
     }
 
-    private function __construct(int $steps, string $catalog)
+    private function __construct(?int $steps, string $catalog)
     {
-        if (PHP_INT_SIZE !== 8 || $steps < 0 || $steps > 4294967295) {
+        if (PHP_INT_SIZE !== 8 || ($steps !== null && ($steps < 0 || $steps > 4294967295))) {
             throw new RuntimeException('Expected 64-bit PHP and a uint32 step limit');
         }
         $library = getenv('AGENT_INSIDE_LIBRARY') ?: dirname(__DIR__, 3).'/runtime/target/native/release/libturn_probe.'
@@ -30,10 +30,12 @@ final class Turn
         }
         $this->ffi = FFI::cdef(<<<'C'
             typedef struct TurnHandle TurnHandle;
+            uint32_t turn_default_steps(void);
             TurnHandle *turn_open(uint32_t steps, const char *catalog, size_t length);
             const char *turn_step(TurnHandle *handle, const char *receipt, size_t length);
             void turn_close(TurnHandle *handle);
             C, $library);
+        $steps ??= $this->ffi->turn_default_steps(); // @phpstan-ignore method.notFound (declared dynamically by FFI::cdef)
         $this->handle = $this->ffi->turn_open($steps, $catalog, strlen($catalog)) // @phpstan-ignore method.notFound (declared dynamically by FFI::cdef)
             ?? throw new RuntimeException('Invalid tool catalog');
     }
