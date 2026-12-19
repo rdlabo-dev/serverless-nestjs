@@ -1,4 +1,3 @@
-import { reviewedModel } from '../reviewed-model.mjs';
 import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -37,7 +36,7 @@ function reported(sample) {
   };
 }
 
-// Retain bounded terminal messages even when review rejects them. No raw request logs.
+// Retain bounded terminal messages for independent grading. No raw request logs.
 function proposal({ name, args }) {
   const entry = {
     name: typeof name === 'string' ? name.slice(0, 128) : undefined,
@@ -106,7 +105,7 @@ function fixed(base, model, events, wire) {
 
 const engines = {
   core: ({ question, signal, provider, tools, limits, instructions }, onRejected) =>
-    createAgent({ model: reviewedModel(provider), tools }).run(question, {
+    createAgent({ model: provider, tools }).run(question, {
       signal,
       limits,
       instructions,

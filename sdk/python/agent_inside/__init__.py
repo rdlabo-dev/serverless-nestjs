@@ -170,8 +170,6 @@ class Agent:
         ]
         if isinstance(prior, _History):
             prior = await prior.open(catalog)
-        if getattr(self, "_replay_answer_review", False):
-            limits["replayAnswerReview"] = True
         turn = Turn.configured(_wire(limits), _wire(catalog))
         trace = []
         turn.watch()

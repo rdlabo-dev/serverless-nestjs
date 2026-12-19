@@ -17,18 +17,11 @@ export const catalog = JSON.stringify([stockTool, { name: 'reserve', kind: 'acti
 type Scenario = (typeof cases)[number] & { charges: { tokens: number; charge: object }[] };
 
 export function replay(scenario: Scenario) {
-  return drive(scenario, undefined, true);
+  return drive(scenario);
 }
 
-export async function drive(
-  scenario: Scenario,
-  capture?: (receipt: string, reply: string) => void,
-  replayAnswerReview = false,
-) {
-  const turn = Turn.configured(
-    JSON.stringify({ replayAnswerReview, maxSteps: scenario.maxSteps, maxParallelReads: 2 }),
-    catalog,
-  );
+export async function drive(scenario: Scenario, capture?: (receipt: string, reply: string) => void) {
+  const turn = Turn.configured(JSON.stringify({ maxSteps: scenario.maxSteps, maxParallelReads: 2 }), catalog);
   let maxParallelReads: number | undefined = 2;
   const { calls, stock, reserve } = inventory();
   const tools = { stock, reserve };
@@ -63,7 +56,7 @@ export async function drive(
         usage = charges.next().value;
         rubrics.push(request.rubric);
         const p = request.review;
-        reviewed.push(p.text ?? p.name + ':' + p.args.sku);
+        reviewed.push(p.name + ':' + p.args.sku);
         response = scenario.reviews[reviewed.length - 1][1];
       } else if ('approve' in request) {
         approvals.push(request.approve);

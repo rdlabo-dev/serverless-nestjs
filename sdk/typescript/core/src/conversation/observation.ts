@@ -46,7 +46,6 @@ export class Observation {
   journal?: Journal;
   interrupts = false;
   requireApproval = false;
-  reviewAnswers = false;
   reviewPreview?: import('../types/approval.js').ExecutionConfig['reviewPreview'];
   // The previous turn's durable resolution is evidence, never a receipt
   // for the current run. Do not copy the interrupt ID, arguments or results.

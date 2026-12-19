@@ -48,7 +48,6 @@ enum Phase {
     Generate,
     Preview(Call),
     Review(Vec<Call>, usize, Kind),
-    Answer(String, Option<Reply>),
     Read(Vec<Call>),
     Approve(Call),
     Claim(Call),
@@ -62,7 +61,6 @@ enum Phase {
 pub struct Turn {
     catalog: Vec<Tool>,
     phase: Phase,
-    review_answers: bool,
     events: Option<events::Events>,
     interrupted_stage: Option<&'static str>,
     flow: Flow<Call>,
@@ -103,9 +101,6 @@ impl Turn {
             max_steps: Option<u32>,
             max_tokens: Option<u64>,
             max_parallel_reads: Option<u64>,
-            // The frozen cross-language replay predates operation-only review.
-            #[serde(default)]
-            replay_answer_review: bool,
         }
         let limits: Limits = serde_json::from_str(limits).map_err(|_| "invalid_limit")?;
         let mut turn = start(
@@ -121,7 +116,6 @@ impl Turn {
             ),
         )
         .map_err(|_| "invalid_limit")?;
-        turn.review_answers = limits.replay_answer_review;
         Ok(turn)
     }
 
@@ -297,25 +291,12 @@ impl Turn {
                 return Ok(self.reject("empty_generation"));
             }
             Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
-                // Forced clarification remains a question on text-only transports.
-                let reply = match self.correction.as_deref() {
-                    Some("clarify") if self.flow.retry_question => reply.or(self.required_reply),
-                    Some("retry") => reply.or(self.required_reply),
-                    _ => reply,
-                };
-                if let (Some(required), Some(kind)) = (self.required_reply, reply) {
-                    if required != kind {
-                        return Ok(self.reject("unavailable"));
-                    }
+                if let (Some(required), Some(kind)) = (self.required_reply, reply)
+                    && required != kind
+                {
+                    return Ok(self.reject("unavailable"));
                 }
-                if !self.review_answers {
-                    return Ok(json!({"complete":text}));
-                }
-                let kind = reply.unwrap_or(Reply::Answer).kind();
-                let request = json!({"review":{"text":text}, "rubric":PROMPTS.rubric(kind, false),
-                    "reviewAsAnswer":kind == "answer" && !self.catalog.is_empty()});
-                self.phase = Phase::Answer(text, reply);
-                return Ok(request);
+                return Ok(json!({"complete":text}));
             }
             Proposal::Answer { .. } => return Err("expected corrected arguments"),
             Proposal::Calls { .. } if self.required_reply.is_some() => {
@@ -492,13 +473,6 @@ impl Turn {
             {
                 action_receipt(&input[0])
             }
-            Phase::Answer(text, _) if input == "accept" => json!({"complete":text}),
-            Phase::Answer(_, reply) => {
-                if input == "retry" {
-                    self.required_reply = reply.filter(|kind| *kind != Reply::Answer);
-                }
-                self.repair(&input, None)?
-            }
             _ => return Err("unexpected response or closed turn"),
         })
     }
@@ -530,11 +504,7 @@ impl Turn {
     fn steerable(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Generate
-                | Phase::Review(..)
-                | Phase::Answer(..)
-                | Phase::Read(_)
-                | Phase::Preview(_)
+            Phase::Generate | Phase::Review(..) | Phase::Read(_) | Phase::Preview(_)
         )
     }
 
@@ -624,10 +594,7 @@ impl Turn {
             self.terminal_instructions = Some(instructions);
         }
         self.set_limits(None, receipt.max_parallel_reads)?;
-        let provider = matches!(
-            self.phase,
-            Phase::Generate | Phase::Review(..) | Phase::Answer(..)
-        );
+        let provider = matches!(self.phase, Phase::Generate | Phase::Review(..));
         if receipt.rejection.is_some()
             && (!matches!(self.phase, Phase::Generate)
                 || !receipt.value.is_null()
@@ -673,12 +640,8 @@ impl Turn {
             }
         }
 
-        // Charge the full response, then gate further work. An approved
-        // final answer needs no more work, even when its review hit the cap.
-        let finished = receipt.steer.is_none()
-            && matches!(self.phase, Phase::Answer(..))
-            && receipt.value == "accept";
-        if !finished && !matches!(self.phase, Phase::Reconcile) && self.usage.exhausted() {
+        // Account for the full response before accepting a proposal.
+        if !matches!(self.phase, Phase::Reconcile) && self.usage.exhausted() {
             self.phase = Phase::End;
             return Ok(json!({"stop":"budget_exceeded"}));
         }
@@ -717,7 +680,6 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
     Ok(Turn {
         catalog,
         phase: Phase::Start,
-        review_answers: false,
         events: None,
         interrupted_stage: None,
         flow: Flow::new(remaining.into(), 1),

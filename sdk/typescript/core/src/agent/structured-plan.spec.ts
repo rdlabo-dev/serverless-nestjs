@@ -190,9 +190,9 @@ it('derives read choices and replans a rejected lookup on a stronger model witho
     tools: [fallback, reply(ReplyTool.Answer), ...reads.map(asRead)],
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
-  const result = await assistant.ask('sales?', Object.assign(new Observation(), { reviewAnswers: true }));
+  const result = await assistant.ask('sales?', new Observation());
   expect(result.reply).toEqual({ message: 'right' });
-  expect(result.usage.totalTokens).toBe(10);
+  expect(result.usage.totalTokens).toBe(9);
   expect(decide.mock.calls[0]?.[0].questions.read?.criteria).toEqual({
     stock: 'Inventory',
     sales: 'Revenue',
@@ -238,7 +238,7 @@ it('keeps the default plan on an uncertain direct read and rejects reserved name
   ).rejects.toThrow('unique');
 });
 
-it('can ask after a narrowed read without restoring unrelated tools or accepting a rejected question', async () => {
+it('can ask after a narrowed read without restoring unrelated tools', async () => {
   const read = vi.fn(() => 'stock');
   const stock = defineTerminalTool('stock', 'Stock', z.object({}), read);
   const ask = reply(ReplyTool.Ask);
@@ -257,13 +257,10 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
     tools: [fallback, ask, asRead(stock)],
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
-  expect((await assistant.ask('stock?', Object.assign(new Observation(), { reviewAnswers: true }))).reply).toBe(
-    'exhausted',
-  );
+  expect((await assistant.ask('stock?', new Observation())).reply).toMatchObject({ message: 'Which day?' });
   expect(read).not.toHaveBeenCalled();
   expect(transport.mock.calls.map(([q]) => q.tools.map(t => t.name))).toEqual([['stock'], ['ask_user']]);
-  expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('arguments');
-  expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('clarify');
+  expect(decide).toHaveBeenCalledTimes(2);
 });
 
 it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', async maxSteps => {
@@ -387,32 +384,6 @@ it('restricts a lookup repair to reads in the current selection', async () => {
   expect(transport.mock.calls[1]![0]).toMatchObject({ model: 'small', tools: [{ name: 'stock' }] });
 });
 
-it('keeps a revision of a clarification inside the reply path', async () => {
-  const read = vi.fn(() => 'stock');
-  const stock = defineTerminalTool('stock', 'Stock', z.object({}), read);
-  const ask = reply(ReplyTool.Ask);
-  const transport = vi
-    .fn<StructuredTransport>()
-    .mockResolvedValueOnce(call('stock'))
-    .mockResolvedValueOnce(call('ask_user', { message: 'Where?' }))
-    .mockResolvedValueOnce(call('ask_user', { message: 'Which day?' }));
-  const decide = vi
-    .fn<JevDecision>()
-    .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('retry') } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
-  const result = await structuredRuntime<string | { message: string }>({
-    ...common,
-    tools: [ask, asRead(stock)],
-    invocationLimits: { maxSteps: 3 },
-    connection: prepareStructured({ models, provider: { jev: decide, transport } }),
-  }).ask('stock?', Object.assign(new Observation(), { reviewAnswers: true }));
-  expect(result.reply).toMatchObject({ message: 'Which day?' });
-  expect(transport.mock.calls.map(([q]) => q.required)).toEqual(['stock', 'ask_user', 'ask_user']);
-  expect(read).not.toHaveBeenCalled();
-});
-
 it('keeps clarification available after a rejected direct read is replanned', async () => {
   const execute = vi.fn(() => 'unexpected');
   const reads = ['stock', 'sales'].map(name => defineTerminalTool(name, name, z.object({}), execute));
@@ -439,7 +410,7 @@ it('keeps clarification available after a rejected direct read is replanned', as
   expect(execute).not.toHaveBeenCalled();
 });
 
-it.each(Object.values(ReplyTool))('returns an approved %s at the exact token limit', async name => {
+it.each(Object.values(ReplyTool))('returns %s without spending the last token on another review', async name => {
   const tool = reply(name);
   const result = await structuredRuntime<string | { message: string }>({
     ...common,
@@ -449,9 +420,9 @@ it.each(Object.values(ReplyTool))('returns an approved %s at the exact token lim
       models,
       provider: { jev, transport: async () => call(tool.name, { message: 'approved' }) },
     }),
-  }).ask('stock?', Object.assign(new Observation(), { reviewAnswers: true }));
+  }).ask('stock?', new Observation());
   expect(result.reply).toMatchObject({ message: 'approved' });
-  expect(result.usage.totalTokens).toBe(4);
+  expect(result.usage.totalTokens).toBe(3);
   expect(result.usage.budgetStopped).toBeUndefined();
 });
 

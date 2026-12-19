@@ -4,11 +4,11 @@ import fixtures from '../../test/fixtures/tool-contract/dates.v1.json' with { ty
 import { replay } from '../replay.mjs';
 import { runDates } from './dates.mjs';
 
-test('reservation reads and responses go through review on the same thread', async () => {
+test('only reservation reads go through review on the same thread', async () => {
   for (const scenario of fixtures) {
     for (const row of await runDates(scenario)) {
       assert.ok(row.exact, scenario.id);
-      assert.equal(row.reviews.length, row.reads.length + 1);
+      assert.equal(row.reviews.length, row.reads.length);
       assert.notEqual(row.completed, false);
     }
   }
@@ -35,11 +35,11 @@ test('a reviewer can reject the wrong date before lookup and check the replaceme
   const [row] = await runDates({ ...scenario, turns: scenario.turns.slice(0, 1) }, model);
   assert.deepEqual(row.reads, [{ args: { date: '2026-12-20' }, result: 15 }]);
   assert.equal(row.completed, true);
-  assert.equal(reviews.length, 3);
+  assert.equal(reviews.length, 2);
   assert.ok(JSON.stringify(reviews[0]).includes('Business date: 2026-12-19'));
 });
 
-test('review presents prior observations before the latest correction and proposal', async () => {
+test('review presents prior history before the latest correction and proposal', async () => {
   const scenario = fixtures.find(item => item.id === 'tomorrow');
   const steps = [
     { name: 'reservations', args: { date: '2026-12-20' } },
@@ -59,13 +59,10 @@ test('review presents prior observations before the latest correction and propos
     true,
   );
   await runDates(scenario, model);
-  const answer = JSON.parse(reviews.at(-1));
-  assert.deepEqual(JSON.parse(answer.observations.at(-1).content).evidence, [
-    { name: 'reservations', args: { date: '2026-12-19' }, result: 14 },
-  ]);
+  assert.deepEqual(JSON.parse(reviews.at(-1)).proposal.calls[0].args, { date: '2026-12-19' });
   const [original, correction] = scenario.turns.map(([question]) => question);
-  assert.equal(reviews.length, 4);
-  for (const input of reviews.slice(2)) {
+  assert.equal(reviews.length, 2);
+  for (const input of reviews.slice(1)) {
     const current = input.indexOf(correction);
     assert.ok(input.includes(original) && input.indexOf(original) < current);
     assert.ok(current < input.indexOf('"proposal"'));
@@ -89,7 +86,7 @@ test('conflicting venue dates never become candidate lookup arguments in model c
     true,
   );
   await runDates(scenario, model);
-  assert.equal(inputs.length, 2);
+  assert.equal(inputs.length, 1);
   for (const input of inputs) {
     const context = JSON.stringify(input);
     assert.ok(context.includes('Business date unavailable'));

@@ -1,9 +1,11 @@
 # Compare routing strategies
 
-The current SDK reviews operations before dispatch and skips ordinary answer review.
-Use the `tool-only` arm for this policy. The historical `agent-reviewed` arm
-and frozen turn replays explicitly restore answer review for comparison.
-No public SDK option is required.
+The default agent reviews operations before dispatch. Ordinary answers,
+clarifications and limitations complete locally. The SDK, Workers, Wasm and
+Python replays use that same policy. For the historical answer-review
+comparison, run the old commands in a separate checkout of
+[fae175c3](https://github.com/rdlabo-dev/agent-inside/tree/fae175c3).
+Compare matching fixtures only. Mode names alone do not identify the policy.
 
 Does changing the model route help people finish a task? Compare recorded
 turns here, then [follow a booking across turns](journeys/README.md).
@@ -103,8 +105,8 @@ npx --yes promptfoo@0.128.0 view
 ```
 
 - `sdk` runs the native AI SDK loop.
-- `agent` keeps classification and initial read selection, locally accepting tool and answer reviews.
-- `agent-reviewed` runs the same agent with model reviews.
+- `agent` keeps classification and initial read selection, locally accepting operation review requests.
+- `agent-reviewed` uses the SDK default. Only operations are reviewed in these short, text-only turns.
 
 Each provider runs one turn per question. The shared grader checks the answer and
 the reads that support it. Promptfoo counts provider requests. Inspect response
@@ -127,8 +129,9 @@ Only net percentage points use all pairs. The JSON keeps the improved and
 regressed IDs for trace inspection. Calls, tokens and cost are signed differences
 including unsuccessful turns. Unknown costs stay null. Extra tokens per net
 success are defined only for a positive net gain. Compare `agent` to
-`agent-reviewed` for both reviews, or to `tool-only` and `answer-only`
-in the ledger suite to isolate each intervention. The native SDK comparison
+`agent-reviewed` to measure pre-dispatch review. Compare `reviewRequests` with
+`seen.tool`, `seen.answer` and `seen.handoffReview` to distinguish locally
+accepted requests from model calls. The native SDK comparison
 also changes the execution loop. These are paired outcomes from separate
 generations. Inspect the first divergence and provider errors before
 attributing a difference to review.
@@ -177,16 +180,14 @@ done
 node eval/report.mjs /tmp/{ledger,schema,recovery,history}.json
 ```
 
-Every suite includes the native SDK and the fully reviewed agent. Compare
+Every suite includes the native SDK and the default agent. Compare
 each control **to** the reviewed agent to measure the added feature.
 
 | Suite | Control | What changes |
 | --- | --- | --- |
 | ledger | sdk-repeat | A second native sample estimates model variability |
 | ledger | no-classification | Skip the joint difficulty and initial read decision with a fixed generation model |
-| ledger | agent | Skip both reviews |
-| ledger | tool-only | Skip answer review |
-| ledger | answer-only | Skip tool review |
+| ledger | agent | Accept operation review requests locally |
 | schema | no-summary | Remove only the available tool signatures from review inputs on reads with output schemas |
 | recovery | stop-on-rejection | Stop at the first injected read rejection. The reviewed agent may recover |
 | history | verbatim | Return an empty local summary to retain uncompressed history. The reviewed agent can summarize and review the handoff |
@@ -264,7 +265,7 @@ correct answers.
 
 ## Read the report
 
-Each rate in `summary` uses all 12 questions for that strategy as its denominator.
+Rates use all trials for each strategy unless specified below.
 
 - `completion` requires the expected JSON answer, exactly the right ledgers and business day, and evidence for every value.
   `answerMatch` checks the answer alone. In `rows`, `mismatch` flags a different final answer.
@@ -273,8 +274,10 @@ Each rate in `summary` uses all 12 questions for that strategy as its denominato
 - `extraCalls` counts all calls except the first lookup of each required ledger for the target day.
   Looking up the wrong day and then correcting it still fails the strict completion check.
 - `unnecessaryQuestion` flags needless clarification. `unsupported` flags values missing from the results for the
-  same ledger and business day. `malformed` flags empty responses or responses that fail to parse as a nonempty
-  JSON object. The grader does not assess general prose quality.
+  same ledger and business day. Its denominator includes only gradeable replies.
+  Free prose, empty replies and ambiguous JSON (including duplicate keys) fail
+  the task and count toward `ungradedClaims`. Their `unsupported` value is
+  `null`. Inspect the original `reply` to assess those claims.
 - `escalation` measures how often a turn uses more than one generation model. `p95ms` is the 95th percentile
   of turn duration in milliseconds. `errors` counts turns that reported an error or threw an exception.
 - `inputTokens` sums input tokens across all turns and is `null` if a count is missing.
@@ -366,22 +369,24 @@ and verify correctness independently of review decisions.
 Both fixed and automatic routing run with review enabled and disabled. The fixed strategy uses the reasoning tier
 (`MODEL_REASONING` in live runs) and skips difficulty and initial lookup classification.
 The harness handles skipped decisions locally at zero cost and zero tokens. With review disabled, it accepts
-all proposed calls and answers. Normal input validation and grading still apply.
+operation proposals locally. Normal input validation and grading still apply.
 
 For a paid comparison, set the environment variables above and add `--live`. This sends 48 turns to external
 services. Costs use provider reports when available and catalog estimates otherwise.
 Compare `answerMatch`, `completion`, `costPerSuccess` and `p95ms` within each routing strategy.
 The fixed and automatic strategies also differ in initial lookup classification, so comparing them cannot isolate
-the effect of model selection. For E003 and E004, inspect the sequence of proposals and verdicts in
-`rows[].reviews` to see whether the reviewer rejected a correct clarification.
+the effect of model selection. For E003 and E004, check that a clarification requires no lookup and no operation review.
 The default replay reviewer always accepts, so replay scores cannot establish the value of review.
 
 ### Check the review path without a key
 
-`node --test eval/grade.test.mjs` runs fixed proposals and verdicts for E003 and E004 through the AI SDK.
-Rejecting a correct request for the week three times hits the step limit. Accepting a request for the date fails
-grading. Rejecting it once and asking for the week succeeds. These tests do not measure how often a model makes
-those decisions.
+Run `node --test eval/grade.test.mjs` to check grading independently of model verdicts.
+After the SDK build, `sh eval/turn/build.sh` also writes `eval/turn/dist/parity.json`.
+Inspect `claimCheck` for the annotated fixtures. They compare a scripted claim
+with executed calls and evidence. An incorrect quantity and two false completion
+claims after clarification or refusal are intentional negative controls. A passing
+replay confirms that the grader detects them and the hosts agree. It does not
+mean the runtime prevented those replies or estimate their real-world frequency.
 
 In `node eval/compare.mjs --compare-review`, `reviewBytes` sums the UTF-8 bytes of JSON decision inputs where
 external review would occur. Actual network traffic and billable tokens can differ.
@@ -392,7 +397,7 @@ affected answer quality.
 
 ### Compare answer review inputs on Cloudflare
 
-`node eval/cloudflare-review.mjs` captures Direct answer review inputs for 12 synthetic questions offline.
+`node eval/cloudflare-review.mjs` constructs hypothetical answer review inputs from Direct generation messages for 12 synthetic questions offline.
 Each question has a correct answer and an incorrect one with a changed number or clarification target.
 For each candidate the proposal, question and lookup results stay fixed. The order alternates between the
 normal instructions (`full`) and application instructions alone (`short`).

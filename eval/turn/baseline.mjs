@@ -1,4 +1,3 @@
-import { reviewedModel } from '../reviewed-model.mjs';
 import assert from 'node:assert/strict';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
@@ -92,15 +91,11 @@ async function run(scenario, workers, direct) {
       review(proposal, input) {
         expectedReview.push(expectedReads.slice(0, calls.length));
         reviewEvidence.push((workers ? workersEvidence : sdkEvidence)(input.state.observations ?? []));
-        const call = proposal.calls?.[0];
-        // The Workers terminal tools have their own criteria. The portable hosts return text.
+        const [call] = proposal.calls;
         const review = input.questions.review;
+        assert.deepEqual(review, reviewQuestion('operation', call.name === 'stock'));
         if (!workers) rubrics.push(JSON.stringify(review));
-        else if (call) {
-          const kind = { ask_user: 'question', explain_blocker: 'limitation', answer_question: 'answer' };
-          assert.deepEqual(review, reviewQuestion(kind[call.name] ?? 'operation', call.name === 'stock'));
-        }
-        reviewed.push(call?.args.message ?? (call ? call.name + ':' + call.args.sku : proposal.answer));
+        reviewed.push(call.name + ':' + call.args.sku);
         return scenario.reviews[reviewed.length - 1][1];
       },
     },
@@ -193,7 +188,7 @@ async function run(scenario, workers, direct) {
     };
   }
   const turn = await createAgent({
-    model: reviewedModel(Object.assign(workers ? provider : aiSdk(provider), { rates: rates })),
+    model: Object.assign(workers ? provider : aiSdk(provider), { rates: rates }),
     tools,
   }).run(scenario.question, { scope: ['owner'], limits });
   checkEvidence();
@@ -203,7 +198,7 @@ async function run(scenario, workers, direct) {
   );
   assert.deepEqual(calls, scenario.calls);
   assert.deepEqual(counts, scenario.evidence.flat());
-  assert.equal(offered.length, scenario.steps.length);
+  assert.deepEqual(offered, scenario.offered, scenario.question);
   assert.equal(turn.text, scenario.text);
   assert.equal(turn.finishReason, scenario.error === 'exhausted' ? 'max_steps' : (scenario.error ?? 'completed'));
   assert.equal(turn.errorCode, scenario.error);
@@ -216,6 +211,7 @@ async function run(scenario, workers, direct) {
     assert.ok(tiers.has(model), model);
     return tiers.get(model);
   });
+  assert.deepEqual(generations, scenario.tiers, scenario.question);
   // Core renders the stopped tool as a completed reply. Compare the actual tool decision.
   const pending = turn.trace.some(t => t.stage === 'tool' && t.status === 'confirmation_required');
   assert.equal(pending, scenario.approved === false);

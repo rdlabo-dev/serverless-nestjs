@@ -1,4 +1,3 @@
-import { reviewedModel } from '../reviewed-model.mjs';
 import { createAgent, tool } from '@agent-inside/core';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { pathToFileURL } from 'node:url';
@@ -93,7 +92,7 @@ export async function runDates(scenario, model, count = syntheticCount) {
   ]
     .filter(Boolean)
     .join(' ');
-  const thread = createAgent({ model: reviewedModel(model ?? scripted(scenario, reads)), tools })
+  const thread = createAgent({ model: model ?? scripted(scenario, reads), tools })
     .threads({ conversations: lockedStore() })
     .startThread({ scope: ['restaurant'] });
   const results = [];

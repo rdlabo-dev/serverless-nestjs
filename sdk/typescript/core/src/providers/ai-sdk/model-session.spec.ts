@@ -142,41 +142,20 @@ it('prevents hidden SDK retries after a retryable model failure', async () => {
   expect(doGenerate).toHaveBeenCalledOnce();
 });
 
-it('keeps rejected drafts out of later generations and reviews', async () => {
-  const drafts = ['unseen-first', 'unseen-second', 'Current booking: 3'];
-  const prompts: unknown[] = [];
-  const reviews: unknown[] = [];
+it('records a direct reply without inventing a review verdict', async () => {
   const model = new MockLanguageModelV3({
-    async doGenerate({ prompt }) {
-      prompts.push(prompt);
-      return generation(drafts[prompts.length - 1]!);
+    async doGenerate() {
+      return generation('Current booking: 3');
     },
   });
   const jev: JevDecision = async input => {
-    if (input.questions.difficulty) return accept(input);
-    reviews.push(input.state);
-    return {
-      tokens: 1,
-      answers: { review: { type: 'choice', choice: reviews.length === 3 ? 'accept' : 'retry', confidence: 1 } },
-    };
+    expect(input.questions.review).toBeUndefined();
+    return accept(input);
   };
   const result = await managedRuntime({
     provider: { models: { routine: model, reasoning: model, advanced: model }, jev },
-  }).run('Wait', {
-    observation: Object.assign(new Observation(), { reviewAnswers: true }),
-    signal: new AbortController().signal,
-  });
-  expect(result.reply).toBe(drafts[2]);
-  expect(result.trace.flatMap(row => (row.stage === 'generate' ? [row.verdict] : []))).toEqual([
-    'retry',
-    'retry',
-    'accept',
-  ]);
-  expect(prompts).toHaveLength(3);
-  expect(reviews).toHaveLength(3);
-  for (const [index, draft] of drafts.slice(0, 2).entries()) {
-    expect(JSON.stringify(prompts)).not.toContain(draft);
-    expect(JSON.stringify(reviews[index])).toContain(draft);
-    expect(JSON.stringify(reviews.slice(index + 1))).not.toContain(draft);
-  }
+  }).run('Wait', { observation: new Observation(), signal: new AbortController().signal });
+  expect(result.reply).toBe('Current booking: 3');
+  expect(result.trace.flatMap(row => (row.stage === 'generate' ? [row.verdict] : []))).toEqual([undefined]);
+  expect(result.usage.calls.map(c => c.stage)).toEqual(['classify', 'generate']);
 });

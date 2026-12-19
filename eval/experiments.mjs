@@ -6,7 +6,7 @@ import { replay } from './replay.mjs';
 
 // A second native sample estimates disagreement even when the code is identical.
 export const experiments = {
-  ledger: ['sdk-repeat', 'no-classification', 'agent', 'tool-only', 'answer-only'],
+  ledger: ['sdk-repeat', 'no-classification', 'agent'],
   schema: ['no-summary'],
   recovery: ['stop-on-rejection'],
   history: ['verbatim'],

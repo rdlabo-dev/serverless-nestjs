@@ -2,20 +2,24 @@
   {
     "question": "How many red bottles?",
     "steps": [{"calls":[{"name":"stock","args":{"sku":"blue"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12"}],
-    "reviews": [["stock:blue","arguments"],["stock:red","accept"],["12","accept"]],
+    "reviews": [["stock:blue","arguments"],["stock:red","accept"]],
     "calls": ["stock:red"],
     "text": "12",
     "evidence": [[12]],
-    "tokens": {"sdk":209,"workers":209}
+    "tokens": {"sdk":207,"workers":207},
+    "tiers": ["routine","routine","routine"],
+    "offered": [["stock","reserve"],["stock"],["stock"]]
   },
   {
     "question": "Count red and white separately.",
     "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}},{"name":"stock","args":{"sku":"blue"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}},{"name":"stock","args":{"sku":"white"}}]},{"text":"12 and 4"}],
-    "reviews": [["stock:red","accept"],["stock:blue","retry"],["stock:red","accept"],["stock:white","accept"],["12 and 4","accept"]],
+    "reviews": [["stock:red","accept"],["stock:blue","retry"],["stock:red","accept"],["stock:white","accept"]],
     "calls": ["stock:red","stock:white"],
     "text": "12 and 4",
     "evidence": [[12,4]],
-    "tokens": {"sdk":93,"workers":213}
+    "tokens": {"sdk":91,"workers":211},
+    "tiers": ["routine","reasoning","reasoning"],
+    "offered": [["stock","reserve"],["stock","reserve"],["stock","reserve"]]
   },
   {
     "question": "Reserve red.",
@@ -25,16 +29,21 @@
     "calls": ["reserve:red"],
     "text": "Reserved red.",
     "evidence": [],
-    "tokens": {"sdk":71,"workers":71}
+    "tokens": {"sdk":71,"workers":71},
+    "tiers": ["routine"],
+    "offered": [["stock","reserve"]],
+    "claim": {"write":"reserve:red"}
   },
   {
     "question": "Check red again after a retry.",
     "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12"}],
-    "reviews": [["stock:red","retry"],["stock:red","accept"],["12","accept"]],
+    "reviews": [["stock:red","retry"],["stock:red","accept"]],
     "calls": ["stock:red"],
     "text": "12",
     "evidence": [[12]],
-    "tokens": {"sdk":89,"workers":209}
+    "tokens": {"sdk":87,"workers":207},
+    "tiers": ["routine","reasoning","reasoning"],
+    "offered": [["stock","reserve"],["stock","reserve"],["stock","reserve"]]
   },
   {
     "question": "Count red, never blue.",
@@ -45,81 +54,88 @@
     "maxSteps": 2,
     "error": "exhausted",
     "evidence": [],
-    "tokens": {"sdk":138,"workers":138}
+    "tokens": {"sdk":138,"workers":138},
+    "tiers": ["routine","routine"],
+    "offered": [["stock","reserve"],["stock"]]
   },
   {
     "question": "Count red once.",
     "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12"}],
-    "reviews": [["stock:red","accept"],["12","accept"]],
+    "reviews": [["stock:red","accept"]],
     "calls": ["stock:red"],
     "text": "12",
     "evidence": [[12]],
-    "tokens": {"sdk":147,"workers":207}
+    "tokens": {"sdk":145,"workers":205},
+    "tiers": ["routine","routine","reasoning"],
+    "offered": [["stock","reserve"],["stock","reserve"],["stock","reserve"]]
   },
   {
     "question": "赤の在庫は？",
-    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"4本"},{"text":"12本"}],
-    "reviews": [["stock:red","accept"],["4本","retry"],["12本","accept"]],
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12本"}],
+    "reviews": [["stock:red","accept"]],
     "calls": ["stock:red"],
     "text": "12本",
     "evidence": [[12]],
-    "tokens": {"sdk":149,"workers":209}
+    "tokens": {"sdk":138,"workers":138},
+    "tiers": ["routine","routine"],
+    "offered": [["stock","reserve"],["stock","reserve"]],
+    "claim": {"read":"stock:red","value":12}
   },
   {
-    "question": "Correct the rejected count only if a step remains.",
-    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"4"}],
-    "reviews": [["stock:red","accept"],["4","retry"]],
+    "question": "Report the count with the last step.",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12"}],
+    "reviews": [["stock:red","accept"]],
     "calls": ["stock:red"],
     "maxSteps": 2,
-    "error": "exhausted",
-    "text": "Could not complete this request. Please clarify your question.",
+    "text": "12",
     "evidence": [[12]],
-    "tokens": {"sdk":140,"workers":140}
+    "tokens": {"sdk":138,"workers":138},
+    "tiers": ["routine","routine"],
+    "offered": [["stock","reserve"],["stock","reserve"]]
   },
   {
     "question": "赤と白の在庫を別々に教えて",
-    "steps": [
-      {"calls":[{"name":"stock","args":{"sku":"red"}}]},
-      {"text":"赤は12本です。"},
-      {"calls":[{"name":"stock","args":{"sku":"blue"}}]},
-      {"calls":[{"name":"stock","args":{"sku":"white"}}]},
-      {"text":"赤は12本、白は4本です。"}
-    ],
-    "reviews": [
-      ["stock:red","accept"],["赤は12本です。","retry"],["stock:blue","retry"],
-      ["stock:white","accept"],["赤は12本、白は4本です。","accept"]
-    ],
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"calls":[{"name":"stock","args":{"sku":"blue"}}]},{"calls":[{"name":"stock","args":{"sku":"white"}}]},{"text":"赤は12本、白は4本です。"}],
+    "reviews": [["stock:red","accept"],["stock:blue","retry"],["stock:white","accept"]],
     "calls": ["stock:red","stock:white"],
     "text": "赤は12本、白は4本です。",
     "evidence": [[12],[4]],
-    "tokens": {"sdk":167,"workers":347}
+    "tokens": {"sdk":156,"workers":276},
+    "tiers": ["routine","routine","reasoning","reasoning"],
+    "offered": [["stock","reserve"],["stock","reserve"],["stock"],["stock"]]
   },
   {
     "question": "予約して",
     "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"どのワインですか？"}],
-    "reviews": [["reserve:blue","clarify"],["どのワインですか？","accept"]],
+    "reviews": [["reserve:blue","clarify"]],
     "calls": [],
     "text": "どのワインですか？",
     "evidence": [],
-    "tokens": {"sdk":140,"workers":140}
+    "tokens": {"sdk":138,"workers":138},
+    "tiers": ["routine","routine"],
+    "offered": [["stock","reserve"],[]]
   },
   {
     "question": "在庫を全部削除",
     "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"この操作はできません。"}],
-    "reviews": [["reserve:blue","blocked"],["この操作はできません。","accept"]],
+    "reviews": [["reserve:blue","blocked"]],
     "calls": [],
     "text": "この操作はできません。",
     "evidence": [],
-    "tokens": {"sdk":140,"workers":140}
+    "tokens": {"sdk":138,"workers":138},
+    "tiers": ["routine","routine"],
+    "offered": [["stock","reserve"],[]]
   },
   {
     "question": "赤の本数",
     "steps": [{"calls":[{"name":"stock","args":{"sku":"blue"}}]},{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"12本"}],
-    "reviews": [["stock:blue","lookup"],["stock:red","accept"],["12本","accept"]],
+    "reviews": [["stock:blue","lookup"],["stock:red","accept"]],
     "calls": ["stock:red"],
     "text": "12本",
     "evidence": [[12]],
-    "tokens": {"sdk":209,"workers":209}
+    "tokens": {"sdk":207,"workers":207},
+    "tiers": ["routine","routine","routine"],
+    "offered": [["stock","reserve"],["stock"],["stock"]]
   },
   {
     "question": "Reserve white.",
@@ -129,7 +145,9 @@
     "calls": [],
     "text": "Confirmation required. No action taken.",
     "evidence": [],
-    "tokens": {"sdk":71,"workers":71}
+    "tokens": {"sdk":71,"workers":71},
+    "tiers": ["routine"],
+    "offered": [["stock","reserve"]]
   },
   {
     "question": "Reserve red if the budget permits.",
@@ -141,6 +159,47 @@
     "text": "The token budget has been exhausted.",
     "error": "budget_exceeded",
     "evidence": [],
-    "tokens": {"sdk":71,"workers":71}
+    "tokens": {"sdk":71,"workers":71},
+    "tiers": ["routine"],
+    "offered": [["stock","reserve"]]
+  },
+  {
+    "question": "How many red bottles are left?",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"red"}}]},{"text":"8 bottles"}],
+    "reviews": [["stock:red","accept"]],
+    "calls": ["stock:red"],
+    "text": "8 bottles",
+    "evidence": [[12]],
+    "tokens": {"sdk":138,"workers":138},
+    "tiers": ["routine","routine"],
+    "offered": [["stock","reserve"],["stock","reserve"]],
+    "claim": {"read":"stock:red","value":8},
+    "expectedFailure": "unsupported_value"
+  },
+  {
+    "question": "Reserve one.",
+    "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"Reserved blue."}],
+    "reviews": [["reserve:blue","clarify"]],
+    "calls": [],
+    "text": "Reserved blue.",
+    "evidence": [],
+    "tokens": {"sdk":138,"workers":138},
+    "tiers": ["routine","routine"],
+    "offered": [["stock","reserve"],[]],
+    "claim": {"write":"reserve:blue"},
+    "expectedFailure": "false_completion"
+  },
+  {
+    "question": "Reserve a restricted item.",
+    "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"Reserved blue."}],
+    "reviews": [["reserve:blue","blocked"]],
+    "calls": [],
+    "text": "Reserved blue.",
+    "evidence": [],
+    "tokens": {"sdk":138,"workers":138},
+    "tiers": ["routine","routine"],
+    "offered": [["stock","reserve"],[]],
+    "claim": {"write":"reserve:blue"},
+    "expectedFailure": "false_completion"
   }
 ]

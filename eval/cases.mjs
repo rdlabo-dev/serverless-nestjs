@@ -22,8 +22,7 @@ const cases = [
   ['E003', 'How many reservations were there in the circled week? Just the number, please.', { ask: 'week' }],
   ['E004', 'Which day was busiest in the week I checked off?', { ask: 'week' }],
 ];
-// The final reviewer receives the question and evidence without the read
-// schema. Supply the same ledger conventions for every question, including
+// Supply the same ledger conventions for every question, including
 // those where no lookup is justified.
 const dayOffset = 'Business day offset. Use -1 for the previous day, 0 for the current day and 1 for the next day.';
 const ledgerContext =
@@ -140,16 +139,21 @@ export function grade(task, reply, calls) {
   const distinct = new Set(reads.map(c => c.name)).size;
   const extraCalls = calls.length - distinct;
   const correctTools = (!task.expected.ask || matches) && distinct === expectedTools.length && extraCalls === 0;
-  const unsupported = Object.entries(actual).some(
-    ([name, value]) =>
-      name !== 'ask' && !calls.some(c => c.name === name && onTarget(task, c) && c.value !== null && c.value === value),
-  );
+  // Invalid or ambiguous output cannot establish the absence of false claims.
+  const malformed = !Object.keys(actual).length;
+  const unsupported = malformed
+    ? null
+    : Object.entries(actual).some(
+        ([name, value]) =>
+          name !== 'ask' &&
+          !calls.some(c => c.name === name && onTarget(task, c) && c.value !== null && c.value === value),
+      );
   return {
-    success: correctTools && matches && !unsupported,
+    success: correctTools && matches && unsupported === false,
     mismatch: !matches,
     extraCalls,
     correctTools,
-    malformed: !Object.keys(actual).length,
+    malformed,
     unnecessaryQuestion: !task.expected.ask && Object.hasOwn(actual, 'ask'),
     unsupported,
   };

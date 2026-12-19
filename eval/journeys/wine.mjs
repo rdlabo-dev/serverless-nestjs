@@ -1,4 +1,3 @@
-import { reviewedModel } from '../reviewed-model.mjs';
 import { createAgent, tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay } from '../replay.mjs';
@@ -61,7 +60,7 @@ export function inventory(record, remaining) {
 
 // Reproduce the historical controls at the classifier boundary only.
 function start(model, tools, variant) {
-  if (variant === 'C') return createAgent({ model: reviewedModel(model), tools }).startThread();
+  if (variant === 'C') return createAgent({ model, tools }).startThread();
   if (variant !== 'A' && variant !== 'B') throw Error('Unknown comparison');
   const control = Object.assign(models => {
     const provider = model(models);
@@ -77,7 +76,7 @@ function start(model, tools, variant) {
       },
     };
   }, model);
-  return createAgent({ model: reviewedModel(control), tools }).startThread();
+  return createAgent({ model: control, tools }).startThread();
 }
 
 // This script controls proposals only. Score the actual reads and model-visible history separately.
@@ -85,7 +84,6 @@ function script(index, scenario) {
   if (index === 3 && scenario === 'repair') {
     const steps = [
       { name: 'wineGuide', args: { sku: 'R42' } },
-      { text: '残り8本です。' },
       { name: 'stock', args: { sku: 'R42' } },
       { text: answers[index] },
     ];
@@ -93,7 +91,7 @@ function script(index, scenario) {
     return {
       read: 'wineGuide',
       next: () => steps.shift() ?? { text: answers[index] },
-      review: () => (++reviews === 2 ? 'retry' : 'accept'),
+      review: () => (++reviews === 1 ? 'retry' : 'accept'),
     };
   }
   const name = scenario === 'wrongSource' && index === 3 ? 'wineGuide' : sources[index];
@@ -108,11 +106,7 @@ function script(index, scenario) {
   };
 }
 
-function grade(index, text, calls, inputs, scenario) {
-  if (scenario === 'repair' && index === 3) {
-    if (calls[0]?.name !== 'wineGuide' || calls[0].input.sku !== 'R42') return false;
-    calls = calls.slice(1);
-  }
+function grade(index, text, calls, inputs) {
   const [call] = calls;
   if (!inputs.length || !text) return false;
   if (calls.length !== Number(!!sources[index]) || (call && call.name !== sources[index])) return false;
@@ -192,7 +186,7 @@ export async function run({ scenario = 'normal', channel = 'workers', live, vari
       outputTokens,
       totalTokens,
       ms: performance.now() - started,
-      ok: !result.errorCode && grade(index, text, turn.calls, inputs, scenario),
+      ok: !result.errorCode && grade(index, text, turn.calls, inputs),
     });
     index++;
   }
