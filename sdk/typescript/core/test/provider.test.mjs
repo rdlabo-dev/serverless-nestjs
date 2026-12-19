@@ -46,7 +46,7 @@ test('custom provider promotes incapable tiers before routing, preserving limits
   assert.equal(requests[0].model, 'large');
   assert.equal(requests[0].maxOutputTokens, 100);
   assert.ok(requests[0].signal instanceof AbortSignal);
-  assert.equal(result.usage.totalTokens, 5);
+  assert.equal(result.usage.totalTokens, 4);
 });
 
 test('incompatible or undeclared models fail before classification', () => {
@@ -119,13 +119,13 @@ function scriptedAgent(path, config, decide, next) {
 
 const scenarios = [
   ['stock', null],
-  ['stock', 'retry'],
-  ['other', 'retry'],
+  ['stock', 'retry', 'sales'],
+
   ['other', 'retry', 'sales'],
   ['other', 'retry', 'update'],
   ['other', 'retry', 'sales', true],
   ['other', 'retry', 'update', true],
-  ['other', 'lookup'],
+  ['other', 'lookup', 'sales'],
   ['stock', 'arguments'],
 ];
 for (const path of ['direct', 'sdk'])
@@ -236,7 +236,7 @@ for (const path of ['direct', 'sdk'])
   }
 
 for (const path of ['direct', 'sdk']) {
-  test(path + ' shares host instructions and the run output schema once with generation and review', async () => {
+  test(path + ' uses host instructions and the run output schema once in generation', async () => {
     const instructions = 'If the week is unclear, ask which week the user means.';
     const output = z.strictObject({ ask: z.enum(['week', 'businessDate']) });
     const text = '{"ask":"week"}';
@@ -277,7 +277,8 @@ for (const path of ['direct', 'sdk']) {
       { instructions, output },
     );
     assert.equal(turn.text, text);
-    for (const [stage, messages] of Object.entries({ generated, reviewed })) {
+    assert.equal(reviewed, undefined);
+    for (const [stage, messages] of Object.entries({ generated })) {
       const system = messages
         .filter(m => m.role === 'system')
         .map(m => m.content)
@@ -334,7 +335,7 @@ for (const path of ['direct', 'sdk'])
             throw new Error('Disconnected before refreshing');
           }
           const fresh = content.includes('"quantity":9');
-          if (!fresh && (refresh || content.includes('Friday')) && tools.some(t => t.name === 'stock'))
+          if (!fresh && (!corrected || refresh || content.includes('Friday')) && tools.some(t => t.name === 'stock'))
             return {
               name: 'stock',
               args: { day: content.includes('Saturday instead') ? 'Saturday' : 'Friday' },

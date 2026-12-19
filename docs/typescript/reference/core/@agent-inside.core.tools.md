@@ -294,3 +294,9 @@ Address one authorized observation. Never infer a substitute turn or publish the
 [`PortableRead`](@agent-inside.core.md#portableread)\<`C` _extends_ `object` ? `C` : `object`, `NoInfer`\<`FinalOutput`\<`Awaited`\<`Result`\>\>\>, `ZodObject`\<\{
 `readTurn`: `ZodNullable`\<`ZodNumber`\>;
 \}, `$strict`\>\>
+
+## References
+
+### ToolKind
+
+Re-exports [ToolKind](@agent-inside.core.md#toolkind)

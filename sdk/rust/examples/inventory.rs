@@ -5,35 +5,27 @@ use std::{cell::Cell, collections::HashMap};
 
 const QUESTION: &str = "How many red bottles are left?";
 
-// A local model for one fixed question. Review both the lookup and the answer.
+// A local model for one fixed question. Review the lookup before dispatch.
 fn scripted_model(question: &str, request: &Value) -> Reply {
     assert_eq!(question, QUESTION);
     assert!(!request.to_string().contains("shop-"));
     assert_eq!(request["tools"][0]["name"], "stock");
 
     let lookup = json!({"name":"stock", "args":{"sku":"red"}});
-    let expected = match request["evidence"][0]["result"].as_u64() {
-        None => {
-            assert_eq!(request["evidence"], json!([]));
-            lookup
-        }
-        Some(count) => {
-            assert!(matches!(count, 12 | 11));
-            assert_eq!(request["evidence"], json!([{"call":lookup,"result":count}]));
-            json!({"text":count.to_string()})
-        }
-    };
     if let Some(proposal) = request.get("review") {
-        return Ok(json!(if proposal == &expected {
+        return Ok(json!(if proposal == &lookup {
             "accept"
         } else {
             "retry"
         }));
     }
-    if expected.get("name").is_some() {
-        return Ok(json!({"calls":[expected]}));
+    if let Some(count) = request["evidence"][0]["result"].as_u64() {
+        assert!(matches!(count, 12 | 11));
+        assert_eq!(request["evidence"], json!([{"call":lookup,"result":count}]));
+        return Ok(json!({"text":count.to_string()}));
     }
-    Ok(expected)
+    assert_eq!(request["evidence"], json!([]));
+    Ok(json!({"calls":[lookup]}))
 }
 
 fn main() -> Result<(), &'static str> {

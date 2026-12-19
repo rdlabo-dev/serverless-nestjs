@@ -130,13 +130,13 @@ fn reviewed_reads() {
                 assert!(request["generate"].get("view").is_none());
                 assert!(request["generate"].get("tier").is_none());
                 let reply = replies.next().unwrap().as_str().unwrap();
-                let proposal = match reply.strip_prefix('@') {
-                    Some(sku) => json!({"calls":[{"name":"stock","args":{"sku":sku}}]}),
-                    None => json!({"text":reply}),
+                assert!(pending_review.is_none(), "{name}");
+                let Some(sku) = reply.strip_prefix('@') else {
+                    return Ok(json!({"text":reply}));
                 };
-                let expected = proposal.pointer("/calls/0").unwrap_or(&proposal);
-                assert!(pending_review.replace(expected.clone()).is_none(), "{name}");
-                Ok(proposal)
+                let call = json!({"name":"stock","args":{"sku":sku}});
+                pending_review = Some(call.clone());
+                Ok(json!({"calls":[call]}))
             },
             [stock],
         );
@@ -171,7 +171,7 @@ fn direct_steps_and_wire_receipts_have_identical_results() {
     let steps = 1;
     let mut direct = turn_probe::start(steps, "[]").unwrap();
     let mut wire = Turn::open(steps, "[]").unwrap();
-    for value in [Value::Null, json!({"text":"hello"}), json!("accept")] {
+    for value in [Value::Null, json!({"text":"hello"})] {
         let next = step(&mut wire, json!({"value":value}));
         assert_eq!(direct.step_value(value).unwrap(), next);
     }
@@ -198,10 +198,6 @@ fn correct_only_from_the_current_question_and_rejected_sku() {
             if let Some(review) = request.get("review") {
                 assert!(request.get("generate").is_none());
                 assert!(request.get("rejectedArguments").is_none());
-                if let Some(text) = review["text"].as_str() {
-                    assert_eq!(text, result.to_string());
-                    return Ok(json!("accept"));
-                }
                 return Ok(json!(if review["args"]["sku"] == question {
                     "accept"
                 } else {

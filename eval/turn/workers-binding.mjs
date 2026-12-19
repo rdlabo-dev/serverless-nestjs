@@ -68,18 +68,16 @@ async function prepare(result, offered) {
   const proposal = reply
     ? { text: first.call.args.message, reply }
     : { calls: pending.map(({ call }) => ({ name: call.name, args: call.args })) };
-  const lookup = approved =>
-    'text' in approved ? first : pending.find(({ call }) => signature(call) === signature(approved));
+  const lookup = approved => pending.find(({ call }) => signature(call) === signature(approved));
   return { proposal, lookup };
 }
 
 function reviewInput(question, messages, observations, request, tool, call) {
-  const kind = replyKind(tool);
   const review = JSON.parse(request.rubric);
-  const proposal = request.reviewAsAnswer ? { answer: request.review.text } : { calls: [structuredClone(call)] };
+  const proposal = { calls: [structuredClone(call)] };
   const state = {
     description: tool.description,
-    ...(!kind && reviewParameters(tool.parameters, call)),
+    ...reviewParameters(tool.parameters, call),
     messages,
     question,
     ...(observations.length && { observations }),

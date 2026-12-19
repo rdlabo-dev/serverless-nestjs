@@ -5,6 +5,7 @@ use std::{collections::HashMap, sync::LazyLock};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prompts {
+    pub declined_operation: HashMap<String, String>,
     language: String,
     completed_read: String,
     retry_step: String,

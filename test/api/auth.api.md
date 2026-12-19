@@ -434,7 +434,7 @@ export interface TokenOptions {
 }
 
 // workspace.d.ts
-import { type PortableTools } from '@agent-inside/core';
+import type { PortableTools, ToolPreview } from '@agent-inside/core/portable';
 import { type WorkspaceStore } from './approvals.js';
 import { type Restrictions, type Principal } from './policy.js';
 import { type TokenDurations } from './workspace-policy.js';
@@ -459,7 +459,7 @@ export interface WorkspaceOptions<C extends object> {
         readonly authorization: 'manual';
         handle: (request: Request, access: {
             context: C;
-            consumeApproval: null | ((name: string, input: unknown, preview: import('@agent-inside/core').ToolPreview) => Promise<string | undefined>);
+            consumeApproval: null | ((name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>);
         }, challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>) => Promise<Response>;
     };
 }

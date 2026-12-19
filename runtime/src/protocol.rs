@@ -19,14 +19,6 @@ impl Reply {
             Self::Answer => "answer_question",
         }
     }
-
-    pub(super) fn kind(self) -> &'static str {
-        match self {
-            Self::Question => "question",
-            Self::Limitation => "limitation",
-            Self::Answer => "answer",
-        }
-    }
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Clone)]

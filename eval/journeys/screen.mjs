@@ -209,7 +209,8 @@ export async function run(id, channel, live) {
             result.text === 'Access denied.');
     }
     row.ok &&=
-      ['classification', 'generation', 'review', 'history'].every(stage => row.checked.includes(stage)) &&
+      ['classification', 'generation', 'history'].every(stage => row.checked.includes(stage)) &&
+      (id === 'ambiguous' || row.checked.includes('review')) &&
       !row.leaks.length;
   } catch (error) {
     row.ok = false;

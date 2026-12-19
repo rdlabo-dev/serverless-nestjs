@@ -55,48 +55,11 @@ test('direct preset runs a declared read and resumes with its own history and ac
   assert.deepEqual(reads, ['red']);
   assert.equal(requests[1].model, 'openai/small');
   assert.match(JSON.stringify(requests[3].body.input), /count/);
-  assert.equal(first.usage.totalTokens, 12);
+  assert.equal(first.usage.totalTokens, 10);
   await assistant.resumeThread(thread.id).run('Again?');
-  assert.match(JSON.stringify(requests.at(-2).body.input), /How many red bottles/);
+  assert.match(JSON.stringify(requests.at(-1).body.input), /How many red bottles/);
 });
-for (const maxSteps of [2, 3]) {
-  test('a rejected answer reuses the read and settles once with ' + maxSteps + ' steps', async () => {
-    const { provider, requests } = workers(
-      [['stock', { sku: 'red' }], ['answer_question', { message: '8 bottles' }], answer],
-      ['accept', 'retry', 'accept'],
-    );
-    let reads = 0;
-    const lookup = tool({
-      ...stock,
-      kind: ToolKind.Read,
-      execute() {
-        reads++;
-        return { count: 12 };
-      },
-    });
-    const charges = [];
-    const turn = await createAgent({ model: provider, tools: { stock: lookup } }).run('How many red bottles?', {
-      limits: { maxSteps },
-      budget: {
-        maxOutputTokens: 100,
-        async reserve() {
-          return {
-            async settle(usage) {
-              charges.push(usage.totalTokens);
-            },
-          };
-        },
-      },
-    });
-    assert.equal(turn.finishReason, maxSteps === 2 ? 'max_steps' : 'completed');
-    if (maxSteps === 3) assert.equal(turn.text, '12 bottles');
-    assert.equal(reads, 1);
-    assert.deepEqual(charges, [2 + maxSteps * 5]);
-    const generations = requests.filter(({ body }) => !body.questions);
-    assert.equal(generations.length, maxSteps);
-    for (const { body } of generations.slice(1)) assert.match(JSON.stringify(body.input), /count/);
-  });
-}
+
 test('direct review receives the current question once and retains identical history and evidence', async () => {
   const question = 'How many red bottles?';
   const { provider, requests } = workers([answer, ['stock', { sku: 'red' }], answer]);
@@ -109,13 +72,10 @@ test('direct review receives the current question once and retains identical his
   const reviews = requests.filter(({ body }) => body.questions?.review).map(({ body }) => body.state);
   assert.deepEqual(
     reviews.map(state => state.question),
-    [question, question, question],
+    [question],
   );
-  assert.deepEqual(
-    reviews.map(state => state.messages.filter(m => m.content === question).length),
-    [0, 1, 1],
-  );
-  assert.match(JSON.stringify(reviews.at(-1).observations), /count/);
+  assert.equal(reviews[0].messages.filter(m => m.content === question).length, 1);
+  assert.match(JSON.stringify(requests.at(-1).body.input), /count/);
 });
 test('empty tools still allow built-in answers and zero budget prevents all calls', async () => {
   const { provider, requests } = workers([answer]);
@@ -323,7 +283,7 @@ test('root direct preset uses text replies in run, HTTP, and streamed turns', as
   assert.equal('output' in first, false);
   const next = await assistant.run('Again?', { threadId: first.threadId });
   assert.equal(next.text, '12 bottles');
-  assert.match(JSON.stringify(requests.at(-2).body.input), /First question/);
+  assert.match(JSON.stringify(requests.at(-1).body.input), /First question/);
   const http = await handleAgent(
     assistant,
     new Request('https://test.invalid/', {

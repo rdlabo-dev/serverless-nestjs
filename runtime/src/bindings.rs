@@ -37,10 +37,7 @@ impl Turn {
     ) -> Result<Value, &'static str> {
         let attempts = self.usage.attempts.len();
         let stage = self.stage();
-        let provider = matches!(
-            self.phase,
-            Phase::Generate | Phase::Review(..) | Phase::Answer(..)
-        );
+        let provider = matches!(self.phase, Phase::Generate | Phase::Review(..));
         let failed = receipt.as_ref().is_ok_and(|r| !r.failure.is_null());
         let result = receipt.and_then(|r| self.receive(r));
         match result {

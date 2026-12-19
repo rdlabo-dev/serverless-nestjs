@@ -31,11 +31,11 @@ function provider(constraint) {
   };
 }
 
-test('a classifier label cannot bypass generation or review', async () => {
+test('a classifier label cannot bypass generation', async () => {
   const agent = createAgent({ model: { ...provider(choice('offline')), models }, tools: {} });
   const result = await agent.run('status');
   assert.equal(result.text, 'ok');
-  assert.equal(result.usage.totalTokens, 7);
+  assert.equal(result.usage.totalTokens, 6);
 });
 
 test('input refinements reject invalid reads before execution', async () => {
@@ -62,7 +62,7 @@ test('input refinements reject invalid reads before execution', async () => {
   assert.deepEqual(calls, ['check', 'check', 'read']);
 });
 
-test('shared storage restores threads and review counts separately from server-only traces', async () => {
+test('shared storage restores threads and model counts separately from server-only traces', async () => {
   const storage = { conversations: memoryThreadStore() };
   const usage = memoryBudgetStore();
   const budget = { store: usage, limitTokens: 500 };
@@ -71,11 +71,11 @@ test('shared storage restores threads and review counts separately from server-o
   const first = await createAgent({ model }).threads(storage).run('secret', { scope, budget });
   assert.deepEqual(
     first.trace.map(row => row.stage),
-    ['classify', 'route', 'generate', 'review', 'tool'],
+    ['classify', 'route', 'generate', 'tool'],
   );
   assert.equal(first.trace.at(-1).name, ReplyTool.Answer);
   assert.equal(first.trace[1].confidence, 1);
-  assert.equal(first.trace[2].verdict, 'accept');
+  assert.equal(first.trace[2].verdict, undefined);
   assert.ok(!JSON.stringify(first.trace).includes('secret'));
   const response = await createAgent({ model })
     .threads(storage)
@@ -88,10 +88,10 @@ test('shared storage restores threads and review counts separately from server-o
       { scope, budget, threadId: first.threadId },
     );
   const wire = await response.json();
-  assert.equal(wire.meta.budget.usedTokens, 14);
+  assert.equal(wire.meta.budget.usedTokens, 12);
   assert.ok(!('trace' in wire));
   const stats = await usage.update(JSON.stringify([JSON.stringify(scope)]), account => account.outcomes);
-  assert.equal(stats[JSON.stringify(['routine', 'small'])].accepted, 2);
+  assert.equal(stats[JSON.stringify(['routine', 'small'])].accepted, 0);
 });
 
 test('an atomic reservation keeps previous outcomes out of routing and receives only the new delta', async () => {
@@ -124,8 +124,8 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
     'org',
     'month',
     '1',
-    7,
-    { [key('small')]: { attempts: 1, accepted: 1, tokens: 5, cost: 0.01 } },
+    6,
+    { [key('small')]: { attempts: 0, accepted: 0, tokens: 5, cost: 0.01 } },
   ]);
 });
 
@@ -228,7 +228,7 @@ test('cached input affects the estimate while reported charges take precedence',
     }).run('example');
     assert.deepEqual(
       turn.usage.calls.map(s => s.stage),
-      ['classify', 'generate', 'review'],
+      ['classify', 'generate'],
     );
     for (const call of turn.usage.calls) {
       assert.equal(call.cachedInputTokens, 3, call.stage);

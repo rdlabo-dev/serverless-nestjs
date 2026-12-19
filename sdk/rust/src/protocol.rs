@@ -16,7 +16,7 @@ pub(super) enum Request {
 impl Request {
     pub(super) fn decode(wire: Value) -> Result<Self, &'static str> {
         // Untagged deserialization alone would silently pick the first matching step.
-        // Count only step keys, leaving runtime metadata such as reviewAsAnswer intact.
+        // Count only step keys, leaving runtime metadata such as steerable intact.
         let steps = [
             "complete",
             "execute",
@@ -89,7 +89,7 @@ fn reject_conflicting_steps_but_allow_review_metadata() {
     }
     assert!(matches!(
         Request::decode(json!({
-            "review":{"text":"12"}, "rubric":"check", "reviewAsAnswer":true
+            "review":{"name":"stock","args":{"sku":"red"}}, "rubric":"check", "steerable":true
         })),
         Ok(Request::Review { .. })
     ));
