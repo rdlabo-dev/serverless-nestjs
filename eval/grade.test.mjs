@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
+import { scriptedConfig } from './promptfoo.mjs';
 import { impact, summarize } from './impact.mjs';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
@@ -481,7 +482,7 @@ test('SDK comparison grades identical reads and counts decision calls separately
 test('the harness comparison keeps classification and the fixed model when bypassing reviews', async () => {
   const report = JSON.parse(execFileSync(process.execPath, ['eval/compare.mjs', '--compare-harness']));
   // The CLI rotates modes serially. Promptfoo may schedule all cases concurrently.
-  const { default: config } = await import('./promptfooconfig.mjs');
+  const config = await scriptedConfig();
   assert.deepEqual(
     config.providers.map(p => p.id()),
     report.summary.map(s => s.mode),
