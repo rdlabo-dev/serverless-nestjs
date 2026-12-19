@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../../../runtime"
+cargo build --locked --release --no-default-features --lib --target-dir target/native

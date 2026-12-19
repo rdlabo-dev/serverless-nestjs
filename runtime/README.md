@@ -86,7 +86,7 @@ Use a separate Cargo target directory for each checkout. Neither the wheel nor t
 
 Run `sh test/native/check.sh` after the runtime build.
 The harness replays the same receipts through native Rust and compares
-every JSON response with Wasm. It also exercises the private [C ABI](../test/native/turn.h)
+every JSON response with Wasm. It also exercises the private [C ABI](../runtime/include/turn.h)
 from Swift when `swiftc` is installed, and Kotlin/JVM over JNI when both
 `kotlinc` and a JDK are installed. Set `KOTLINC` to the compiler script
 path if needed. The script reports absent compilers as skipped. No mobile
@@ -554,3 +554,11 @@ the application reconciles the business key through the action’s
 `reconcile` callback. Keep journal records and approval callbacks private.
 Use the public Workers provider for transformed
 action inputs or active steering during writes.
+
+### Native host dependencies
+
+The runtime owns [the C declarations](include/turn.h) and Swift module map.
+Compile Swift with the runtime's `include` directory on its import path.
+The [JNI adapter](jni/turn.c) and [native methods](jni/Native.kt) use the
+same declarations. Compile them with the host and load `inside_kotlin`.
+The replay programs consume these files. A host build needs no replay sources.

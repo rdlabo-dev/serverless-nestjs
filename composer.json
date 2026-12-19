@@ -1,0 +1,28 @@
+{
+  "name": "agent-inside/core",
+  "description": "Experimental PHP SDK for typed tools with the Agent Inside Rust runtime",
+  "license": "MIT",
+  "type": "library",
+  "require": {"php": ">=8.2 <8.6", "ext-ffi": "*"},
+  "require-dev": {
+    "phpstan/phpstan": "2.1.32",
+    "php-cs-fixer/shim": "3.89.1"
+  },
+  "autoload": {"psr-4": {"AgentInside\\": "sdk/php/src/"}},
+  "bin": ["sdk/php/bin/agent-inside-build"],
+  "scripts": {
+    "format": "php-cs-fixer fix --config=sdk/php/.php-cs-fixer.php --using-cache=no",
+    "check": [
+      "@format --dry-run --diff",
+      "@composer dump-autoload --optimize --strict-psr",
+      "phpstan analyse --level=5 --no-progress -a sdk/php/tests/DependencyRule.php -c sdk/php/tests/phpstan.neon sdk/php/src"
+    ],
+    "test": [
+      "@php sdk/php/tests/tool.php",
+      "@php -d ffi.enable=1 sdk/php/tests/agent.php"
+    ]
+  },
+  "archive": {
+    "exclude": ["/*", "!/composer.json", "!/LICENSE", "!/runtime", "!/sdk", "/sdk/*", "!/sdk/php", "/sdk/php/tests", "/runtime/target"]
+  }
+}

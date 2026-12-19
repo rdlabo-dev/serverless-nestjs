@@ -8,7 +8,7 @@ tool loop and pauses for approval when required. You can share the same
 lookups with external assistants over MCP.
 
 [Try the Playground (no API key)](https://docs.rdlabo.dev/projects/agent-inside/playground/) ·
-Get started with [TypeScript](#typescript) or [Python](#python)
+Get started with [TypeScript](#typescript) or [Python](#python) · [PHP (Experimental)](docs/php/README.md)
 
 ## From questions to actions
 

@@ -6,6 +6,8 @@ Choose [TypeScript](typescript/README.md) or [Python](python/README.md).
 Ask “For six?” in the same conversation, then share the lookup with
 an external assistant over MCP.
 
+For a PHP application, [try the PHP binding](php/README.md) with Laravel and SQLite.
+
 ## When the guest wants a change
 
 A quote leaves the booking untouched. A draft lets the guest edit the form.
