@@ -12,12 +12,17 @@ swift format lint --strict sdk/swift/*.swift
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM HUP
+# Contracts stand alone. JSON translation may depend only on these contracts.
+swiftc -swift-version 6 -warnings-as-errors -emit-module -module-name Contracts \
+  sdk/swift/Contracts.swift -o "$work/Contracts.swiftmodule"
+swiftc -swift-version 6 -warnings-as-errors -emit-module -module-name Wire \
+  sdk/swift/Contracts.swift sdk/swift/Wire.swift -o "$work/Wire.swiftmodule"
 cargo build --locked --manifest-path runtime/Cargo.toml --release --no-default-features --lib --target-dir "$work/target"
 lib="$work/target/release"
 compile() {
-  swiftc -swift-version 6 -warnings-as-errors -I test/native -L "$lib" -lturn_probe -Xlinker -rpath -Xlinker "$lib" sdk/swift/Turn.swift "$@"
+  swiftc -swift-version 6 -warnings-as-errors -I runtime/include -L "$lib" -lturn_probe -Xlinker -rpath -Xlinker "$lib" sdk/swift/Turn.swift "$@"
 }
-compile sdk/swift/Wire.swift sdk/swift/Agent.swift sdk/swift/Tests.swift -o "$work/tests"
+compile sdk/swift/Contracts.swift sdk/swift/Wire.swift sdk/swift/Agent.swift sdk/swift/Tests.swift -o "$work/tests"
 "$work/tests"
 if [ "${1:-}" = --replay ]; then
   compile sdk/swift/Replay.swift -o "$work/replay"

@@ -2,6 +2,18 @@ import Foundation
 
 @main enum Tests {
   static func main() throws {
+    // The runtime selects exactly one next step. Never choose one by field order.
+    for wire in [
+      #"{"complete":"partial","stop":"max_steps"}"#,
+      #"{"execute":[]}"#,
+      #"{"review":{"text":"missing rubric"}}"#,
+    ] {
+      do {
+        _ = try JSONDecoder().decode(Request.self, from: Data(wire.utf8))
+        preconditionFailure("Accepted invalid step: \(wire)")
+      } catch is DecodingError {}
+    }
+
     let path = URL(fileURLWithPath: "test/fixtures/tool-contract/agent-reads.v1.json")
     let cases = try JSONDecoder().decode([Scenario].self, from: Data(contentsOf: path))
     for scenario in cases { try scenario.run() }

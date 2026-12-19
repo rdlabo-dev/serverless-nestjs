@@ -48,6 +48,15 @@ Review receives that proposal and returns a verdict permitted by the rubric
 The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
 exercise all six verdicts through `Agent.run`.
 
+## How a turn runs
+
+[Contracts.swift](Contracts.swift) defines the model and lookup types.
+[Wire.swift](Wire.swift) decodes exactly one runtime step at a time and
+encodes receipts. [Agent.swift](Agent.swift) checks access and calls your
+callbacks. Only [Turn.swift](Turn.swift) imports the native module from
+[`runtime/include`](../../runtime/include). The check compiles the contracts
+alone and then with the wire types, both without access to the native module.
+
 ## Scope and recovery
 
 The Swift `Agent` supports one SKU per proposal and integer results. Rust

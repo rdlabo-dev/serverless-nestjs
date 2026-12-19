@@ -28,7 +28,17 @@ struct Call: Codable {
 struct Replacement: Decodable {}
 typealias Projection = [String: Replacement?]
 
-struct Request: Decodable {
+enum Request: Decodable {
+  case generate(Generation)
+  case review(Proposal, rubric: String)
+  case execute(Call)
+  case complete(String)
+  case stop(String)
+
+  static func decode(_ wire: String) throws -> Request {
+    try JSONDecoder().decode(Self.self, from: Data(wire.utf8))
+  }
+
   struct Generation: Decodable {
     struct View: Decodable {
       let generation: Projection
@@ -52,12 +62,36 @@ struct Request: Decodable {
       }
     }
   }
-  let generate: Generation?
-  let review: Review?
-  let rubric: String?
-  let execute: [Call]?
-  let complete: String?
-  let stop: String?
+  private enum Step: String, CodingKey {
+    case generate, review, execute, complete, stop
+  }
+
+  init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: Step.self)
+    guard fields.allKeys.count == 1, let step = fields.allKeys.first else {
+      throw DecodingError.dataCorrupted(
+        .init(codingPath: decoder.codingPath, debugDescription: "Expected one runtime step"))
+    }
+    switch step {
+    case .generate:
+      self = .generate(try fields.decode(Generation.self, forKey: step))
+    case .review:
+      struct Instructions: Decodable { let rubric: String }
+      let proposal = try fields.decode(Review.self, forKey: step).proposal
+      self = .review(proposal, rubric: try Instructions(from: decoder).rubric)
+    case .execute:
+      let batch = try fields.decode([Call].self, forKey: step)
+      guard batch.count == 1, let call = batch.first else {
+        throw DecodingError.dataCorruptedError(
+          forKey: step, in: fields, debugDescription: "Expected one lookup")
+      }
+      self = .execute(call)
+    case .complete:
+      self = .complete(try fields.decode(String.self, forKey: step))
+    case .stop:
+      self = .stop(try fields.decode(String.self, forKey: step))
+    }
+  }
 }
 
 extension Proposal {
