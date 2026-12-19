@@ -1,6 +1,6 @@
 <app-toolbar [mcp]="mcp()" [active]="active()" (changeProvider)="changeProvider($event); draft().reset('')" [language]="language()" (languageChange)="changeLanguage($event); draft().reset('')" [demo]="demoId()" [busy]="!!pending()" (demoChange)="start($event); draft().reset('')" />
-<main class="grid gap-3.5 px-[2vw] pb-[2vw] max-[901px]:flex max-[901px]:flex-col max-[901px]:px-3">
-  <section #sourcePanel tabindex="-1" aria-label="{{ t('Source code') }}" class="source" [class.expanded]="expanded() === 'code'">
+<main class="grid max-[901px]:gap-3.5 px-[2vw] pb-[2vw] max-[901px]:flex max-[901px]:flex-col max-[901px]:px-3">
+  <section id="source" #sourcePanel tabindex="-1" aria-label="{{ t('Source code') }}" class="source" [class.expanded]="expanded() === 'code'">
     <div class="bar">
       <mat-button-toggle-group aria-label="{{ t('Source file') }}" [hideSingleSelectionIndicator]="true"
         [value]="file()" (change)="selectFile($event.value)">
@@ -21,7 +21,8 @@
     }
   </section>
 
-  <section class="chat" [class.preview]="mcp()" aria-label="Playground">
+  <div appSplit="columns" aria-controls="source" [attr.aria-label]="t('Resize code')"></div>
+  <section id="chat" class="chat" [class.preview]="mcp()" aria-label="Playground">
     <div class="bar">
       <mat-button-toggle-group aria-label="{{ t('Playground view') }}"
         [value]="mode()" (change)="selectMode($event.value)">
@@ -102,6 +103,7 @@
     </div>
   </section>
 
+  <div appSplit="rows" aria-controls="chat" [attr.aria-label]="t('Resize chat and Inspector')"></div>
   <section aria-label="Inspector" class="inspect" [class.expanded]="expanded() === 'inspector'">
     <div class="bar">
       @if (mcp()) {
