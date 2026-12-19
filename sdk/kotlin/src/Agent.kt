@@ -22,10 +22,11 @@ class Agent(
         fun prompt(
             instructions: String,
             indices: List<Int>,
+            generation: Request.Generate? = null,
         ): Prompt {
             offeredTools.forEach(::allowed)
             val evidence = indices.map { readResults[it].also { row -> allowed(row.call.name) } }
-            return Prompt(question, instructions, offeredTools.toList(), evidence)
+            return Prompt(question, instructions, offeredTools.toList(), evidence, generation?.required, generation?.rejectedSku)
         }
 
         Turn.open(catalog).use { turn ->
@@ -36,7 +37,11 @@ class Agent(
                         is Request.Generate -> {
                             offeredTools = request.tools
                             reviewPlan = request.review
-                            Wire.proposal(model.generate(prompt(request.system, request.generation)))
+                            val proposal = model.generate(prompt(request.system, request.generation, request))
+                            if (proposal is Lookup && proposal.name !in offeredTools) {
+                                throw SecurityException("Unavailable read")
+                            }
+                            Wire.proposal(proposal)
                         }
 
                         is Request.Review -> {

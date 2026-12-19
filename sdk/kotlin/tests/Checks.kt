@@ -112,5 +112,6 @@ fun main() {
     check(runCatching { Turn.open(1, "invalid").close() }.isFailure)
     inventory()
     scenarios()
+    corrections()
     println("Kotlin inventory 12 -> 11, approval, recovery, revocation and ownership passed")
 }

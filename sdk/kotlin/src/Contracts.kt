@@ -27,6 +27,8 @@ data class Prompt(
     val instructions: String,
     val tools: List<String>,
     val evidence: List<Evidence>,
+    val required: String? = null,
+    val rejectedSku: String? = null,
 )
 
 enum class Verdict { Accept, Retry, Arguments, Lookup, Clarify, Blocked }

@@ -10,6 +10,8 @@ internal sealed interface Request {
         val tools: List<String>,
         val generation: List<Int>,
         val review: List<Int>,
+        val required: String?,
+        val rejectedSku: String?,
     ) : Request
 
     data class Review(
@@ -94,6 +96,12 @@ internal object Wire {
                     generate.getAsJsonArray("tools").map { it.asString },
                     indices(view.getAsJsonObject("generation")),
                     indices(view.getAsJsonObject("review")),
+                    generate["required"]?.takeUnless { it.isJsonNull }?.asString,
+                    generate["rejectedArguments"]
+                        ?.takeUnless { it.isJsonNull }
+                        ?.asJsonObject
+                        ?.get("sku")
+                        ?.asString,
                 )
             }
 

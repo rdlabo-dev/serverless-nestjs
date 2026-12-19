@@ -61,6 +61,13 @@ which requests follow a verdict. Each visible `Evidence` pairs its original
 `Lookup` with the count. The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
 exercise all six verdicts, multiple SKUs and revoked access through `Agent.run`. The binding rechecks access before execution and disclosure. Bind identity and resource authorization in the app's lookup. An unavailable read raises `SecurityException`.
 
+During generation, `prompt.required` names the required lookup or reply
+(`ask_user` or `explain_blocker`), if any. After an arguments verdict,
+compare `prompt.rejectedSku` with the user's request to correct that lookup.
+A rejected value is never evidence. Both fields are absent during review.
+The [correction cases](../../test/fixtures/tool-contract/argument-correction.v1.json)
+check both directions and require exactly one read of the requested SKU.
+
 For a general schema, use [TypeScript](../../docs/typescript/reference.md)
 with `tool`, Standard Schema and `createAgent`, or [Python](../../docs/python/reference.md)
 with an annotated function and `Agent`. Both support threads, streaming

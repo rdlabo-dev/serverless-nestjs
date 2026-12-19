@@ -59,3 +59,10 @@ and white has 4. Check the exact sequence of reads, the visible SKU/count
 pairs at each model call and the final text. Rejected proposals never count
 as evidence. In `revoked`, remove access during review and require a stop
 with no lookup. Scripted replies do not measure live model quality.
+
+[Argument correction](fixtures/tool-contract/argument-correction.v1.json)
+runs the lookup in both directions. The offline model starts with the wrong
+SKU. It can correct the call only when the next generation receives the
+rejected SKU and can compare it with the user's request. Only the requested
+SKU may run, once. Answer from the resulting evidence. The rejected input
+is temporary correction context and must not become evidence.

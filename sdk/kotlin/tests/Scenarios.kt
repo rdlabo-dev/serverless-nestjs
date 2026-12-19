@@ -61,3 +61,51 @@ internal fun scenarios() {
         println("Kotlin ${scenario.name} passed")
     }
 }
+
+private data class Correction(
+    val question: String,
+    val initialSku: String,
+) : Model {
+    override fun generate(prompt: Prompt): Proposal {
+        if (prompt.evidence.isNotEmpty()) {
+            check(prompt.required == null && prompt.rejectedSku == null)
+            return Answer(
+                prompt.evidence
+                    .single()
+                    .count
+                    .toString(),
+            )
+        }
+        val rejected = prompt.rejectedSku ?: return Lookup("stock", initialSku)
+        check(rejected == initialSku && rejected != prompt.question)
+        check(prompt.required == "stock")
+        return Lookup("stock", prompt.question)
+    }
+
+    override fun review(
+        prompt: Prompt,
+        proposal: Proposal,
+    ): Verdict {
+        check(prompt.required == null && prompt.rejectedSku == null)
+        return if (proposal is Lookup && proposal.sku != prompt.question) Verdict.Arguments else Verdict.Accept
+    }
+}
+
+internal fun corrections() {
+    val fixture = File("../test/fixtures/tool-contract/argument-correction.v1.json")
+    val inventory = mapOf("red" to 12, "white" to 4)
+    for (case in Gson().fromJson(fixture.readText(), Array<Correction>::class.java)) {
+        val reads = mutableListOf<String>()
+        val stock =
+            Read("stock") { sku ->
+                reads += sku
+                inventory.getValue(sku)
+            }
+        val answer = Agent(case, listOf(stock)).run(case.question)
+        check(reads == listOf(case.question))
+        check(answer == inventory.getValue(case.question).toString())
+    }
+    val hidden = Read("stock", enabled = { false }) { error("Hidden tool executed") }
+    val agent = Agent(Correction("red", "white"), listOf(hidden))
+    check(runCatching { agent.run("red") }.exceptionOrNull() is SecurityException)
+}
