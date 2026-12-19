@@ -763,6 +763,17 @@ fn reservation_contract() {
         )["stop"],
         "thread_conflict"
     );
+    // A reordered warning list must replace the pending display before approval.
+    let mut saved = pending.clone();
+    saved["previewResult"]["warnings"] = json!(["a", "b"]);
+    let mut reordered = diff.clone();
+    reordered["warnings"] = json!(["b", "a"]);
+    let mut turn = start(4, &catalog("v1")).unwrap();
+    assert_eq!(step(&mut turn, begin(saved))["preview"], call);
+    let renewed = step(&mut turn, json!({"value":reordered}));
+    assert_eq!(renewed["stop"], "confirmation_required");
+    assert_eq!(renewed["pending"]["previewResult"], reordered);
+
     let resume = || {
         let mut t = start(4, &catalog("v1")).unwrap();
         assert_eq!(step(&mut t, begin(pending.clone()))["preview"], call);
@@ -924,7 +935,7 @@ fn approval_replay_revalidates_before_claim_and_checks_version_at_commit() {
 }
 
 #[test]
-fn preview_contract_bounds_compact_utf8_and_keeps_array_order() {
+fn preview_contract_checks_shape_and_compact_utf8_size() {
     let preview = json!({"revision":"r1","summary":"Book","changes":{"fee":{"before":null},"add":{"after":[1,2]}},"warnings":["a","b"]});
     assert!(journal::valid_preview(&preview));
     for (key, value) in [
