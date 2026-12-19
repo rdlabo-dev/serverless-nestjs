@@ -13,7 +13,7 @@ Public
 ```ts
 
 // index.d.ts
-import type { AgentEvent } from '@agent-inside/core';
+import type { AgentEvent } from '@agent-inside/core/portable';
 import { type Meter, type Tracer } from '@opentelemetry/api';
 export declare function openTelemetry(options?: {
     tracer?: Tracer;

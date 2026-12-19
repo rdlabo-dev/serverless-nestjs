@@ -16,6 +16,12 @@ Scope required to issue a personal token through delegation.
 
 ## References
 
+### AgentEvent
+
+Re-exports [AgentEvent](@agent-inside.core.md#agentevent)
+
+---
+
 ### PortableTools
 
 Re-exports [PortableTools](@agent-inside.core.md#portabletools)

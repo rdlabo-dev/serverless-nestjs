@@ -65,6 +65,7 @@ Public
 
 Public
 
+- AgentEvent
 - PortableTools
 - ToolPreview
 - ToolServices
@@ -834,6 +835,7 @@ export { createBudget, type BudgetPolicyStore } from './usage/policy.js';
 export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
 
 // portable.d.ts
+export type { AgentEvent } from './types/events.js';
 export type { PortableTools, ToolServices } from './tools/registry.js';
 export type { ToolPreview } from './tools/preview.js';
 export declare const tokenIssueScope = "tokens.issue";
