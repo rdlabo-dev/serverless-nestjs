@@ -14,7 +14,7 @@
   {
     "name": "clarify",
     "generate": [
-      "guess",
+      "@red",
       "Which SKU?"
     ],
     "review": [
@@ -44,22 +44,6 @@
     ],
     "review": [
       "lookup",
-      "accept",
-      "accept"
-    ],
-    "reads": [
-      "red"
-    ]
-  },
-  {
-    "name": "arguments",
-    "generate": [
-      "@white",
-      "@red",
-      "12"
-    ],
-    "review": [
-      "arguments",
       "accept",
       "accept"
     ],

@@ -40,6 +40,7 @@ review rubric, and projected evidence. Return only the proposal or verdict.
 
 The read agent passes values directly to Rust. It does not serialize the
 catalog or each receipt to text. The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
+and [SKU corrections](../../test/fixtures/tool-contract/argument-correction.v1.json)
 check all six review verdicts, evidence and revocation through `Agent::run`.
 
 ## API comparison

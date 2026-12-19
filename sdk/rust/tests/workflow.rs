@@ -1,38 +1,6 @@
-use agent_inside::{Agent, Reply, Tool, Turn};
+use agent_inside::{Agent, Tool, Turn};
 use serde_json::{Value, json};
 use std::cell::Cell;
-
-fn stock_call() -> Value {
-    json!({"calls":[{"name":"stock","args":{"sku":"red"}}]})
-}
-
-fn lookup(_: &str, request: &Value) -> Reply {
-    let evidence = &request["evidence"];
-    if let Some(review) = request.get("review") {
-        if review["text"].is_string() {
-            assert_eq!(review["text"], evidence[0]["result"].to_string());
-        }
-        return Ok(json!("accept"));
-    }
-    if evidence.as_array().unwrap().is_empty() {
-        assert_eq!(request["tools"][0]["name"], "stock");
-        return Ok(stock_call());
-    }
-    Ok(json!({"text":evidence[0]["result"].to_string()}))
-}
-
-#[test]
-fn refresh_stock_from_the_application() {
-    let count = Cell::new(12);
-    let stock = Tool::read("stock", "sku", |sku| {
-        assert_eq!(sku, "red");
-        Ok(json!(count.get()))
-    });
-    let mut agent = Agent::new(lookup, [stock]);
-    assert_eq!(agent.run("Red stock?"), Ok("12".into()));
-    count.set(11);
-    assert_eq!(agent.run("Red stock?"), Ok("11".into()));
-}
 
 #[test]
 fn revoke_before_execution_and_hide_on_next_run() {
@@ -40,15 +8,16 @@ fn revoke_before_execution_and_hide_on_next_run() {
     let stock =
         Tool::read("stock", "sku", |_| panic!("unauthorized read")).enabled(|| allowed.get());
     let mut agent = Agent::new(
-        |q, r| {
+        |_, request| {
             if !allowed.get() {
-                assert_eq!(r["tools"], json!([]));
+                assert_eq!(request["tools"], json!([]));
                 return Err("hidden");
             }
-            if r.get("review").is_some() {
+            if request.get("review").is_some() {
                 allowed.set(false);
+                return Ok(json!("accept"));
             }
-            lookup(q, r)
+            Ok(json!({"calls":[{"name":"stock","args":{"sku":"red"}}]}))
         },
         [stock],
     );
@@ -136,6 +105,7 @@ fn reviewed_reads() {
         let name = case["name"].as_str().unwrap();
         let enabled = Cell::new(true);
         let history = RefCell::new(Vec::new());
+        let mut pending_review = None;
         let stock = Tool::read("stock", "sku", |sku| {
             let count = match sku {
                 "red" => 12,
@@ -152,17 +122,21 @@ fn reviewed_reads() {
             |_, request| {
                 assert_eq!(request["evidence"], json!(*history.borrow()));
                 assert!(request.get("steerable").is_none());
-                if request.get("review").is_some() {
+                if let Some(review) = request.get("review") {
+                    assert_eq!(pending_review.take().as_ref(), Some(review), "{name}");
                     enabled.set(name != "revoked");
                     return Ok(verdicts.next().unwrap().clone());
                 }
                 assert!(request["generate"].get("view").is_none());
                 assert!(request["generate"].get("tier").is_none());
                 let reply = replies.next().unwrap().as_str().unwrap();
-                Ok(match reply.strip_prefix('@') {
+                let proposal = match reply.strip_prefix('@') {
                     Some(sku) => json!({"calls":[{"name":"stock","args":{"sku":sku}}]}),
                     None => json!({"text":reply}),
-                })
+                };
+                let expected = proposal.pointer("/calls/0").unwrap_or(&proposal);
+                assert!(pending_review.replace(expected.clone()).is_none(), "{name}");
+                Ok(proposal)
             },
             [stock],
         );
@@ -181,6 +155,7 @@ fn reviewed_reads() {
                     .unwrap()
             );
         }
+        assert!(pending_review.is_none(), "{name}");
         assert_eq!(replies.len() + verdicts.len(), 0);
         let reads: Vec<_> = history
             .borrow()
@@ -193,8 +168,9 @@ fn reviewed_reads() {
 
 #[test]
 fn direct_steps_and_wire_receipts_have_identical_results() {
-    let mut direct = turn_probe::start_default(json!([])).unwrap();
-    let mut wire = Turn::open(20, "[]").unwrap();
+    let steps = 1;
+    let mut direct = turn_probe::start(steps, "[]").unwrap();
+    let mut wire = Turn::open(steps, "[]").unwrap();
     for value in [Value::Null, json!({"text":"hello"}), json!("accept")] {
         let next = step(&mut wire, json!({"value":value}));
         assert_eq!(direct.step_value(value).unwrap(), next);

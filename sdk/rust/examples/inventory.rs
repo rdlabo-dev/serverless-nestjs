@@ -9,6 +9,7 @@ const QUESTION: &str = "How many red bottles are left?";
 fn scripted_model(question: &str, request: &Value) -> Reply {
     assert_eq!(question, QUESTION);
     assert!(!request.to_string().contains("shop-"));
+    assert_eq!(request["tools"][0]["name"], "stock");
 
     let lookup = json!({"name":"stock", "args":{"sku":"red"}});
     let expected = match request["evidence"][0]["result"].as_u64() {
