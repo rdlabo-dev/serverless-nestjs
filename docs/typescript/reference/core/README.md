@@ -7,6 +7,7 @@
 ## Modules
 
 - [@agent-inside/core](@agent-inside.core.md)
+- [@agent-inside/core/access](@agent-inside.core.access.md)
 - [@agent-inside/core/ai-sdk](@agent-inside.core.ai-sdk.md)
 - [@agent-inside/core/client](@agent-inside.core.client.md)
 - [@agent-inside/core/cloudflare](@agent-inside.core.cloudflare.md)

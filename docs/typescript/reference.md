@@ -280,6 +280,13 @@ Generated from source comments by `npm run api:update`.
 - `Tools` A shared map of chat and MCP tools consuming one application context.
 - `Usage` Calls and charges for the whole run, including review and retries. Incomplete totals are null.
 
+## @agent-inside/core/access
+
+### Values
+
+- `scopeGrant` Intersect current access with credential scopes and check requested grants and delegation limits.
+- `tokenIssueScope` Scope required to issue a personal token through delegation.
+
 ## @agent-inside/core/provider
 
 ### Values
@@ -419,6 +426,7 @@ Generated from source comments by `npm run api:update`.
 
 ### Values
 
+- `ToolKind` Identifies a read, an action that can change application state, or a proposal for the host to handle.
 - `approvedAction` A host consumes an exact, single-use approval and returns its business idempotency key.
   - `consume` Claim approval for this input and invocation exactly once.
   - `execute` Run only with the unchanged input and matching approval receipt.

@@ -1,4 +1,4 @@
-import { scopeGrant } from '@agent-inside/core';
+import { scopeGrant } from '@agent-inside/core/access';
 
 /** Server-verified identity. Use null only for explicitly tenant-wide access. */
 export interface Principal {

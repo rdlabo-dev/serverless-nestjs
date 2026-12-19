@@ -434,7 +434,7 @@ export interface TokenOptions {
 }
 
 // workspace.d.ts
-import { type PortableTools } from '@agent-inside/core';
+import type { PortableTools } from '@agent-inside/core';
 import { type WorkspaceStore } from './approvals.js';
 import { type Restrictions, type Principal } from './policy.js';
 import { type TokenDurations } from './workspace-policy.js';

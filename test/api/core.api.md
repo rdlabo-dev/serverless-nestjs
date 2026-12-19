@@ -54,6 +54,13 @@ Public
 - tokenIssueScope
 - tool
 
+## @agent-inside/core/access
+
+Public
+
+- scopeGrant
+- tokenIssueScope
+
 ## @agent-inside/core/provider
 
 Public
@@ -131,6 +138,7 @@ Public
 Public
 
 - ActionProjection
+- ToolKind
 - approvedAction
 - bindTools
 - currentSelection
@@ -1069,6 +1077,7 @@ export declare function testBudgetStore(storeOrFactory: BudgetStore | BudgetStor
 
 // tools.d.ts
 import { z } from 'zod';
+export { ToolKind } from './tools/contract.js';
 export { bindTools } from './tools/binding.js';
 export type { ActionProjection } from './types/tool.js';
 export { currentSelection, previousRead } from './tools/builtins.js';

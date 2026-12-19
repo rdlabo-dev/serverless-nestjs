@@ -1,11 +1,11 @@
-import { tokenIssueScope } from '@agent-inside/core';
+import type { tokenIssueScope } from '@agent-inside/core/access';
 import { resourceRoutes } from './resource-routes.js';
 
 /** Names the standard workspace scopes for reading, writing and issuing tokens. */
 export const WorkspaceScope = {
   Read: 'workspace.read',
   Write: 'workspace.write',
-  Issue: tokenIssueScope,
+  Issue: 'tokens.issue' satisfies typeof tokenIssueScope,
 } as const;
 /**
  * Provides workspace defaults.
