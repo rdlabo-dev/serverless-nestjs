@@ -60,6 +60,8 @@ export interface Runtime {
   buffer(size: number): number;
   read_summaries(): number;
   measure(): number;
+  valid_preview(withRevision: boolean): 0 | 1;
+  resume(approved: boolean, sameTarget: boolean, expired: boolean): number;
   failure_index(status: number): number;
   retry_after(): number;
   page_slice(utf16_len: number): number;

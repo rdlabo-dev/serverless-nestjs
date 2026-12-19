@@ -24,12 +24,14 @@
   Old catalog configurations and unprocessed scope arrays are rejected.
   [Migrate existing settings](docs/typescript/tool-migration.md)
 - **Breaking Python change.** Register every function in `tools`. Published previews now use the preview function name. A public preview must pass both read and preview access checks and cannot use automatic pagination. Mark writes
-  with `@action()` and drafts with `@proposal()` before moving them out of
+  with `@tool(kind=ToolKind.ACTION)` and drafts with `@tool(kind=ToolKind.PROPOSAL)` before moving them out of
   `actions` and `proposals`. Undecorated functions are reads.
   Implement `review` and optional `classify(question)` on the model provider.
   The Python agent no longer accepts `reviewer` or a per-run `routing` argument.
-- Python can resume conversations from snapshots or scoped storage, return
+- Python can resume conversations by ID using `agent.threads(store)`, return
   typed answers through `result.output` and draft edits as proposals.
+  Use `run_streamed` to follow progress. Use `thread.resume` for decisions
+  and `thread.recover` for recovery. Standalone cancellations belong to the host.
 - Both SDKs use the Rust runtime to page large tool results.
 
 ### Serve the same agent over JSON and SSE
@@ -46,7 +48,7 @@
   membership revision in the conversation scope.
   Pass trusted context to chat and MCP. Set `enabled` explicitly on every MCP
   tool. Move screen availability checks to the tool. OAuth scopes still
-  restrict delegated access. In Python use `@read`, `@action` or `@proposal`
+  restrict delegated access. In Python use `@tool`
   with `enabled` instead of filtering by name on the agent.
   Settle pending writes before upgrading. Start new conversations after the
   storage key and snapshot changes.

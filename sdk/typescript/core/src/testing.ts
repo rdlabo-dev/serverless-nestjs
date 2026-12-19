@@ -7,12 +7,15 @@ import { tool } from './tools/registry.js';
 import { monthlyBudget } from './usage/budget.js';
 import type { BudgetStore } from './usage/budget-store.js';
 
+/** Configure the thread store contract tests. */
 export interface StoreTestOptions {
   /** Require `withLock` to be implemented (recommended for multi-worker stores). */
   readonly requireLock?: boolean;
 }
 
+/** Create a thread store for contract testing. */
 export type ThreadStoreFactory = () => ThreadStore | Promise<ThreadStore>;
+/** Create a budget store for contract testing. */
 export type BudgetStoreFactory = () => BudgetStore | Promise<BudgetStore>;
 
 function check(condition: unknown, message: string): asserts condition {

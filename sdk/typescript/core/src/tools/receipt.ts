@@ -33,6 +33,7 @@ export function approvedAction<T extends object, R, I extends object = object>(
   const pending = new WeakMap<object, { input: string; key: string }>();
   const action = {
     approval: 'not_required' as const,
+    /** Claim approval for this input and invocation exactly once. */
     async consume(input: T, invocation: I) {
       pending.delete(invocation);
       receiptKeys.delete(invocation);
@@ -44,6 +45,7 @@ export function approvedAction<T extends object, R, I extends object = object>(
       pending.set(invocation, { input: snapshot, key });
       return true;
     },
+    /** Run only with the unchanged input and matching approval receipt. */
     async execute(input: T, invocation: I) {
       const receipt = pending.get(invocation);
       pending.delete(invocation);

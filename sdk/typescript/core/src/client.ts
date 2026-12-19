@@ -4,18 +4,22 @@ import type { AgentInput } from './types/input.js';
 import { requestBody } from './transport/input.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ClientResult } from './types/wire.js';
-export type { AgentResponse, ClientResult, ResponseMetadata } from './types/wire.js';
+export type { ClientResult } from './types/wire.js';
 import { createParser } from 'eventsource-parser';
 import { parseReply, type ReplySchema } from './transport/reply.js';
 import type { Transcript } from './context/transcript.js';
 
+/** Request an event stream with JSON as a fallback. */
 export const agentAccept = 'text/event-stream, application/json;q=0.9';
+/** Check whether a response carries server-sent events. */
 export function isEventStream(contentType: string | null): boolean {
   return contentType?.split(';')[0]?.trim().toLowerCase() === 'text/event-stream';
 }
 type Progress = (stage: string, detail?: string) => void;
 
+/** Report an unsuccessful agent request to the caller. */
 export class AgentClientError extends Error {
+  /** Build an error from an HTTP status and a parsed or raw response body. */
   static fromResponse(status: number, body: unknown): AgentClientError {
     if (typeof body === 'string') {
       try {
@@ -55,12 +59,16 @@ function parse(text: string) {
 // Incremental decoding for fetch, XHR and other transports. Never publish a
 // partial reply after a truncated stream or a second terminal event.
 interface Decoder<R> {
+  /** Append the next chunk of a server-sent event stream. */
   feed(chunk: string): void;
+  /** Supply all response text received so far and decode only the new suffix. */
   cumulative(text: string): void;
+  /** Close the decoder and validate the final reply, optionally supplied as a JSON body. */
   finish(json?: string): Promise<R>;
 }
 
 type DecoderOptions = { onProgress?: Progress; replySchema?: StandardSchemaV1<unknown, unknown> };
+/** Decode streamed reply events incrementally. */
 export function createReplyDecoder(options?: { onProgress?: Progress; replySchema?: never }): Decoder<ClientResult>;
 export function createReplyDecoder<R>(options: {
   onProgress?: Progress;
@@ -151,9 +159,12 @@ interface ClientOptions {
   };
 }
 type SendOptions = { context?: object; onProgress?: Progress; signal?: AbortSignal };
+/** Send requests to an agent endpoint and receive its replies. */
 export interface AgentClient<R = ClientResult> {
+  /** Send one message and resolve the decoded reply. */
   send(message: AgentInput, options?: SendOptions): Promise<R>;
 }
+/** Create an HTTP client for an agent endpoint. */
 export function createAgentClient(options: ClientOptions & { replySchema?: never }): AgentClient<ClientResult>;
 export function createAgentClient<R>(
   options: ClientOptions & { replySchema: ReplySchema<R> },

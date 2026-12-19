@@ -1,18 +1,18 @@
 import { expect, it, vi } from 'vitest';
-import { workersProvider, workersResponsesRequest } from './binding.js';
+import { workersProvider } from './binding.js';
 
 it('honors the host deadline and sends gateway settings only to Workers', async () => {
-  const run = vi.fn(async () => 'ok');
+  const run = vi.fn(async () => ({ usage: { total_tokens: 5 } }));
   const settings = () => ({ effort: 'low' as const, maxOutputTokens: 1200 });
-  const request = workersResponsesRequest({ run }, 'gw', { settings, timeoutMs: 4000 });
-  expect(await request('small', { stream: true })).toBe('ok');
+  const provider = workersProvider({ run }, 'gw', { settings, timeoutMs: 4000 })(models);
+  expect(await provider.transport(query)).toMatchObject({ tokens: 5 });
   expect(run).toHaveBeenCalledWith(
     'openai/small',
-    { stream: true, reasoning: { effort: 'low' }, max_output_tokens: 1200 },
+    expect.objectContaining({ reasoning: { effort: 'low' }, max_output_tokens: 1200 }),
     { gateway: { id: 'gw', skipCache: true, collectLog: false, requestTimeoutMs: 4000 } },
   );
-  const expired = workersResponsesRequest({ run }, 'gw', { settings, deadline: Date.now() });
-  expect(await expired('small', {})).toBeNull();
+  const expired = workersProvider({ run }, 'gw', { settings, deadline: Date.now() })(models);
+  expect(await expired.transport(query)).toMatchObject({ status: 'unavailable' });
   expect(run).toHaveBeenCalledTimes(1);
 });
 

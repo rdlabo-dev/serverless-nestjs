@@ -1,15 +1,9 @@
-import { policy } from '../wasm.js';
+import { policy, policyText } from '../wasm.js';
 import type { Rates, Sample } from '../types/usage.js';
 
-const decoder = new TextDecoder();
-
-// The Wasm buffer may move when Rust formats the result. Read memory again
-// after measure(), and never hold a view across calls.
 function measure(facts: object) {
   const core = policy(JSON.stringify(facts));
-  const length = core.measure();
-  const result = core.buffer(length);
-  return decoder.decode(new Uint8Array(core.memory.buffer, result, length));
+  return policyText(core, core.measure());
 }
 
 export function price(sample: Sample, rate: Rates[string] | undefined, cost?: number) {

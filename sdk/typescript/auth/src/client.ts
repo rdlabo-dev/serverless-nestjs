@@ -1,14 +1,7 @@
 export { defineRestrictions } from './restrictions.js';
 import { createSession } from './workspace-session.js';
 import type { WorkspaceClient, WorkspaceClientOptions } from './types/workspace-client.js';
-export {
-  WorkspaceScope,
-  workspacePolicy,
-  workspaceRoutes,
-  type TokenForm,
-  type TokenOptions,
-  type TokenLifetime,
-} from './workspace-policy.js';
+export { WorkspaceScope, type TokenForm } from './workspace-policy.js';
 
 export type {
   WorkspaceConnection,

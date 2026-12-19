@@ -20,9 +20,9 @@ import {
   validToken,
   workspaceRoutes,
 } from './workspace-policy.js';
-export { WorkspaceScope };
 
 type Environment = { OAUTH_KV: KVNamespace; OAUTH_PROVIDER?: OAuthHelpers; principal?: Principal };
+/** Connects OAuth consent and management routes to the workspace store, membership checks and MCP handler. */
 export interface WorkspaceOptions<C extends object> {
   resource: string;
   consentPage: string;
@@ -37,9 +37,11 @@ export interface WorkspaceOptions<C extends object> {
   /** Return the complete required scopes only for operations safe to disclose to this OAuth client. */
   stepUp?(context: C, tool: PortableTools[string], granted: readonly string[]): readonly string[] | undefined;
   store: WorkspaceStore;
+  /** Resolve workspace access for the signed-in principal. */
   authorize(principal: Principal): Promise<{ context: C; scopes: readonly string[]; credentialVersion: string } | null>;
   mcp: {
     readonly authorization: 'manual';
+    /** Dispatch the authenticated MCP request with the resolved access. */
     handle: (
       request: Request,
       access: {
@@ -364,6 +366,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     });
   }
   return {
+    /** Dispatch a request for the configured origin using the Worker’s KV namespace and execution context. */
     fetch(request: Request, kv: KVNamespace, ctx: ExecutionContext, principal?: Principal) {
       if (new URL(request.url).origin !== target.origin) return forbidden();
       return provider(ctx).fetch(request, { OAUTH_KV: kv, principal }, ctx);

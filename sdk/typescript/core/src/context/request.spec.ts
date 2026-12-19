@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { packWithMemory } from './index.js';
+import { packWithMemory } from './request.js';
 
 function size(value: unknown) {
   return new TextEncoder().encode(JSON.stringify(value)).length;

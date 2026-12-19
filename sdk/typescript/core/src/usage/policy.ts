@@ -5,6 +5,7 @@ import type { TurnUsage } from '../types/usage.js';
 
 export interface ApprovalBudget {
   readonly scope: string;
+  /** Charge an approved dispatch against the remaining tool allowance. */
   admit(name: string): Promise<boolean>;
 }
 
@@ -24,7 +25,8 @@ export function toolAdmission(grant: object, budget: unknown) {
     throw new TypeError('Expected dispatch admission on the reservation');
 }
 
-export type BudgetLimit = {
+/** A daily, monthly or lifetime ceiling on tokens, cost or tool dispatches, with a reservation per run. */
+type BudgetLimit = {
   readonly period: 'day' | 'month' | 'lifetime';
   /** USD for cost, otherwise a whole count. */
   readonly limit: number;
@@ -37,6 +39,7 @@ export type BudgetLimit = {
 
 /** Serialize transactions per account and commit the returned snapshot atomically. */
 export interface BudgetPolicyStore {
+  /** Atomically update the budget snapshot for this scope. */
   update<T>(scope: string, change: (snapshot?: string) => { snapshot: string; result: T }): Promise<T>;
 }
 interface Bucket {
@@ -95,6 +98,7 @@ function chargesFor(rules: readonly BudgetLimit[], usage: TurnUsage) {
   });
 }
 
+/** Reserve and settle multiple spending limits together. Supply a shared store to coordinate workers. */
 export function createBudget(options: {
   limits: readonly BudgetLimit[];
   scope?: string;
@@ -138,6 +142,7 @@ export function createBudget(options: {
   }
   const budget = {
     maxTurnTokens,
+    /** Reserve capacity under all applicable limits before starting a turn. */
     async reserve(requested: number) {
       if (!Number.isSafeInteger(requested) || requested <= 0) throw new RangeError('Invalid reservation');
       const tokens = Math.min(maxTurnTokens, requested);
@@ -183,8 +188,10 @@ export function createBudget(options: {
       };
       const grant = {
         grantedTokens: tokens,
+        /** Settle reserved capacity against recorded usage once. */
         settle: (usage: TurnUsage) =>
           (pending ??= usage == null ? Promise.reject(new TypeError('Invalid settlement')) : commit(usage)),
+        /** Return an unused reservation without charging it. */
         release: () => (pending ??= commit(null)),
       };
       const counters = rules
@@ -196,7 +203,11 @@ export function createBudget(options: {
         for (const counter of matches) counter.remaining--;
         return true;
       }
-      return { ...grant, admitTool };
+      return {
+        ...grant,
+        /** Consume one dispatch from each matching tool allowance if all permit it. */
+        admitTool,
+      };
     },
   };
   // A resumed approval dispatches one action without a model call. Charge

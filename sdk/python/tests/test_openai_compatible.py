@@ -146,7 +146,7 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
             review = judge.review
 
         agent = Agent(Model())
-        events = [event async for event in agent.stream("White?", prior=[("Red?", "12")], run_id="run-1")]
+        events = [event async for event in agent.run_streamed("White?", prior=[("Red?", "12")], run_id="run-1")]
         self.assertTrue(all(event["run_id"] == "run-1" for event in events))
         self.assertNotIn("final answer", str(events[:-1]))
         self.assertEqual(events[-1]["result"].text, "final answer")

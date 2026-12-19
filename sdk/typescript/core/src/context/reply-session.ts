@@ -1,3 +1,4 @@
+/** Identify the question and the reply being produced for it. */
 export interface ReplyClaim {
   readonly question: string;
   readonly id: string;
@@ -11,11 +12,13 @@ export function createReplySession(onActive: (claim: ReplyClaim | undefined) => 
   let pending = false;
   let closed = false;
   return {
+    /** Stop accepting claims and clear the active indicator without cancelling an answer in progress. */
     close() {
       if (closed) return;
       closed = true;
       onActive(undefined);
     },
+    /** Acquire the claim and answer once. Return true only if the answer completed with the session open. */
     async run(
       claim: ReplyClaim,
       work: {

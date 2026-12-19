@@ -1,18 +1,4 @@
 import { ToolKind, tool } from '@agent-inside/core';
-import { packWithMemory, planCompaction, type CompactionOptions } from '@agent-inside/core/context';
-
-const compaction: CompactionOptions = { turns: 12, bytes: 8192 };
-planCompaction([], undefined, { compaction });
-// @ts-expect-error Thresholds use numbers, including when sourced from environment variables.
-planCompaction([], undefined, { compaction: { bytes: '8192' } });
-
-const body = { tags: ['x'], point: [1, 2] as const, required: ['x'] as [string, ...string[]] };
-packWithMemory(body, { maxBytes: 128, trimTail: 'tags' });
-// @ts-expect-error A fixed tuple promises both coordinates.
-packWithMemory(body, { maxBytes: 128, trimTail: 'point' });
-// @ts-expect-error A variadic tuple can still require its first element.
-packWithMemory(body, { maxBytes: 128, trimTail: 'required' });
-
 import { createAgent, reservedTokens, type Provider } from '@agent-inside/core';
 import { ReplyTool } from '@agent-inside/core/structured';
 declare const provider: Provider;
@@ -51,7 +37,10 @@ createAgent({ model: provider, tools: {}, request: z.object({ message: z.string(
 assistant.run('red', { allowedTools: [] });
 
 import { transcriptFormat } from '@agent-inside/core/context';
+// @ts-expect-error A compaction byte threshold must be numeric.
+const _invalidBytes: NonNullable<Parameters<typeof transcriptFormat>[0]['compaction']> = { bytes: '8192' };
 const dialogueTurn = transcriptFormat({
+  compaction: { turns: 12, bytes: 8192 },
   tags: { user: 'Q ', assistant: 'A ' },
   maxTextLength: 100,
   metadata: () => ({}),

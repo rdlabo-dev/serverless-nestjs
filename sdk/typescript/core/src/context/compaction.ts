@@ -1,5 +1,6 @@
 // An opaque position in the application's immutable, authorized transcript.
 // Keep original rows and exact observations outside this replaceable summary.
+/** An accepted summary and the last turn it covers. */
 export interface Checkpoint {
   /** Id of the last turn the summary covers. */
   through: string;
@@ -59,23 +60,6 @@ interface PlanOptions {
   compaction?: TranscriptThresholds;
 }
 
-// Summarize complete older turns. Accept the original numeric recent window too.
-export function planCompaction(
-  turns: readonly PendingTurn[],
-  checkpoint?: Checkpoint,
-  options: PlanOptions | number = 3,
-  canCompact = true,
-): Memory {
-  return planGroupedCompaction(
-    turns,
-    undefined,
-    checkpoint,
-    typeof options === 'number'
-      ? { recentTurns: options, canCompact }
-      : { ...options, canCompact: canCompact && options.canCompact !== false },
-  );
-}
-
 // Measure until both the trigger and the batch boundary are known. A trigger
 // may be larger than one batch. A single oversized turn is split at generation.
 function batchLength(older: readonly PendingTurn[], count: number, threshold: Thresholds) {
@@ -93,11 +77,11 @@ function batchLength(older: readonly PendingTurn[], count: number, threshold: Th
 
 // Keep separate reply IDs for deduplication, but reserve the recent window
 // by question. A later correction must not displace a different question.
-export function planGroupedCompaction(
+export function planCompaction(
   turns: readonly PendingTurn[],
-  questions: readonly string[] | undefined,
-  checkpoint: Checkpoint | undefined,
-  { recentTurns = 3, canCompact = true, compaction }: PlanOptions,
+  checkpoint?: Checkpoint,
+  { recentTurns = 3, canCompact = true, compaction }: PlanOptions = {},
+  questions?: readonly string[],
 ): Memory {
   const threshold = transcriptThresholds(compaction);
   if (!Number.isSafeInteger(recentTurns) || recentTurns < 0) throw new RangeError('Invalid retained turn count');
@@ -191,6 +175,7 @@ export function summaryInstructions(memory: Memory, through: string) {
 
 // Keep a contiguous suffix of whole turns. The source transcript remains
 // authoritative if transport limits prevent sending the entire backlog.
+/** Fit pending turns within the remaining byte budget. */
 export function fitPending(turns: NonNullable<Memory['pending']>, budget: number) {
   let first = turns.length;
   while (first > 0) {
@@ -203,6 +188,7 @@ export function fitPending(turns: NonNullable<Memory['pending']>, budget: number
 
 // The batch is still raw history until the reviewer advances the boundary.
 // Keep this fallback in the same request, including a follow-up UI step.
+/** Restore pending history when a summary cannot advance the checkpoint. */
 export function resumeMemory(
   memory: Memory | undefined,
   checkpoint = memory?.checkpoint,

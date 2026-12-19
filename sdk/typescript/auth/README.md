@@ -267,6 +267,10 @@ app.on(['GET', 'POST'], workspace.managementPath, requireLogin, c =>
 );
 ```
 
+Use `WorkspaceOptions` from `@agent-inside/auth/workspace` to type shared settings.
+The same entry point exports `WorkspaceStore` and `WorkspaceRecord` for custom stores.
+Import `WorkspaceScope` from `@agent-inside/auth/client` to share scope names with the UI.
+
 Return `{ kv, executionCtx, store, authorize }` from your request-local `runtime(c)`.
 Pass the original Workers context through unchanged, for example `executionCtx: c.executionCtx`
 in Hono. The router may expose a narrower type. Copying the object can lose native method bindings.
@@ -392,7 +396,7 @@ as the selection also appears in the authenticated connection listing.
 
 The same policy is enforced by `createAuth`, the Workers OAuth provider and the
 workspace handler. Use `defineRestrictions(parseSelection, parseChoices)` from
-the client or root entry point to share validation between UI and server. The
+`@agent-inside/auth/client` to share validation between UI and server. The
 contract encodes a validated selection as JSON, decodes stored values, and
 adapts typed rules via `contract.policy({ choices, apply, contains, scopes })`.
 Treat the selection as untrusted input. Keep parsers synchronous and reject

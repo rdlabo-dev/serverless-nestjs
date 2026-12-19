@@ -3,6 +3,7 @@
 import turn_wasm as wasm
 
 page_result = wasm.page_result
+resume_decision = wasm.resume_decision
 
 
 def accepts_arguments(schema, arguments, *, output=False):

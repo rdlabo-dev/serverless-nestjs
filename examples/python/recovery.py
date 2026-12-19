@@ -7,7 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from agent_inside import Agent, action
+from agent_inside import Agent, ToolKind, tool
 
 
 class Reservation:
@@ -30,7 +30,7 @@ class Reservation:
                 == 1
             )
 
-    @action()
+    @tool(kind=ToolKind.ACTION)
     def reserve(self, sku: str):
         with self.db:
             self.db.execute("INSERT INTO reservations VALUES (?, ?)", (self.key, sku))

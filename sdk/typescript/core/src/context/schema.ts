@@ -11,6 +11,7 @@ export const storedCheckpoint = z.strictObject({
 });
 
 // Keep Zod outside the context entry so plain transcript clients do not load it.
+/** Build validators for conversation memory with application-defined ID and text limits. */
 export function memorySchemas({ maxIdLength, maxTextLength }: { maxIdLength: number; maxTextLength: number }) {
   const id = z.string().min(1).max(maxIdLength);
   const text = z.string().min(1).max(maxTextLength);
@@ -31,28 +32,8 @@ export function memorySchemas({ maxIdLength, maxTextLength }: { maxIdLength: num
   return { checkpoint, memory };
 }
 
-export const clarification = z.enum(['yes_no', 'none']);
-
-// Shared by clients validating proposals and servers building screen tools.
-export const readTurn = z.number().int().nonnegative();
-
-/** One-based selections refer to a previously shown list. The host supplies its grouping fields. */
-export function choiceSelections<const F extends z.ZodRawShape>(fields: F, limits: { groups: number; items: number }) {
-  if ('numbers' in fields) throw new TypeError('Reserved choice field: numbers');
-  for (const limit of [limits.items, limits.groups])
-    if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid choice limit');
-  return z
-    .array(
-      z.strictObject({
-        ...fields,
-        numbers: z.array(z.number().int().min(1).max(limits.items)).min(1).max(limits.items),
-      }),
-    )
-    .min(1)
-    .max(limits.groups);
-}
-
 // Derive the model's choices and the validator from the same visible controls.
+/** Validate a proposed screen operation against the visible controls. */
 export function screenStep(controls: readonly { id: number; kind: 'input' | 'open' | 'press' | 'manual' }[] = []) {
   const visible = z
     .array(z.object({ id: z.int().nonnegative(), kind: z.enum(['input', 'open', 'press', 'manual']) }))
@@ -73,29 +54,10 @@ export function screenStep(controls: readonly { id: number; kind: 'input' | 'ope
         .max(Math.min(inputs.length, 16))
         .refine(items => new Set(items.map(item => item.id)).size === items.length),
       replyOptions: z.array(z.string().trim().min(1).max(120)).min(2).max(4).optional(),
-      clarification: clarification.optional(),
+      clarification: z.enum(['yes_no', 'none']).optional(),
       action: actions.length ? z.literal(actions).nullable() : z.null(),
     })
     .refine(step => step.action === null || !step.fields.length)
     .refine(step => step.clarification !== 'yes_no' || step.replyOptions?.length === 2)
     .refine(step => !step.replyOptions || offeredChoices(step.message, step.replyOptions));
-}
-
-/** A fresh or amended lookup, a repeat, or a selection from one particular prior reply. */
-export function readSelection<const F extends z.ZodRawShape, C extends z.ZodArray>(fields: F, choices: C) {
-  if ('readTurn' in fields || 'choiceSelections' in fields) throw new TypeError('Reserved historical selection field');
-  return z
-    .union([
-      z.strictObject({ ...fields, readTurn: readTurn.nullable().prefault(null) }),
-      z.strictObject({ readTurn }),
-      z
-        .strictObject({ readTurn, choiceSelections: choices })
-        .describe(
-          'Copy the original readTurn and select positions in each offered group. Positions start at 1 in display order.',
-        ),
-    ])
-    .nullable()
-    .describe(
-      'Repeat an unchanged lookup with only its original readTurn, even after a topic switch. Null selection means the immediately preceding reply only. For changes include the full updated selection and the original readTurn. Use a null readTurn for a new selection.',
-    );
 }

@@ -13,17 +13,20 @@ import {
   type Identity,
 } from './policy.js';
 
-export interface Delegation {
+/** Identifies the parent OAuth grant to recheck when a delegated token is used. */
+interface Delegation {
   readonly grantId: string;
   readonly clientId: string;
   readonly principal: Principal;
 }
+/** Configures personal token storage and optional checks against the current OAuth grant. */
 export interface TokenOptions {
   storage: TokenStore;
   /** Return null on revocation. Resolve against the issuer's current grant for this exact principal and client. */
   activeScopes?(parent: Delegation): Promise<readonly string[] | null>;
 }
 
+/** Requests a personal token for one principal with a nonempty scope set that excludes token issuance. */
 export interface TokenInput {
   restriction?: string;
   principal: Principal;
@@ -33,6 +36,7 @@ export interface TokenInput {
   expiresAt: number | null;
 }
 
+/** Stored credential metadata, including the owning resource and any parent OAuth grant. */
 export interface PersonalToken extends TokenInput {
   lastUsedAt?: number;
   credentialVersion: string;
@@ -42,10 +46,15 @@ export interface PersonalToken extends TokenInput {
   parent?: Delegation;
 }
 
+/** Persists personal tokens by digest and lists credentials for the specified principal. */
 export interface TokenStore {
+  /** Look up a personal token by ID. */
   get(id: string): Promise<PersonalToken | undefined>;
+  /** Persist the personal token record. */
   put(token: PersonalToken): Promise<void>;
+  /** Revoke a personal token by ID. */
   delete(id: string): Promise<void>;
+  /** List the personal tokens belonging to this principal. */
   list(principal: Principal): Promise<readonly PersonalToken[]>;
 }
 
@@ -94,6 +103,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
   }
 
   return {
+    /** Issue a personal token within the current grant and selected restrictions. */
     async issue({ principal, scopes, label, expiresAt, restriction }: TokenInput) {
       if (!validScopes(scopes)) throw new TypeError('Invalid personal token');
       const input = {
@@ -111,10 +121,12 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         throw new TypeError('Invalid token restriction');
       return mint(input, access.credentialVersion);
     },
+    /** List personal tokens for this principal and resource. */
     async list(principal: Principal) {
       const owner = snapshot(principal);
       return (await storage.list(owner)).filter(t => ownsToken(t, owner, resource));
     },
+    /** Remove a token only when it belongs to this principal and resource. */
     async revoke(principal: Principal, id: string) {
       const owner = snapshot(principal);
       const token = await storage.get(id);

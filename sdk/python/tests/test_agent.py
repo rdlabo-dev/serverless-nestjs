@@ -5,7 +5,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 
-from agent_inside import Agent, Metered, ProviderFailure, Usage, action
+from agent_inside import Agent, Metered, ProviderFailure, ToolKind, Usage, tool
 
 
 def classifier(decide):
@@ -213,7 +213,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                     queue.append("cancel")
                     return Metered("accept", 1)
 
-            @action()
+            @tool(kind=ToolKind.ACTION)
             def reserve():
                 self.fail("stale write")
 
@@ -297,7 +297,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         approved, written = [], []
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve(lines: list[Line]):
             written.append(lines)
             return "Reserved."
@@ -331,7 +331,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_steering_prevents_stale_approval_and_reselects_history(self):
         pending, writes = Steering(), []
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve():
             writes.append(True)
             return "saved"
@@ -356,25 +356,31 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pending, [])
         self.assertEqual(writes, [])
 
-    async def test_resumed_thread_keeps_acknowledged_corrections(self):
+    async def test_thread_keeps_acknowledged_corrections(self):
         for streamed in (False, True):
-            model = Script({"text": "four"}, {"text": "updated"})
+
+            class FollowUp(Script):
+                async def generate(self, question, **context):
+                    if question == "repeat":
+                        return {"text": context["history"][-1]["user"]}
+                    return await super().generate(question, **context)
+
+            model = FollowUp({"text": "four"}, {"text": "updated"})
             agent = Agent(model)
             thread = agent.start_thread(scope="guest")
             pending = Steering(["actually three"])
             if streamed:
-                async for _ in thread.stream("four", steering=pending):
+                async for _ in thread.run_streamed("four", steering=pending):
                     pass
             else:
                 await thread.run("four", steering=pending)
-            resumed = agent.resume_thread(thread.snapshot(), scope="guest")
             self.assertEqual(pending, [])
-            self.assertEqual(resumed.snapshot()["prior"], [("four\nactually three", "updated")])
+            self.assertEqual((await thread.run("repeat")).text, "four\nactually three")
 
     async def test_write_seals_steering_before_approval(self):
         pending = Steering()
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve():
             pending.append("new input")
             return "saved"
@@ -447,7 +453,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 ).fetchone()
                 return {"status": "completed", "text": str(row[0])} if row else {"status": "unknown"}
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def updateReservation(reservationId: str, guests: int, *, expected_version: str):
             executions.append((reservationId, guests, expected_version))
             changed = db.execute(
@@ -546,7 +552,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_resume_authorizes_exact_saved_action_and_losing_claim_stops(self):
         writes = []
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve(sku: str):
             writes.append(sku)
             return "Reserved"
@@ -714,7 +720,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                     raise RuntimeError("settlement failed")
                 return super().update(change)
 
-        stream = Agent(Script({"text": "done"})).stream("ready", budget=Store())
+        stream = Agent(Script({"text": "done"})).run_streamed("ready", budget=Store())
         await anext(stream)
         with self.assertRaisesRegex(RuntimeError, "settlement failed"):
             await stream.aclose()
@@ -731,7 +737,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         account = Store()
         model = Script(Metered({"text": "done"}, 5, {"cost": 0.1}), verdict=Metered("accept", 1, {"cost": 0.01}))
-        stream = Agent(model).stream("ready", budget=account)
+        stream = Agent(model).run_streamed("ready", budget=account)
         await anext(stream)
         await asyncio.wait_for(settling.wait(), 2)
         close = asyncio.create_task(stream.aclose())
@@ -758,7 +764,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         model = Script(Metered({"text": "done"}, 5, {"cost": 0.1}))
         model.review = Judge().review
-        stream = Agent(model).stream("ready", budget=account)
+        stream = Agent(model).run_streamed("ready", budget=account)
         await anext(stream)
         await asyncio.wait_for(reviewing.wait(), 2)
         await stream.aclose()
@@ -775,7 +781,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             def reconcile(self, proposal):
                 return {"status": "completed", "text": "saved"}
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve():
             self.fail("duplicate write")
 
@@ -788,7 +794,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_reserved_dollars_stop_a_write_before_approval(self):
         account = Account()
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def write():
             self.fail("unexpected write")
 
@@ -818,7 +824,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         def stock(sku: str):
             self.fail("read dispatched")
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve(sku: str):
             self.fail("write dispatched")
 
@@ -845,7 +851,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_blank_receipt_never_completes_or_repeats_a_write(self):
         writes = []
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve():
             writes.append(True)
             return "  "
@@ -897,7 +903,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_history_review_and_execution_share_the_original_proposal(self):
         seen = []
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve(sku: str):
             seen.append(sku)
             return "Reserved"
@@ -970,7 +976,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         committed = asyncio.Event()
         writes = []
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         async def reserve(sku: str):
             writes.append(sku)
             committed.set()
@@ -1009,7 +1015,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancelled_approval_cannot_claim_or_dispatch(self):
         events = []
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve():
             events.append("write")
             return "Reserved"
@@ -1130,7 +1136,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_budget_stops_new_work_and_counts_the_whole_response(self):
         for cap, total in [(0, 0), (1, 2), (3, 69), (70, 71), (71, 71)]:
 
-            @action()
+            @tool(kind=ToolKind.ACTION)
             def reserve():
                 self.fail("over-budget write")
 
@@ -1184,7 +1190,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(provider.reviews, [])
 
     async def test_no_write_without_explicit_approval(self):
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve(sku: str):
             self.fail("unapproved action")
 
@@ -1198,7 +1204,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_host_receipt_is_final_even_if_callbacks_edit_their_inputs(self):
         writes = []
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         async def reserve(sku: str):
             writes.append(sku)
             return "Reserved " + sku
@@ -1274,7 +1280,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         stopped = await Agent(Script(failure)).run("red", max_tokens=4)
         self.assertEqual(stopped.finish_reason, "budget_exceeded")
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve():
             self.fail("unexpected write")
 
@@ -1286,7 +1292,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_retry_on_uncertain_write(self):
         writes = []
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve():
             writes.append(1)
             raise OSError("receipt unavailable")
@@ -1298,7 +1304,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(writes, [1])
 
     async def test_journal_never_redispatches_a_claimed_write(self):
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve(sku: str):
             self.fail("unexpected dispatch")
 
@@ -1338,7 +1344,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         def stock(sku: str):
             self.fail("rejected read")
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve(sku: str):
             self.fail("unexpected write")
 
@@ -1369,7 +1375,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         def stock(sku: str):
             return 12
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve(sku: str):
             self.fail("unexpected write")
 

@@ -5,10 +5,20 @@ Start at the repository root with Node.js 22 (22.19.0 or later) and npm. The wor
 SDK workspaces compile with TypeScript 7.1.2. The root keeps TypeScript 5.9.3 for tooling that uses the JavaScript compiler API and to check that existing consumers can still use the published declarations. Run the npm scripts to select the intended compiler.
 
 ```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r scripts/requirements-docs.txt
 npm ci
 npm run example
 npm run verify
 ```
+
+The API check uses TypeDoc and Griffe (Python 3.12 or later) to read source
+comments. TypeDoc generates the Markdown reference with typedoc-plugin-markdown.
+Use `@param`, `@returns` and `@since` on public callables. Griffe reads Python
+signatures without importing native code or optional providers. The
+TypeScript compiler also walks inferred methods and compares the published
+declarations. Keep Python operations aligned with the TypeScript contract.
 
 See [Playground development](#playground-development) for the browser app.
 Keep credentials, customer data and paid calls out of tests.
@@ -113,7 +123,7 @@ must contain plain data.
 
 - Start with the [source map](sdk/typescript/core/src/README.md). Keep application permissions and business rules in host tools.
 - Add a failing case that captures the user's observable outcome. For a shared API, exercise both the AI SDK path and the direct Workers path. Cover rejected calls and repeated writes where applicable.
-- Check public imports and types in a consumer example. Run `npm run api:update` and review the resulting [declarations](test/api/) for intentional API changes. Update the [guide](docs/README.md) and runnable examples when behavior changes.
+- Check public imports and types in a consumer example. Document every public export and method at its declaration with JSDoc or a Python docstring. List Python exports in `__all__`. Run `npm run api:update` and review the resulting [TypeScript index](docs/typescript/reference.md), [Python index](docs/python/reference.md) and [declarations](test/api/). CI rejects missing descriptions and stale output. Update the [guide](docs/README.md) and runnable examples when behavior changes.
 - Run `npm run verify` for types, build, public API tests, internal tests and offline evaluation. Report live measurements separately if available.
 
 ## Review every pull request

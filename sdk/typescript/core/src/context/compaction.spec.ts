@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { planCompaction, fitMemory, memoryReserveBytes } from './index.js';
+import { planCompaction, fitMemory, memoryReserveBytes } from './compaction.js';
 import { Observation } from '../conversation/observation.js';
 import { decisions } from '../loop/decisions.js';
 import { measureHandoff } from './compaction.js';
@@ -68,12 +68,6 @@ it('rejects an unsupported tokenizer without reading it or suggesting an agent s
   expect(() => planCompaction([], undefined, { compaction })).toThrow(
     'Unsupported compaction.countTokens. Use turns or bytes.',
   );
-});
-
-it('never bypasses a caller veto when switching to named options', () => {
-  const turns = [{ id: 'a', text: 'older' }];
-  expect(planCompaction(turns, undefined, { recentTurns: 0, compaction: { turns: 1 } }, false).batch).toBeUndefined();
-  expect(planCompaction(turns, undefined, 0, false).incomplete).toBe(true);
 });
 
 it('sizes a short handoff against the actual escaped history before generation', async () => {

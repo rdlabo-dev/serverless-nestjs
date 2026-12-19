@@ -1,16 +1,11 @@
+import { policy as runtimePolicy, policyText } from '../wasm.js';
 import { encode } from '../utils/json.js';
 import { reviewDisplay, validatePreview } from '../tools/preview.js';
 import { previewMatches } from './preview.js';
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
-import {
-  pendingApproval,
-  recovery,
-  type ExecutionCheckpoint,
-  type ThreadState,
-  type Receipt,
-} from '../conversation/thread-state.js';
+import { type ExecutionCheckpoint, type ThreadState, type Receipt } from '../conversation/thread-state.js';
 import type { StateStore, StateKey } from '../conversation/thread-store.js';
 import { approvalPolicy } from '../usage/policy.js';
 import type { Observation } from '../conversation/observation.js';
@@ -242,13 +237,18 @@ export function executionFor(
           { errorCode },
         );
       }
-      if (!command || command.interruptId !== interruptId) return fail('invalid_request');
+      if (!command) return fail('invalid_request');
+      const expired =
+        command.state === 'pending' && (!Number.isSafeInteger(command.expiresAt) || command.expiresAt <= Date.now());
+      const core = runtimePolicy(command.state);
+      const decision = policyText(core, core.resume(approved, command.interruptId === interruptId, expired));
+      if (decision === 'mismatch') return fail('invalid_request');
       const done = (text: string) =>
         finishTurn(id, { usage: { totalTokens: 0, cost: 0, calls: [] }, trace: observation.trace() }, { text });
       const declined = 'Action declined. No action taken.';
-      if (recovery(command.state) === 'acknowledge' && approved) return done(completedAction);
-      if (command.state === 'declined' && !approved) return done(declined);
-      if (!pendingApproval(command)) return fail('thread_conflict');
+      if (decision === 'acknowledge') return done(approved ? completedAction : declined);
+      if (command.state !== 'pending' || !['approve', 'decline', 'expired'].includes(decision))
+        return fail('thread_conflict');
       if (approved && !matchesBudget(command, state.execution ? undefined : budgetScope))
         return fail('thread_conflict');
       observation.admitTool = policy && (name => policy.admit(name));
@@ -293,11 +293,11 @@ export function executionFor(
         }
         return next;
       };
-      if (!Number.isSafeInteger(command.expiresAt) || command.expiresAt <= Date.now()) {
+      if (decision === 'expired') {
         await save('expired');
         return fail('thread_conflict');
       }
-      if (!approved) {
+      if (decision === 'decline') {
         await save('declined', declined);
         return done(declined);
       }

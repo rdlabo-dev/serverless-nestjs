@@ -24,6 +24,7 @@ test('ordinary ISO dates resolve per request without changing the app schema', a
       ['2026-04-01', 31, '2026-05-31'],
       ['2028-02-01', 29, '2028-02-29'],
       ['2026-12-07', 32, undefined],
+      ['2024-02-28', 'tomorrow', '2024-02-29'],
       ['2026-12-31', 'tomorrow', '2027-01-01'],
       ['2028-03-01', 'yesterday', '2028-02-29'],
       ['2026-12-31', { period: 'next_month', edge: 'to' }, '2027-01-31'],

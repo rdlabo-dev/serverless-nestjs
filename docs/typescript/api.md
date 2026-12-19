@@ -1,6 +1,7 @@
 # Agent API
 
 Use the [first conversation](README.md#ask-about-a-table) for a runnable example.
+Browse the [Core reference](reference/core/@agent-inside.core.md) for signatures and parameters, or the [API index](reference.md) for all public imports.
 Here you can look up how to register tools, run a turn and read its result.
 
 ## Register once
@@ -300,7 +301,7 @@ a model, and `/testing` to check application stores.
 ## Compatibility before 1.0
 
 The [context guide](context.md) lists the public transcript, reply and storage
-helpers. Other exports of `/context` and `/context/schema` are experimental.
+helpers. `screenStep` and `memorySchemas` in `/context/schema` are experimental.
 Internal files are excluded from package exports.
 Detailed routing decisions in `turn.trace` and the monthly ledger layout
 are experimental. Use `onEvent` for lifecycle notifications. The versioned

@@ -68,6 +68,7 @@ export interface ModelProvider {
   /** Opt in to review of the original image and audio input. */
   reviewMedia?: MediaReviewer;
   models: Record<Tier, LanguageModel>;
+  /** Classify requests and review proposals using the configured decision model. */
   jev: JevDecision;
   model?: never;
   transport?: never;

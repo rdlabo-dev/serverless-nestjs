@@ -28,3 +28,11 @@ export function policy(input?: string) {
   }
   return core;
 }
+
+const decoder = new TextDecoder();
+
+// Rust can grow memory while computing a result. Read the current buffer after each call.
+export function policyText(core: Runtime, length: number) {
+  const offset = core.buffer(length);
+  return decoder.decode(new Uint8Array(core.memory.buffer, offset, length));
+}

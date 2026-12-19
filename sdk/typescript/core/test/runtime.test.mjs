@@ -216,7 +216,7 @@ test('a missing fact can trigger a second read without offering actions or repea
 });
 
 test('the price catalog caches pages and excludes non-tool tariffs and unknown prices', async () => {
-  const { catalogRates } = await import('@agent-inside/core/openrouter');
+  const { catalogRates } = await import('../dist/providers/openrouter/catalog.js');
   let calls = 0;
   const prices = catalogRates({
     async *list() {
@@ -244,9 +244,9 @@ test('the price catalog caches pages and excludes non-tool tariffs and unknown p
 });
 
 test('a custom transcript separates UI events, projected evidence and private display text', async () => {
-  const { transcriptFormat, taggedDialogue, visibleTurnIds } = await import('@agent-inside/core/context');
+  const { transcriptFormat } = await import('@agent-inside/core/context');
   const tags = { user: 'Q ', assistant: 'A ', events: ['Click '] };
-  assert.throws(() => taggedDialogue({ ...tags, assistant: 'Q answer ' }), TypeError);
+  assert.throws(() => transcriptFormat({ tags: { ...tags, assistant: 'Q answer ' } }), TypeError);
   const chat = transcriptFormat({
     tags,
     maxTextLength: 200,
@@ -264,7 +264,10 @@ test('a custom transcript separates UI events, projected evidence and private di
   const history = chat.restore(rows, 'stock?', String);
   const packed = chat.pack([...history, 'Click next', 'Q again?']);
   assert.equal(JSON.stringify(packed).includes('private'), false);
-  assert.deepEqual([...visibleTurnIds(packed)], ['q', 'a']);
+  assert.deepEqual(
+    packed.observations.map(row => row.origin.id),
+    ['q', 'a'],
+  );
   const { latest, previousTurn, previousReply, events, replies } = chat.inspect(packed);
   assert.equal(latest, 'again?');
   assert.equal(previousTurn, 1);
@@ -351,7 +354,7 @@ test('identity fact projection cannot expose transcript internals and mixed tags
 });
 
 test('a stalled OpenRouter catalog cannot poison subsequent price lookups', async () => {
-  const { catalogRates } = await import('@agent-inside/core/openrouter');
+  const { catalogRates } = await import('../dist/providers/openrouter/catalog.js');
   let calls = 0;
   const prices = catalogRates({
     async *list(_input, { timeoutMs }) {

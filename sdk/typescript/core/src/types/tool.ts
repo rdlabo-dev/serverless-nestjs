@@ -1,17 +1,11 @@
-// The call a tool may execute: name and validated arguments, with the
-// provider call id when one was issued.
+/** A model's requested operation and arguments, optionally accompanied by a provider-side result or error. */
 export interface ToolCall {
   name: string;
   args: unknown;
   id?: string;
-  // Adapters mark a call the provider's own validation rejected; the loop
-  // records it as 'invalid' output and never executes it.
+  /** Set when the provider rejected the arguments so the local handler never runs. */
   invalid?: boolean;
-  // A call the provider already executed server-side; the loop records its
-  // output and never runs the local tool again. `result` carries the
-  // provider's own output when the adapter captured one; `error` carries a
-  // provider-side failure (AI SDK reports those as `tool-error` parts in
-  // `content`, not in `toolResults`).
+  /** Set when the provider already ran the tool so the local handler never repeats the call. */
   providerExecuted?: boolean;
   result?: unknown;
   error?: string;
@@ -29,9 +23,7 @@ export type BoundOptions = {
   constraints?: never;
 };
 
-// A catalog tool defined from an object schema. The definition is provider-neutral:
-// name, description, and parameters as JSON Schema; each protocol adapter
-// serializes it onto its own wire shape. Structurally assignable to TurnTool.
+/** A provider-independent tool schema with handlers to validate and execute a call. */
 export interface ToolDefinition<Context, Reply> extends BoundOptions {
   name: string;
   description: string;
@@ -39,11 +31,13 @@ export interface ToolDefinition<Context, Reply> extends BoundOptions {
   strict: boolean;
   // Schema check run when the step's verdicts are fixed — a failing call is
   // recorded 'invalid' before any sibling executes.
+  /** Validate the proposed call and optionally report invalid fields. */
   validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
+  /** Execute the validated call in the supplied context. */
   execute: (call: ToolCall, context: Context) => Promise<Reply | undefined>;
 }
 
-// A definition without a handler — declaration only, not executable.
+/** A tool's name, description and input schema for advertising it to a model without an execution handler. */
 export interface ToolDeclaration extends BoundOptions {
   name: string;
   description: string;
@@ -58,6 +52,7 @@ export interface ReadTool extends ToolDeclaration {
   read(call: ToolCall, context?: unknown): Promise<unknown>;
 }
 
+/** Private application services, call ID and optional cancellation and progress channels for one invocation. */
 export interface ToolContext<C> {
   /** Private server services. Never included in a model prompt. */
   readonly context: C;
@@ -68,10 +63,12 @@ export interface ToolContext<C> {
   readonly progress?: (stage: string, detail?: string) => Promise<void>;
 }
 
+/** Tool context with the business idempotency key and expected revision when available. */
 export interface ActionContext<C> extends ToolContext<C> {
   /** On confirmed writes, pass this key to the business API for idempotency. */
   readonly idempotencyKey?: string;
   readonly expectedVersion?: string;
 }
 
+/** Select the fields of a private action result that may be shared with the model. */
 export type ActionProjection<T> = (result: T) => Record<string, unknown> | Promise<Record<string, unknown>>;

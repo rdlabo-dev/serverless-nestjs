@@ -1,11 +1,13 @@
 import type { Interrupt } from './wire.js';
 import type { PreviewReview } from '../tools/preview.js';
 
+/** The user's approval or refusal for the exact interrupt shown to them. */
 export interface InterruptDecision {
   readonly interruptId: string;
   readonly approved: boolean;
 }
 
+/** Configure versioned action approvals and optional recovery checkpoints on a locked thread store. */
 export type ExecutionConfig = {
   /** Persist intermediate results for recovery. */
   readonly checkpoints?: true;

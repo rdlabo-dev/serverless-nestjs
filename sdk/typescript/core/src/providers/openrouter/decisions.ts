@@ -4,6 +4,7 @@ import type { DecisionInput, JevDecision } from '../../types/provider.js';
 
 // Accept the official client's alpha.decisions resource. The host owns
 // credentials, request deadlines and the SDK version.
+/** Use OpenRouter for Jev decisions. */
 export function openRouterJev(
   decisions: {
     create(
@@ -39,13 +40,16 @@ export function openRouterJev(
 }
 
 // Accept the client's model factory and Decisions resource without importing either SDK.
+/** Connect OpenRouter models to the AI SDK adapter. */
 export function openRouterProvider(
   model: (id: string) => import('ai').LanguageModel,
   decisions: Parameters<typeof openRouterJev>[0],
   jevModel?: string,
 ) {
   return {
+    /** Resolve an OpenRouter model ID to an AI SDK language model. */
     model,
+    /** Classify requests and review proposals using OpenRouter Decisions. */
     jev: openRouterJev(decisions, jevModel),
     models: { routine: 'openai/gpt-4o-mini', reasoning: 'openai/gpt-4o', advanced: 'openai/gpt-5' },
   };

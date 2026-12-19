@@ -12,6 +12,7 @@ type RequestLimits<T extends object> = {
 };
 type Origin = { id: string; time: number; archived?: true };
 type DateLabel = (time: number) => string;
+/** A message in the application's transcript format. */
 export type TranscriptMessage = {
   id: string;
   speaker: 'user' | 'assistant';
@@ -25,6 +26,7 @@ type Format = { user: string; assistant: string; events?: readonly string[] };
 
 // Wire tags are configured once and shared between the UI and the endpoint.
 // Keep source indices stable even when UI-only events interrupt a turn.
+/** Interpret dialogue using application-defined message tags. */
 export function taggedDialogue(tags: Format) {
   const prefixes = [tags.user, tags.assistant, ...(tags.events ?? [])];
   if (prefixes.some((prefix, i) => !prefix || prefixes.some((other, j) => i !== j && prefix.startsWith(other))))
@@ -75,6 +77,7 @@ export function taggedDialogue(tags: Format) {
       prior: messages[previousTurn],
       events,
       replies,
+      /** Look up facts for a reply by message index, defaulting to the previous dialogue message. */
       replyAt,
     };
   }
@@ -86,7 +89,20 @@ export function taggedDialogue(tags: Format) {
       content: text.startsWith(tags.user) ? text.slice(tags.user.length) : text,
     };
   }
-  return { isEvent, isUser, isReply, previous, inspect, parse };
+  return {
+    /** Check for a configured event prefix. */
+    isEvent,
+    /** Recognize user input, including untagged text. */
+    isUser,
+    /** Check for the assistant prefix. */
+    isReply,
+    /** Return the index of the penultimate dialogue message, skipping events, or -1 if absent. */
+    previous,
+    /** Separate events from dialogue and index reply observations by their original message positions. */
+    inspect,
+    /** Remove the role prefix and return the message role and content, skipping events. */
+    parse,
+  };
 }
 
 type FactFields<Facts> = Omit<Facts, keyof TranscriptMessage | 'turn' | 'origin'>;
@@ -100,6 +116,7 @@ function factFields<Facts extends object>(
   return fields;
 }
 
+/** Define how transcript messages become model-visible observations. */
 export function transcriptFormat<Facts extends object, Metadata extends object = object>(options: {
   tags: Format;
   maxTextLength: number;
@@ -227,24 +244,28 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
       get events(): readonly string[] {
         return events.slice();
       },
+      /** Record a configured event for the next request. */
       event(tag: string, detail: string) {
         if (!options.tags.events?.includes(tag)) throw new TypeError('Unknown dialogue event');
         const entry = tag + detail;
         history.push(entry);
         events.push(entry);
       },
+      /** Append an assistant message with optional projected facts and clear pending events. */
       reply(message: string, facts?: Facts) {
         const text = options.tags.assistant + message;
         const context: Observation = facts ? { ...options.facts(factFields<Facts>(facts)), origin: undefined } : {};
         history.push(facts ? { text, context } : text);
         events.length = 0;
       },
+      /** Build a bounded request with the current history and available memory. */
       request<Body extends object>(
         body: Body & { memory?: never },
         limits: RequestLimits<Body & PackedTurns<Observation>>,
       ) {
         return request<Body>(body, history, { ...limits, memory: transcript?.memory });
       },
+      /** Update the memory queue after checkpoint review when memory is enabled. */
       advance: (accepted?: Checkpoint) => transcript?.advance(accepted),
     };
   }
@@ -298,17 +319,24 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
   }
   return {
     ...format,
-
+    /** Open conversation memory from authorized rows using dated question and reply pairs. */
     memory,
+    /** Rebuild history from relevant archived turns and recent exchanges, projecting only selected facts. */
     restore,
+    /** Fit history into a byte budget while keeping whole turns and their observations together. */
     pack,
+    /** Start a question on an authorized timeline, carrying forward only events from the same scope. */
     openTurn,
+    /** Combine the request body, packed history and optional memory within the byte limit. */
     request,
+    /** Render model messages with evidence selected by the caller for each reply. */
     dialogue,
+    /** Inspect a packed request and return model history and subjects mentioned in the latest exchange. */
     read,
   };
 }
 
-export function visibleTurnIds(request: { observations?: readonly { origin?: { id: string } }[] }) {
+/** Collect the source turn IDs represented in request observations. */
+function visibleTurnIds(request: { observations?: readonly { origin?: { id: string } }[] }) {
   return new Set(request.observations?.flatMap(row => (row.origin ? [row.origin.id] : [])));
 }
