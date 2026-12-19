@@ -124,10 +124,11 @@ class TurnReplayTests(unittest.TestCase):
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_model_owns_review_and_classification(self):
-        with self.assertRaises(TypeError):
-            Agent(None, reviewer=None)
-        with self.assertRaises(TypeError):
-            await Agent(None).run("ready", routing={})
+        model = Script({"text": "ok"})
+        with self.assertRaisesRegex(TypeError, "reviewer"):
+            Agent(model, reviewer=None)
+        with self.assertRaisesRegex(TypeError, "routing"):
+            await Agent(model).run("ready", routing={})
 
     async def test_typed_price_maps_preserve_finite_decimals(self):
         class Stock(TypedDict):

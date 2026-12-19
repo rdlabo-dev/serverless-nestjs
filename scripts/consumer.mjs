@@ -42,7 +42,9 @@ function checkToolContract(cwd, sdk) {
   const checks = entries
     .map((entry, index) => {
       const path = '@agent-inside/core' + entry;
-      const names = entry === '/ai-sdk' ? [...removed, 'tool', 'createAgent'] : removed;
+      const names = [...removed];
+      if (entry === '/ai-sdk') names.push('tool');
+      if (entry === '/ai-sdk' || entry === '/structured') names.push('createAgent');
       return [
         `import * as entry${index} from '${path}';`,
         ...names.map(

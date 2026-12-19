@@ -87,21 +87,27 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         def write():
             self.fail("unapproved write")
 
-        @proposal(enabled=True)
-        def draft():
+        @proposal()
+        def draft(guests: int):
             self.fail("draft dispatched")
 
         def lookup():
             return "ok"
 
         tools = [write, lookup, draft]
-        model = Model({"calls": [{"name": "draft", "args": {}}]})
+        call = {"name": "draft", "args": {"guests": 3}}
+        model = Model({"calls": [call]})
         result = await Agent(model, tools=tools).run("draft")
-        self.assertEqual(result.proposal["name"], "draft")
-        with self.assertRaises(TypeError):
+        self.assertEqual(
+            {name: spec["kind"] for name, spec in model.requests[0]["tools"].items()},
+            {"write": "action", "lookup": "read", "draft": "proposal"},
+        )
+        self.assertEqual(result.proposal, call)
+        self.assertEqual(result.status, "interrupted")
+        with self.assertRaisesRegex(TypeError, "one tool role"):
             read()(write)
-        with self.assertRaises(TypeError):
-            Agent(None, actions=[write])
+        with self.assertRaisesRegex(TypeError, "actions"):
+            Agent(model, actions=[write])
 
     async def test_undeclared_booking_requires_clarification(self):
         model = Model(
@@ -692,16 +698,6 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(model.requests), 2)
         self.assertNotIn("false", str(model.requests[1]["history"]))
         self.assertEqual(thread.snapshot()["prior"], [("quantity", '{"count":12}')])
-
-    async def test_proposal_never_dispatches(self):
-        @proposal()
-        def edit(guests: int):
-            self.fail("proposals are not executable")
-
-        call = {"name": "edit", "args": {"guests": 3}}
-        result = await Agent(Model({"calls": [call]}), tools=[edit]).run("draft")
-        self.assertEqual(result.proposal, call)
-        self.assertEqual(result.status, "interrupted")
 
     async def test_paged_projection(self):
         from agent_inside import read

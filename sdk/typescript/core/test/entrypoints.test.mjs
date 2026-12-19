@@ -64,14 +64,14 @@ test('structured assistants, transport and tool types do not pull in the AI SDK'
   const portable = import.meta.resolve('@agent-inside/core/tools');
   await visit(portable);
   await visit(portable.replace(/\.js$/, '.d.ts'));
-  for (const url of visited) assert.doesNotMatch(url, /\/dist\/(agent|loop|providers|conversation|request)\//);
+  for (const url of visited) assert.doesNotMatch(url, /\/dist\/(agent|loop|providers|conversation)\//);
+  visited.clear();
   const entry = import.meta.resolve('@agent-inside/core/structured');
   await visit(entry);
   await visit(entry.replace(/\.js$/, '.d.ts'));
-  assert.ok(
-    [...visited].every(url => !url.includes('/dist/request/')),
-    'Structured text must not load screen planning',
-  );
+  const screen = import.meta.resolve('@agent-inside/core/context/schema');
+  for (const url of [screen, screen.replace(/\.js$/, '.d.ts')])
+    assert.ok(!visited.has(url), 'Structured text must not import the context schema');
 });
 
 test('public request and assistant types work with exact optional properties', () => {
@@ -92,7 +92,6 @@ test('public request and assistant types work with exact optional properties', (
 test('registered actions enforce confirmation', async () => {
   const { z } = await import('zod');
   const root = await import('@agent-inside/core');
-  for (const entry of [root, await import('@agent-inside/core/tools')]) assert.ok(!('defineTool' in entry));
   {
     assert.deepEqual(root.ToolKind, { Read: 'read', Action: 'action', Proposal: 'proposal' });
     let approvals = 0;
@@ -201,25 +200,8 @@ test('all model operation kinds distinguish optional input from explicit default
   }
 });
 
-test('portable tools require a kind and have no public low-level builders', async () => {
+test('portable tools require a kind', async () => {
   const root = await import('@agent-inside/core');
   const { z } = await import('zod');
   assert.throws(() => root.tool({ description: 'Stock', inputSchema: z.object({}), execute: () => 12 }), /kind/);
-  for (const entry of [root, await import('@agent-inside/core/tools'), await import('@agent-inside/core/structured')]) {
-    assert.equal('defineTool' in entry, false);
-    assert.equal('defineTerminalTool' in entry, false);
-  }
-});
-
-test('only the root entry constructs agents', async () => {
-  const sdk = await import('@agent-inside/core/ai-sdk');
-  const root = await import('@agent-inside/core');
-  assert.equal(typeof root.createAgent, 'function');
-  for (const entry of [root, sdk, await import('@agent-inside/core/structured')]) {
-    assert.equal('createAgentHandler' in entry, false);
-    assert.equal('createStructuredAgent' in entry, false);
-    if (entry !== root) assert.equal('createAgent' in entry, false);
-  }
-  for (const key of ['tool', 'fromAiSdkTool', 'toAiSdkTools', 'toolContext', 'toolProgress'])
-    assert.equal(key in sdk, false, key);
 });

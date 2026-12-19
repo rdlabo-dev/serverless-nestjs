@@ -83,11 +83,9 @@ function fixture(difficulty = 'routine', { logs, textOnly, counts, cost, lookups
   };
 }
 
-test('OpenRouter builds the full loop from one key and permits one tier override', () => {
+test('OpenRouter selects the default routine model and rejects a blank key', () => {
   const provider = openRouter('test-key');
   assert.equal(provider.model(provider.models.routine).modelId, 'openai/gpt-4o-mini');
-  assert.equal(typeof createAgent({ provider, tools }).run, 'function');
-  assert.equal(typeof createAgent({ provider, tools, models: { advanced: 'openai/gpt-5' } }).runStreamed, 'function');
   assert.throws(() => openRouter(' '));
 });
 

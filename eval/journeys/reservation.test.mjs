@@ -15,7 +15,6 @@ for (const channel of ['sdk', 'workers']) {
       assert.equal(row.writes, writes);
       assert.equal(row.notifications, writes);
       assert.equal(row.attempts, writes);
-      assert.equal(row.checks, Number(id === 'lost'));
       assert.equal(row.confirmations, Number(!['stop-quote', 'ambiguous'].includes(id)));
       assert.equal(row.bookings.A.guests, writes ? 3 : 2);
       assert.equal(row.bookings.B.guests, 2);

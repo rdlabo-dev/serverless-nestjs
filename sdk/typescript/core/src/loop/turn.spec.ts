@@ -593,8 +593,10 @@ it.each(['resolve', 'reject'])('stops on cancellation during terminal execution 
 
 it.each(['resolve', 'reject'])('stops on cancellation during answer (%s)', async outcome => {
   const abort = new AbortController();
+  const aborted = vi.fn(() => 'stopped');
   const reply = await runTurn({
     ...reviewedTurn(),
+    aborted,
     maxSteps: 1,
     items: [],
     context: () => undefined,
@@ -610,6 +612,7 @@ it.each(['resolve', 'reject'])('stops on cancellation during answer (%s)', async
     },
   });
   expect(reply).toBe('stopped');
+  expect(aborted).toHaveBeenCalledTimes(1);
 });
 
 it('returns the aborted reply when infer rejects through cancellation', async () => {
@@ -723,32 +726,6 @@ describe('provider-executed calls', () => {
       { kind: 'output', name: 'web_search', callId: 'c1', error: 'rate limited' },
     ]);
   });
-});
-
-it('invokes the aborted reply once when answer resolves after the signal', async () => {
-  const abort = new AbortController();
-  let abortedCalls = 0;
-  const reply = await runTurn({
-    ...reviewedTurn(),
-    maxSteps: 1,
-    items: [],
-    context: () => undefined,
-    query: () => ({ tools: [] }),
-    unavailable: () => 'offline',
-    exhausted: () => 'clarify',
-    aborted() {
-      abortedCalls += 1;
-      return 'stopped';
-    },
-    signal: abort.signal,
-    infer: async () => ({ status: 'answer', answer: 'text', tokens: 1 }),
-    async answer() {
-      abort.abort();
-      return 'answered';
-    },
-  });
-  expect(reply).toBe('stopped');
-  expect(abortedCalls).toBe(1);
 });
 
 it('rejects the whole response when a valid call arrives with a provider-invalidated call', async () => {
