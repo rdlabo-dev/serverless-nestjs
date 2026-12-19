@@ -42,6 +42,7 @@ if (process.argv[3] === '--replay') {
     required: ['sku'],
     additionalProperties: false,
   };
+  let invalidReviews = 0;
   let invalidReads = 0;
   const invalid = new Agent({
     tools: {
@@ -53,9 +54,16 @@ if (process.argv[3] === '--replay') {
         },
       },
     },
-    model: () => ({ calls: [{ name: 'stock', args: { sku: 1 } }] }),
+    model({ review }) {
+      if (review) {
+        invalidReviews++;
+        return 'accept';
+      }
+      return { calls: [{ name: 'stock', args: { sku: 1 } }] };
+    },
   });
   await assert.rejects(invalid.run('Stock?'));
+  assert.equal(invalidReviews, 0);
   assert.equal(invalidReads, 0);
 
   // Access can also change after the read, during review of the final answer.
