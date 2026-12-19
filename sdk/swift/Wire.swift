@@ -78,7 +78,7 @@ enum Request: Decodable {
     }
   }
   private enum Step: String, CodingKey {
-    case generate, review, execute, complete, stop
+    case generate, review, execute, complete, stop, preview, approve, claim, reconcile
   }
 
   init(from decoder: Decoder) throws {
@@ -88,6 +88,9 @@ enum Request: Decodable {
         .init(codingPath: decoder.codingPath, debugDescription: "Expected one runtime step"))
     }
     switch step {
+    case .preview, .approve, .claim, .reconcile:
+      throw DecodingError.dataCorruptedError(
+        forKey: step, in: fields, debugDescription: "Expected a read-only step")
     case .generate:
       self = .generate(try fields.decode(Generation.self, forKey: step))
     case .review:

@@ -54,7 +54,9 @@ IDs and stored operations. Run `npm run verify` for the full table.
 [The read scenarios](fixtures/tool-contract/agent-reads.v1.json) exercise
 the high-level agent, separately from native receipt replay. In each script,
 `generate` supplies a stock lookup for strings starting with `@` and an
-answer otherwise. Each review consumes the next verdict. Red has 12 bottles
+answer otherwise. Check that each review sees the last proposed lookup
+or answer before applying its verdict. In `clarify`, reject the guessed red
+SKU and ask which SKU the user meant without reading stock. Red has 12 bottles
 and white has 4. Check the exact sequence of reads, the visible SKU/count
 pairs at each model call and the final text. Rejected proposals never count
 as evidence. In `revoked`, remove access during review and require a stop

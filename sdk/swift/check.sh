@@ -19,18 +19,20 @@ swiftc -swift-version 6 -warnings-as-errors -emit-module -module-name Wire \
   sdk/swift/Contracts.swift sdk/swift/Wire.swift -o "$work/Wire.swiftmodule"
 cargo build --locked --manifest-path runtime/Cargo.toml --release --no-default-features --lib --target-dir "$work/target"
 lib="$work/target/release"
-compile() {
-  swiftc -swift-version 6 -warnings-as-errors -I runtime/include -L "$lib" -lturn_probe -Xlinker -rpath -Xlinker "$lib" sdk/swift/Turn.swift "$@"
-}
-compile sdk/swift/Contracts.swift sdk/swift/Wire.swift sdk/swift/Agent.swift -emit-library -emit-module \
+swiftc -swift-version 6 -warnings-as-errors -I runtime/include -L "$lib" -lturn_probe \
+  -Xlinker -rpath -Xlinker "$lib" sdk/swift/Turn.swift sdk/swift/Contracts.swift \
+  sdk/swift/Wire.swift sdk/swift/Agent.swift -emit-library -emit-module -enable-testing \
   -module-name AgentInside -emit-module-path "$work/AgentInside.swiftmodule" -o "$work/libAgentInside.dylib"
-swiftc -swift-version 6 -warnings-as-errors -I "$work" -I runtime/include -L "$work" -lAgentInside \
-  -Xlinker -rpath -Xlinker "$work" examples/swift/Inventory.swift -o "$work/inventory"
+compile() {
+  swiftc -swift-version 6 -warnings-as-errors -I "$work" -I runtime/include -L "$work" -lAgentInside \
+    -Xlinker -rpath -Xlinker "$work" "$@"
+}
+compile examples/swift/Inventory.swift -o "$work/inventory"
 "$work/inventory"
-compile sdk/swift/Contracts.swift sdk/swift/Wire.swift sdk/swift/Agent.swift sdk/swift/Tests.swift -o "$work/tests"
+compile -parse-as-library sdk/swift/Tests.swift -o "$work/tests"
 "$work/tests"
 if [ "${1:-}" = --replay ]; then
-  compile sdk/swift/Replay.swift -o "$work/replay"
+  compile -parse-as-library sdk/swift/Replay.swift -o "$work/replay"
   cd "${2:-$root/runtime}"
   node ../test/native/check.mjs SwiftSDK "$work/replay"
 fi

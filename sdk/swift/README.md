@@ -19,7 +19,8 @@ Look for `12 bottles -> 11 bottles`. The script compiles the app against
 the SDK's public module. The app binds the signed-in shop to the lookup
 and verifies one read per turn. The other shop's 99 bottles stay out of
 generation and review. The [tests](Tests.swift) also cover revocation,
-hidden tools and handle lifetime.
+hidden tools, generated proposals matching review inputs and handle lifetime.
+The tests, app and replay link the same SDK build. Only tests use `@testable`.
 
 Replace the lookup with your existing `(String) throws -> Int` function.
 Bind the signed-in user's shop inside the service. Use `enabled` for changing

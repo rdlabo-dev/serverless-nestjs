@@ -1,3 +1,5 @@
+import AgentInside
+
 @main enum Replay {
   static func main() throws {
     guard CommandLine.arguments.count == 2, let steps = UInt32(CommandLine.arguments[1]),

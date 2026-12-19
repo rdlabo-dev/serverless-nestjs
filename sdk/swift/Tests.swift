@@ -1,10 +1,13 @@
 import Foundation
 
+@testable import AgentInside
+
 @main enum Tests {
   static func main() throws {
     // The runtime selects exactly one next step. Never choose one by field order.
     for wire in [
       #"{"complete":"partial","stop":"max_steps"}"#,
+      #"{"complete":"partial","claim":{}}"#,
       #"{"execute":[]}"#,
       #"{"review":{"text":"missing rubric"}}"#,
     ] {
@@ -29,40 +32,8 @@ import Foundation
       try item.run()
     }
 
-    var count = 12
-    var calls = 0
-    var allowed = true
     let tool = Lookup(
-      "stock", enabled: { allowed },
-      read: { sku in
-        precondition(sku == "red")
-        calls += 1
-        return count
-      })
-    let agent = Agent(
-      tools: [tool],
-      generate: { prompt in
-        precondition(prompt.tools == ["stock"])
-        if let value = prompt.evidence.last {
-          precondition(value.name == "stock" && value.sku == "red")
-          return .answer("\(value.count) bottles")
-        }
-        return .lookup("stock", sku: "red")
-      },
-      review: { prompt, _ in
-        if prompt.question == "revoke" { allowed = false }
-        return .accept
-      })
-    for expected in [12, 11] {
-      let result = try agent.run("How many red bottles?")
-      precondition(result == "\(expected) bottles")
-      count -= 1
-    }
-    do {
-      _ = try agent.run("revoke")
-      preconditionFailure()
-    } catch TurnError.forbidden {}
-    precondition(calls == 2)
+      "stock", enabled: { false }, read: { _ in preconditionFailure("Hidden read") })
     let hidden = Agent(
       tools: [tool],
       generate: { prompt in
@@ -73,7 +44,6 @@ import Foundation
       _ = try hidden.run("hidden")
       preconditionFailure()
     } catch TurnError.forbidden {}
-    precondition(calls == 2)
 
     let malformed = try Turn.open(steps: 1, catalogJSON: "[]")
     defer { malformed.close() }
@@ -91,8 +61,27 @@ import Foundation
       _ = try turn.step("{}")
       preconditionFailure()
     } catch TurnError.closed {}
-    print("Swift verified 12 → 11 bottles, revoked access and handle lifetime")
+    print("Swift verified reviewed proposals, revoked access and handle lifetime")
   }
+}
+
+private func checkedAgent(
+  tools: [Lookup], generate: @escaping (Prompt) -> Proposal,
+  review: @escaping (Prompt, Proposal) -> Verdict
+) -> Agent {
+  var generated: Proposal?
+  return Agent(
+    tools: tools,
+    generate: { prompt in
+      let proposal = generate(prompt)
+      generated = proposal
+      return proposal
+    },
+    review: { prompt, proposal in
+      precondition(proposal == generated)
+      generated = nil
+      return review(prompt, proposal)
+    })
 }
 
 private struct Scenario: Decodable {
@@ -113,7 +102,7 @@ private struct Scenario: Decodable {
         seen.append(Evidence(name: "stock", sku: sku, count: count))
         return count
       })
-    let agent = Agent(
+    let agent = checkedAgent(
       tools: [stock],
       generate: { prompt in
         precondition(prompt.evidence == seen)
@@ -149,7 +138,7 @@ private struct Correction: Decodable {
       reads.append(sku)
       return inventory[sku]!
     }
-    let agent = Agent(
+    let agent = checkedAgent(
       tools: [stock],
       generate: { prompt in
         if let row = prompt.evidence.last {
