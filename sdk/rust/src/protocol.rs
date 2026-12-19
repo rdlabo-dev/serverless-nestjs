@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 // Deserialize only host requests supported by the read-only agent.
 // The raw Turn API remains available for the complete protocol.
@@ -30,4 +30,23 @@ pub(super) struct Generation {
 pub(super) struct View {
     pub(super) generation: Value,
     pub(super) review: Value,
+}
+
+// The runtime omits hidden indices and uses null for unchanged results.
+pub(super) fn evidence(read_results: &[(Value, Value)], projection: &Value) -> Value {
+    Value::Array(
+        read_results
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (call, original))| {
+                let replacement = projection.get(i.to_string())?;
+                let result = if replacement.is_null() {
+                    original
+                } else {
+                    replacement
+                };
+                Some(json!({"call":call,"result":result}))
+            })
+            .collect(),
+    )
 }

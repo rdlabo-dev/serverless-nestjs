@@ -8,6 +8,7 @@ export CARGO_TARGET_DIR="$target"
 cargo fmt --manifest-path "$sdk/Cargo.toml" --check
 cargo arc --manifest-path "$sdk/Cargo.toml" --include-tests --include-reexports check
 cargo test --locked --manifest-path "$sdk/Cargo.toml"
+cargo run --locked --manifest-path "$sdk/Cargo.toml" --example inventory
 cargo clippy --locked --manifest-path "$sdk/Cargo.toml" --all-targets --no-deps -- -D warnings
 if [ "$#" -gt 0 ]; then
     cd "$1"

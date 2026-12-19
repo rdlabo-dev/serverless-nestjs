@@ -1,7 +1,7 @@
 //! Experimental synchronous binding for the shared turn runtime.
 mod protocol;
 
-use protocol::Request;
+use protocol::{Request, evidence};
 use serde_json::{Value, json};
 
 /// A turn has one owner. Drop ends its lifetime even if a callback fails.
@@ -146,22 +146,4 @@ fn read_batch(
         batch.push(result);
     }
     Ok(Value::Array(batch))
-}
-
-fn evidence(read_results: &[(Value, Value)], projection: &Value) -> Value {
-    Value::Array(
-        read_results
-            .iter()
-            .enumerate()
-            .filter_map(|(i, (call, original))| {
-                let replacement = projection.get(i.to_string())?;
-                let result = if replacement.is_null() {
-                    original
-                } else {
-                    replacement
-                };
-                Some(json!({"call":call,"result":result}))
-            })
-            .collect(),
-    )
 }

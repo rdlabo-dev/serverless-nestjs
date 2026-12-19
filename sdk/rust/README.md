@@ -7,16 +7,18 @@ question reads fresh stock.
 
 ## Try it locally
 
-The experimental target is Rust 1.100.1 (edition 2024) on desktop.
-Use the full repository checkout with rustfmt and Clippy. The PR check runs
-`cargo fmt --check`, tests and Clippy with warnings denied for all SDK targets.
-Run `cargo fmt --manifest-path sdk/rust/Cargo.toml` to apply formatting.
-Install the repository's cycle checker with
-`cargo install cargo-arc --version 0.6.2 --locked --debug` for development.
-Run `sh sdk/rust/check.sh` from the repository root. It checks the SDK
-module graph, including [protocol types](src/protocol.rs), tests and re-exports. The
-[stock test](tests/workflow.rs) reads 12, the app changes its count to 11,
-and the next run returns 11. No provider credentials are needed.
+From the repository root, use Rust 1.100.1 (edition 2024) on desktop.
+The [inventory app](examples/inventory.rs) uses a scripted model and two
+in-memory shops. No provider credentials are needed.
+
+```sh
+cargo run --locked --manifest-path sdk/rust/Cargo.toml --example inventory
+```
+
+Expect `Red bottles before sale: 12, after sale: 11`. The app selects the
+authenticated shop, then binds its inventory to a tool. The other shop holds
+99 bottles of the same SKU. The example checks the evidence at each model
+callback and verifies the second shop's stock stays unchanged.
 
 For a separate application, add a local path dependency to Cargo.toml.
 Keep the sibling `runtime/` source at the same revision. Both crates are
@@ -28,42 +30,9 @@ agent-inside = { path = "../agent-inside/sdk/rust" }
 serde_json = "1"
 ```
 
-```rust
-use agent_inside::{Agent, Reply, Tool};
-use serde_json::{Value, json};
-
-fn stock(sku: &str) -> Reply {
-    match sku {
-        "red" => Ok(json!(12)),
-        _ => Err("unknown SKU"),
-    }
-}
-
-// Scripted provider for this one question.
-fn model(_: &str, request: &Value) -> Reply {
-    let quantity = &request["evidence"][0]["result"];
-    if let Some(proposal) = request.get("review") {
-        let expected = if quantity.is_null() {
-            json!({"name":"stock", "args":{"sku":"red"}})
-        } else {
-            json!({"text":quantity.to_string()})
-        };
-        return Ok(json!(if proposal == &expected { "accept" } else { "retry" }));
-    }
-    if quantity.is_null() {
-        return Ok(json!({"calls":[{"name":"stock", "args":{"sku":"red"}}]}));
-    }
-    Ok(json!({"text":quantity.to_string()}))
-}
-
-fn main() -> Result<(), &'static str> {
-    let mut agent = Agent::new(model, [Tool::read("stock", "sku", stock)]);
-    assert_eq!(agent.run("Red stock?")?, "12");
-    Ok(())
-}
-```
-
-Bind a lookup to the caller's store. Use `.enabled(|| can_read())` for
+In the [example](examples/inventory.rs), replace `scripted_model` with your
+generation and review callback and the in-memory lookup with your own read.
+Use `.enabled(|| can_read())` for
 mutable permissions and enforce record access in the lookup. A revoked
 grant stops the run. Return only fields the model may see. The callback
 receives the question, active tool definitions, runtime instructions or
@@ -72,6 +41,15 @@ review rubric, and projected evidence. Return only the proposal or verdict.
 The read agent passes values directly to Rust. It does not serialize the
 catalog or each receipt to text. The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
 check all six review verdicts, evidence and revocation through `Agent::run`.
+
+## API comparison
+
+| Task | [TypeScript](../../docs/typescript/README.md) | [Python](../../docs/python/README.md) | Rust |
+| --- | --- | --- | --- |
+| Register stock | `tool` with input and output schemas | Typed function | `Tool::read("stock", "sku", lookup)` with a JSON result |
+| Ask twice | `createAgent(...).startThread()` | `Agent(...).start_thread()` | Call `Agent::run` twice, each with a complete question |
+| Read the answer | Await `thread.run`, check `finishReason`, read `text` | Await `thread.run`, check `finish_reason`, read `text` | Synchronous `Result<String, &'static str>` |
+| Offer a write | Action with approval and preview | Versioned action with a journal | Host-managed low-level `Turn` only |
 
 ## Scope and lower-level turns
 
@@ -93,3 +71,11 @@ permissions, claim atomically, and reconcile uncertain outcomes before retrying.
 With the [shared fixtures](../../test/native/check.mjs) and generated Wasm
 and TypeScript dependencies prepared, run `sh sdk/rust/check.sh runtime`
 to compare every request with Wasm using the same receipt stream.
+
+## Check the SDK
+
+Install rustfmt and Clippy for the target toolchain and run
+`cargo install cargo-arc --version 0.6.2 --locked --debug` for cycle checks.
+Run `sh sdk/rust/check.sh` from the repository root to check formatting,
+the module graph (including tests and re-exports), tests, the inventory
+example and Clippy. Run `cargo fmt --manifest-path sdk/rust/Cargo.toml` to format.
