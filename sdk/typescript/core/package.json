@@ -34,6 +34,10 @@
       "types": "./dist/access.d.ts",
       "default": "./dist/access.js"
     },
+    "./portable": {
+      "types": "./dist/portable.d.ts",
+      "default": "./dist/portable.js"
+    },
     "./provider": {
       "types": "./dist/provider.d.ts",
       "default": "./dist/provider.js"

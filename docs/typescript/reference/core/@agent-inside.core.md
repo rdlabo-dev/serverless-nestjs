@@ -3137,4 +3137,4 @@ Re-exports [scopeGrant](@agent-inside.core.access.md#scopegrant)
 
 ### tokenIssueScope
 
-Re-exports [tokenIssueScope](@agent-inside.core.access.md#tokenissuescope)
+Re-exports [tokenIssueScope](@agent-inside.core.portable.md#tokenissuescope)
