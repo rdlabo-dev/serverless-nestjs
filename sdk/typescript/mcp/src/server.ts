@@ -103,7 +103,7 @@ function paginate(sdk: SdkServer, size: number) {
 }
 
 function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> }) {
-  const { auth, timeZone, pageSize, sdk: factory } = options;
+  const { auth, pageSize, sdk: factory } = options;
   if (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1))
     throw new RangeError('pageSize must be a positive safe integer');
   if ('auth' in options && typeof auth?.authenticate !== 'function') throw new TypeError('Invalid MCP auth');
@@ -182,7 +182,6 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
     target?: SdkServer,
   ) {
     const { context, consumeApproval } = access;
-    const calendar = { timeZone, ...access.calendar };
 
     const version = 'accessVersion' in access ? access.accessVersion : undefined;
     const visible = catalog.filter(entry => (!entry.action || consumeApproval !== null) && entry.enabled(context));
@@ -237,7 +236,6 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
       let dispatched = false;
       try {
         const value = await operation.execute(args, {
-          calendar,
           context,
           consumeApproval: consumeApproval ?? undefined,
           reauthorize:

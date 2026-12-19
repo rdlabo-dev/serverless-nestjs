@@ -617,7 +617,7 @@ test('portable handler mutation cannot rewrite evidence for generation or final 
   assert.equal(result.text, '12 bottles');
   const review = calls.at(-1).input.state;
   assert.equal(review.proposal.answer, result.text);
-  for (const messages of [calls.at(-2).input.messages, review.messages]) {
+  for (const messages of [calls.at(-2).input.messages, review.observations]) {
     const [request, response] = messages.slice(-2);
     assert.deepEqual(request.content[0].input, { filter: { sku: 'red' } });
     assert.equal(response.content[0].output.value, 12);
@@ -644,7 +644,7 @@ test('an async inventory lookup exposes only its last yield after one normalizat
   });
   await createAgent({ provider, tools: { stock } }).run('Stock?');
   assert.equal(validations, 1);
-  for (const messages of [calls.at(-2).input.messages, calls.at(-1).input.state.messages]) {
+  for (const messages of [calls.at(-2).input.messages, calls.at(-1).input.state.observations]) {
     assert.equal(messages.at(-1).content[0].output.value, 12);
     assert.doesNotMatch(JSON.stringify(messages), /intermediate inventory/);
   }

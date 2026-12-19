@@ -19,12 +19,12 @@ export function managedTools(
   const reads = catalog.filter(isRead);
   const readNames = reads.map(read => read.name);
   let advertised: ToolSet = {};
-  const check: ModelTurn['review'] = async (proposal, messages) => {
+  const check: ModelTurn['review'] = async (proposal, history) => {
     const call = 'calls' in proposal && proposal.calls.length === 1 ? proposal.calls[0] : undefined;
     const read = call && reads.find(t => t.name === call.name);
     return review(
       proposal,
-      messages,
+      history,
       undefined,
       call && advertised[call.name]?.description,
       read?.parameters,

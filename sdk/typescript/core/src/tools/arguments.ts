@@ -6,19 +6,11 @@ export const lostTargets = new WeakSet<ToolCall>();
 
 // Only a dispatch-local copy can carry parsed arguments between validation,
 // review and execution. Direct execute() callers must still pass validation.
-type Anchor = Required<import('./calendar.js').CalendarOptions>;
-export function callCalendar(call: ToolCall) {
-  return prepared.get(call)?.calendar;
-}
-const prepared = new WeakMap<ToolCall, { parser?: object; value?: unknown; agentInput?: unknown; calendar?: Anchor }>();
+const prepared = new WeakMap<ToolCall, { parser?: object; value?: unknown; agentInput?: unknown }>();
 
-export function dispatchCall(
-  source: ToolCall,
-  origin: 'agent' | 'standalone' = 'standalone',
-  calendar?: Anchor,
-): ToolCall {
+export function dispatchCall(source: ToolCall, origin: 'agent' | 'standalone' = 'standalone'): ToolCall {
   const call = { ...source };
-  prepared.set(call, origin === 'agent' ? { agentInput: call.args, calendar } : { calendar });
+  prepared.set(call, origin === 'agent' ? { agentInput: call.args } : {});
   return call;
 }
 

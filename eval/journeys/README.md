@@ -918,3 +918,54 @@ price was current despite the tool description. An earlier diagnostic pass (10/1
 63 model calls, USD .025660) exhausted the same question after an answer
 received a lookup verdict. That motivated checking the remaining budget
 at generation time. Both passes together cost USD .049099.
+
+## Relative dates
+
+Ask for tomorrow's reservation count, narrow a week to Friday, or correct a
+previous request. The venue supplies its business date and weekday in the
+turn instructions. Each lookup accepts ISO dates. The same thread carries
+the actual responses and tool results into follow-ups.
+
+After `npm ci`, run these checks from the repository root.
+
+```sh
+node --test eval/journeys/dates.test.mjs sdk/typescript/core/test/date.test.mjs
+node eval/journeys/dates.mjs
+```
+
+The [fixtures](../../test/fixtures/tool-contract/dates.v1.json) contain
+12 conversations and 17 turns. Each pair supplies a question and expected
+arguments. A null target means no lookup. The business date is authoritative
+across midnight and daylight saving changes. The app owns the rollover rule.
+The scripted provider receives expected calls. Live providers see only the
+instructions, authorized tools and conversation.
+
+The host withholds conflicting business dates from generation and review.
+The comparison tool has no implicit baseline. For a venue that opens every
+day, a caller of `runDates` can set `openDaily: true` on the scenario.
+Do not infer that schedule from an ISO date. These are fixture assumptions,
+not SDK options. Both models may still guess. Check the actual reads even
+when the response asks for clarification.
+
+To check the same concrete arguments through the installed Python wheel
+and Rust turn, use the [turn build](../turn/build.sh) prerequisites.
+
+```sh
+sh eval/turn/build.sh
+node eval/journeys/dates.mjs | eval/turn/.venv/bin/python -I eval/journeys/dates.py
+```
+
+Python receives ISO strings and replays the observed responses. This tests
+dispatch. It does not measure a Python model's interpretation of the request.
+
+For an authorized live run, use the metered Workers adapter described above.
+
+```sh
+node eval/journeys/dates.mjs --live /absolute/path/to/adapter.mjs
+```
+
+Inspect the review verdicts, rejected proposals, actual reads, final text,
+latency, tokens and settled cost together. A wrong read fails even if the
+model later corrects its answer. The strict count check expects numbers
+separated by commas. Manually assess units, equivalent calls and whether
+a clarification or access refusal was useful (`completed: null`).

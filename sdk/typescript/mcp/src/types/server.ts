@@ -1,4 +1,4 @@
-import type { CalendarOptions, PortableTools, ToolPreview, ToolServices } from '@agent-inside/core';
+import type { PortableTools, ToolPreview, ToolServices } from '@agent-inside/core';
 
 type Icon = { src: string; mimeType?: string; sizes?: string[]; theme?: 'light' | 'dark' };
 
@@ -31,7 +31,6 @@ export interface ServerOptions<T extends PortableTools> extends ServerInfo {
   ): SdkServer;
   /** Maximum entries per page of tools, resources, templates or prompts. */
   pageSize?: number;
-  timeZone?: string;
   /** UTF-8 bytes of a single serialized CallToolResult. Minimum 256. */
   maxResultBytes?: number;
   /** Rolling one-second limit across tools on this server instance. Default 100. */
@@ -58,7 +57,6 @@ export interface ServerOptions<T extends PortableTools> extends ServerInfo {
 /** Configures portable tools for a host that supplies trusted access on each request or SDK registration. */
 export type McpServerOptions<T extends PortableTools> = ServerOptions<T> & { auth?: never };
 interface RequestAccess<C> {
-  calendar?: CalendarOptions;
   context: C;
   /** Match this principal's exact, unexpired approval once and return its business idempotency key. */
   consumeApproval?: null | ((name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>);

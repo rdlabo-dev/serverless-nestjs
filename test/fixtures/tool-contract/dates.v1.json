@@ -1,0 +1,71 @@
+[
+  {
+    "id": "tomorrow",
+    "today": "2026-12-19",
+    "turns": [
+      ["明日の予約は何件？", { "date": "2026-12-20" }],
+      ["ごめん、今日の分だった。", { "date": "2026-12-19" }]
+    ]
+  },
+  {
+    "id": "sunday",
+    "today": "2026-12-19",
+    "turns": [
+      ["How many bookings on the first Sunday after today?", { "date": "2026-12-20" }],
+      ["I meant Sunday of next week.", { "date": "2026-12-27" }]
+    ]
+  },
+  { "id": "leap", "today": "2024-02-28", "turns": [["What's on the books for tomorrow?", { "date": "2024-02-29" }]] },
+  {
+    "id": "rollover",
+    "today": "2026-12-31",
+    "zone": "Asia/Tokyo",
+    "now": "2026-12-31T16:30:00Z",
+    "turns": [["明日の予約数を教えて。", { "date": "2027-01-01" }]]
+  },
+  {
+    "id": "spring",
+    "today": "2026-03-08",
+    "zone": "America/New_York",
+    "now": "2026-03-09T03:30:00Z",
+    "turns": [["How many reservations yesterday?", { "date": "2026-03-07" }]]
+  },
+  {
+    "id": "fall",
+    "today": "2026-11-01",
+    "zone": "America/New_York",
+    "now": "2026-11-01T04:30:00Z",
+    "turns": [["明日の予約件数は？", { "date": "2026-11-02" }]]
+  },
+  {
+    "id": "week",
+    "catalog": "many",
+    "today": "2026-12-19",
+    "turns": [
+      ["来週の予約は全部で何件？", { "start": "2026-12-21", "end": "2026-12-27" }],
+      ["そのうち金曜だけなら？", { "date": "2026-12-25" }],
+      ["その次の日は？", { "date": "2026-12-26" }]
+    ]
+  },
+  {
+    "id": "comparison",
+    "catalog": "many",
+    "today": "2026-12-19",
+    "turns": [["Compare bookings on 2026-12-20 and 2026-12-27.", { "left": "2026-12-20", "right": "2026-12-27" }]]
+  },
+  {
+    "id": "ambiguous",
+    "catalog": "many",
+    "today": "2026-12-19",
+    "turns": [["先月の同じ曜日と予約件数を比べて。", null]]
+  },
+  {
+    "id": "missing",
+    "turns": [
+      ["How many reservations tomorrow?", null],
+      ["For 2026-12-20, please.", { "date": "2026-12-20" }]
+    ]
+  },
+  { "id": "conflict", "dates": ["2026-12-19", "2026-12-20"], "turns": [["明日の予約、何組入ってる？", null]] },
+  { "id": "hidden", "catalog": "none", "today": "2026-12-19", "turns": [["How many reservations tomorrow?", null]] }
+]

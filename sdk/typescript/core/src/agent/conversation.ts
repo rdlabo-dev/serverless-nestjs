@@ -187,8 +187,7 @@ export function bindAgent(
           return true;
         });
         if ('finishReason' in ready) return ready;
-        const { state, message, restored } = ready;
-        observation.calendar = (restored && state?.execution?.calendar) || request.calendar;
+        const { state, message } = ready;
         signal?.throwIfAborted();
         if (policy)
           openCheckpoint(policy, store, session, ready, observation, () => {

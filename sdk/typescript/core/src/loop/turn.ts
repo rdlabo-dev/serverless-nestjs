@@ -192,7 +192,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         options.onRejected?.('unavailable');
         return canceled() ? options.aborted() : options.exhausted();
       case Command.Validate: {
-        calls = calls.map(call => dispatchCall(call, 'agent', options.calendar));
+        calls = calls.map(call => dispatchCall(call, 'agent'));
         const undeclaredOperation = await validate();
         command = host.validated(canceled(), stale(), undeclaredOperation);
         if (!canceled() && !stale()) {

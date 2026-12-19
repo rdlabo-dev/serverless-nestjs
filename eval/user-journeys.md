@@ -8,6 +8,14 @@ This is an implementation plan. The existing [offline checks](README.md#offline-
 and [conformance tests](../test/README.md) are the baseline. The new cases
 below are proposed, not measured results.
 
+## Count reservations for the intended business day
+
+A manager asks for tomorrow's count, narrows a week to Friday, or corrects
+a previous request. Check the exact date and count at the reservation lookup.
+A read of the wrong day fails even if a later call repairs the answer. If
+the venue or comparison date is unclear, ask for it without reading.
+See [the native date comparison](journeys/README.md#relative-dates).
+
 ## Follow a wine across five turns
 
 List three reds, inspect the second bottle, recall its quoted price, check

@@ -234,7 +234,6 @@ Generated from source comments by `npm run api:update`.
   - `update` Atomically update the budget snapshot for this scope.
 - `BudgetStore` Apply each update atomically to one account and commit the callback's changes before returning.
   - `update` Apply a change atomically to the monthly account and return its result.
-- `CalendarOptions` Business date, time zone and start of week used to resolve relative calendar requests.
 - `ExecutionConfig` Configure versioned action approvals and optional recovery checkpoints on a locked thread store.
   - `reviewPreview` Optional host model review. Continuing never satisfies human approval.
 - `Interrupt` Display this preview to the user and return its interruptId with their decision before it expires.

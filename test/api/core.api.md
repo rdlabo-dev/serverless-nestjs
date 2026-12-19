@@ -17,7 +17,6 @@ Public
 - AgentStorage
 - BudgetPolicyStore
 - BudgetStore
-- CalendarOptions
 - ExecutionConfig
 - FinishReason
 - Interrupt
@@ -277,7 +276,6 @@ export declare function createAgent<const O extends {
 
 // agent/request.d.ts
 import type { ModelSchema } from '../schema.js';
-import { type CalendarOptions } from '../tools/calendar.js';
 import { type NoTopLevelLimits, type NoBudgetLimits, type InvocationLimits } from '../usage/invocation.js';
 import { type TokenAllowance, type ReservedBudget } from '../usage/budget.js';
 type JsonValue = string | number | boolean | null | JsonValue[] | {
@@ -295,7 +293,6 @@ type RunBoundary = {
     [K in 'auth' | 'principal' | 'permissions' | 'allowedTools' | 'storage']?: never;
 };
 declare const runKeys: readonly [
-    'calendar',
     'ephemeral',
     'context',
     'signal',
@@ -316,7 +313,6 @@ export type ExecutionOptions<C extends object = object> = RunBoundary & NoTopLev
     instructions?: string;
     onEvent?: import('../types/events.js').Observer;
     limits?: InvocationLimits;
-    calendar?: CalendarOptions;
     ephemeral?: Readonly<Record<string, JsonValue>>;
     output?: ModelSchema;
     signal?: AbortSignal;
@@ -818,7 +814,6 @@ export type { ThreadStore } from './conversation/thread-store.js';
 export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
 export { readAgentRequest } from './transport/input.js';
 export type { ThreadStorage as AgentStorage } from './agent/create.js';
-export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
 export { createBudget, type BudgetPolicyStore } from './usage/policy.js';
 
@@ -1079,7 +1074,6 @@ export { pageToolResult } from './tools/result-page.js';
 export declare const pageCursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 
 // tools/binding.d.ts
-import { type CalendarOptions } from './calendar.js';
 import type { ToolContext } from '../types/tool.js';
 import { ToolKind } from './define.js';
 import { type PortableTools, type ToolOperation, type ToolServices } from './registry.js';
@@ -1097,7 +1091,6 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     enabled: (context: C) => boolean;
     outputSchema: Record<string, unknown> | undefined;
     execute(args: unknown, options: Omit<ToolContext<C>, 'toolCallId'> & {
-        calendar?: CalendarOptions;
         reauthorize?: () => Promise<void>;
         consumeApproval?: (name: string, input: unknown, preview: import('./preview.js').ToolPreview) => Promise<string | undefined>;
         onInvalidArguments?: (fields: string[]) => void;
@@ -1117,13 +1110,6 @@ export declare function previousRead<C extends object, Value, Result>(options: {
 }): import("./registry.js").PortableRead<C extends object ? C : object, NoInfer<import("./output.js").FinalOutput<Awaited<Result>>>, z.ZodObject<{
     readTurn: z.ZodNullable<z.ZodNumber>;
 }, z.core.$strict>>;
-
-// tools/calendar.d.ts
-export interface CalendarOptions {
-    today?: string;
-    timeZone?: string;
-    weekStartsOn?: 0 | 1;
-}
 
 // tools/confirmation.d.ts
 import writePolicy from './write-policy.js';
@@ -1548,7 +1534,6 @@ type ThreadMethods<C, O, E extends Mode> = {
         instructions?: never;
         onEvent?: never;
         limits?: never;
-        calendar?: never;
         ephemeral?: never;
     }>): Promise<boolean>;
 } : unknown);
