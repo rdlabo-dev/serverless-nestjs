@@ -60,6 +60,9 @@ export function fixture(task, record, read = spec => tool({ kind: 'read', ...spe
       name,
       read({
         description,
+        ...(task.outputs && {
+          outputSchema: z.strictObject({ name: z.string(), day: z.number(), value: z.number().nullable() }),
+        }),
         inputSchema: z.strictObject({
           day: z.number().int().min(-1).max(1).describe(dayOffset),
         }),

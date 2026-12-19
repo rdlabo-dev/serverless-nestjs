@@ -1,0 +1,68 @@
+name: Harness impact
+on:
+  pull_request:
+    paths:
+      - 'eval/**'
+      - 'sdk/typescript/core/**'
+      - 'runtime/**'
+      - '.github/workflows/harness.yml'
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [ledger, schema, recovery, history]
+        required: true
+      model:
+        description: OpenRouter model ID for a paid run. Leave empty for replay.
+        type: string
+      repeat:
+        type: number
+        default: 1
+      max_calls:
+        description: Maximum provider calls for the selected suite
+        type: number
+        default: 500
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Replay all suites
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          mkdir reports
+          for suite in ledger schema recovery history; do
+            node eval/compare.mjs --suite "$suite" > "reports/$suite.json"
+          done
+      - name: Measure selected suite
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          OPENROUTER_API_KEY: ${{ inputs.model != '' && secrets.OPENROUTER_API_KEY || '' }}
+          MODEL_REASONING: ${{ inputs.model }}
+          SUITE: ${{ inputs.suite }}
+          REPEAT: ${{ inputs.repeat }}
+          MAX_CALLS: ${{ inputs.max_calls }}
+        run: |
+          mkdir reports
+          args=()
+          if [[ -n "$MODEL_REASONING" ]]; then args+=(--live); fi
+          node eval/compare.mjs --suite "$SUITE" --repeat "$REPEAT" --max-calls "$MAX_CALLS" "${args[@]}" > "reports/$SUITE.json"
+      - if: always() && hashFiles('reports/*.json') != ''
+        run: node eval/report.mjs reports/*.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-${{ github.sha }}-${{ github.run_attempt }}
+          path: reports/*.json
+          retention-days: 30
