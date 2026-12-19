@@ -1,6 +1,5 @@
 // Private replay slice. The host supplies typed tool definitions and owns all I/O.
 // The host must authorize a write after review and before calling its handler.
-pub mod access;
 mod billing;
 mod bindings;
 mod budget;
@@ -11,6 +10,7 @@ mod engine;
 mod events;
 mod evidence;
 mod failure;
+#[cfg(test)]
 mod grant;
 mod interrupt;
 mod journal;

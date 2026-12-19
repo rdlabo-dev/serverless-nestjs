@@ -272,7 +272,6 @@ pub fn resume_decision(
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pymodule]
 fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(crate::access::can_delegate, module)?)?;
     module.add_function(wrap_pyfunction!(chat_previews, module)?)?;
     module.add_function(wrap_pyfunction!(read_summaries, module)?)?;
     module.add_function(wrap_pyfunction!(accepts_arguments, module)?)?;

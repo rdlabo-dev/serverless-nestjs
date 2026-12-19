@@ -463,12 +463,10 @@ intersects token scopes with current membership. The SDK offers only tools
 enabled for that context within the credential's scope and rechecks access
 before dispatch. A prior listing grants nothing.
 
-The private `can_delegate` check compares requested scopes with the verified
-token, current membership and active parent grant, including the issuance
-permission and expiry ceiling. The host validates identity, credential
-versions, request shape and current revocation state, and owns any token
-issuance. The offline test compares these decisions with Core's Auth package
-using an in-memory store.
+The npm driver passes the issuance scope to [Grant::can_delegate](src/grant.rs)
+as an interned ID. Auth verifies credentials, loads current membership and
+active parent scopes, and issues tokens. The offline test checks issuance
+and refusal against the expected HTTP status and number of stored tokens.
 
 ## Compare isolated npm builds
 

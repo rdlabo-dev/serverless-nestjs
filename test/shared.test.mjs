@@ -377,7 +377,7 @@ test('the shared playground retains scopes when starting a new thread', () => {
   assert.match(output, /"missing":8.*New conversation.*"missing":12/s);
 });
 
-for (const entry of ['auth/client', 'auth', 'auth/workspace', 'mcp']) {
+for (const entry of ['auth/client', 'auth', 'auth/workspace', 'mcp', 'core/ai-sdk']) {
   test(entry + ' loads independently of the Agent runtime', () => {
     execFileSync(process.execPath, [
       '--input-type=module',

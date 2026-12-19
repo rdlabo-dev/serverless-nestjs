@@ -1,6 +1,7 @@
 import type { LanguageModel } from 'ai';
 import { aiSdkDecisions } from './decisions.js';
-import { connectModel, type AdapterModel, type Definition, type AdapterSettings } from '../../agent/create.js';
+import type { Definition } from '../../agent/create.js';
+import { connectModel, type AdapterModel, type AdapterSettings } from '../../types/runtime.js';
 import { managedRuntime, type ModelProvider, type AssistantProvider, type PresetProvider } from './managed.js';
 import type { ManagedEntry } from './registry.js';
 

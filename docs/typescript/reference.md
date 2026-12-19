@@ -295,6 +295,7 @@ Generated from source comments by `npm run api:update`.
 
 ### Types
 
+- `AgentEvent` A sequenced observation delivered to the host's onEvent callback during a run.
 - `PortableTools` A map of reusable tool definitions whose handlers may require different application services.
 - `ToolPreview` A read-only account of the effects the host can commit at this revision.
 - `ToolServices` The combined application context required by every tool in a map.

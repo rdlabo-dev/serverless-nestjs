@@ -1,4 +1,4 @@
-import type { AgentEvent } from '@agent-inside/core';
+import type { AgentEvent } from '@agent-inside/core/portable';
 import {
   context,
   metrics,

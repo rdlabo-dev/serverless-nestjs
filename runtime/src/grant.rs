@@ -1,4 +1,4 @@
-// Native hosts supply strings. The npm ABI supplies request-local interned IDs.
+// The npm ABI supplies request-local interned IDs, including the issuance scope.
 pub struct Grant<T> {
     pub current: Vec<T>,
     pub scopes: Vec<T>,
