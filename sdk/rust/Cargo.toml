@@ -1,0 +1,10 @@
+[package]
+name = "agent-inside"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+turn-probe = { path = "../../runtime", default-features = false }
+serde_json = "1"
