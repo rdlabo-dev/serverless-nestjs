@@ -3,7 +3,7 @@ import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
-import { reviewQuestion } from '../../sdk/typescript/core/dist/loop/repair.js';
+import { repairs, reviewQuestion } from '../../sdk/typescript/core/dist/loop/repair.js';
 import { replay, rates } from '../../eval/replay.mjs';
 import { inventory } from './fixture.ts';
 import cases from './cases.json' with { type: 'json' };
@@ -63,7 +63,19 @@ async function run(scenario, workers, direct) {
       next(input) {
         expectedGeneration.push(expectedReads.slice(0, calls.length));
         generationEvidence.push(workers ? workersEvidence(input.input) : sdkEvidence(input.prompt));
-        if (!workers) prompts.push(input.prompt.find(m => m.role === 'system').content);
+        if (!workers) {
+          // SDK feedback travels on the declined tool result. Text-only hosts
+          // receive the same guidance in their system message.
+          const system = input.prompt.find(m => m.role === 'system').content;
+          const last = input.prompt.at(-1);
+          const feedback =
+            last.role === 'tool'
+              ? last.content.find(
+                  part => part.output?.type === 'error-text' && part.output.value === repairs.unexecutedRead,
+                )?.output.value
+              : undefined;
+          prompts.push([system, feedback].filter(Boolean).join(' '));
+        }
         // Workers also advertises built-in reply tools.
         offered.push((input.tools ?? []).map(t => t.name).filter(name => Object.hasOwn(tools, name)));
         const step = scenario.steps[offered.length - 1];

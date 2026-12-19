@@ -14,7 +14,7 @@ pub struct Prompts {
     read: String,
     accepted: HashMap<String, String>,
     criteria: HashMap<String, String>,
-    clarify_question: String,
+    question_retry: String,
 }
 
 pub static PROMPTS: LazyLock<Prompts> = LazyLock::new(|| {
@@ -36,7 +36,8 @@ struct Criteria<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     arguments: Option<&'a str>,
     lookup: &'a str,
-    clarify: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clarify: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     blocked: Option<&'a str>,
 }
@@ -51,10 +52,13 @@ impl Prompts {
         replies: bool,
         correction: Option<&str>,
         rejected_step: bool,
-        has_reads: bool,
+        flow: &crate::engine::Flow<crate::Call>,
     ) -> Value {
         let repair = correction.map(|key| self.repairs[key].as_str());
-        let feedback = has_reads.then_some(self.completed_read.as_str());
+        let feedback = (!flow.completed.is_empty()).then_some(self.completed_read.as_str());
+        let declined = flow
+            .unexecuted_read
+            .then(|| self.repairs["unexecutedRead"].as_str());
         let evidence = has_tools.then_some(self.evidence.as_str());
         if let Some(app) = terminal {
             let guidance = [
@@ -68,13 +72,19 @@ impl Prompts {
             .join(" ");
             let messages = [
                 replies.then_some(self.language.as_str()),
-                repair,
+                declined.or(repair),
                 feedback,
                 (!guidance.is_empty()).then_some(guidance.as_str()),
             ];
             return json!(messages.into_iter().flatten().collect::<Vec<_>>());
         }
-        let parts = [Some(self.language.as_str()), evidence, repair, feedback];
+        let parts = [
+            Some(self.language.as_str()),
+            evidence,
+            repair,
+            feedback,
+            declined,
+        ];
         json!(parts.into_iter().flatten().collect::<Vec<_>>().join(" "))
     }
 
@@ -89,14 +99,14 @@ impl Prompts {
             },
             criteria: Criteria {
                 accept: &self.accepted[kind],
-                retry: &c["retry"],
+                retry: if kind == "question" {
+                    &self.question_retry
+                } else {
+                    &c["retry"]
+                },
                 arguments: (kind == "operation").then_some(&c["arguments"]),
                 lookup: &c["lookup"],
-                clarify: if kind == "question" {
-                    &self.clarify_question
-                } else {
-                    &c["clarify"]
-                },
+                clarify: (kind != "question").then_some(&c["clarify"]),
                 blocked: (kind != "limitation").then_some(&c["blocked"]),
             },
         };
