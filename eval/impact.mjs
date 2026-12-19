@@ -18,6 +18,7 @@ export function summarize(mode, rows, { harness, compareReview, samples, trials 
   const cost = sum('cost');
   const tokens = sum('tokens');
   const successes = count('success');
+  const judged = cases.flatMap(row => row.reviews ?? []).filter(r => r.verdict && typeof r.valid === 'boolean');
   const rate = key => count(key) / cases.length;
   const latencies = cases.map(r => r.ms).sort((a, b) => a - b);
   const percentile = p => latencies[Math.ceil(latencies.length * p) - 1];
@@ -34,6 +35,10 @@ export function summarize(mode, rows, { harness, compareReview, samples, trials 
         Object.keys(cases[0].seen).map(key => [key, cases.reduce((n, r) => n + r.seen[key], 0)]),
       ),
       allTrialsPassed: allTrialsPassed(cases, samples, trials),
+      stepLimitRate: rate('stepLimit'),
+      judged: judged.length,
+      falseRejects: judged.filter(r => r.valid && r.verdict !== 'accept').length,
+      falseAccepts: judged.filter(r => !r.valid && r.verdict === 'accept').length,
       tokensPerSuccess: tokens !== null && successes ? tokens / successes : null,
     }),
     generations: cases.reduce((total, row) => total + row.models.length, 0),
@@ -85,6 +90,7 @@ export function impact(rows, summary) {
     const failures = n - baselineSuccesses;
     const gain = improved.length - regressed.length;
     const tokens = delta('tokens');
+    const cost = delta('cost');
     return {
       from,
       to,
@@ -92,12 +98,15 @@ export function impact(rows, summary) {
       improved,
       regressed,
       baselineSuccesses,
+      maintained: baselineSuccesses - regressed.length,
+      unresolved: failures - improved.length,
       helpfulness: failures ? improved.length / failures : null,
       harmfulness: baselineSuccesses ? regressed.length / baselineSuccesses : null,
       netPercentagePoints: (100 * gain) / n,
       modelCalls: delta('modelCalls'),
       tokens,
-      cost: delta('cost'),
+      cost,
+      extraCostPerNetSuccess: gain > 0 && cost !== null ? cost / gain : null,
       extraTokensPerNetSuccess: gain > 0 && tokens !== null ? tokens / gain : null,
     };
   }

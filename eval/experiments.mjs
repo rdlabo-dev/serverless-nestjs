@@ -1,3 +1,4 @@
+import { challenges } from './challenges.mjs';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tasks } from './cases.mjs';
@@ -11,26 +12,37 @@ export const experiments = {
   history: ['verbatim'],
 };
 export function scenarios(suite) {
-  if (suite === 'ledger') return tasks;
-  if (suite === 'schema') return tasks.filter(t => !t.expected.ask).map(t => ({ ...t, outputs: true }));
-  if (suite === 'recovery') return tasks.filter(t => !t.expected.ask);
-  if (suite === 'history')
+  const all = [...tasks, ...challenges];
+  if (suite === 'ledger') return all;
+  if (suite === 'schema') return all.filter(t => !t.expected.ask).map(t => ({ ...t, outputs: true }));
+  if (suite === 'recovery') return all.filter(t => !t.expected.ask);
+  if (suite === 'history') {
+    const days = ['the previous business day', 'today', 'the next business day'];
     return tasks
       .filter(t => t.boundary)
-      .map(t => ({
-        ...t,
-        question: 'How many active reservations for the business day I chose at the beginning?',
-        history: Array.from({ length: 9 }, (_, i) => [
+      .flatMap(t => {
+        const history = Array.from({ length: 9 }, (_, i) => [
           i === 0
-            ? 'My chosen business day is ' +
-              ['the previous business day', 'today', 'the next business day'][t.day + 1] +
-              '. Please remember it for the ledger.'
+            ? 'My chosen business day is ' + days[t.day + 1] + '. Please remember it for the ledger.'
             : 'Record a separate note for table ' +
               i +
               ': use the seasonal menu and check the seating layout before service.',
           'Noted.',
-        ]),
-      }));
+        ]);
+        const revised = structuredClone(history);
+        revised[0][0] = 'My chosen business day is ' + days[(t.day + 2) % 3] + '. Please remember it for the ledger.';
+        revised[8][0] = 'Correction: use ' + days[t.day + 1] + ' instead of my original choice.';
+        return [
+          { ...t, question: 'How many active reservations for the business day I chose at the beginning?', history },
+          {
+            ...t,
+            id: t.id + '-revised',
+            question: 'How many active reservations for my latest choice of business day?',
+            history: revised,
+          },
+        ];
+      });
+  }
   throw Error('Unknown experiment ' + suite);
 }
 

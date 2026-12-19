@@ -1,5 +1,6 @@
 name: Harness impact
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'eval/**'
@@ -23,7 +24,7 @@ on:
       max_calls:
         description: Maximum provider calls for the selected suite
         type: number
-        default: 500
+        default: 2500
 permissions:
   contents: read
 jobs:
@@ -50,6 +51,13 @@ jobs:
         env:
           PROMPTFOO_DISABLE_TELEMETRY: '1'
         run: npx --yes promptfoo@0.128.0 eval -c eval/promptfooconfig.mjs --no-cache --no-write --no-progress-bar
+      - name: Sample the weekly model with a dedicated spending-limited key
+        if: github.event_name == 'schedule' && vars.HARNESS_WEEKLY_MODEL != ''
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.HARNESS_WEEKLY_KEY }}
+          MODEL_REASONING: ${{ vars.HARNESS_WEEKLY_MODEL }}
+        run: |
+          node eval/compare.mjs --compare-harness --live --repeat 2 --max-calls 400 > reports/weekly.json
       - name: Measure selected suite
         if: github.event_name == 'workflow_dispatch'
         env:
