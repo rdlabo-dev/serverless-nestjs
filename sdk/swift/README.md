@@ -32,7 +32,7 @@ can read different SKUs in sequence. Generation returns a lookup or answer.
 Review receives that proposal and returns a verdict permitted by the rubric
 (`accept`, `retry`, `arguments`, `lookup`, `clarify` or `blocked`).
 The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
-exercise all six verdicts through `Agent.run`.
+and the correction cases below exercise all six verdicts through `Agent.run`.
 
 During generation, `prompt.required` names the required lookup or reply
 (`ask_user` or `explain_blocker`), if any. After an arguments verdict,
