@@ -1,10 +1,12 @@
 // A context field named `turn` is reserved for the envelope's message index;
 // it cannot be expressed as observation context.
+/** A message with optional context. The envelope reserves the turn index. */
 export type Entry<T> = string | { text: string; context: Omit<T, 'turn'> };
 
 // The packed request body this module owns: messages is the retained dialogue
 // and observations carries the non-string context reindexed to that slice.
 // `budget` measures the UTF-8 bytes of this object serialized as JSON.
+/** Retained messages and observations indexed relative to those messages. */
 export interface PackedTurns<T extends object> {
   messages: string[];
   /** Each message index may have at most one observation. */
@@ -26,6 +28,7 @@ function digitLength(value: number) {
 // provider-specific encoding) keeps the same whole-turn retention. The packed
 // result is always re-serialized and checked against the budget; when the
 // estimate underprices an entry, observations are dropped first.
+/** Retain whole turns and reindex observations within a serialized byte budget. */
 export function packTurns<T extends object>(
   history: readonly Entry<T>[],
   budget: number,
@@ -253,6 +256,7 @@ export function indexObservations<T extends { turn: number }>(rows: readonly T[]
 
 // Restore the entry list the packed envelope encodes: each observation
 // reattaches to its turn's message. The inverse of packTurns.
+/** Reattach observations to the messages in a packed request. */
 export function unpackTurns<T extends object>(packed: PackedTurns<T>): Entry<T>[] {
   const contexts = indexObservations(packed.observations);
   return packed.messages.map((text, index) => {
@@ -265,6 +269,7 @@ export function unpackTurns<T extends object>(packed: PackedTurns<T>): Entry<T>[
 
 // Encode an entry list into the envelope: each context-carrying entry becomes
 // an observation keyed by its turn. No budget — packTurns applies budgets.
+/** Encode entries as messages with observations indexed by turn. */
 export function packEntries<T extends object>(entries: readonly Entry<T>[]): PackedTurns<T> {
   const observations = entries.flatMap((entry, turn) =>
     typeof entry === 'string' ? [] : [{ ...entry.context, turn }],

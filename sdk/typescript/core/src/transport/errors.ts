@@ -37,10 +37,12 @@ const errors = {
 // response bodies, exception messages or upstream diagnostics.
 const codes = new WeakMap<Response, AgentErrorCode>();
 
+/** Return the default display message for an agent error code. */
 export function errorMessage(code: AgentErrorCode) {
   return errors[code][1];
 }
 
+/** Create a JSON error response with the HTTP status for the code and an optional public message. */
 export function agentError(code: AgentErrorCode, message?: string) {
   const [status, fallback] = errors[code];
   const headers = new Headers({ 'Cache-Control': 'no-store' });

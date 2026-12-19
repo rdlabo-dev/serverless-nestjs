@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
@@ -7,6 +8,15 @@ const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind
 function read(file) {
   return readFileSync(file, 'utf8');
 }
+function report(output, content) {
+  if (write) writeFileSync(output, content);
+  else if (read(output) !== content) throw new Error('Public API changed. Run npm run api:update and review ' + output);
+}
+
+function heading(language) {
+  return ['# ' + language + ' API index', '', 'Generated from source comments by `npm run api:update`.', ''];
+}
+const index = heading('TypeScript');
 const packages = readdirSync('sdk/typescript').sort();
 if (write) mkdirSync('test/api', { recursive: true });
 for (const name of packages) {
@@ -16,8 +26,10 @@ for (const name of packages) {
     pkg.name + key.slice(1),
     resolve(dir, value.types),
   ]);
+  const src = resolve(dir, 'src') + sep;
+  const sourceFile = file => resolve(src, relative(resolve(dir, 'dist'), file).replace(/\.d\.ts$/, '.ts'));
   const program = ts.createProgram(
-    entries.map(([, file]) => file),
+    entries.flatMap(([, file]) => [file, sourceFile(file)]),
     {
       module: ts.ModuleKind.NodeNext,
       target: ts.ScriptTarget.ES2024,
@@ -95,6 +107,79 @@ for (const name of packages) {
     } else {
       lines.push('Public', '', ...names.map(n => '- ' + n), '');
     }
+    index.push('## ' + specifier, '');
+    function description(symbol, name) {
+      const doc = ts.displayPartsToString(symbol.getDocumentationComment(checker)).trim();
+      if (!doc) throw new Error('Missing JSDoc for ' + specifier + ' ' + name);
+      return doc.replace(/\s+/g, ' ');
+    }
+    // Inferred object properties can lose JSDoc in emitted declarations.
+    const original = program.getSourceFile(sourceFile(file));
+    if (!original) throw new Error('Missing source for ' + specifier);
+    const exports = checker.getExportsOfModule(checker.getSymbolAtLocation(original));
+    const byName = new Map(exports.map(entry => [entry.name, entry]));
+    const groups = new Map([
+      ['Values', []],
+      ['Types', []],
+      ['Experimental values', []],
+      ['Experimental types', []],
+    ]);
+    for (const name of names) {
+      const entry = byName.get(name);
+      if (!entry) throw new Error('Missing source export ' + specifier + ' ' + name);
+      const target = entry.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(entry) : entry;
+      const value = target.flags & ts.SymbolFlags.Value && !checker.getTypeOnlyAliasDeclaration(entry);
+      const experimental = stable && !stable.includes(name);
+      const group = experimental ? (value ? 'Experimental values' : 'Experimental types') : value ? 'Values' : 'Types';
+      const list = groups.get(group);
+      list.push('- `' + name + '` ' + description(target, name));
+      const members = new Map();
+      const visited = new Set();
+      function returns(type, prefix) {
+        for (const call of type.getCallSignatures()) {
+          const result = call.getReturnType();
+          const resolved = checker.getAwaitedType(result) ?? result;
+          const symbol = resolved.aliasSymbol ?? resolved.symbol;
+          if (!symbol || !byName.has(symbol.name)) methods(resolved, prefix);
+        }
+      }
+      function methods(type, prefix = '') {
+        if (visited.has(type)) return;
+        visited.add(type);
+        if (type.isUnionOrIntersection()) return type.types.forEach(part => methods(part, prefix));
+        if (type.flags & ts.TypeFlags.Conditional) {
+          for (const branch of [type.root.node.trueType, type.root.node.falseType])
+            methods(checker.getTypeFromTypeNode(branch), prefix);
+          return;
+        }
+        for (const member of type.getProperties()) {
+          const local = member.declarations?.some(
+            d =>
+              d.getSourceFile().fileName.startsWith(src) &&
+              d.name &&
+              ts.isIdentifier(d.name) &&
+              !(ts.getCombinedModifierFlags(d) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)),
+          );
+          if (!local) continue;
+          const callable = checker.getNonNullableType(checker.getTypeOfSymbol(member));
+          if (!callable.getCallSignatures().length) continue;
+          const key = prefix + member.name;
+          const docs = members.get(key) ?? new Set();
+          docs.add(description(member, name + '.' + member.name));
+          members.set(key, docs);
+          returns(callable, key + '().');
+        }
+      }
+      if (target.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias))
+        methods(checker.getDeclaredTypeOfSymbol(target));
+      if (value) {
+        const runtime = checker.getTypeOfSymbol(target);
+        methods(runtime, target.flags & ts.SymbolFlags.Class ? 'static ' : '');
+        returns(runtime, '');
+      }
+      for (const [method, docs] of members) list.push('  - `' + method + '` ' + [...docs].join(' '));
+    }
+    for (const [title, list] of groups) if (list.length) index.push('### ' + title, '', ...list, '');
     symbols.forEach(collect);
     console.log(specifier, symbols.length);
   }
@@ -108,9 +193,8 @@ for (const name of packages) {
     lines.push(printer.printNode(ts.EmitHint.Unspecified, decl, decl.getSourceFile()));
   }
   lines.push('```', '');
-  const output = 'test/api/' + name + '.api.md';
-  const report = lines.join('\n');
-  if (write) writeFileSync(output, report);
-  else if (read(output) !== report)
-    throw new Error('Public declarations changed. Run npm run api:update and review ' + output);
+  report('test/api/' + name + '.api.md', lines.join('\n'));
 }
+report('docs/typescript/reference.md', index.join('\n'));
+const python = execFileSync('python3', ['scripts/python-api.py'], { encoding: 'utf8' });
+report('docs/python/reference.md', [...heading('Python'), python.trimEnd(), ''].join('\n'));

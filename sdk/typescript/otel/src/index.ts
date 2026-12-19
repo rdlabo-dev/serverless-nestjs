@@ -36,7 +36,9 @@ function finish(span: Span, status: string, timestamp: number) {
   optional(() => span.end(timestamp));
 }
 
-/** Subscribe through createAgent({ onEvent: openTelemetry() }). */
+/**
+ * Creates an `onEvent` listener for `agent.run` and `agent.runStreamed` that records spans, durations and token counts.
+ */
 export function openTelemetry(options: { tracer?: Tracer; meter?: Meter } = {}): (event: AgentEvent) => void {
   const name = '@agent-inside/otel';
   const tracer = options.tracer ?? optional(() => trace.getTracer(name));

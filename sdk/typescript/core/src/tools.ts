@@ -8,4 +8,5 @@ export { nextCalendarDay, formatDate, includesLocalTime } from './tools/calendar
 export { currentSelection, previousRead } from './tools/builtins.js';
 export { approvedAction } from './tools/receipt.js';
 export { pageToolResult } from './tools/result-page.js';
+/** Optional Zod input for the opaque cursor returned by pageToolResult. */
 export const pageCursor = z.string().max(cursorLimit).nullish().describe(cursorDescription);

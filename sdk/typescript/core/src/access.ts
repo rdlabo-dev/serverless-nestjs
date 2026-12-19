@@ -1,8 +1,9 @@
 import { runtime } from './wasm.js';
 
+/** Scope required to issue a personal token through delegation. */
 export const tokenIssueScope = 'tokens.issue';
 
-/** Decide against one verified snapshot. Names and credential data stay in the host. */
+/** Intersect current access with credential scopes and check requested grants and delegation limits. */
 export function scopeGrant(input: {
   current: readonly string[];
   scopes: readonly string[];

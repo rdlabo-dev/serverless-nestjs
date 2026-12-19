@@ -1,6 +1,7 @@
 # Python Agent API
 
 Start with the [table lookup](README.md#ask-about-a-table) for a runnable example.
+Browse the [generated API index](reference.md) for all public imports.
 
 ## Agent
 

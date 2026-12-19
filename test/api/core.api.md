@@ -535,7 +535,7 @@ interface PlanOptions {
     canCompact?: boolean;
     compaction?: TranscriptThresholds;
 }
-export declare function planCompaction(turns: readonly PendingTurn[], checkpoint?: Checkpoint, options?: PlanOptions | number, canCompact?: boolean): Memory;
+export declare function planCompaction(turns: readonly PendingTurn[], checkpoint?: Checkpoint, options?: PlanOptions): Memory;
 export declare function measureHandoff(memory: Memory, candidate: Checkpoint): {
     beforeBytes: number;
     afterBytes: number;

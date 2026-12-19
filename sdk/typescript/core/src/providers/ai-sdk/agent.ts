@@ -6,7 +6,9 @@ import type { ManagedEntry } from './registry.js';
 
 type Tiers = PresetProvider['models'];
 
+/** A single AI SDK model connected to the agent. */
 export interface AiSdkModel extends ModelProvider, AdapterModel {}
+/** A configured AI SDK connection for model selection and generation. */
 export interface AiSdkConnection extends AdapterModel {
   readonly [connectModel]: (settings: AdapterSettings) => unknown;
 }

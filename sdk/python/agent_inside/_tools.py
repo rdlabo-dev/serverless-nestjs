@@ -79,7 +79,7 @@ def _mark(fn, kind, enabled):
 
 
 def proposal(*, enabled=True):
-    """Restrict a draft to the current application context."""
+    """Use the function signature to describe a draft. The agent returns reviewed arguments without calling it."""
 
     def decorate(fn):
         _mark(fn, "proposal", enabled)
@@ -89,7 +89,7 @@ def proposal(*, enabled=True):
 
 
 def read(*, enabled=True, to_model_output=None, paginate=False):
-    """Project a private return value before validation, paging and disclosure."""
+    """Configure read access, public output projection and optional cursor pagination."""
 
     def decorate(fn):
         if type(paginate) is not bool or (to_model_output is not None and not callable(to_model_output)):
@@ -113,7 +113,7 @@ def _page(value, cursor):
 
 
 def action(*, enabled=True, preview=None, preview_enabled=False, to_model_output=None):
-    """Share a private approval preview. Explicitly permit a public preview read."""
+    """Mark a write that requires host approval. Set preview_enabled to offer its preview as a separate read."""
 
     def decorate(fn):
         if preview is None and preview_enabled is not False:

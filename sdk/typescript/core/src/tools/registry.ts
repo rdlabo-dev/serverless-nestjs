@@ -32,18 +32,21 @@ export const publicOutput = Symbol('public output schema');
 export const bind = Symbol('bind operation');
 export const actionDefinition = Symbol('portable action');
 declare const actionInput: unique symbol;
+/** An action registered with tool() that retains its input schema and required application context. */
 export type PortableAction<C extends object, S extends ToolInput = ToolInput> = ToolOperation<C> & {
   readonly [actionInput]?: S;
   readonly [actionDefinition]: true;
 };
 declare const readInput: unique symbol;
 export const readDefinition = Symbol('portable read');
+/** A read registered with tool() that retains its input schema, result type and required context. */
 export interface PortableRead<C extends object, Value, S extends ToolInput = ToolInput> extends ToolOperation<C> {
   readonly [readInput]?: { schema: S; value: Value };
   readonly [readDefinition]: true;
 }
 
 declare const requiresContext: unique symbol;
+/** A reusable tool definition that receives its name from the key in the application's tool map. */
 export interface ToolOperation<C extends object = object> {
   readonly [requiresContext]?: (context: C) => void;
   [bind](name: string, io: SchemaView): ReturnType<typeof bindOperation>;
@@ -55,7 +58,9 @@ export interface ToolOperation<C extends object = object> {
 // services used by any of its entries, while preserving its exact keys.
 /** A shared map of chat and MCP tools consuming one application context. */
 export type Tools<C extends object> = Record<string, ToolOperation<C>>;
+/** A map of reusable tool definitions whose handlers may require different application services. */
 export type PortableTools = Tools<never>;
+/** The combined application context required by every tool in a map. */
 export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
 
 // Narrow both halves before contextual typing so reads and actions infer distinct execution contexts.

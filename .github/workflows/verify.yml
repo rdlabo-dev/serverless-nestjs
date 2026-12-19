@@ -1,4 +1,6 @@
 name: Verify
+run-name: >-
+  ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && format('Verify PR #{0} at {1}', github.event.number, github.sha) || format('Verify {0}', github.sha) }}
 on:
   push:
     branches: [main]
@@ -7,8 +9,27 @@ on:
 permissions:
   contents: read
 jobs:
+  reuse:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      verified: ${{ steps.tree.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/verified-tree.sh || echo 'No verified tree. Running all checks.'
+
   verify:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: reuse
+    if: always() && !cancelled() && !github.event.pull_request.draft && needs.reuse.outputs.verified != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -21,7 +42,8 @@ jobs:
       - run: npm run verify:built
 
   runtime-smoke:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: reuse
+    if: always() && !cancelled() && !github.event.pull_request.draft && needs.reuse.outputs.verified != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -40,6 +62,8 @@ jobs:
       - run: deno run --no-lock scripts/runtime-smoke.mjs
 
   nestjs:
+    needs: reuse
+    if: always() && !cancelled() && needs.reuse.outputs.verified != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

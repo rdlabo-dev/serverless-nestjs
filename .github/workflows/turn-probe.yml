@@ -5,6 +5,7 @@ on:
     paths:
       - 'runtime/**'
       - 'ruff.toml'
+      - 'scripts/python-api.py'
       - 'playground/**'
       - 'sdk/python/**'
       - 'examples/python/**'

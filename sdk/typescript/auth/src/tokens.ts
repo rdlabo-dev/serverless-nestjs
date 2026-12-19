@@ -13,17 +13,20 @@ import {
   type Identity,
 } from './policy.js';
 
+/** Identifies the parent OAuth grant to recheck when a delegated token is used. */
 export interface Delegation {
   readonly grantId: string;
   readonly clientId: string;
   readonly principal: Principal;
 }
+/** Configures personal token storage and optional checks against the current OAuth grant. */
 export interface TokenOptions {
   storage: TokenStore;
   /** Return null on revocation. Resolve against the issuer's current grant for this exact principal and client. */
   activeScopes?(parent: Delegation): Promise<readonly string[] | null>;
 }
 
+/** Requests a personal token for one principal with a nonempty scope set that excludes token issuance. */
 export interface TokenInput {
   restriction?: string;
   principal: Principal;
@@ -33,6 +36,7 @@ export interface TokenInput {
   expiresAt: number | null;
 }
 
+/** Stored credential metadata, including the owning resource and any parent OAuth grant. */
 export interface PersonalToken extends TokenInput {
   lastUsedAt?: number;
   credentialVersion: string;
@@ -42,10 +46,15 @@ export interface PersonalToken extends TokenInput {
   parent?: Delegation;
 }
 
+/** Persists personal tokens by digest and lists credentials for the specified principal. */
 export interface TokenStore {
+  /** Look up a personal token by ID. */
   get(id: string): Promise<PersonalToken | undefined>;
+  /** Persist the personal token record. */
   put(token: PersonalToken): Promise<void>;
+  /** Revoke a personal token by ID. */
   delete(id: string): Promise<void>;
+  /** List the personal tokens belonging to this principal. */
   list(principal: Principal): Promise<readonly PersonalToken[]>;
 }
 

@@ -15,6 +15,7 @@ export interface ToolPreview {
   readonly warnings?: readonly string[];
 }
 
+/** Whether the host must obtain confirmation before executing this action. */
 export type ApprovalRequirement = 'required' | 'not_required';
 type Requirement<I, C> = (input: I, context: ToolContext<C>) => ApprovalRequirement | Promise<ApprovalRequirement>;
 type Preview<I, C> = (input: I, context: ToolContext<C>) => ToolPreview | Promise<ToolPreview>;

@@ -171,7 +171,9 @@ function createBudget(
   }
   return {
     maxTurnTokens,
+    /** Read a copy of the current monthly account. */
     snapshot: () => account(accountKey(), row => structuredClone(row)),
+    /** Hold capacity before generation or return a refusal. */
     async reserve(requested: number) {
       if (!Number.isSafeInteger(requested) || requested < 1) throw new RangeError('Invalid reservation');
       const key = accountKey();
@@ -229,7 +231,11 @@ function createBudget(
         });
       }
       let pending: ReturnType<typeof commit> | undefined;
-      return { ...grant, settle: (usage: TurnUsage) => (pending ??= commit(usage)) };
+      return {
+        ...grant,
+        /** Apply actual usage to the hold once, sharing the result across retries. */
+        settle: (usage: TurnUsage) => (pending ??= commit(usage)),
+      };
     },
   };
 }
@@ -290,6 +296,7 @@ function reservation<Scope>(options: ReservationOptions<Scope>) {
   const { scope, store, limitTokens } = options;
   if (!Number.isSafeInteger(limitTokens) || limitTokens < 0) throw new RangeError('Invalid token allowance');
   return {
+    /** Hold capacity before generation or return a refusal. */
     async reserve(tokens: number) {
       const period = options.period(new Date());
       const hold = await store.reserve(scope, period, tokens, limitTokens);
@@ -310,7 +317,10 @@ function reservation<Scope>(options: ReservationOptions<Scope>) {
         if (result) return balance(limitTokens, result.usedTokens);
       };
       let pending: ReturnType<typeof commit> | undefined;
-      return { settle: (usage: TurnUsage) => (pending ??= commit(usage)) };
+      return {
+        /** Apply actual usage to the hold once, sharing the result across retries. */
+        settle: (usage: TurnUsage) => (pending ??= commit(usage)),
+      };
     },
   };
 }

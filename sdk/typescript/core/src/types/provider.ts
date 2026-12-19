@@ -11,6 +11,7 @@ export type FailureReason =
 
 export type Tier = 'routine' | 'reasoning' | 'advanced';
 
+/** Whether a usage figure was reported, estimated or unavailable. */
 export type UsageStatus = 'reported' | 'estimated' | 'unknown';
 
 export interface ModelUsage {
@@ -90,6 +91,7 @@ export interface StructuredQuery {
   required?: string;
 }
 
+/** Send one model request and report its answer, tool calls or unavailability along with token usage. */
 export type StructuredTransport = (
   query: StructuredQuery & {
     model: string;

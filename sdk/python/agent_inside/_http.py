@@ -5,6 +5,7 @@ from contextlib import aclosing
 
 
 async def handle(self, request, *, output=None, serialize=None, serialize_proposal=None, **options):
+    """Handle a Starlette POST containing a message and return JSON or a server-sent event stream."""
     from starlette.responses import JSONResponse, StreamingResponse
 
     headers = {"Cache-Control": "no-store"}

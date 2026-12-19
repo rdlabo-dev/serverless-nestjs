@@ -10,6 +10,8 @@ npm run example
 npm run verify
 ```
 
+The API check in `npm run verify` also needs `python3` on your PATH. It reads Python source using the standard library, so you can skip the native build and optional providers for this check.
+
 See [Playground development](#playground-development) for the browser app.
 Keep credentials, customer data and paid calls out of tests.
 
@@ -113,7 +115,7 @@ must contain plain data.
 
 - Start with the [source map](sdk/typescript/core/src/README.md). Keep application permissions and business rules in host tools.
 - Add a failing case that captures the user's observable outcome. For a shared API, exercise both the AI SDK path and the direct Workers path. Cover rejected calls and repeated writes where applicable.
-- Check public imports and types in a consumer example. Run `npm run api:update` and review the resulting [declarations](test/api/) for intentional API changes. Update the [guide](docs/README.md) and runnable examples when behavior changes.
+- Check public imports and types in a consumer example. Document every public export and method at its declaration with JSDoc or a Python docstring. List Python exports in `__all__`. Run `npm run api:update` and review the resulting [TypeScript index](docs/typescript/reference.md), [Python index](docs/python/reference.md) and [declarations](test/api/). CI rejects missing descriptions and stale output. Update the [guide](docs/README.md) and runnable examples when behavior changes.
 - Run `npm run verify` for types, build, public API tests, internal tests and offline evaluation. Report live measurements separately if available.
 
 ## Review every pull request

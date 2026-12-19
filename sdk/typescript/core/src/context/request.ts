@@ -16,6 +16,7 @@ export type TrimmableKey<T> = {
 
 // The host chooses the array whose last entries may be discarded. Keep the
 // required payload and checkpoint ahead of this array, then fit pending turns.
+/** Pack conversation history and memory into a bounded request. */
 export function packWithMemory<T extends object>(
   body: T & { memory?: never },
   options: {

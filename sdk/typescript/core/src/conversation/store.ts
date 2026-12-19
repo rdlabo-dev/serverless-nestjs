@@ -37,7 +37,9 @@ export function prepareDialogue(state: Conversation | undefined, question: strin
 
 /** Store an ordered request separately from thread history. Expire it by expiresAt. */
 export interface ArtifactStore {
+  /** Store the input parts for later retrieval. */
   put(key: string, parts: readonly import('../types/input.js').InputPart[], expiresAt: number): Promise<void>;
+  /** Retrieve the stored input parts if available. */
   get(key: string): Promise<readonly import('../types/input.js').InputPart[] | undefined>;
 }
 

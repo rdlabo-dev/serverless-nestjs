@@ -7,6 +7,7 @@ export interface Principal {
   readonly scopeId: string | null;
 }
 
+/** Captures the principal, scopes and credential version granted at consent or token issuance. */
 export interface Identity {
   restriction?: string;
   /** Captured at consent or issuance. */
@@ -19,6 +20,7 @@ export interface Identity {
   expiresAt?: number;
 }
 
+/** Describes current access for a principal. Only scopes shared with the presented credential remain effective. */
 export interface Access<C extends object, P extends string = string> {
   context: C;
   scopes?: readonly P[];
@@ -27,7 +29,9 @@ export interface Access<C extends object, P extends string = string> {
   /** Stable across role changes, unique per membership. Defaults to accessVersion. */
   credentialVersion?: string;
 }
+/** Narrows the tool context to a selected restriction. Return null from `apply` to deny access. */
 export interface Restrictions<C extends object> {
+  /** Narrow the context to the requested restriction or return null to deny it. */
   apply(context: C, value: string, effective: readonly string[]): C | null;
   /** Required only to delegate a different restriction. Unknown subsets are refused. */
   contains?(parent: string, child: string): boolean;
@@ -57,9 +61,11 @@ export function validSelection<C extends object>(
     : typeof value === 'string' && restrict(policy, context, value, effective) !== null;
 }
 
+/** Resolves current access for a verified principal. Return null from `authorize` when access has been revoked. */
 export interface Policy<C extends object, P extends string = string> {
   restrictions?: Restrictions<C>;
 
+  /** Resolve current access for the principal or return null to deny it. */
   authorize(principal: Principal): Promise<Access<C, NoInfer<P>> | null>;
 }
 

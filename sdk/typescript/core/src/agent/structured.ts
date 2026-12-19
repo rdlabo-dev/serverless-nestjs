@@ -43,7 +43,13 @@ export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Contex
     aborted(): Reply;
   };
 
-type Connection = { jev: JevDecision; transport: StructuredTransport; limitedModels?: Record<Tier, string> };
+type Connection = {
+  /** Classify requests and review proposed responses. */
+  jev: JevDecision;
+  /** Send a structured query to the selected model and return its response and usage. */
+  transport: StructuredTransport;
+  limitedModels?: Record<Tier, string>;
+};
 /** Builds the `{jev, transport}` connection once per model-id set. */
 export type StructuredFactory = (models: Record<Tier, string>) => Connection;
 /** A direct `{jev, transport}` connection or a factory that builds one per model set. */

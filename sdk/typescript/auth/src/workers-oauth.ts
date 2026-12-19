@@ -19,6 +19,7 @@ import {
 } from './policy.js';
 import { personalTokens, type TokenStore } from './tokens.js';
 
+/** Configures Workers OAuth with a host handler that maps effective scopes and identity into MCP tool context. */
 export type WorkersAuthOptions<Env, C extends object, P extends string = string> = Omit<
   OAuthProviderOptions<Env>,
   'resourceMetadata' | 'apiRoute' | 'apiHandler' | 'apiHandlers' | 'resolveExternalToken'
@@ -33,11 +34,13 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
   };
   restrictions?: Policy<C, P>['restrictions'];
 
+  /** Resolve the principal's access using the current Workers environment. */
   authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
+  /** Select the token store for this environment. */
   storage?(env: Env): TokenStore;
 };
 
-// Store a random consent link in both the protected props and the grant listing.
+/** Builds matching grant metadata and protected properties for a single Workers OAuth consent. */
 export function workersGrant(principal: Principal, credentialVersion: string, restriction?: string) {
   if (!validId(credentialVersion)) throw new TypeError('Expected credentialVersion');
   if (restriction !== undefined && !validId(restriction)) throw new TypeError('Invalid restriction');
@@ -57,6 +60,7 @@ export function workersGrant(principal: Principal, credentialVersion: string, re
   };
 }
 
+/** Creates a Workers OAuth provider that checks current access before forwarding requests to the host MCP handler. */
 export function createWorkersOAuthProvider<Env, C extends object, P extends string = string>(
   options: WorkersAuthOptions<Env, C, P>,
 ) {

@@ -1,17 +1,23 @@
 import { tokenIssueScope } from '@agent-inside/core';
 import { resourceRoutes } from './resource-routes.js';
 
+/** Names the standard workspace scopes for reading, writing and issuing tokens. */
 export const WorkspaceScope = {
   Read: 'workspace.read',
   Write: 'workspace.write',
   Issue: tokenIssueScope,
 } as const;
+/**
+ * Provides workspace defaults.
+ * Use the current connection settings to determine which token lifetimes are available.
+ */
 export const workspacePolicy = Object.freeze({
   tokenDays: 90 as const,
   tokenLifetimes: Object.freeze([7, 30, 90, 'never'] as const),
   approvalMinutes: 5,
   labelLength: 80,
 });
+/** Returns the OAuth, discovery and token issuance paths for a workspace resource URL. */
 export function workspaceRoutes(resource: string) {
   const routes = resourceRoutes(new URL(resource));
   return {
@@ -31,6 +37,7 @@ export interface TokenDurations {
   readonly days: readonly number[];
   readonly defaultDays: number;
 }
+/** Describes the label, lifetime and access requested for a new workspace token. */
 export interface TokenForm {
   /** Complete requested scope set. When omitted, write selects the standard preset. */
   scopes?: readonly string[];
@@ -39,6 +46,7 @@ export interface TokenForm {
   write: boolean;
   lifetime: TokenLifetime;
 }
+/** Lists the defaults, lifetime choices and limits for the current user’s token form. */
 export interface TokenOptions {
   readonly lifetimes: readonly TokenLifetime[];
   readonly defaults: Readonly<TokenForm>;

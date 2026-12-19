@@ -7,11 +7,14 @@ type Execute<Q> = (statement: Q) => Promise<MysqlResult>;
  * Execute returns the mysql2 result tuple.
  */
 export interface MysqlWorkspaceOptions<Q, Table> {
+  /** Build a parameterized query from a tagged template. */
   sql(parts: TemplateStringsArray, ...values: (Table | string | number)[]): Q;
   table: Table;
   /** Opt in to usage timestamps and a bounded reissue window for personal tokens. */
   tokenHistoryMs?: number;
+  /** Run a statement on the primary connection and return the mysql2 result tuple. */
   execute: Execute<Q>;
+  /** Execute the callback in a database transaction. */
   transaction<T>(work: (execute: Execute<Q>) => Promise<T>): Promise<T>;
 }
 

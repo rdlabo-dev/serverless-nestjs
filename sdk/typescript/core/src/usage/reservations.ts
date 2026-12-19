@@ -3,6 +3,7 @@ import { policy } from '../wasm.js';
 import { mergeOutcomes, type Outcomes } from '../routing/outcomes.js';
 import type { ReservationOptions } from './budget.js';
 
+/** A temporary reservation of token capacity, identified by its settlement ID and expiration time. */
 export interface TokenHold {
   id: string;
   tokens: number;
@@ -42,6 +43,7 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
   if (!Number.isSafeInteger(holdTtlMs) || holdTtlMs < 1) throw new RangeError('Invalid reservation lifetime');
 
   return {
+    /** Hold tokens within this scope and period or report why the hold failed. */
     reserve(
       scope: Scope,
       period: string,
@@ -79,6 +81,7 @@ export function createReservationStore<Scope>({ update, holdTtlMs = 120_000 }: S
           : ({ status: 'reserved', id, outcomes: row.outcomes ?? {} } as const);
       });
     },
+    /** Reconcile the hold with actual usage and any new model statistics. */
     settle(scope: Scope, period: string, id: string, actual: number, delta?: Outcomes) {
       quantity(actual);
       return update(scope, period, async (row, late) => {

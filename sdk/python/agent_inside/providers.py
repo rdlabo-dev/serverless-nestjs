@@ -7,6 +7,8 @@ from ._contracts import Metered, ProviderFailure
 from ._turn import Turn, read_summaries
 from ._utils import _wire
 
+__all__ = ["openai_compatible"]
+
 
 def _read_signatures(tools):
     reads = []
@@ -223,5 +225,5 @@ class _Chat:
 
 
 def openai_compatible(*, base_url: str, api_key: str, model: str, reviewer: str | None = None, client=None):
-    """Use a single model for all tiers and a separate request for each review."""
+    """Create a Chat Completions provider. Reviews use a separate request and default to the same model."""
     return _Chat(base_url, api_key, model, model if reviewer is None else reviewer, client)

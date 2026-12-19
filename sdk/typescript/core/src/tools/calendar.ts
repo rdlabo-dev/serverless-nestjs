@@ -1,3 +1,4 @@
+/** Business date, time zone and start of week used to resolve relative calendar requests. */
 export interface CalendarOptions {
   /** Trusted business date. Otherwise use the civil date at invocation time. */
   today?: string;
@@ -83,6 +84,7 @@ export function calendarShape(pattern?: string) {
   };
 }
 
+/** Return the calendar date after the supplied YYYY-MM-DD date. */
 export function nextCalendarDay(day: string): string {
   return label(shift(atMidnight(parseDay(day)), 1));
 }

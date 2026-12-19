@@ -6,10 +6,13 @@ import type { ThreadState } from './thread-state.js';
 interface Store<T, K = string> {
   /** Hold a shared, exclusive lock for the entire read, execution and commit. Run work exactly once. */
   withLock?<T>(key: string, work: () => Promise<T>): Promise<T>;
+  /** Read the saved conversation snapshot if present. */
   load(key: string): Promise<T | undefined>;
+  /** Persist the conversation snapshot under its scoped key. */
   save(key: K, snapshot: T): Promise<void>;
 }
 
+/** Persist serialized conversations under the full opaque key. Durable execution also requires an exclusive lock. */
 export type ThreadStore = Store<string>;
 // Durable checkpoints must remain addressable by the owner for cancellation.
 // Store their history binding atomically with the snapshot, never in a second index.
@@ -40,7 +43,7 @@ export function stateStore(storage: ThreadStore): StateStore {
   return store;
 }
 
-// Evict the least recently saved conversation. Reads and failed turns do not renew it.
+/** Keep up to 100 conversations by default, evicting the least recently saved when full. */
 export function memoryThreadStore(maxThreads = 100): ThreadStore {
   if (!Number.isSafeInteger(maxThreads) || maxThreads < 1) throw new RangeError('Expected a positive thread capacity');
   const rows = new Map<string, string>();

@@ -12,6 +12,7 @@ export function createWorkspaceHandler<C extends object>(options: Omit<Workspace
   return {
     paths,
     managementPath,
+    /** Serve a workspace request with request-local services. Management requests require a principal. */
     async handle(
       request: Request,
       runtime: Pick<WorkspaceOptions<C>, 'store' | 'authorize'> & {

@@ -12,6 +12,7 @@ function perMillion(value: unknown): number | undefined {
 
 // Use the SDK's paged catalog. Only compare text token tariffs that apply
 // without a fixed request fee. Actual provider cost always wins on settlement.
+/** Load eligible text token rates from the OpenRouter model catalog. */
 export function catalogRates(models: Pick<OpenRouter['models'], 'list'>): () => Promise<Rates> {
   let cached: Promise<Rates> | undefined;
   let expires = 0;

@@ -16,6 +16,8 @@ from ._tools import Operations, tool_kind
 from ._turn import Turn, accepts_arguments
 from ._utils import _invoke, _wire
 
+__all__ = ["create_mcp_server"]
+
 _ACTION_OUTPUT = {
     "type": "object",
     "required": ["status"],
@@ -137,7 +139,7 @@ def create_mcp_server(
     on_get_prompt=None,
     on_completion=None,
 ):
-    """Return an ASGI app at /mcp. Pass an Agent or a request-scoped catalog resolver."""
+    """Serve an Agent or a request-scoped tool catalog at /mcp as a Streamable HTTP ASGI app."""
     security = TransportSecuritySettings(allowed_hosts=allowed_hosts, allowed_origins=allowed_origins)
     if type(max_calls_per_second) is not int or max_calls_per_second < 1:
         raise ValueError("Expected a positive call limit")

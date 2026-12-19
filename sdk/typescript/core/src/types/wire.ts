@@ -6,11 +6,13 @@ export interface TokenBudget {
   remainingTokens: number;
 }
 
+/** A run's total token count and the account balance after settlement. */
 export interface TokenReport {
   usage: { totalTokens: number | null };
   budget: TokenBudget;
 }
 
+/** Display this preview to the user and return its interruptId with their decision before it expires. */
 export interface Interrupt {
   readonly title?: string;
   readonly interruptId: string;
@@ -19,6 +21,7 @@ export interface Interrupt {
   readonly summary: string;
   readonly expiresAt: number;
 }
+/** Public thread and usage information returned alongside a reply, with optional balance and checkpoint. */
 export interface ResponseMetadata {
   threadId: string | null;
   usage: TokenReport['usage'];

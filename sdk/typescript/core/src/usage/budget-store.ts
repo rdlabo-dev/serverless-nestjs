@@ -15,15 +15,16 @@ export interface MonthlyAccount {
   holds: Record<string, { tokens: number; usd: number; createdAt: number; expiresAt: number }>;
 }
 
-// Implement this operation as a transaction over one account key.
-// Returning without committing the callback's changes is a storage error.
+/** Apply each update atomically to one account and commit the callback's changes before returning. */
 export interface BudgetStore {
+  /** Apply a change atomically to the monthly account and return its result. */
   update<T>(key: string, change: (account: MonthlyAccount) => T): Promise<T>;
 }
 
 export function checkBudgetStore(store: BudgetStore | undefined, field: string) {
   if (store !== undefined && typeof store?.update !== 'function') throw new TypeError('Expected ' + field + '.update');
 }
+/** Create an in-memory account store for runs sharing this instance in one process. */
 export function memoryBudgetStore(): BudgetStore {
   const accounts = new Map<string, MonthlyAccount>();
   return {

@@ -18,6 +18,7 @@ export interface Sample extends ModelUsage {
   costStatus?: UsageStatus;
 }
 
+/** One metered quantity for a run, with its source, unit, reporting status and optional USD cost. */
 export interface UsageRecord {
   readonly id: string;
   readonly runId: string;
@@ -45,6 +46,5 @@ export interface TurnUsage {
   budgetStopped?: true;
 }
 
-// Optional host-supplied success per attempt affects selection only. Settlement
-// always uses the original prices and actual tokens.
+/** USD prices per million tokens by model. Optional success rates affect selection only. */
 export type Rates = Record<string, { input: number; cachedInput?: number; output: number; successRate?: number }>;

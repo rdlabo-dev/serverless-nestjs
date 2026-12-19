@@ -37,7 +37,7 @@ function invalid(): never {
   throw new TypeError('Invalid agent request');
 }
 
-// Authenticate and limit the request size at ingress, before reading the body.
+/** Parse a JSON or multipart message and untrusted context. Authenticate and limit body size first. */
 export async function readAgentRequest(request: Request): Promise<{
   message: AgentInput;
   context: Record<string, unknown>;

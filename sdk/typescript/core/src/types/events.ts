@@ -3,6 +3,7 @@ import type { Sample, UsageRecord } from './usage.js';
 import type { AgentErrorCode } from '../transport/errors.js';
 import type { ToolStatus } from '../tools/outcomes.js';
 
+/** How a run ended. Check for interruption before treating the reply as complete. */
 export const FinishReason = Object.freeze({
   Completed: 'completed',
   Interrupted: 'interrupted',
@@ -41,6 +42,7 @@ export interface EventMetadata {
   readonly sequence: number;
   readonly timestamp: number;
 }
+/** A sequenced observation delivered to the host's onEvent callback during a run. */
 export type AgentEvent = EventMetadata & EventBody;
 export type EventBody =
   | ProgressEvent

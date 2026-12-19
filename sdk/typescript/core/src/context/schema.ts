@@ -11,6 +11,7 @@ export const storedCheckpoint = z.strictObject({
 });
 
 // Keep Zod outside the context entry so plain transcript clients do not load it.
+/** Build validators for conversation memory with application-defined ID and text limits. */
 export function memorySchemas({ maxIdLength, maxTextLength }: { maxIdLength: number; maxTextLength: number }) {
   const id = z.string().min(1).max(maxIdLength);
   const text = z.string().min(1).max(maxTextLength);
@@ -31,9 +32,11 @@ export function memorySchemas({ maxIdLength, maxTextLength }: { maxIdLength: num
   return { checkpoint, memory };
 }
 
+/** Distinguish a yes/no clarification from a reply that needs no confirmation. */
 export const clarification = z.enum(['yes_no', 'none']);
 
 // Shared by clients validating proposals and servers building screen tools.
+/** Validate a nonnegative integer turn index. */
 export const readTurn = z.number().int().nonnegative();
 
 /** One-based selections refer to a previously shown list. The host supplies its grouping fields. */
@@ -53,6 +56,7 @@ export function choiceSelections<const F extends z.ZodRawShape>(fields: F, limit
 }
 
 // Derive the model's choices and the validator from the same visible controls.
+/** Validate a proposed screen operation against the visible controls. */
 export function screenStep(controls: readonly { id: number; kind: 'input' | 'open' | 'press' | 'manual' }[] = []) {
   const visible = z
     .array(z.object({ id: z.int().nonnegative(), kind: z.enum(['input', 'open', 'press', 'manual']) }))

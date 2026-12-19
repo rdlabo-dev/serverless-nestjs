@@ -5,7 +5,9 @@ import type { StructuredFactory } from '../../agent/structured.js';
 import type { Tier, JevDecision } from '../../types/provider.js';
 
 // Structural boundary so the core can compile and run without Workers types.
+/** Workers AI gateway operations required for Jev decisions. */
 export interface JevBinding extends GatewayBinding {
+  /** Run the selected model through the configured gateway. */
   run(
     model: 'typesafe/jev-1.14.0',
     input: Record<string, unknown>,
@@ -63,7 +65,9 @@ function connectJev(ai: JevBinding, gatewayId: string, deadline = Infinity): Jev
   };
 }
 
+/** Workers AI operations required to generate responses. */
 export interface ResponsesBinding extends GatewayBinding {
+  /** Run the selected model through the configured gateway. */
   run(
     model: `openai/${string}`,
     input: Record<string, unknown>,
@@ -76,9 +80,11 @@ export interface ResponsesBinding extends GatewayBinding {
 
 // The application supplies model policy and its absolute deadline. Keep the
 // Workers wire format out of the generic Responses transport.
+/** Model policy and deadline for a Workers AI request. */
 export interface WorkersRequestOptions {
   deadline?: number;
   timeoutMs?: number;
+  /** Resolve the request settings for a model. */
   settings(model: string): { effort: 'low' | 'medium' | 'high'; maxOutputTokens: number };
 }
 
@@ -89,6 +95,7 @@ export interface WorkersProviderOptions extends Partial<WorkersRequestOptions> {
   maxOutputTokens?: number;
 }
 
+/** Convert a generation request to the Workers AI Responses format. */
 export function workersResponsesRequest(
   ai: ResponsesBinding,
   gatewayId: string,
@@ -118,6 +125,7 @@ function responsesRequest(ai: ResponsesBinding, gatewayId: string, options: Work
 }
 
 // Lazy loading keeps the binding-only Jev helper usable without Responses dependencies.
+/** Workers AI binding supporting both decisions and generation. */
 export type WorkersProviderBinding = JevBinding & ResponsesBinding;
 /** Structured provider (Jev + Responses transport) backed by Workers bindings. */
 export function workersProvider(

@@ -70,10 +70,9 @@ it('rejects an unsupported tokenizer without reading it or suggesting an agent s
   );
 });
 
-it('never bypasses a caller veto when switching to named options', () => {
-  const turns = [{ id: 'a', text: 'older' }];
-  expect(planCompaction(turns, undefined, { recentTurns: 0, compaction: { turns: 1 } }, false).batch).toBeUndefined();
-  expect(planCompaction(turns, undefined, 0, false).incomplete).toBe(true);
+it('rejects misplaced compaction controls instead of ignoring a veto', () => {
+  expect(() => Reflect.apply(planCompaction, undefined, [[], undefined, {}, false])).toThrow('canCompact');
+  expect(() => Reflect.apply(planCompaction, undefined, [[], undefined, 0])).toThrow('recentTurns');
 });
 
 it('sizes a short handoff against the actual escaped history before generation', async () => {

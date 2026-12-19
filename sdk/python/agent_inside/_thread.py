@@ -98,7 +98,10 @@ class _History:
 
 
 class Thread:
+    """Serialize turns in one conversation and retain completed question and answer pairs."""
+
     def __init__(self, agent, snapshot=None, *, scope=None):
+        """Bind the conversation to an agent and optionally restore a trusted snapshot or stored ID."""
         if (scope is not None or agent._storage is not None) and (not isinstance(scope, str) or not scope.strip()):
             raise ValueError("Invalid thread scope")
         self._scope = scope
@@ -134,6 +137,7 @@ class Thread:
         self._checkpoint = snapshot.get("checkpoint")
 
     def snapshot(self):
+        """Return the current local history, scope, tool names and any checkpoint for trusted storage."""
         data = {"id": self.id, "scope": self._scope, "prior": list(self._prior)}
         if self._tools is not None:
             data["tools"] = list(self._tools)
@@ -233,14 +237,17 @@ class Thread:
             return result
 
     async def run(self, question, **options):
+        """Run a question with the conversation history and save the exchange on completion."""
         return await self._run(question, options)
 
     async def recover(self, run_id, **options):
+        """Resume a stored checkpoint by run ID. For a write, supply the original operation ID and journal."""
         if self._agent._storage is None or not run_id:
             raise ValueError("Recovery requires storage and a run ID")
         return await self._run(None, options, run_id)
 
     async def discard(self, run_id, *, context=None, journal=None, operation=None, budget=None):
+        """Return True when the matching checkpoint is cleared. A claimed write requires reconciliation."""
         async with self._session() as row:
             checkpoint = self._checkpoint
             if not checkpoint or checkpoint["run_id"] != run_id or checkpoint["operation"] != operation:
@@ -279,6 +286,7 @@ class Thread:
             return True
 
     async def stream(self, question, **options):
+        """Yield progress for this turn and save the conversation before yielding the final Result event."""
         async with self._turn(question, options) as (row, messages):
             async with aclosing(self._agent.stream(question, prior=_History(self, row, False), **options)) as stream:
                 async for event in stream:
