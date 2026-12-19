@@ -86,8 +86,10 @@
   and `agent.run(message, { output })` for structured results. Use `ToolKind.Read`,
   `ToolKind.Action` or `ToolKind.Proposal` in typed definitions.
 
-- **Breaking TypeScript imports.** Import shared tools, HTTP helpers, errors,
-  `scopeGrant` and `Usage` from `@agent-inside/core`. Structured calls also report
+- Auth and MCP can load without the Agent runtime. The Auth client also avoids loading WebAssembly. Existing `@agent-inside/core/access` imports still work.
+
+- **Breaking TypeScript imports.** Import shared tools, HTTP helpers, errors
+  and `Usage` from `@agent-inside/core`. Structured calls also report
   incomplete token totals as `null`. The experimental entry points and
   `/presentation` are removed. See the [import guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/tool-migration.md#core-imports).
 

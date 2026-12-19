@@ -51,7 +51,7 @@ Import `tool`, `ToolKind` and shared types
 from `@agent-inside/core`. Keep `bindTools` in
 `@agent-inside/core/tools`. Import `createAgent` and the shared budget, event, thread and usage types from the root. Handle `null` when the provider omits token counts.
 
-Move `scopeGrant` from `@agent-inside/core/access` to `@agent-inside/core`.
+Keep `@agent-inside/core/access` for standalone authorization checks. The Core root also exports `scopeGrant` and `tokenIssueScope`.
 Upgrade Auth and Core together. Auth uses the same Rust scope checks.
 
 The root also exports `readAgentRequest`,

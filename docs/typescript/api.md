@@ -295,7 +295,8 @@ a model, and `/testing` to check application stores.
 | Bind a tool map or derive a preview | `/tools` |
 | Return typed application data | [`/structured`](structured.md) |
 | Store transcripts or validate checkpoints | [`/context`, `/context/schema`](context.md) |
-| Check a verified permission snapshot with `scopeGrant` | `@agent-inside/core` |
+| Share `PortableTools`, `ToolServices`, `ToolPreview` and `tokenIssueScope` without loading the Agent or Wasm | `@agent-inside/core/portable` |
+| Check a verified permission snapshot with `scopeGrant` | `@agent-inside/core` or `@agent-inside/core/access` for standalone checks |
 | Connect a specific model SDK | `/cloudflare`, `/openrouter`, `/vercel`, `/ai-sdk` |
 
 ## Compatibility before 1.0

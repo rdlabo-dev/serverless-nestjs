@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { cursorDescription, cursorLimit } from './tools/result-page.js';
 
+export { ToolKind } from './tools/contract.js';
 export { bindTools } from './tools/binding.js';
 export type { ActionProjection } from './types/tool.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
