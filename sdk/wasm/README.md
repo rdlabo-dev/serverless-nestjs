@@ -8,7 +8,14 @@ review, permissions, persistence and actual tool calls.
 
 ## Build and try
 
-Use Rust 1.100.1 and Node 22.23.3 for the offline check.
+The experimental target is Node.js 22.23.3 with ES modules, Rust 1.100.1
+and wasm-bindgen 0.2.105. Browser hosts are outside the tested scope.
+The PR check builds and runs this combination. The repository Verify job
+checks the handwritten modules with Prettier and ESLint (zero warnings).
+To repeat the style checks after `npm ci`, run
+`npx prettier --check 'sdk/wasm/*.mjs'` and
+`npx eslint 'sdk/wasm/*.mjs' --max-warnings 0`. Generated code stays in
+`dist` and is excluded from both checks.
 
 ```sh
 rustup target add wasm32-unknown-unknown

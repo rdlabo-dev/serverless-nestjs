@@ -1,0 +1,26 @@
+name: Experimental Wasm SDK
+on:
+  pull_request:
+    paths:
+      - 'sdk/wasm/**'
+      - 'runtime/**'
+      - 'test/native/**'
+      - '.github/workflows/sdk-wasm.yml'
+permissions:
+  contents: read
+jobs:
+  check-wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+      - run: cargo +1.100.1 install wasm-bindgen-cli --version 0.2.105 --locked --bin wasm-bindgen
+      - run: sh sdk/wasm/check.sh
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
