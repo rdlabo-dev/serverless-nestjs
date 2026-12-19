@@ -71,10 +71,7 @@ spending limit again at commit.
 | Identity and selection | Scope a conversation and filter the authorized catalog | Resolve the current record and recheck it at commit |
 | Reconciliation | Resume an uncertain operation with its business key | Look up the durable receipt and check actual business constraints |
 
-For the same booking, explicit registration needs two entries, a name
-for the forecast and a call to `previewOf`. The booking journey uses one
-action with a preview and one shared access check. Use explicit registration
-when the two operations need different audiences. No prompt needs to list the tools. The screen
+The booking journey uses one action with an automatic preview. Register a separate read when estimates have a different audience. No prompt needs to list the tools. The screen
 example still connects a read plan to a durable thread and supplies the
 public selection explicitly. This is a code comparison, not a timed
 study with first-time developers.

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import * as core from '@agent-inside/core';
 
-export function fixture(id, mode = 'explicit') {
+export function fixture(id, mode = 'independent') {
   const state = {
     price: 19500,
     allowed: true,
@@ -58,7 +58,7 @@ export function fixture(id, mode = 'explicit') {
     },
   };
   const update = core.tool(booking);
-  const cancel = core.tool({
+  const cancellation = {
     enabled: true,
     kind: 'action',
     description: 'Cancel membership',
@@ -72,7 +72,8 @@ export function fixture(id, mode = 'explicit') {
     execute() {
       state.writes.push({ cancelled: true });
     },
-  });
+  };
+  const cancel = core.tool(cancellation);
   const stock = core.tool({
     enabled: true,
     kind: 'read',
@@ -83,5 +84,17 @@ export function fixture(id, mode = 'explicit') {
       return { count: 12 };
     },
   });
-  return { state, update, cancel, stock, quote, independent: () => core.tool(booking) };
+  function estimate({ inputSchema, preview, description }) {
+    return core.tool({
+      enabled: true,
+      kind: 'read',
+      inputSchema,
+      description: 'Estimate only. ' + description,
+      execute(input) {
+        const { revision: _, ...display } = preview(input);
+        return display;
+      },
+    });
+  }
+  return { state, update, cancel, stock, quote, estimate: () => estimate(id === 'cancel' ? cancellation : booking) };
 }

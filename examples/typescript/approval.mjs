@@ -1,4 +1,3 @@
-import { previewOf } from '@agent-inside/core/tools';
 // One signed-in guest, one booking, no network. The model is scripted.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rmdir, rm } from 'node:fs/promises';
@@ -20,11 +19,12 @@ import { offlineProvider } from './support/local-provider.mjs';
 function total(guests) {
   return 3500 + 4000 * guests;
 }
+const inputSchema = z.strictObject({ guests: z.int().min(1).max(6) });
 const update = tool({
   enabled: ctx => ctx.canChange,
   kind: ToolKind.Action,
   description: 'Change the party size of the selected booking',
-  inputSchema: z.strictObject({ guests: z.int().min(1).max(6) }),
+  inputSchema,
   approval: 'required',
   preview({ guests }, { context }) {
     const current = context.current();
@@ -42,7 +42,16 @@ const update = tool({
     return context.change(guests, expectedVersion, idempotencyKey);
   },
 });
-const tools = { quote: previewOf(update, ctx => ctx.canView), update };
+const tools = {
+  quote: tool({
+    kind: ToolKind.Read,
+    description: 'Estimate the booking total',
+    enabled: ctx => ctx.canView,
+    inputSchema,
+    execute: ({ guests }) => ({ totalJPY: total(guests) }),
+  }),
+  update,
+};
 
 const directory = await mkdtemp(join(tmpdir(), 'approval-'));
 const database = join(directory, 'booking.db');
@@ -97,7 +106,7 @@ async function quote() {
     assert.equal(quote.annotations.readOnlyHint, true);
     const args = { guests: 4 };
     const result = await client.callTool({ name: quote.name, arguments: args });
-    assert.equal(result.structuredContent.changes.totalJPY.after, 19500);
+    assert.equal(result.structuredContent.totalJPY, 19500);
     await assert.rejects(client.callTool({ name: 'update', arguments: args }), { code: -32602 });
     assert.equal(current().version, 1);
     console.log('MCP quote for four: ¥19,500. Booking still for two.');

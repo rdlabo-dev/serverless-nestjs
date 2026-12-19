@@ -125,7 +125,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
       ? { ...options.tools }
       : options.tools;
   const catalog = bindTools(tools, { authenticated: true }).map(
-    ({ name, title, description, describe, kind, parameters, outputSchema, execute, enabled }) => {
+    ({ name, title, description, kind, parameters, outputSchema, execute, enabled }) => {
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(name)) throw new TypeError('Invalid MCP tool name: ' + name);
       const annotations = options.annotations?.[name as keyof T & string];
       if (annotations === null) throw new TypeError('Invalid MCP annotations: ' + name);
@@ -171,7 +171,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
       // Core owns argument validation and transforms. The SDK needs the wire
       // shape for its HTTP header checks before it invokes the callback.
       const input = headers.size ? z.unknown().meta(inputSchema) : undefined;
-      return { tool, describe, input, execute, enabled, action, validate: outputValidator(schema) };
+      return { tool, input, execute, enabled, action, validate: outputValidator(schema) };
     },
   );
 
@@ -185,11 +185,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
     const calendar = { timeZone, ...access.calendar };
 
     const version = 'accessVersion' in access ? access.accessVersion : undefined;
-    const permitted = catalog.filter(entry => (!entry.action || consumeApproval !== null) && entry.enabled(context));
-    const offered = new Set(permitted.map(entry => entry.tool.name));
-    const visible = permitted.map(entry =>
-      entry.describe ? { ...entry, tool: { ...entry.tool, description: entry.describe(offered) } } : entry,
-    );
+    const visible = catalog.filter(entry => (!entry.action || consumeApproval !== null) && entry.enabled(context));
     const sdk =
       target ??
       (factory

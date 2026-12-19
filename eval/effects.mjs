@@ -7,7 +7,6 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { createMcpServer } from '@agent-inside/mcp';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import * as core from '@agent-inside/core/tools';
 import { lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { offlineProvider } from '../examples/typescript/support/local-provider.mjs';
 
@@ -25,12 +24,11 @@ const scenarios = {
 };
 
 async function run(channel, id) {
-  const { state, update, cancel, stock, quote } = fixture(id);
+  const { state, update, cancel, stock, quote, estimate } = fixture(id);
   const question = id === 'quote' || id === 'cancel';
   const action = id === 'cancel' ? cancel : update;
-  const name =
-    id === 'stock' ? 'stock' : question && core.previewOf ? 'preview' : id === 'cancel' ? 'cancel' : 'update';
-  const tools = { [name]: name === 'stock' ? stock : name === 'preview' ? core.previewOf(action) : action };
+  const name = id === 'stock' ? 'stock' : question ? 'preview' : id === 'cancel' ? 'cancel' : 'update';
+  const tools = { [name]: name === 'stock' ? stock : name === 'preview' ? estimate() : action };
   const args = id === 'cancel' || id === 'stock' ? {} : { guests: 4 };
   const started = performance.now();
   let calls = 0,

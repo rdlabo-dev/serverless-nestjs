@@ -5,7 +5,7 @@ import { dispatchCall } from './arguments.js';
 import { toolOutcomes } from './outcomes.js';
 import { actionStart, consumeApproval, modelOutput } from './terminal.js';
 import type { ToolContext } from '../types/tool.js';
-import { available, descriptionOf } from './contract.js';
+import { available } from './contract.js';
 import { ToolKind } from './define.js';
 import { availabilityOf } from './access.js';
 import { publicOutput, toolEntries, type PortableTools, type ToolOperation, type ToolServices } from './registry.js';
@@ -44,7 +44,6 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       title: entry.title,
       description,
       parameters,
-      describe: descriptionOf(operation),
       enabled,
       outputSchema: entry[publicOutput]?.(),
 

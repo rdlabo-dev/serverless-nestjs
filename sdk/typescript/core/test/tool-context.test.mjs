@@ -105,14 +105,14 @@ for (const approval of ['required', 'not_required']) {
   });
 }
 
-test('a preview is a scoped read even for actions with no approval gate', async () => {
-  const { previewOf } = await import('@agent-inside/core/tools');
+test('an automatic chat preview is a scoped read', async () => {
+  const { chatTools } = await import('../dist/tools/registry.js');
   let writes = 0,
     consumed = 0;
   const change = tool({
     kind: 'action',
     description: 'Change stock',
-    approval: 'not_required',
+
     inputSchema: z.object({ sku: z.string().trim().min(1) }),
     preview({ sku }, request) {
       assert.equal(request.idempotencyKey, undefined);
@@ -122,7 +122,7 @@ test('a preview is a scoped read even for actions with no approval gate', async 
       writes++;
     },
   });
-  const [read] = bindTools({ check: previewOf(change) });
+  const [read] = bindTools(chatTools({ change }));
   const access = {
     context: {},
 
@@ -140,24 +140,22 @@ test('a preview is a scoped read even for actions with no approval gate', async 
 });
 
 test('authorization and preview use the same normalized target even when a schema reuses an object', async () => {
-  const { previewOf } = await import('@agent-inside/core/tools');
+  const { chatTools } = await import('../dist/tools/registry.js');
   const shared = {};
-  const quote = previewOf(
-    tool({
-      enabled: true,
-      kind: 'action',
-      description: 'Change stock',
-      approval: 'required',
-      inputSchema: inputSchema.transform(value => Object.assign(shared, value)),
-      preview({ sku }) {
-        return { summary: sku, revision: 'private', changes: {} };
-      },
-      execute() {
-        assert.fail('Unexpected write');
-      },
-    }),
-  );
-  const [read] = bindTools({ quote });
+  const change = tool({
+    enabled: true,
+    kind: 'action',
+    description: 'Change stock',
+
+    inputSchema: inputSchema.transform(value => Object.assign(shared, value)),
+    preview({ sku }) {
+      return { summary: sku, revision: 'private', changes: {} };
+    },
+    execute() {
+      assert.fail('Unexpected write');
+    },
+  });
+  const [read] = bindTools(chatTools({ change }));
   const result = await read.execute(
     { sku: 'red' },
     {

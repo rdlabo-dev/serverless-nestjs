@@ -86,7 +86,7 @@ app.all('/mcp', requireMcpAuth, (c) => {
   content plus JSON text. See [wire behavior](#wire-behavior) for other values and compatibility.
 - A `ToolKind.Action` with only a read-only `preview` requires approval.
   Chat can offer the preview automatically. MCP requires an explicit
-  `previewOf` entry to publish a read. Without a matching [host approval](#host-approval),
+  read tool to publish a read. Without a matching [host approval](#host-approval),
   required actions return `confirmation_required`.
   Successful writes return `completed`
   and only fields selected by `toModelOutput`.
@@ -374,8 +374,7 @@ See the [breaking changes and migration guide](https://github.com/rdlabo-dev/age
 
 ### Explore a change
 
-Use `{ update, quote: previewOf(update, ctx => ctx.canView) }` to publish a
-separate read. Import `previewOf` from `@agent-inside/core/tools`.
+Register a separate estimate with `ToolKind.Read` and its own access check.
 Give a viewer access only to the read.
 It is a normal read with input and output schemas and a text fallback.
 A client needs no custom mode or extension. The app must authorize access

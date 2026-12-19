@@ -138,15 +138,11 @@ Keep `approval: 'required'` for a confirmation-only preview. Any explicit
 approval policy disables automatic publication. MCP and `bindTools` only
 expose the entries you register.
 
-For a named read or MCP, import `previewOf` from `@agent-inside/core/tools`
-and register `{ update: updateBooking, quote: previewOf(updateBooking) }`.
-This replaces the automatic chat read even when the named read is disabled.
-Use a named read to resolve a generated name collision. Chat prefixes the
-action name with `preview_` and keeps the first 64 characters.
-By default `previewOf` inherits the action's `enabled` check. To give a viewer
-independent access, use `previewOf(updateBooking, ctx => ctx.canView)` with
-a context that defines `canView`. Check the target inside the preview and
-again in the service that performs the change. See [project access](../../examples/typescript/access.mjs).
+For a separate estimate, register a read with its own access check and
+share the pricing logic with the action. This also lets MCP clients ask for
+an estimate. See [project access](../../examples/typescript/access.mjs).
+Chat prefixes the action name with `preview_` and keeps the first 64
+characters. Choose distinct names within this limit.
 
 With both operations available, the framework explains that an explicit
 change can go straight to the action and that a prior preview is unnecessary.
@@ -156,11 +152,10 @@ These descriptions guide selection. They cannot establish the user's intent.
 Withhold immediate writes until the host has established an execution request.
 Keep consequential changes behind approval.
 
-The read runs the same input validation, approval policy and preview. It
-returns only summary, changes and warnings. It never consumes an approval
-or calls execute, including when approval is optional. Treat those display
-fields as public to each recipient. Omit the read wherever that is unsafe.
-Supply read-only services to the policy and preview. A callback is application
+The read uses the action's input validation and preview. It returns only
+summary, changes and warnings. It never consumes an approval or calls
+`execute`. Treat those display fields as public to each recipient.
+Supply read-only services to the preview. A callback is application
 code and the library cannot prevent it from sending mail or charging a card.
 
 Use `summary` for the target. Put facts that affect a decision into

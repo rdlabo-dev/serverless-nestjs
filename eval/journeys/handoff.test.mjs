@@ -1,4 +1,3 @@
-import { previewOf } from '@agent-inside/core/tools';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
@@ -13,8 +12,8 @@ const args = { guests: 4 };
 const principal = { userId: 'member', tenantId: 'shop', scopeId: 'booking' };
 
 async function setup(t) {
-  const { state, update, quote } = fixture('update');
-  const tools = { preview_update: previewOf(update, true), update };
+  const { state, update, quote, estimate } = fixture('update');
+  const tools = { preview_update: estimate(), update };
   let approval;
   const actor = { ...principal };
   const session = { context: {}, accessVersion: '1' };

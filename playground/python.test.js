@@ -17,12 +17,12 @@ from agent_inside._turn import Turn
 def quote(guests: int):
     return dict(revision="private", summary="Change seats", changes={"guests": {"after": guests}})
 
-@tool(kind=ToolKind.ACTION, preview=quote, preview_enabled=True)
+@tool(kind=ToolKind.ACTION, preview=quote)
 def change(guests: int, *, expected_version):
     raise AssertionError("A quote cannot write")
 
 agent = Agent(None, tools=[change], contract_version="1")
-json.dumps(await agent._operations.read("quote", {"guests": 3}, None))
+json.dumps(await agent._operations.read("preview_change", {"guests": 3}, None))
 `);
   assert.deepEqual(JSON.parse(result), { summary: 'Change seats', changes: { guests: { after: 3 } } });
   await assert.rejects(py.runPythonAsync(`Turn.public_preview("{}")`), /invalid preview/);

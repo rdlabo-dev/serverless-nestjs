@@ -29,7 +29,7 @@ in your app to change the booking.
 
 | Work | With separate registrations | With Agent Inside |
 | --- | --- | --- |
-| Offer a quote | Connect the same quote function and input schema to both registrations. | Share [one action](typescript/tools.md#ask-what-would-change) and its `quote: previewOf(update)` read. |
+| Offer a quote | Connect the same quote function and input schema to both registrations. | Share [one action](typescript/tools.md#ask-what-would-change) with its automatic chat preview. |
 | Restrict access | Apply the policy to chat, MCP discovery and direct calls. | Share the tools. Evaluate `enabled` against trusted request context. |
 | Confirm in chat | Save the proposed change and compare it with current terms on approval. | Supply a locked thread store. The agent saves the command and requests a fresh decision if the preview changes. |
 | Save the booking | Check ownership, version and idempotency in the service. | Keep those same checks. The action receives the approved version and idempotency key. |

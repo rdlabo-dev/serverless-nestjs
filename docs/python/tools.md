@@ -50,12 +50,9 @@ creates no pending approval. Keep the preview side-effect free and unpaged.
 Return the display directly. A public preview cannot use `to_model_output`
 because it would change the quote without changing the approval display.
 
-**Upgrading from a private preview?** Set `preview_enabled=False` before
-upgrading to keep it for confirmation only. Omission now shares the display
-with chat. Check every nested field. For independent access or MCP, set
-`preview_enabled=lambda ctx: ctx.can_view` on the action. This replaces the
-automatic read with the function’s own name, `quote`. An additional
-`@tool(kind=ToolKind.READ, enabled=...)` check on the function must also allow either read.
+The chat read inherits the action's access check. Return only fields the
+caller and model may see. For an independent estimate, define a read with
+its own access check and share the pricing function with the action.
 Chat limits automatic names to 64 characters and rejects collisions.
 
 Permission to apply the change is separate. Use `@tool(kind=ToolKind.READ, enabled=...)`,

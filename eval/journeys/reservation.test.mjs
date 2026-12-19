@@ -1,4 +1,3 @@
-import { previewOf } from '@agent-inside/core/tools';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
@@ -44,14 +43,17 @@ for (const channel of ['sdk', 'workers']) {
     const change = tool(options);
     const long = 'a'.repeat(64);
     const generated = 'preview_' + 'a'.repeat(56);
-    const quote = previewOf(change, ctx => ctx.view);
+    const quote = tool({
+      kind: 'read',
+      description: 'Independent estimate',
+      enabled: ctx => ctx.view,
+      execute: assert.fail,
+    });
     for (const [tools, context, expected] of [
       [{ [long]: change }, { edit: true }, [generated, long]],
       [{ change }, { edit: true }, ['preview_change', 'change']],
       [{ change }, { edit: false }, []],
-      [{ change, quote: { ...previewOf(change, false) } }, { edit: true }, ['change']],
-      [{ change: { ...change }, quote }, { edit: true, view: false }, ['change']],
-      [{ change, quote }, { edit: true, view: false }, ['change']],
+      [{ change: { ...change }, quote }, { edit: true, view: false }, ['preview_change', 'change']],
       [{ quote, change }, { edit: false, view: true }, ['quote']],
       [{ change: tool({ ...options, approval: 'required' }) }, { edit: true }, ['change']],
       [{ change: tool({ ...options, approval: 'not_required' }) }, { edit: true }, ['change']],

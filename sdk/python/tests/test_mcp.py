@@ -251,7 +251,6 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
 
         journal = Journal()
 
-        @tool(kind=ToolKind.READ, enabled=lambda ctx: ctx.get("view", True))
         def preview(guests: int, note, *, context):
             self.assertIsNone(note)
             return {
@@ -260,7 +259,11 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 "revision": context["revision"],
             }
 
-        @tool(kind=ToolKind.ACTION, enabled=lambda ctx: ctx["allowed"], preview=preview, preview_enabled=True)
+        @tool(kind=ToolKind.READ, enabled=lambda ctx: ctx.get("view", True))
+        def estimate(guests: int, note: str | None = None, *, context):
+            return {"summary": preview(guests, note, context=context)["summary"]}
+
+        @tool(kind=ToolKind.ACTION, enabled=lambda ctx: ctx["allowed"], preview=preview)
         def update(guests: int, note: str | None = None, *, context, expected_version):
             """Update seats."""
             self.assertIs(context, state)
@@ -275,7 +278,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
 
         agent = Agent(
             None,
-            tools=[update],
+            tools=[estimate, update],
             approve=approve,
             contract_version="1",
         )
@@ -296,13 +299,13 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             offered = (await self.send("tools/list", {})).json()["result"]["tools"]
             self.assertEqual(
                 {t["name"]: t["annotations"]["readOnlyHint"] for t in offered},
-                {"update": False, "preview": True},
+                {"update": False, "estimate": True},
             )
             state["view"] = False
-            denied = await self.send("tools/call", {"name": "preview", "arguments": args})
+            denied = await self.send("tools/call", {"name": "estimate", "arguments": args})
             self.assertEqual(denied.json()["error"], {"code": -32602, "message": "Unknown tool"})
             state["view"] = True
-            quote = await self.call("preview", args)
+            quote = await self.call("estimate", args)
             self.assertEqual(quote["structuredContent"]["summary"], "Change")
             self.assertNotIn("internal", str(quote))
             self.assertIsNone(journal.saved)

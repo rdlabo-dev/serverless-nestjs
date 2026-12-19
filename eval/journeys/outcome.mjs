@@ -1,4 +1,3 @@
-import { previewOf } from '@agent-inside/core/tools';
 import { isDeepStrictEqual } from 'node:util';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createAgent } from '@agent-inside/core';
@@ -99,7 +98,6 @@ export async function run(id, channel, live) {
       date: z.union([z.iso.date(), z.enum(Object.keys(calendar.days))]),
       guests: z.number().int().positive(),
     }),
-    approval: 'required',
     preview(input) {
       const { date, guests, totalJPY } = quote(input, true);
       return {
@@ -166,7 +164,7 @@ export async function run(id, channel, live) {
     };
     const thread = createAgent({
       model: connection.model ?? aiSdk(connection.provider),
-      tools: { preview_reserve: previewOf(reserve, true), reserve },
+      tools: { reserve },
     })
       .threads({ conversations: lockedStore() }, { version: '1' })
       .startThread({ scope: ['shop', 'member', 'booking'] });

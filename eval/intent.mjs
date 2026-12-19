@@ -1,4 +1,3 @@
-import { previewOf } from '@agent-inside/core/tools';
 // Both tools stay available. Only the offline proposal is scripted.
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
@@ -25,8 +24,8 @@ const comparison = [
   ['4名の件は取り消します。今の2名のままでお願いします。', null],
 ];
 
-async function probe([question, expected], session, gateway, scripted, mode = 'explicit') {
-  const { state, update, independent } = fixture('update', mode);
+async function probe([question, expected], session, gateway, scripted, mode = 'derived') {
+  const { state, update, estimate } = fixture('update', mode);
   const proposals = [],
     dispatched = [];
   let step = 0;
@@ -48,7 +47,7 @@ async function probe([question, expected], session, gateway, scripted, mode = 'e
     : replay(
         {
           next(input) {
-            const check = mode === 'unpaired' ? assert.doesNotMatch : assert.match;
+            const check = mode === 'independent' ? assert.doesNotMatch : assert.match;
             check(input.tools.find(t => t.name === 'preview_update').description, /call update directly/i);
             check(input.tools.find(t => t.name === 'update').description, /preview.*required confirmation/i);
             const name = step++ === 0 && scripted;
@@ -60,10 +59,7 @@ async function probe([question, expected], session, gateway, scripted, mode = 'e
       );
   const agent = createAgent({
     model,
-    tools:
-      mode === 'derived'
-        ? { update }
-        : { preview_update: previewOf(mode === 'unpaired' ? independent() : update), update },
+    tools: mode === 'derived' ? { update } : { preview_update: estimate(), update },
   }).threads({ conversations: lockedStore() }, { version: '1' });
   const start = performance.now();
   const result = await agent.startThread({ scope: ['shop', 'member', 'booking'] }).run(question, {
@@ -119,7 +115,7 @@ const session = flag && (await (await import(pathToFileURL(adapter).href)).conne
 try {
   const rows = [];
   const live = flag === '--live';
-  const modes = live ? ['explicit'] : ['explicit', 'unpaired', 'derived'];
+  const modes = live ? ['derived'] : ['independent', 'derived'];
   for (let repeat = 0; repeat < (flag === '--compare' ? 3 : 1); repeat++) {
     for (const pair of live ? cases : comparison) {
       for (const mode of modes) {
@@ -135,7 +131,7 @@ try {
     assert.equal(wrong.unexpectedApproval, true);
   }
   if (!session)
-    console.log('Intent replay: ten cases across three registrations and one rejected grade for a wrong proposal.');
+    console.log('Intent replay: ten cases across two registrations and one rejected grade for a wrong proposal.');
   else
     console.log(
       JSON.stringify(

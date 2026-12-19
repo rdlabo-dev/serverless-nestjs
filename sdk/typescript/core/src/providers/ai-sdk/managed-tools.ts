@@ -14,7 +14,6 @@ export function managedTools(
   catalog: readonly AssistantTool[],
   progress: ReturnType<typeof decisions>['progress'],
   review: ReturnType<typeof decisions>['review'],
-  requireApproval: boolean,
   maxParallelReads?: number,
 ) {
   const reads = catalog.filter(isRead);
@@ -51,7 +50,7 @@ export function managedTools(
         if (advertised === tools) advertised = { ...tools };
         advertised[tool.name] = {
           ...advertised[tool.name]!,
-          description: describe(visible, requireApproval),
+          description: describe(visible),
         };
       }
       const required = !selection.replies;

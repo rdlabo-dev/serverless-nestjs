@@ -48,7 +48,7 @@ deprecation period, compatibility adapter or intermediate package release.
 ## Core imports
 
 Import `tool`, `ToolKind` and shared types
-from `@agent-inside/core`. Keep `bindTools` and `previewOf` in
+from `@agent-inside/core`. Keep `bindTools` in
 `@agent-inside/core/tools`. Import `createAgent` and the shared budget, event, thread and usage types from the root. Handle `null` when the provider omits token counts.
 
 Move `scopeGrant` from `@agent-inside/core/access` to `@agent-inside/core`.
@@ -183,7 +183,6 @@ The inventory service below is bound to the authenticated tenant. Its write meth
 import {
   ToolKind, tool, type ActionContext, type ToolContext,
 } from '@agent-inside/core';
-import { previewOf } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
 type Services = {
@@ -238,12 +237,12 @@ const updateStock = tool({
 export const tools = {
   getStock,
   updateStock,
-  quote: previewOf(updateStock, ctx => ctx.canRead),
 };
 ```
 
-Omit `quote` to keep
-the preview private to confirmation. The action keeps its own access check.
+Use `preview` alone to offer a chat forecast under the action's access check.
+An explicit approval policy keeps the preview private to the action.
+Register an independent estimate as a read for other audiences.
 Keep existing MCP names as map keys if clients already depend on them.
 
 Pass `tools` directly to chat and MCP. Replace catalog access with

@@ -37,7 +37,7 @@ turns on the same agent and verify the next request uses the new decision.
 | Switch a model | Change the connection only. Compile the same [authenticated registration](../test/typescript/agent.mts) for both choices. |
 | Grant read access | Change the trusted context used by `enabled`. Check [owner isolation](../sdk/typescript/core/test/permissions.test.mjs) without changing the lookup. |
 | Require confirmation | Provide a preview and durable host storage. [Old or repeated approvals](../sdk/typescript/core/test/durable.test.mjs) must have no effect. |
-| Ask about a change | Publish a read with `previewOf(action)`. Check the [derived read](journeys/catalog.test.mjs) without writing a second handler. |
+| Ask about a change | Supply a preview on the action. Check the [derived read](journeys/catalog.test.mjs) without writing a second handler. |
 | Reject a wrong proposal | Check [actual dispatches](../sdk/typescript/core/test/intent.test.mjs) when review catches an error. Keep host authorization and required approval even if review accepts. |
 | Resolve a lost response | Reconcile the claimed key against a host receipt. Check [chat](journeys/outcome.test.mjs) and [MCP](../sdk/typescript/mcp/test/server.test.mjs) for a single write. |
 
@@ -367,12 +367,9 @@ must not inherit the forecast. Reject ambiguous generated names at setup.
 
 ### Selecting from the visible catalog
 
-For two protected actions with a shared view policy, explicit aliases
-require four map entries, two calls to `previewOf` and two additional
-names. A shared registration policy needs two entries, zero conversions
-and zero additional names. Both expose four business tools to a caller
-with both grants, two to a viewer. Both require independent read and
-write decisions. Neither test host branches on the question.
+A chat action and its derived read share access. A separate estimate can
+serve viewers who cannot place orders. Test both audiences against the
+same catalog.
 
 The same six synthetic turns were replayed live through Workers AI
 on 2026-12-16. Each run offered two business operations. The last two
@@ -501,7 +498,7 @@ room for a reply within the original step limit.
 
 ### Python reservation and inventory
 
-- Ask for the price of four seats in chat and over MCP. With a preview grant only, the offer contains the quote but no update. Neither a write nor a revision may reach the caller.
+- Ask for the price of four seats in chat and over MCP. With access only to an independent estimate, the offer contains the quote but no update. Neither a write nor a revision may reach the caller.
 - Request the change and revoke access before dispatch. The host must see no write. With approval, commit once, lose the response and reconcile the original receipt under the same operation. A different target must conflict.
 - Ask for stock as a typed record, then ask a follow-up on a resumed thread. Only reviewed, validated answers enter history. A malformed answer, cancellation or a different caller must not append or reuse that history.
 - Compare the TypeScript [server](../examples/typescript/server.mjs) and
@@ -561,4 +558,4 @@ Run `node --test eval/journeys/reservation.test.mjs` on both scripted adapters.
 Run `python -m unittest discover -s sdk/python/tests` with the installed wheel
 for the same reservation fixture and Python MCP checks.
 Check the offered tools, dispatches, previews, pending snapshots, receipts and
-notification count. The explicit pair remains the comparison in `eval/intent.mjs`.
+notification count. `eval/intent.mjs` compares the automatic preview with an independent estimate.

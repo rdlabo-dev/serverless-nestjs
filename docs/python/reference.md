@@ -151,10 +151,10 @@ Token counts and cost in USD for a turn, with per-call details. Unknown totals a
 ### `tool`
 
 ```python
-tool(*, kind: ToolKind, enabled=True, preview=None, preview_enabled=_AUTO, to_model_output=None, paginate=False)
+tool(*, kind: ToolKind, enabled=True, preview=None, to_model_output=None, paginate=False)
 ```
 
-Declare a tool role and access policy. Action previews are shared in chat by default. Pass preview_enabled=False for confirmation only.
+Declare a tool role and access policy. Chat can quote an action's preview under the same access check.
 
 ## agent_inside.mcp
 
