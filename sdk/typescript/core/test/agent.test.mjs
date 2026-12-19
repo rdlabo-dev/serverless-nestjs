@@ -339,12 +339,20 @@ test('a single AI SDK model skips difficulty-only inference and still reviews th
       };
     },
   });
-  const result = await createAgent({ model: aiSdk(model) }).run('Hello');
-  assert.equal(result.finishReason, 'completed');
-  assert.deepEqual(
-    result.usage.calls.map(call => call.stage),
-    ['generate', 'review'],
-  );
+  const single = aiSdk(model);
+  const wrapped = { ...single, jev: single.jev.bind(single) };
+  for (const [connection, stages] of [
+    [single, ['generate', 'review']],
+    [wrapped, ['generate', 'review']],
+    [aiSdk(wrapped), ['classify', 'generate', 'review']],
+  ]) {
+    const result = await createAgent({ model: connection }).run('Hello');
+    assert.equal(result.finishReason, 'completed');
+    assert.deepEqual(
+      result.usage.calls.map(call => call.stage),
+      stages,
+    );
+  }
 });
 
 test('a portable read can be named other', () => {

@@ -85,6 +85,9 @@ Switch to a direct connection by replacing the model construction and its import
 Keep the same catalog, authorization and approval storage. Configure review routing
 and model tiers on the connection.
 
+A single `aiSdk(languageModel)` skips difficulty-only classification, even when you wrap
+`jev` for logging. To run an explicit classifier, pass `aiSdk({ models, jev })`.
+
 For hosted tools, custom tiers or the OpenRouter and Vercel presets, use
 `createAgent({ model: aiSdk(provider), tools })`.
 For example, the provider can supply

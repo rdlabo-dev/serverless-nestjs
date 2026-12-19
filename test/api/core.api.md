@@ -247,7 +247,7 @@ type Action = {
     readonly [actionDefinition]: true;
 };
 type ActionKeys<T> = {
-    [K in keyof T]-?: string extends K ? never : T[K] extends Action ? K : never;
+    [K in keyof T]-?: K extends symbol ? never : Record<never, never> extends Pick<T, K> ? never : T[K] extends Action ? K : never;
 }[keyof T];
 type HasAction<T> = T extends Catalog ? Tools<Services<T>> extends T ? boolean : [
     ActionKeys<T>

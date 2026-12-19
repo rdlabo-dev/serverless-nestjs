@@ -48,7 +48,15 @@ type LockedStorage = ThreadStorage & { conversations: Required<ThreadStorage['co
 type Action = { readonly [actionDefinition]: true };
 // An index signature or a read/action union does not promise a concrete action.
 // A successful attachment without checkpoints always requires one at runtime.
-type ActionKeys<T> = { [K in keyof T]-?: string extends K ? never : T[K] extends Action ? K : never }[keyof T];
+type ActionKeys<T> = {
+  [K in keyof T]-?: K extends symbol
+    ? never
+    : Record<never, never> extends Pick<T, K>
+      ? never
+      : T[K] extends Action
+        ? K
+        : never;
+}[keyof T];
 type HasAction<T> = T extends Catalog
   ? Tools<Services<T>> extends T
     ? boolean

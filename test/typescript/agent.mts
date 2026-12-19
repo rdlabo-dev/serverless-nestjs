@@ -460,6 +460,12 @@ maybeAction.resume?.(decision);
 // @ts-expect-error A widened catalog with checkpoints can contain just reads.
 maybeAction.resume(decision);
 
+const indexed: typeof plain.tools & Record<`action_${string}`, typeof protectedOptions.tools.reserve> = plain.tools;
+const indexedThread = createAgent({ model: provider, tools: indexed }).threads(storage, checkpoints).startThread(owner);
+indexedThread.resume?.(decision);
+// @ts-expect-error A patterned index signature does not guarantee a registered action.
+indexedThread.resume(decision);
+
 const selected = useSdk ? tool(action) : plain.tools.stock;
 const conditional = createAgent({ model: provider, tools: { selected } });
 const conditionalThread = conditional.threads(storage, checkpoints).startThread(owner);
