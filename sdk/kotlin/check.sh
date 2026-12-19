@@ -39,7 +39,7 @@ cc -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$platform" \
   -DJava_Replay_open=Java_dev_agentinside_Native_open \
   -DJava_Replay_step=Java_dev_agentinside_Native_step \
   -DJava_Replay_close=Java_dev_agentinside_Native_close \
-  ../test/native/jni.c -L"$native" -lturn_probe -Wl,-rpath,"$rpath" -o "$native/libinside_kotlin.$ext"
+  -I../test/native ../test/native/jni.c ../sdk/kotlin/src/defaults.c -L"$native" -lturn_probe -Wl,-rpath,"$rpath" -o "$native/libinside_kotlin.$ext"
 bash "$compiler" -Werror -jvm-target 21 ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt -cp "$GSON_JAR" -include-runtime -d "$out/check.jar"
 run() {
   "$JAVA_HOME/bin/java" -Dfile.encoding=UTF-8 -Djava.library.path="$native" -cp "$out/check.jar:$GSON_JAR" "$@"

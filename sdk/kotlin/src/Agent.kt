@@ -1,9 +1,5 @@
 package dev.agentinside
 
-import com.google.gson.Gson
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
-
 class Read(
     val name: String,
     val enabled: () -> Boolean = { true },
@@ -33,7 +29,7 @@ data class Prompt(
     val evidence: List<Evidence>,
 )
 
-enum class Verdict { Accept, Retry }
+enum class Verdict { Accept, Retry, Arguments, Lookup, Clarify, Blocked }
 
 interface Model {
     fun generate(prompt: Prompt): Proposal
@@ -50,7 +46,6 @@ class Agent(
     tools: List<Read>,
 ) {
     private val reads = tools.associateBy { it.name }
-    private val gson = Gson()
 
     init {
         require(reads.size == tools.size && reads.keys.none(String::isBlank))
@@ -58,85 +53,48 @@ class Agent(
 
     private fun allowed(name: String): Read = reads[name]?.takeIf { it.enabled() } ?: throw SecurityException("Unavailable read")
 
-    private fun describe(read: Read) =
-        mapOf(
-            "name" to read.name,
-            "kind" to "read",
-            "parameters" to
-                mapOf(
-                    "type" to "object",
-                    "additionalProperties" to false,
-                    "properties" to mapOf("sku" to mapOf("type" to "string")),
-                    "required" to listOf("sku"),
-                ),
-        )
-
-    private fun proposal(call: JsonObject): Proposal =
-        if (call.has("text")) {
-            Answer(call["text"].asString)
-        } else {
-            Lookup(call["name"].asString, call.getAsJsonObject("args")["sku"].asString)
-        }
-
-    private fun encode(proposal: Proposal): Any =
-        when (proposal) {
-            is Answer -> mapOf("text" to proposal.text)
-            is Lookup -> mapOf("calls" to listOf(mapOf("name" to proposal.name, "args" to mapOf("sku" to proposal.sku))))
-        }
-
     fun run(question: String): String {
-        val catalog = reads.values.filter { it.enabled() }.map(::describe)
+        val catalog = Wire.catalog(reads.values.filter { it.enabled() })
         val rows = mutableListOf<Evidence>()
         var offered = emptyList<String>()
-        var view = JsonObject()
+        var review = emptyList<Int>()
 
         fun prompt(
             instructions: String,
-            stage: String,
+            indices: List<Int>,
         ): Prompt {
             offered.forEach(::allowed)
-            val evidence =
-                view.getAsJsonObject(stage).asMap().entries.sortedBy { it.key.toInt() }.map { (index, replacement) ->
-                    check(replacement.isJsonNull) { "Unsupported count projection" }
-                    rows[index.toInt()].also { row -> allowed(row.call.name) }
-                }
+            val evidence = indices.map { rows[it].also { row -> allowed(row.call.name) } }
             return Prompt(question, instructions, offered.toList(), evidence)
         }
-        Turn.open(5, gson.toJson(catalog)).use { turn ->
-            var receipt = """{"value":null,"maxParallelReads":1}"""
+
+        Turn.open(catalog).use { turn ->
+            var receipt = Wire.START
             while (true) {
-                val request = JsonParser.parseString(turn.step(receipt)).asJsonObject
-                val value: Any =
-                    when {
-                        request.has("generate") -> {
-                            val generation = request.getAsJsonObject("generate")
-                            offered = generation.getAsJsonArray("tools").map { it.asString }
-                            view = generation.getAsJsonObject("view")
-                            encode(model.generate(prompt(generation["system"].asString, "generation")))
+                receipt =
+                    when (val request = Wire.request(turn.step(receipt))) {
+                        is Request.Generate -> {
+                            offered = request.tools
+                            review = request.review
+                            Wire.proposal(model.generate(prompt(request.system, request.generation)))
                         }
 
-                        request.has("review") -> {
-                            val review = prompt(request["rubric"].asString, "review")
-                            model.review(review, proposal(request.getAsJsonObject("review"))).name.lowercase()
+                        is Request.Review -> {
+                            Wire.verdict(model.review(prompt(request.rubric, review), request.proposal))
                         }
 
-                        request.has("execute") -> {
-                            val lookup = proposal(request.getAsJsonArray("execute").single().asJsonObject) as Lookup
+                        is Request.Execute -> {
+                            val lookup = request.lookup
                             val count = allowed(lookup.name).execute(lookup.sku)
                             rows += Evidence(lookup, count)
-                            listOf(count)
+                            Wire.result(count)
                         }
 
-                        request.has("complete") -> {
+                        is Request.Complete -> {
                             rows.forEach { allowed(it.call.name) }
-                            return request["complete"].asString
-                        }
-
-                        else -> {
-                            error(request["stop"]?.asString ?: "Unexpected turn request")
+                            return request.text
                         }
                     }
-                receipt = gson.toJson(mapOf("value" to value))
             }
         }
     }

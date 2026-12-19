@@ -23,6 +23,13 @@ private fun inventory() {
                 prompt: Prompt,
                 proposal: Proposal,
             ): Verdict {
+                val choices =
+                    JsonParser
+                        .parseString(prompt.instructions)
+                        .asJsonObject
+                        .getAsJsonObject("criteria")
+                        .keySet()
+                check(Verdict.entries.map { it.name.lowercase() }.containsAll(choices)) { "Missing runtime verdicts for $choices" }
                 if (revoke && proposal is Answer) allowed = false
                 return Verdict.Accept
             }
@@ -50,13 +57,13 @@ private fun inventory() {
                 ),
             ).asJsonObject
 
-    Turn.open(5, catalog).use {
+    Turn.open(catalog).use {
         check(it.start("null").has("generate"))
         val invalid = it.reply("""{"calls":[{"name":"reserve","args":{"sku":12}}]}""")
         check(!invalid.has("execute") && !invalid.has("review"))
     }
     val pending =
-        Turn.open(5, catalog).use {
+        Turn.open(catalog).use {
             check(it.start("null").has("generate"))
             check(it.reply("""{"calls":[$call]}""").has("review"))
             check(it.reply("\"accept\"").has("preview"))
@@ -101,5 +108,6 @@ fun main() {
     check(runCatching { Turn.open(UInt.MAX_VALUE.toLong() + 1, "[]").close() }.isFailure)
     check(runCatching { Turn.open(1, "invalid").close() }.isFailure)
     inventory()
+    scenarios()
     println("Kotlin inventory 12 -> 11, approval, recovery, revocation and ownership passed")
 }

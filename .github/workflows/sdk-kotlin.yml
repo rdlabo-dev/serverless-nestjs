@@ -5,6 +5,7 @@ on:
       - 'sdk/kotlin/**'
       - 'runtime/**'
       - 'test/native/**'
+      - 'test/fixtures/tool-contract/agent-reads.v1.json'
       - '.github/workflows/sdk-kotlin.yml'
 permissions:
   contents: read

@@ -5,6 +5,8 @@ private object Native {
         System.loadLibrary("inside_kotlin")
     }
 
+    external fun defaultSteps(): Long
+
     external fun open(
         steps: Long,
         catalog: ByteArray,
@@ -23,6 +25,8 @@ class Turn private constructor(
     private var handle: Long,
 ) : AutoCloseable {
     companion object {
+        internal fun open(catalogJSON: String): Turn = open(Native.defaultSteps(), catalogJSON)
+
         fun open(
             steps: Long,
             catalogJSON: String,

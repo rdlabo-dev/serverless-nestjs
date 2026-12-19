@@ -48,7 +48,12 @@ fun ask(model: Model, canRead: () -> Boolean): String {
 }
 ```
 
-Implement [Model](src/Agent.kt) to propose a `Lookup` or `Answer` and review it using the supplied instructions. A review verdict can trigger another attempt. The binding rechecks access before execution and disclosure. Bind identity and resource authorization in the app's lookup. An unavailable read raises `SecurityException`.
+Implement [Model](src/Agent.kt) to propose a `Lookup` or `Answer` and review it using the supplied instructions. Return one of the verdicts offered by that review's rubric. The Kotlin
+`Verdict` values are `Accept`, `Retry`, `Arguments`, `Lookup`, `Clarify` and
+`Blocked`. The shared Rust runtime owns the default step budget and decides
+which requests follow a verdict. Each visible `Evidence` pairs its original
+`Lookup` with the count. The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
+exercise all six verdicts, multiple SKUs and revoked access through `Agent.run`. The binding rechecks access before execution and disclosure. Bind identity and resource authorization in the app's lookup. An unavailable read raises `SecurityException`.
 
 ## Coverage
 
