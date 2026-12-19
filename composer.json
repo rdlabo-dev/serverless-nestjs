@@ -14,7 +14,8 @@
     "format": "php-cs-fixer fix --config=sdk/php/.php-cs-fixer.php --using-cache=no",
     "check": [
       "@format --dry-run --diff",
-      "phpstan analyse --level=5 --no-progress sdk/php/src"
+      "@composer dump-autoload --optimize --strict-psr",
+      "phpstan analyse --level=5 --no-progress -a sdk/php/tests/DependencyRule.php -c sdk/php/tests/phpstan.neon sdk/php/src"
     ],
     "test": [
       "@php sdk/php/tests/tool.php",

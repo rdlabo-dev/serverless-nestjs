@@ -28,13 +28,12 @@ final class Turn
         if (!is_file($library) || !str_starts_with($library, '/')) {
             throw new RuntimeException('Run vendor/bin/agent-inside-build or set AGENT_INSIDE_LIBRARY to an absolute path');
         }
-        $this->ffi = FFI::cdef(<<<'C'
-            typedef struct TurnHandle TurnHandle;
-            uint32_t turn_default_steps(void);
-            TurnHandle *turn_open(uint32_t steps, const char *catalog, size_t length);
-            const char *turn_step(TurnHandle *handle, const char *receipt, size_t length);
-            void turn_close(TurnHandle *handle);
-            C, $library);
+        $header = file_get_contents(dirname(__DIR__, 3).'/runtime/include/turn.h');
+        if ($header === false) {
+            throw new RuntimeException('Missing Rust turn header');
+        }
+        // PHP FFI provides stdint and stddef types but has no C preprocessor.
+        $this->ffi = FFI::cdef(preg_replace('/^#.*$/m', '', $header), $library);
         $steps ??= $this->ffi->turn_default_steps(); // @phpstan-ignore method.notFound (declared dynamically by FFI::cdef)
         $this->handle = $this->ffi->turn_open($steps, $catalog, strlen($catalog)) // @phpstan-ignore method.notFound (declared dynamically by FFI::cdef)
             ?? throw new RuntimeException('Invalid tool catalog');

@@ -54,8 +54,11 @@ builds (NTS):
 | 8.3.38, 8.4.29, 8.5.14 | 2.9.3 | SDK tests only |
 
 After `composer install` at the repository root, run `composer check` for
-PSR-12 formatting and PHPStan level 5 on the SDK source. Use `composer format`
-to apply formatting. The [full check](../../sdk/php/check.sh) requires both
+PSR-12 formatting, PSR-4 autoloading and PHPStan level 5. The
+[dependency rule](../../sdk/php/tests/DependencyRule.php) permits only
+`Agent` to reference other SDK classes and keeps the Chat Completions
+adapter outside it. This prevents static cycles. Use `composer format`
+to apply formatting. The [full check](../../sdk/php/check.sh) runs these
 checks. The pinned tools are development dependencies only. Applications
 that require the package do not install them.
 

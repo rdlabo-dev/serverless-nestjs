@@ -58,15 +58,15 @@ final readonly class Agent
     }
 
     /** Apply the Rust projection separately to generation and review. */
-    private function evidence(array $rows, stdClass $plan): array
+    private function evidence(array $readResults, stdClass $projection): array
     {
         $visible = [];
-        foreach ((array) $plan as $index => $replacement) {
-            $row = $rows[$index];
-            $this->tool($row['call']->name);
-            $row['result'] = $replacement ?? $row['result'];
+        foreach ((array) $projection as $index => $replacement) {
+            $readResult = $readResults[$index];
+            $this->tool($readResult['call']->name);
+            $readResult['result'] = $replacement ?? $readResult['result'];
             // Never share mutable objects with the next reviewer.
-            $copy = json_decode(self::wire($row), flags: JSON_THROW_ON_ERROR);
+            $copy = json_decode(self::wire($readResult), flags: JSON_THROW_ON_ERROR);
             $visible[(int) $index] = ['call' => (array) $copy->call, 'result' => $copy->result];
         }
         ksort($visible);
@@ -93,26 +93,27 @@ final readonly class Agent
         return $catalog;
     }
 
-    private function modelInput(stdClass $request, stdClass $generation, array $rows): array
+    private function modelInput(stdClass $request, stdClass $generation, array $readResults): array
     {
         if (isset($request->review)) {
+            $reviewPlan = $generation->view->review;
             return [
                 'review' => (array) $request->review,
                 'rubric' => $request->rubric,
-                'evidence' => $this->evidence($rows, $generation->view->review),
+                'evidence' => $this->evidence($readResults, $reviewPlan),
             ];
         }
         $generate = array_intersect_key((array) $generation, array_flip([
             'system', 'tools', 'maxParallelReads', 'replies', 'required', 'rejectedArguments',
         ]));
-        return ['generate' => $generate, 'evidence' => $this->evidence($rows, $generation->view->generation)];
+        return ['generate' => $generate, 'evidence' => $this->evidence($readResults, $generation->view->generation)];
     }
 
     /** Recheck access whenever a model receives a definition. */
-    private function offered(array $names, array $catalog): array
+    private function offeredTools(array $toolNames, array $catalog): array
     {
         $tools = [];
-        foreach ($names as $name) {
+        foreach ($toolNames as $name) {
             $this->tool($name);
             $spec = $catalog[$name];
             unset($spec['contractVersion']);
@@ -121,10 +122,10 @@ final readonly class Agent
         return $tools;
     }
 
-    private function write(Tool $tool, stdClass $args, string $revision, string $operation): array
+    private function write(Tool $tool, stdClass $args, string $revision, string $operationId): array
     {
         try {
-            $result = $tool->invoke($args, $revision, $operation);
+            $result = $tool->invoke($args, $revision, $operationId);
             if ($result === ['status' => 'version_conflict']) {
                 return $result;
             }
@@ -139,7 +140,7 @@ final readonly class Agent
         }
     }
 
-    private function execute(stdClass $request, ?string $claimedOperation, array &$rows): array
+    private function execute(stdClass $request, ?string $claimedOperation, array &$readResults): array
     {
         $receipt = ['value' => [], 'resultBytes' => []];
         foreach ($request->execute as $call) {
@@ -154,7 +155,7 @@ final readonly class Agent
             $snapshot = json_decode($encoded, flags: JSON_THROW_ON_ERROR);
             $receipt['resultBytes'][] = strlen($encoded);
             $receipt['value'][] = $snapshot;
-            $rows[] = ['call' => $call, 'result' => $snapshot];
+            $readResults[] = ['call' => $call, 'result' => $snapshot];
         }
         return $receipt;
     }
@@ -164,26 +165,26 @@ final readonly class Agent
     {
         $catalog = $this->catalog($journal);
         $turn = Turn::open($this->maxSteps, self::wire(array_values($catalog)));
-        $saved = $journal?->load();
-        $operation = $journal?->operation();
-        if ($approved && !$saved) {
+        $savedOperation = $journal?->load();
+        $operationId = $journal?->operation();
+        if ($approved && !$savedOperation) {
             throw new TurnStopped('thread_conflict');
         }
         $receipt = ['value' => null, 'maxParallelReads' => 2];
         if ($journal) {
-            $receipt['operation'] = $operation;
-            $receipt['journal'] = ['question' => $question, 'saved' => $saved];
+            $receipt['operation'] = $operationId;
+            $receipt['journal'] = ['question' => $question, 'saved' => $savedOperation];
         }
         $generation = null;
-        $rows = [];
-        $claimed = false;
-        $used = [];
+        $readResults = [];
+        $operationClaimed = false;
+        $usedToolNames = [];
         while (true) {
             $request = json_decode($turn->step(self::wire($receipt)), flags: JSON_THROW_ON_ERROR);
             if (isset($request->generate) || isset($request->review)) {
                 $generation = $request->generate ?? $generation ?? throw new TurnStopped('invalid_request');
-                $input = $this->modelInput($request, $generation, $rows);
-                $value = ($this->model)($question, $input, $this->offered($generation->tools, $catalog));
+                $input = $this->modelInput($request, $generation, $readResults);
+                $value = ($this->model)($question, $input, $this->offeredTools($generation->tools, $catalog));
             } elseif (isset($request->preview)) {
                 $call = $request->preview;
                 $value = $this->tool($call->name)->preview($call->args);
@@ -194,21 +195,21 @@ final readonly class Agent
             } elseif (isset($request->claim)) {
                 $claim = $request->claim;
                 $this->tool($claim->call->name);
-                $claimed = $journal->replace($saved, $claim);
-                $value = $claimed ? ['claimed' => $claim, 'authorized' => true, 'valid' => true,
+                $operationClaimed = $journal->replace($savedOperation, $claim);
+                $value = $operationClaimed ? ['claimed' => $claim, 'authorized' => true, 'valid' => true,
                     'revision' => $claim->previewResult->revision] : false;
             } elseif (isset($request->reconcile)) {
                 $this->tool($request->reconcile->name);
-                $used[$request->reconcile->name] = true;
+                $usedToolNames[$request->reconcile->name] = true;
                 $value = $journal->reconcile($request->reconcile);
             } elseif (isset($request->execute)) {
-                $receipt = $this->execute($request, $claimed ? $operation : null, $rows);
+                $receipt = $this->execute($request, $operationClaimed ? $operationId : null, $readResults);
                 foreach ($request->execute as $call) {
-                    $used[$call->name] = true;
+                    $usedToolNames[$call->name] = true;
                 }
                 continue;
             } elseif (isset($request->complete)) {
-                foreach ($used as $name => $_) {
+                foreach ($usedToolNames as $name => $_) {
                     $this->tool((string) $name);
                 }
                 return $request->complete;
@@ -216,7 +217,7 @@ final readonly class Agent
                 $pending = $request->pending ?? null;
                 if ($pending) {
                     $this->tool($pending->call->name);
-                    if (!$journal->replace($saved, $pending)) {
+                    if (!$journal->replace($savedOperation, $pending)) {
                         throw new TurnStopped('thread_conflict');
                     }
                 }
