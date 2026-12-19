@@ -2,7 +2,11 @@
 #include <jni.h>
 #include <string.h>
 
-JNIEXPORT jlong JNICALL Java_Replay_open(JNIEnv *env, jobject owner, jlong steps, jbyteArray json) {
+JNIEXPORT jlong JNICALL Java_dev_agentinside_Native_defaultSteps(JNIEnv *env, jobject owner) {
+    return turn_default_steps();
+}
+
+JNIEXPORT jlong JNICALL Java_dev_agentinside_Native_open(JNIEnv *env, jobject owner, jlong steps, jbyteArray json) {
     if (!json || steps < 0 || steps > UINT32_MAX) return 0;
     jbyte *bytes = (*env)->GetByteArrayElements(env, json, NULL);
     if (!bytes) return 0;
@@ -11,7 +15,7 @@ JNIEXPORT jlong JNICALL Java_Replay_open(JNIEnv *env, jobject owner, jlong steps
     return (jlong)(intptr_t)turn;
 }
 
-JNIEXPORT jbyteArray JNICALL Java_Replay_step(JNIEnv *env, jobject owner, jlong handle, jbyteArray json) {
+JNIEXPORT jbyteArray JNICALL Java_dev_agentinside_Native_step(JNIEnv *env, jobject owner, jlong handle, jbyteArray json) {
     if (!json) return NULL;
     jbyte *bytes = (*env)->GetByteArrayElements(env, json, NULL);
     if (!bytes) return NULL;
@@ -26,6 +30,6 @@ JNIEXPORT jbyteArray JNICALL Java_Replay_step(JNIEnv *env, jobject owner, jlong 
     return result;
 }
 
-JNIEXPORT void JNICALL Java_Replay_close(JNIEnv *env, jobject owner, jlong handle) {
+JNIEXPORT void JNICALL Java_dev_agentinside_Native_close(JNIEnv *env, jobject owner, jlong handle) {
     turn_close((TurnHandle *)(intptr_t)handle);
 }

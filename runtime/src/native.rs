@@ -1,4 +1,4 @@
-// Private C ABI for the Swift and JNI probes. See test/native/turn.h for ownership.
+// Private C ABI for the Swift and JNI probes. See runtime/include/turn.h for ownership.
 use super::{Turn, start};
 use std::ffi::{CString, c_char};
 use std::{ptr, slice, str};
