@@ -1,4 +1,5 @@
-import { scopeGrant, type PortableTools } from '@agent-inside/core';
+import type { PortableTools } from '@agent-inside/core';
+import { scopeGrant } from '@agent-inside/core/access';
 import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createWorkersOAuthProvider, workersGrant } from './workers-oauth.js';
 import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
