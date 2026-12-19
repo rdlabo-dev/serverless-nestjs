@@ -78,6 +78,10 @@ internal object Wire {
         Execute,
         Complete,
         Stop,
+        Preview,
+        Approve,
+        Claim,
+        Reconcile,
         ;
 
         val key = name.lowercase()
@@ -117,6 +121,10 @@ internal object Wire {
 
             Step.Complete -> {
                 Request.Complete(value.asString)
+            }
+
+            Step.Preview, Step.Approve, Step.Claim, Step.Reconcile -> {
+                error("Expected a read-only step")
             }
 
             Step.Stop -> {

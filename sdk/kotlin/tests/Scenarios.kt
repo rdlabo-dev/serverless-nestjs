@@ -4,6 +4,23 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import java.io.File
 
+private class CheckedModel(
+    private val delegate: Model,
+) : Model {
+    private var generated: Proposal? = null
+
+    override fun generate(prompt: Prompt): Proposal = delegate.generate(prompt).also { generated = it }
+
+    override fun review(
+        prompt: Prompt,
+        proposal: Proposal,
+    ): Verdict {
+        check(proposal == generated)
+        generated = null
+        return delegate.review(prompt, proposal)
+    }
+}
+
 private data class Scenario(
     val name: String,
     val generate: List<String>,
@@ -50,7 +67,7 @@ internal fun scenarios() {
                     return Verdict.entries.single { it.name.lowercase() == next }
                 }
             }
-        val answer = runCatching { Agent(model, listOf(read)).run(scenario.name) }
+        val answer = runCatching { Agent(CheckedModel(model), listOf(read)).run(scenario.name) }
         if (scenario.name == "revoked") {
             check(answer.exceptionOrNull() is SecurityException)
         } else {
@@ -101,7 +118,7 @@ internal fun corrections() {
                 reads += sku
                 inventory.getValue(sku)
             }
-        val answer = Agent(case, listOf(stock)).run(case.question)
+        val answer = Agent(CheckedModel(case), listOf(stock)).run(case.question)
         check(reads == listOf(case.question))
         check(answer == inventory.getValue(case.question).toString())
     }

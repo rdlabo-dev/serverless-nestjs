@@ -4,40 +4,30 @@ Try an existing inventory lookup and verify that a sale changes the count from 1
 
 ## Run the example
 
-Run from the checkout root on desktop Linux or macOS. This experiment
-supports Kotlin/JVM 2.5.0 and 2.1.21 only, targeting JDK 21 with Rust
-1.100.1. Set `JAVA_HOME` to the JDK root. Install Cargo, a C compiler,
-`curl`, `unzip` and `shasum`. If you already have a supported compiler
-on PATH, skip the compiler download, extraction and `KOTLINC` assignment.
+From the checkout root on Linux or macOS, set `JAVA_HOME` to JDK 21 and
+install Rust 1.100.1, a C compiler, `curl`, `unzip` and `shasum`. Run the app
+without downloading the linter or running the test suite.
 
 ```sh
-(
-  set -eu
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
-  trap 'exit 1' HUP INT TERM
-  curl -fsSL https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip -o "$tmp/compiler.zip"
-  echo "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27  $tmp/compiler.zip" | shasum -a 256 -c -
-  unzip -q "$tmp/compiler.zip" -d "$tmp"
-  export KOTLINC="$tmp/kotlinc/bin/kotlinc"
-  export GSON_JAR="$tmp/gson.jar" KTLINT_JAR="$tmp/ktlint.jar"
-  curl -fsSL https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar -o "$GSON_JAR"
-  curl -fsSL https://repo.maven.apache.org/maven2/com/pinterest/ktlint/ktlint-cli/1.8.0/ktlint-cli-1.8.0-all.jar -o "$KTLINT_JAR"
-  sh sdk/kotlin/check.sh
-)
+sh sdk/kotlin/check.sh --example
 ```
-
-The check verifies the SHA-256 digests of Gson 2.13.2 and ktlint 1.8.0.
-It compiles the [contracts](src/Contracts.kt) alone, then [Wire](src/Wire.kt)
-against those contracts and Gson without the native runtime. The full build
-uses the [shared JNI bridge](../../runtime/jni/Native.kt). The script lints
-the bridge, binding and examples and treats Kotlin compiler warnings as errors. With the same environment, run
-`java -jar "$KTLINT_JAR" --format runtime/jni/Native.kt sdk/kotlin/src/*.kt sdk/kotlin/tests/*.kt examples/kotlin/*.kt`
-to apply formatting after verifying the JAR.
 
 Look for `12 bottles -> 11 bottles`. The app compiles against the public
 SDK JAR. It binds the signed-in shop to the lookup and verifies one read
 per turn. The other shop's 99 bottles stay out of generation and review.
+
+## Check the SDK
+
+Run `sh sdk/kotlin/check.sh` for the app, tests, dependency checks and lint.
+The [script](check.sh) downloads Kotlin 2.5.0, Gson 2.13.2 and, for checks,
+ktlint 1.8.0 into a temporary build directory and verifies SHA-256 before
+use. Set `KOTLINC` to use a local Kotlin 2.1.21 or 2.5.0 compiler instead.
+Supply `GSON_JAR` and `KTLINT_JAR` to reuse matching JARs.
+
+It compiles the [contracts](src/Contracts.kt) alone, then [Wire](src/Wire.kt)
+against those contracts and Gson without the native runtime. The full build
+uses the [shared JNI bridge](../../runtime/jni/Native.kt) and treats compiler
+warnings as errors.
 
 The [tests](tests/Checks.kt) also exercise approval and recovery. The script builds the Rust library, JNI bridge and Kotlin examples together, runs the checks and removes its build directory. To also compare the native receipt stream with Wasm, first build the [turn evaluation](../../eval/turn/build.sh) after `npm ci`, then run `sh sdk/kotlin/check.sh --replay`. An optional second argument points to the `runtime` directory in a prepared checkout of the same revision.
 

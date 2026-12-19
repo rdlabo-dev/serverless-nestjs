@@ -4,7 +4,6 @@ import com.google.gson.JsonParser
 
 private fun inventory() {
     var bottles = 12
-    var writes = 0
     var allowed = true
     var revoke = false
     val stock =
@@ -47,20 +46,23 @@ private fun inventory() {
     val call = """{"name":"reserve","args":{"sku":"赤🍷"}}"""
     val preview = """{"revision":"v1","summary":"Reserve","changes":{"count":{"before":12,"after":11}}}"""
 
-    fun Turn.reply(value: String) = JsonParser.parseString(step("""{"value":$value}""")).asJsonObject
+    // Only a successful claim may cause a write, even when a response also has the expected field.
+    fun Turn.exchange(
+        receipt: String,
+        expectExecution: Boolean = false,
+    ) = JsonParser.parseString(step(receipt)).asJsonObject.also {
+        check(it.has("execute") == expectExecution) { "Unexpected dispatch in $it" }
+    }
+
+    fun Turn.reply(value: String) = exchange("""{"value":$value}""")
 
     fun Turn.start(saved: String) =
-        JsonParser
-            .parseString(
-                step(
-                    """{"value":null,"operation":"shop:reserve:1","journal":{"question":"reserve","saved":$saved}}""",
-                ),
-            ).asJsonObject
+        exchange("""{"value":null,"operation":"shop:reserve:1","journal":{"question":"reserve","saved":$saved}}""")
 
     Turn.open(catalog).use {
         check(it.start("null").has("generate"))
         val invalid = it.reply("""{"calls":[{"name":"reserve","args":{"sku":12}}]}""")
-        check(!invalid.has("execute") && !invalid.has("review"))
+        check(!invalid.has("review"))
     }
     val pending =
         Turn.open(catalog).use {
@@ -70,7 +72,6 @@ private fun inventory() {
             check(it.reply(preview).has("approve"))
             it.reply("false").getAsJsonObject("pending")
         }
-    check(writes == 0)
     Turn.open(0, catalog).use {
         check(it.start(pending.toString()).has("preview"))
         check(it.reply(preview.replace("11", "10"))["stop"].asString == "confirmation_required")
@@ -82,19 +83,18 @@ private fun inventory() {
             check(approved == pending)
             val facts = """"authorized":true,"valid":true,"revision":"v1""""
             val claim = it.reply("""{"approved":$approved,$facts}""")["claim"]
-            val write = it.reply("""{"claimed":$claim,$facts}""")
+            val write = it.exchange("""{"value":{"claimed":$claim,$facts}}""", expectExecution = true)
             check(write["expectedVersion"].asString == "v1")
             check(write["execute"].asJsonArray.single() == JsonParser.parseString(call))
-            writes++
             bottles--
             claim // Drop the response. Only the persisted claim survives.
         }
     Turn.open(0, catalog).use {
         val request = it.start(claimed.toString())
-        check(request.has("reconcile") && !request.has("execute"))
+        check(request.has("reconcile"))
         check(it.reply("""{"status":"completed","text":"Reserved"}""")["complete"].asString == "Reserved")
     }
-    check(writes == 1 && agent.run("赤は何本？") == "11")
+    check(agent.run("赤は何本？") == "11")
     revoke = true
     check(runCatching { agent.run("赤は何本？") }.exceptionOrNull() is SecurityException)
 }
@@ -103,6 +103,8 @@ fun main() {
     val conflicting = """{"complete":"partial","stop":"max_steps"}"""
     check(runCatching { Wire.request(conflicting) }.isFailure)
 
+    val mixed = """{"complete":"partial","claim":{}}"""
+    check(runCatching { Wire.request(mixed) }.isFailure)
     val turn = Turn.open(1, "[]")
     turn.close()
     turn.close()
