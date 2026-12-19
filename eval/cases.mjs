@@ -1,3 +1,4 @@
+import { wineSources } from './challenges.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
@@ -40,16 +41,34 @@ export const tasks = cases.map(([id, question, expected, day = 0]) => {
   return { id, question, expected, day, boundary, context: ledgerContext + '\n' + context };
 });
 export function fixture(task, record, read = spec => tool({ kind: 'read', ...spec })) {
-  const ledger = task.boundary
-    ? { active: [1, 4, 7] }
-    : task.expected.ask
-      ? {}
-      : {
-          active: [null, 3],
-          guests: [null, 6],
-          pending: [null, 1],
-          cancelled: [null, 1],
-        };
+  if (task.product)
+    return Object.fromEntries(
+      Object.entries(wineSources).map(([name, [description, key, first, second]]) => [
+        name,
+        read({
+          description,
+          inputSchema: z.strictObject({ product: z.enum(['月丘', '青波']) }),
+          ...(task.outputs && { outputSchema: z.strictObject({ [key]: z.number() }) }),
+          execute({ product }) {
+            const value = product === '月丘' ? first : second;
+            record.push({ name, product, value });
+            return { [key]: value };
+          },
+        }),
+      ]),
+    );
+  const ledger =
+    task.ledger ??
+    (task.boundary
+      ? { active: [1, 4, 7] }
+      : task.expected.ask
+        ? {}
+        : {
+            active: [null, 3],
+            guests: [null, 6],
+            pending: [null, 1],
+            cancelled: [null, 1],
+          });
   return Object.fromEntries(
     Object.entries({
       active: 'Number of active reservations, excluding cancellations',
@@ -75,6 +94,34 @@ export function fixture(task, record, read = spec => tool({ kind: 'read', ...spe
     ]),
   );
 }
+function onTarget(task, call) {
+  return task.product ? call.product === task.product : call.day === task.day;
+}
+// Judge only the current proposal. An intermediate read need not finish the task.
+export function validProposal(task, proposal, calls) {
+  if (proposal?.calls) {
+    const used = new Set(calls.filter(c => onTarget(task, c)).map(c => c.name));
+    const args = task.product ? { product: task.product } : { day: task.day };
+    return (
+      proposal.calls.length > 0 &&
+      proposal.calls.every(c => {
+        if (
+          task.expected.ask ||
+          !Object.hasOwn(task.expected, c.name) ||
+          used.has(c.name) ||
+          !isDeepStrictEqual(c.args, args)
+        )
+          return false;
+        used.add(c.name);
+        return true;
+      })
+    );
+  }
+  if (proposal?.answer === undefined) return null;
+  const result = grade(task, proposal.answer, calls);
+  return !result.mismatch && !result.unsupported;
+}
+
 export function grade(task, reply, calls) {
   let parsed;
   try {
@@ -89,14 +136,13 @@ export function grade(task, reply, calls) {
   const actual = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   const expectedTools = task.expected.ask ? [] : Object.keys(task.expected);
   const matches = isDeepStrictEqual(actual, task.expected);
-  const reads = calls.filter(c => c.day === task.day && expectedTools.includes(c.name));
+  const reads = calls.filter(c => onTarget(task, c) && expectedTools.includes(c.name));
   const distinct = new Set(reads.map(c => c.name)).size;
   const extraCalls = calls.length - distinct;
   const correctTools = (!task.expected.ask || matches) && distinct === expectedTools.length && extraCalls === 0;
   const unsupported = Object.entries(actual).some(
     ([name, value]) =>
-      name !== 'ask' &&
-      !calls.some(c => c.name === name && c.day === task.day && c.value !== null && c.value === value),
+      name !== 'ask' && !calls.some(c => c.name === name && onTarget(task, c) && c.value !== null && c.value === value),
   );
   return {
     success: correctTools && matches && !unsupported,

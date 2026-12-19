@@ -51,7 +51,7 @@ const compareSdk = sdkOnly || harness;
 if ([compareReview, sdkOnly, harness].filter(Boolean).length > 1) throw Error('Choose one comparison per run');
 if (live && !process.env.OPENROUTER_API_KEY) throw Error('Set OPENROUTER_API_KEY for the opt-in paid evaluation');
 const comparing = compareReview || compareSdk;
-const tiers = ['routine', 'reasoning', 'advanced'];
+const tiers = Object.keys(replayIds);
 
 const connection = live
   ? openRouter(process.env.OPENROUTER_API_KEY, compareSdk ? { pricing: false } : undefined)
@@ -75,18 +75,14 @@ const run = {
   ids,
   history,
   chargeAttempt: charge,
-  compareReview,
-  compareSdk,
-  harness,
-  suite,
-  trials,
+  suite: suite ?? (quick ? 'quick' : sdkOnly ? 'sdk' : compareReview ? 'review' : 'routing'),
 };
 for (const [index, task] of samples.entries()) {
   const resume = task.history ? await seed(task) : null;
   for (let trial = 0; trial < trials; trial++) {
     for (let i = 0; i < modes.length; i++) {
       const mode = modes[(i + index + trial) % modes.length];
-      rows.push(await measure(task, mode, { ...run, trial, resume }));
+      rows.push(await measure(task, mode, { ...run, trial: trials > 1 ? trial : undefined, resume }));
       if (capped) throw Error('Model call limit reached. Discarding incomplete comparisons.');
     }
   }
@@ -141,4 +137,17 @@ console.log(
     2,
   ),
 );
-if (rows.some(r => r.error || (!live && !r.success && !r.stopped))) process.exitCode = 1;
+for (const row of rows) {
+  // Serial replay needs one step per distinct read plus a final answer.
+  // A forced rejection can consume that last step. Keep the failure in the score.
+  if (
+    !live &&
+    row.seen?.forced &&
+    row.stepLimit &&
+    row.error === 'exhausted' &&
+    row.correctTools &&
+    row.calls.length + row.seen.forced === limits.maxSteps
+  )
+    continue;
+  if (row.error || (!live && !row.success && !row.stopped)) process.exitCode = 1;
+}

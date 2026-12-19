@@ -1,11 +1,4 @@
-import type {
-  ToolDefinition,
-  ToolDeclaration,
-  ReadTool,
-  ActionProjection,
-  ToolContext,
-  ActionContext,
-} from '../types/tool.js';
+import type { ToolDefinition, ReadTool, ActionProjection, ToolContext, ActionContext } from '../types/tool.js';
 import { record, encode } from '../utils/json.js';
 import { actionInput, inspectAction, reviewDisplay, type ActionPolicy, type ToolPreview } from './preview.js';
 import policy from './write-policy.js';
@@ -29,7 +22,7 @@ import { available, type Availability, operationKeys, ToolKind } from './contrac
 import { acceptArguments, parsedArguments, lostTargets } from './arguments.js';
 import type { ToolCall } from '../types/tool.js';
 
-// The optional handler receives validated input; an executable definition is a
+// The handler receives validated input; an executable definition is a
 // TurnTool with the same execute(call, context) contract as runTurn, where
 // undefined rejects the call for a retry. Handlers may be sync or async.
 export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never, Name extends string = string>(
@@ -37,28 +30,11 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
   description: string,
   schema: S,
   execute: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>,
-  strict?: boolean,
-  io?: SchemaView,
-  snapshot?: (value: ArgumentsOf<S>) => ArgumentsOf<S>,
-): ToolDefinition<Context, Reply> & { name: Name };
-export function defineTerminalTool<S extends ToolInput, Name extends string = string>(
-  name: Name,
-  description: string,
-  schema: S,
-  execute?: undefined,
-  strict?: boolean,
-): ToolDeclaration & { name: Name };
-export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never>(
-  name: string,
-  description: string,
-  schema: S,
-  execute?: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>,
-  strict?: boolean,
   io: SchemaView = 'model',
   snapshot?: (value: ArgumentsOf<S>) => ArgumentsOf<S>,
-): ToolDefinition<Context, Reply> | ToolDeclaration {
+): ToolDefinition<Context, Reply> & { name: Name } {
   if (typeof name !== 'string' || !schema || description === undefined) throw new TypeError('Missing tool definition');
-  const declaration = { name, description, ...toolSchema(schema, io, strict) };
+  const declaration = { name, description, ...toolSchema(schema, io) };
   const parse = async (call: ToolCall) => {
     if (io !== 'model') return parseArguments(schema, call.args);
     const unions = new Set<object>();
@@ -71,28 +47,26 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
     }
     return parsed;
   };
-  return execute
-    ? {
-        ...declaration,
-        async validate(call: ToolCall, invalid?: (fields: string[]) => void) {
-          const parsed = await parse(call);
-          if (parsed.success) return acceptArguments(call, schema, snapshot ? snapshot(parsed.data) : parsed.data);
-          // Never forward argument values, custom messages or client-supplied keys.
-          if (invalid) {
-            const fields = parsed.issues.map(({ path }) => {
-              const key = path?.[0];
-              return typeof key === 'object' ? key.key : key;
-            });
-            invalid(fieldNames(schema).filter(key => fields.includes(key)));
-          }
-          return false;
-        },
-        async execute(call: ToolCall, context: Context) {
-          const parsed = parsedArguments<ArgumentsOf<S>>(call, schema) ?? (await parse(call));
-          return parsed.success ? execute(parsed.data, context) : undefined;
-        },
+  return {
+    ...declaration,
+    async validate(call: ToolCall, invalid?: (fields: string[]) => void) {
+      const parsed = await parse(call);
+      if (parsed.success) return acceptArguments(call, schema, snapshot ? snapshot(parsed.data) : parsed.data);
+      // Never forward argument values, custom messages or client-supplied keys.
+      if (invalid) {
+        const fields = parsed.issues.map(({ path }) => {
+          const key = path?.[0];
+          return typeof key === 'object' ? key.key : key;
+        });
+        invalid(fieldNames(schema).filter(key => fields.includes(key)));
       }
-    : declaration;
+      return false;
+    },
+    async execute(call: ToolCall, context: Context) {
+      const parsed = parsedArguments<ArgumentsOf<S>>(call, schema) ?? (await parse(call));
+      return parsed.success ? execute(parsed.data, context) : undefined;
+    },
+  };
 }
 
 function executionContext(ctx: unknown, id?: string): ToolContext<unknown> {
@@ -127,7 +101,7 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
     };
     return asynchronous ? Promise.resolve(value).then(capture) : capture(value);
   }
-  const { execute, ...definition } = defineTerminalTool(name, description, schema, read, undefined, io, snapshotInput);
+  const { execute, ...definition } = defineTerminalTool(name, description, schema, read, io, snapshotInput);
   return {
     ...definition,
     async validate(call, invalid) {
@@ -310,7 +284,6 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       if (projectResult) Object.defineProperty(outcome, project, { value: () => projectResult(result) });
       return outcome;
     },
-    undefined,
     io,
     // Detach a schema's reusable output before any asynchronous approval or grant check.
     value => (options.consume || options.preview ? actionInput(value) : structuredClone(value)),
@@ -404,7 +377,6 @@ export function defineProposal<S extends ToolInput, Name extends string>(
       status: 'proposed' as const,
       proposal: { name, args },
     }),
-    undefined,
     io,
   );
   return { ...tool, operationKind: ToolKind.Proposal as const, execute: tracked(tool.execute) };

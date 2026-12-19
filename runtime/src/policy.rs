@@ -1,6 +1,5 @@
 use serde::Serialize;
 
-#[cfg(any(test, target_arch = "wasm32", feature = "python"))]
 pub const DEFAULT_STEPS: u32 = 5;
 
 #[derive(Serialize, PartialEq)]

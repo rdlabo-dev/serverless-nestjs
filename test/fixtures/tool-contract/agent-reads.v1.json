@@ -1,0 +1,97 @@
+[
+  {
+    "name": "retry",
+    "generate": [
+      "wrong",
+      "correct"
+    ],
+    "review": [
+      "retry",
+      "accept"
+    ],
+    "reads": []
+  },
+  {
+    "name": "clarify",
+    "generate": [
+      "guess",
+      "Which SKU?"
+    ],
+    "review": [
+      "clarify",
+      "accept"
+    ],
+    "reads": []
+  },
+  {
+    "name": "blocked",
+    "generate": [
+      "guess",
+      "Unavailable"
+    ],
+    "review": [
+      "blocked",
+      "accept"
+    ],
+    "reads": []
+  },
+  {
+    "name": "lookup",
+    "generate": [
+      "guess",
+      "@red",
+      "12"
+    ],
+    "review": [
+      "lookup",
+      "accept",
+      "accept"
+    ],
+    "reads": [
+      "red"
+    ]
+  },
+  {
+    "name": "arguments",
+    "generate": [
+      "@white",
+      "@red",
+      "12"
+    ],
+    "review": [
+      "arguments",
+      "accept",
+      "accept"
+    ],
+    "reads": [
+      "red"
+    ]
+  },
+  {
+    "name": "multiple",
+    "generate": [
+      "@red",
+      "@white",
+      "12 and 4"
+    ],
+    "review": [
+      "accept",
+      "accept",
+      "accept"
+    ],
+    "reads": [
+      "red",
+      "white"
+    ]
+  },
+  {
+    "name": "revoked",
+    "generate": [
+      "@red"
+    ],
+    "review": [
+      "accept"
+    ],
+    "reads": []
+  }
+]

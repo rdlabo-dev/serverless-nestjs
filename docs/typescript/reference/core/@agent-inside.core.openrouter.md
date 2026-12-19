@@ -56,7 +56,7 @@ Use OpenRouter for Jev decisions.
 function openRouterProvider(model: (id: string) => LanguageModel, decisions: object, jevModel?: string): object;
 ```
 
-Connect OpenRouter models to the AI SDK adapter.
+Connect OpenRouter models to the AI SDK adapter. See the [default tiers](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/providers/openrouter.md).
 
 #### Parameters
 
@@ -104,17 +104,17 @@ models: object;
 ###### models.advanced
 
 ```ts
-advanced: string = 'openai/gpt-5';
+advanced: string;
 ```
 
 ###### models.reasoning
 
 ```ts
-reasoning: string = 'openai/gpt-4o';
+reasoning: string;
 ```
 
 ###### models.routine
 
 ```ts
-routine: string = 'openai/gpt-4o-mini';
+routine: string;
 ```
