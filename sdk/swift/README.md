@@ -33,6 +33,13 @@ Review receives that proposal and returns a verdict permitted by the rubric
 The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
 exercise all six verdicts through `Agent.run`.
 
+During generation, `prompt.required` names the required lookup or reply
+(`ask_user` or `explain_blocker`), if any. After an arguments verdict,
+compare `prompt.rejectedSku` with the user's request to correct that lookup.
+A rejected value is never evidence. Both fields are absent during review.
+The [correction cases](../../test/fixtures/tool-contract/argument-correction.v1.json)
+check both directions and require exactly one read of the requested SKU.
+
 ## How a turn runs
 
 [Contracts.swift](Contracts.swift) defines the model and lookup types.

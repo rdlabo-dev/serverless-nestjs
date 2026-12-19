@@ -33,4 +33,6 @@ public struct Prompt: Sendable {
   public let instructions: String
   public let tools: [String]
   public let evidence: [Evidence]
+  public let required: String?
+  public let rejectedSku: String?
 }

@@ -23,6 +23,12 @@ import Foundation
     let cases = try JSONDecoder().decode([Scenario].self, from: Data(contentsOf: path))
     for scenario in cases { try scenario.run() }
 
+    let corrections = URL(
+      fileURLWithPath: "test/fixtures/tool-contract/argument-correction.v1.json")
+    for item in try JSONDecoder().decode([Correction].self, from: Data(contentsOf: corrections)) {
+      try item.run()
+    }
+
     var count = 12
     var calls = 0
     var allowed = true
@@ -129,5 +135,38 @@ private struct Scenario: Decodable {
     }
     precondition(seen.map(\.sku) == reads)
     precondition(generations.next() == nil && reviews.next() == nil)
+  }
+}
+
+private struct Correction: Decodable {
+  let question: String
+  let initialSku: String
+
+  func run() throws {
+    var reads: [String] = []
+    let inventory = ["red": 12, "white": 4]
+    let stock = Lookup("stock") { sku in
+      reads.append(sku)
+      return inventory[sku]!
+    }
+    let agent = Agent(
+      tools: [stock],
+      generate: { prompt in
+        if let row = prompt.evidence.last {
+          precondition(prompt.required == nil && prompt.rejectedSku == nil)
+          return .answer(String(row.count))
+        }
+        guard let rejected = prompt.rejectedSku else { return .lookup("stock", sku: initialSku) }
+        precondition(rejected == initialSku && rejected != prompt.question)
+        precondition(prompt.required == "stock")
+        return .lookup("stock", sku: prompt.question)
+      },
+      review: { prompt, proposal in
+        precondition(prompt.required == nil && prompt.rejectedSku == nil)
+        if case .lookup(_, let sku) = proposal, sku != prompt.question { return .arguments }
+        return .accept
+      })
+    let answer = try agent.run(question)
+    precondition(reads == [question] && answer == String(inventory[question]!))
   }
 }

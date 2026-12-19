@@ -60,6 +60,8 @@ enum Request: Decodable {
     let view: View
     let tools: [String]
     let system: String
+    let required: String?
+    let rejectedArguments: Call.Input?
   }
 
   struct Review: Decodable {

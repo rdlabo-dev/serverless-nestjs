@@ -29,7 +29,9 @@ public struct Agent {
     var readResults: [Evidence] = []
     var offeredTools: [String] = []
     var reviewPlan = Projection()
-    func prompt(_ instructions: String, _ plan: Projection) throws -> Prompt {
+    func prompt(_ instructions: String, _ plan: Projection, generation: Request.Generation? = nil)
+      throws -> Prompt
+    {
       for name in offeredTools { _ = try authorized(name) }
       let evidence = try readResults.enumerated().compactMap { index, row -> Evidence? in
         guard plan.includesOriginal(at: index) else { return nil }
@@ -37,7 +39,8 @@ public struct Agent {
         return row
       }
       return Prompt(
-        question: question, instructions: instructions, tools: offeredTools, evidence: evidence)
+        question: question, instructions: instructions, tools: offeredTools, evidence: evidence,
+        required: generation?.required, rejectedSku: generation?.rejectedArguments?.sku)
     }
 
     var receipt = #"{"value":null}"#
@@ -47,7 +50,7 @@ public struct Agent {
       case .generate(let next):
         offeredTools = next.tools
         reviewPlan = next.view.review
-        let proposal = try generate(prompt(next.system, next.view.generation))
+        let proposal = try generate(prompt(next.system, next.view.generation, generation: next))
         if case .lookup(let name, _) = proposal, !offeredTools.contains(name) {
           throw TurnError.forbidden
         }
