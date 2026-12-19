@@ -53,11 +53,11 @@ export class Agent {
     if (!this.#tools.has(name) || (await this.#authorize(name)) !== true) throw new Error('forbidden');
   }
 
-  async #modelInput(question, request, modelScope, readResults) {
-    const { offeredTools, evidencePlan } = modelScope;
+  async #modelInput(question, request, generation, readResults) {
+    const offeredTools = generation.tools.map(name => this.#tools.get(name).spec);
     for (const tool of offeredTools) await this.#require(tool.name);
     const evidence = [];
-    const plan = request.generate ? evidencePlan.generation : evidencePlan.review;
+    const plan = request.generate ? generation.view.generation : generation.view.review;
     for (const [index, replacement] of Object.entries(plan)) {
       const { call, result } = readResults[index];
       await this.#require(call.name);
@@ -100,16 +100,14 @@ export class Agent {
     const turn = Turn.open(this.#steps, JSON.stringify(catalog));
     const readResults = [];
     let receipt = { value: null };
-    let modelScope;
+    let generation;
     try {
       for (;;) {
         const request = JSON.parse(turn.step(JSON.stringify(receipt)));
         if (request.generate || request.review) {
-          if (request.generate) {
-            const { tools, view } = request.generate;
-            modelScope = { offeredTools: tools.map(name => this.#tools.get(name).spec), evidencePlan: view };
-          }
-          const input = await this.#modelInput(question, request, modelScope, readResults);
+          // Reviews use the same catalog and evidence plan as the proposal.
+          if (request.generate) generation = request.generate;
+          const input = await this.#modelInput(question, request, generation, readResults);
           receipt = { value: await this.#model(input) };
         } else if (request.execute) {
           receipt = await this.#read(request.execute, readResults);
