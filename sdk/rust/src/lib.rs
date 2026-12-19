@@ -1,5 +1,7 @@
 //! Experimental synchronous binding for the shared turn runtime.
-use serde::{Deserialize, Serialize};
+mod protocol;
+
+use protocol::Request;
 use serde_json::{Value, json};
 
 /// A turn has one owner. Drop ends its lifetime even if a callback fails.
@@ -57,37 +59,6 @@ impl<'a> Tool<'a> {
     }
 }
 
-// Deserialize only host requests supported by the read-only agent.
-// The raw Turn API remains available for the complete protocol.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Request {
-    Complete { complete: String },
-    Execute { execute: Vec<Value> },
-    Generate { generate: Generation },
-    Review { review: Value, rubric: String },
-    Stop { stop: String },
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Generation {
-    #[serde(skip_serializing)]
-    view: View,
-    system: String,
-    tools: Vec<String>,
-    max_parallel_reads: u64,
-    replies: Value,
-    required: Value,
-    rejected_arguments: Value,
-}
-
-#[derive(Deserialize)]
-struct View {
-    generation: Value,
-    review: Value,
-}
-
 pub struct Agent<'a, M> {
     model: M,
     tools: Vec<Tool<'a>>,
@@ -107,9 +78,9 @@ impl<'a, M: FnMut(&str, &Value) -> Reply> Agent<'a, M> {
         let catalog: Vec<_> = active.iter().map(|t| t.definition()).collect();
         let mut turn = turn_probe::start_default(json!(catalog))?;
         let mut response = Value::Null;
-        let mut results = Vec::new();
+        let mut read_results = Vec::new();
         let mut review_plan = Value::Null;
-        let mut offered = Vec::new();
+        let mut offered_tools = Vec::new();
         loop {
             let request = serde_json::from_value(turn.step_value(response)?)
                 .map_err(|_| "invalid request")?;
@@ -125,23 +96,27 @@ impl<'a, M: FnMut(&str, &Value) -> Reply> Agent<'a, M> {
                         "turn stopped"
                     });
                 }
-                Request::Execute { execute } => read_batch(&active, execute, &mut results)?,
+                Request::Execute { execute } => read_batch(&active, execute, &mut read_results)?,
                 Request::Generate { generate } => {
-                    offered = catalog
+                    offered_tools = catalog
                         .iter()
                         .filter(|t| generate.tools.iter().any(|name| t["name"] == *name))
                         .collect();
                     let prompt = json!({
                         "generate": generate,
-                        "evidence": evidence(&results, &generate.view.generation),
-                        "tools": offered
+                        "evidence": evidence(&read_results, &generate.view.generation),
+                        "tools": offered_tools
                     });
                     review_plan = generate.view.review;
                     (self.model)(question, &prompt)?
                 }
                 Request::Review { review, rubric } => {
-                    let prompt = json!({"review":review,"rubric":rubric,"tools":offered,
-                        "evidence":evidence(&results,&review_plan)});
+                    let prompt = json!({
+                        "review": review,
+                        "rubric": rubric,
+                        "tools": offered_tools,
+                        "evidence": evidence(&read_results, &review_plan)
+                    });
                     (self.model)(question, &prompt)?
                 }
             }
@@ -149,7 +124,11 @@ impl<'a, M: FnMut(&str, &Value) -> Reply> Agent<'a, M> {
     }
 }
 
-fn read_batch(active: &[&Tool<'_>], calls: Vec<Value>, results: &mut Vec<(Value, Value)>) -> Reply {
+fn read_batch(
+    active: &[&Tool<'_>],
+    calls: Vec<Value>,
+    read_results: &mut Vec<(Value, Value)>,
+) -> Reply {
     let mut batch = Vec::new();
     for call in calls {
         let tool = active
@@ -163,15 +142,15 @@ fn read_batch(active: &[&Tool<'_>], calls: Vec<Value>, results: &mut Vec<(Value,
             return Err("access changed");
         }
         let result = (tool.read)(argument)?;
-        results.push((call, result.clone()));
+        read_results.push((call, result.clone()));
         batch.push(result);
     }
     Ok(Value::Array(batch))
 }
 
-fn evidence(results: &[(Value, Value)], projection: &Value) -> Value {
+fn evidence(read_results: &[(Value, Value)], projection: &Value) -> Value {
     Value::Array(
-        results
+        read_results
             .iter()
             .enumerate()
             .filter_map(|(i, (call, original))| {

@@ -19,6 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+      - run: cargo +1.100.1 install cargo-arc --version 0.6.2 --locked --debug
       - run: sh sdk/rust/check.sh
         env:
           RUSTUP_TOOLCHAIN: 1.100.1

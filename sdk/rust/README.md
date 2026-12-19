@@ -11,7 +11,10 @@ The experimental target is Rust 1.100.1 (edition 2024) on desktop.
 Use the full repository checkout with rustfmt and Clippy. The PR check runs
 `cargo fmt --check`, tests and Clippy with warnings denied for all SDK targets.
 Run `cargo fmt --manifest-path sdk/rust/Cargo.toml` to apply formatting.
-From the repository root run `sh sdk/rust/check.sh`. The
+Install the repository's cycle checker with
+`cargo install cargo-arc --version 0.6.2 --locked --debug` for development.
+Run `sh sdk/rust/check.sh` from the repository root. It checks the SDK
+module graph, including [protocol types](src/protocol.rs), tests and re-exports. The
 [stock test](tests/workflow.rs) reads 12, the app changes its count to 11,
 and the next run returns 11. No provider credentials are needed.
 

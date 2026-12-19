@@ -6,6 +6,7 @@ trap 'rm -rf "$target"' EXIT
 trap 'exit 1' HUP INT TERM
 export CARGO_TARGET_DIR="$target"
 cargo fmt --manifest-path "$sdk/Cargo.toml" --check
+cargo arc --manifest-path "$sdk/Cargo.toml" --include-tests --include-reexports check
 cargo test --locked --manifest-path "$sdk/Cargo.toml"
 cargo clippy --locked --manifest-path "$sdk/Cargo.toml" --all-targets --no-deps -- -D warnings
 if [ "$#" -gt 0 ]; then
