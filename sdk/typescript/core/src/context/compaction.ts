@@ -24,7 +24,7 @@ export interface Memory {
   /** The reviewed summary covering earlier turns. */
   checkpoint?: Checkpoint;
   /** Older turns queued for background summarization. */
-  batch?: { through: string; turns: string[]; ids?: string[] };
+  batch?: { through: string; turns: string[]; ids: string[] };
 }
 
 /** Start compaction when either threshold is reached outside the recent window. */
@@ -196,7 +196,7 @@ export function resumeMemory(
 ): Memory {
   const batch = memory?.batch;
   const rejected =
-    batch && checkpoint?.through !== batch.through ? batch.turns.map((text, i) => ({ text, id: batch.ids?.[i] })) : [];
+    batch && checkpoint?.through !== batch.through ? batch.turns.map((text, i) => ({ text, id: batch.ids[i] })) : [];
   return {
     checkpoint,
     pending: [...rejected, ...(memory?.pending ?? [])].filter(row => !row.id || !visible?.has(row.id)),

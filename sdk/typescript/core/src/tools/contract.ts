@@ -1,30 +1,53 @@
+import { checkKeys } from '../utils/options.js';
+/** Identifies a read, an action that can change application state, or a proposal for the host to handle. */
+export enum ToolKind {
+  Read = 'read',
+  Action = 'action',
+  Proposal = 'proposal',
+}
+Object.freeze(ToolKind);
+
 export const pairedDescription = Symbol('paired description');
 export function descriptionOf(tool: object) {
   return (tool as { [pairedDescription]?: (visible: ReadonlySet<string>) => string })[pairedDescription];
 }
 
-// Reject misplaced access settings even on a variable, spread or inherited property.
-const unsupportedAccess = ['scopes', 'permission', 'permissions', 'enable', 'visible'] as const;
-export type AccessBoundary = { [K in (typeof unsupportedAccess)[number]]?: never };
-
-export function checkAccessKeys(options: object) {
-  if (unsupportedAccess.some(key => key in options)) throw new TypeError('Use enabled on the tool');
-}
-
+export const operationKeys = [
+  'kind',
+  'title',
+  'description',
+  'inputSchema',
+  'enabled',
+  'execute',
+  'approval',
+  'preview',
+  'consume',
+  'reconcile',
+  'reply',
+  'toModelOutput',
+] as const;
 export function checkBoundTool(tool: object) {
-  checkAccessKeys(tool);
-  if (
-    'kind' in tool ||
-    'paginate' in tool ||
-    'approval' in tool ||
-    'preview' in tool ||
-    'consume' in tool ||
-    'approve' in tool ||
-    'constraints' in tool
-  )
-    throw new TypeError('Register operations with tool()');
-
-  if ('needsApproval' in tool) throw new TypeError('Unexpected needsApproval outside an AI SDK tool');
+  checkKeys(
+    tool,
+    [
+      'name',
+      'title',
+      'description',
+      'parameters',
+      'strict',
+      'validate',
+      'execute',
+      'terminal',
+      'read',
+      'retain',
+      'references',
+      'outputSchema',
+      'enabled',
+      'reviewKind',
+      'operationKind',
+    ],
+    'bound tool',
+  );
 }
 
 export type Availability<C = unknown> = boolean | ((context: C) => boolean);

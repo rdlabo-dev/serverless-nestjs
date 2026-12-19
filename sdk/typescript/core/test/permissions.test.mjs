@@ -149,10 +149,11 @@ test('low-level builders never discard permission declarations', () => {
     inputSchema: z.object({}),
     execute: () => 5,
   };
-  assert.throws(() => bindOperation({ ...restricted, kind: ToolKind.Read }), /enabled/);
-  assert.throws(() => tool({ ...restricted, kind: ToolKind.Read }), /enabled/);
+  assert.throws(() => bindOperation({ ...restricted, kind: ToolKind.Read }), /permissions/);
+  const { name, ...definition } = restricted;
+  assert.throws(() => tool({ ...definition, kind: ToolKind.Read }), /permissions/);
   const action = { ...restricted, approval: 'not_required' };
-  assert.throws(() => defineAction('stock', 'Stock', restricted.inputSchema, action), /enabled/);
+  assert.throws(() => defineAction('stock', 'Stock', restricted.inputSchema, action), /permissions/);
 });
 
 test('reject misplaced auth, including inherited configuration', async () => {
@@ -205,7 +206,7 @@ test('structured definitions reject unsupported paging on registration', () => {
     paginate: true,
     execute: () => 1,
   };
-  assert.throws(() => bindOperation(options), /pagination/);
+  assert.throws(() => bindOperation(options), /paginate/);
 });
 
 test('spreading a protected operation into a new definition cannot strip permissions', () => {
@@ -473,7 +474,12 @@ test('nested grant checks cannot change the outer permission snapshot', () => {
 
 test('reject misplaced auth and misspelled tool policies', () => {
   const read = { kind: ToolKind.Read, description: 'Check', execute: () => 42 };
-  for (const legacy of [{ enable: false }, { visible: false }, { permission: 'inventory.read' }])
-    assert.throws(() => tool({ ...read, ...legacy }), /enabled/);
+  for (const legacy of [
+    { enable: false },
+    { visible: false },
+    { permission: 'inventory.read' },
+    { customOption: true },
+  ])
+    assert.throws(() => tool({ ...read, ...legacy }), /Unsupported tool setting/);
   assert.throws(() => createAgent({ provider, tools: { check: tool(read) }, auth: {} }), /auth/);
 });

@@ -35,17 +35,47 @@ export function createMcpServer<T extends PortableTools>(options: McpServerOptio
 export function createMcpServer<T extends PortableTools>(
   options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> },
 ): McpServer<T> | AuthenticatedMcpServer {
-  if ('catalog' in options) throw new TypeError('Supply tools directly');
+  if (
+    !options.tools ||
+    !knownKeys(options, [
+      'name',
+      'version',
+      'description',
+      'title',
+      'icons',
+      'websiteUrl',
+      'tools',
+      'auth',
+      'allowedOrigins',
+      'annotations',
+      'sdk',
+      'pageSize',
+      'maxResultBytes',
+      'maxCallsPerSecond',
+    ])
+  )
+    throw new TypeError('Expected MCP server options with tools');
   return buildServer(options);
 }
 
+function knownKeys(value: object, keys: readonly string[]) {
+  for (
+    let current: object | null = value;
+    current && current !== Object.prototype;
+    current = Object.getPrototypeOf(current)
+  ) {
+    for (const key of Object.getOwnPropertyNames(current)) {
+      if (current !== value && key === 'constructor') continue;
+      if (!keys.includes(key)) return false;
+    }
+  }
+  return true;
+}
 function validAccess(access: { context: unknown; accessVersion?: string }, bearer: boolean) {
   if (
     !access.context ||
     typeof access.context !== 'object' ||
-    'allowedTools' in access ||
-    'permissions' in access ||
-    'scopes' in access
+    !knownKeys(access, bearer ? ['context', 'consumeApproval', 'accessVersion'] : ['context', 'consumeApproval'])
   )
     return false;
   return !bearer || (typeof access.accessVersion === 'string' && !!access.accessVersion.trim());

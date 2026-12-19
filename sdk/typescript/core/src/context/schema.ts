@@ -19,10 +19,10 @@ export function memorySchemas({ maxIdLength, maxTextLength }: { maxIdLength: num
   const batch = z
     .object({
       through: id,
-      ids: z.array(id).max(maxBatchTurns).optional(),
+      ids: z.array(id).max(maxBatchTurns),
       turns: z.array(text).min(1).max(maxBatchTurns),
     })
-    .refine(({ ids, turns, through }) => !ids || (ids.length === turns.length && ids.at(-1) === through));
+    .refine(({ ids, turns, through }) => ids.length === turns.length && ids.at(-1) === through);
   const memory = z.object({
     checkpoint: checkpoint.optional(),
     pending: z.array(z.object({ id: z.string().max(maxIdLength).optional(), text })).optional(),

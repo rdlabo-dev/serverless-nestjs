@@ -138,7 +138,7 @@ for (const choice of ['accept', 'retry']) {
     const previous = { through: 't0', summary: 'Stock pending.' };
     const memory = {
       checkpoint: previous,
-      batch: { through: 't1', turns: ['User asked about stock and got 12 bottles.'.repeat(5)] },
+      batch: { through: 't1', ids: ['t1'], turns: ['User asked about stock and got 12 bottles.'.repeat(5)] },
     };
     const checkpoint = await driver.checkpoint(memory, undefined, async () => 'Stock was 12 bottles.');
     assert.equal(reviews, 1);

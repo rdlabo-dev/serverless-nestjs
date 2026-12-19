@@ -1,3 +1,4 @@
+import { lookup } from '../tools/reads.js';
 import prompts from '../loop/prompts.js';
 import { checkBoundTool } from '../tools/contract.js';
 import { lookupQuestion } from '../routing/questions.js';
@@ -14,13 +15,11 @@ function data(value: object) {
 export function preparePlan<C>(plan: StructuredPlan<C>, question: string) {
   const dialogue = plan.dialogue?.length ? plan.dialogue : [{ role: 'user' as const, content: question }];
   const current = dialogue.at(-1);
-  const candidates = plan.directReads?.tools ?? [];
+  const candidates = plan.tools.filter(tool => lookup in tool);
   const byName = new Map(candidates.map(tool => [tool.name, tool]));
-  const authorized = new Set<object>(candidates);
-  const readOnly = plan.tools.every(t => authorized.has(t) || replyKind(t));
+  const readOnly = plan.tools.every(t => lookup in t || replyKind(t));
   const readQuestion = lookupQuestion(candidates, readOnly);
-  for (const tool of authorized) checkBoundTool(tool);
-  for (const tool of plan.tools) if (!authorized.has(tool)) checkBoundTool(tool);
+  for (const tool of plan.tools) checkBoundTool(tool);
   const alternative = candidates.length
     ? {
         tools: candidates,
@@ -64,7 +63,6 @@ export function preparePlan<C>(plan: StructuredPlan<C>, question: string) {
       if (alternative) queries.push(alternative);
       return queries;
     },
-    isRead: (tool: object) => authorized.has(tool),
     replyForRead(target: string, required?: string) {
       const read = required ?? rejectedRead;
       return read && byName.has(read) ? plan.tools.find(tool => tool.name === target && replyKind(tool)) : undefined;

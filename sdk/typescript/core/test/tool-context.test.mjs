@@ -130,7 +130,7 @@ test('an automatic chat preview is a scoped read', async () => {
       consumed++;
     },
   };
-  await assert.rejects(read.execute({ sku: 'a' }, { ...access, permissions: [] }), /enabled/);
+  await assert.rejects(read.execute({ sku: 'a' }, { ...access, permissions: [] }), /permissions/);
   assert.equal(await read.execute({ sku: ' ' }, access), undefined);
   assert.deepEqual(await read.execute({ sku: ' a ' }, access), {
     summary: 'a',

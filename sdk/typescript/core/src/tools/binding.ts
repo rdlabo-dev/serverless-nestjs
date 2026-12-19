@@ -1,16 +1,29 @@
+import { checkKeys, type ExactKeys } from '../utils/options.js';
 import { reconcilers, resolveWrite } from './confirmation.js';
 import { observe } from '../utils/observe.js';
 import { dispatchCall } from './arguments.js';
 import { toolOutcomes } from './outcomes.js';
 import { actionStart, consumeApproval, modelOutput } from './terminal.js';
 import type { ToolContext } from '../types/tool.js';
-import { available, type AccessBoundary, checkAccessKeys } from './contract.js';
+import { available } from './contract.js';
 import { ToolKind } from './define.js';
 import { availabilityOf } from './access.js';
 import { publicOutput, toolEntries, type PortableTools, type ToolOperation, type ToolServices } from './registry.js';
 
 // A protocol adapter can expose the same definitions without loading the agent.
 // Every invocation parses arguments and uses the same action disclosure policy.
+type CallOptions<C> = Omit<ToolContext<C>, 'toolCallId'> & {
+  reauthorize?: () => Promise<void>;
+  /** Trusted hosts atomically consume an exact approval and return its business key. */
+  consumeApproval?: (
+    name: string,
+    input: unknown,
+    preview: import('./preview.js').ToolPreview,
+  ) => Promise<string | undefined>;
+  onInvalidArguments?: (fields: string[]) => void;
+  /** Best-effort dispatch notification. Use authorization for admission decisions. */
+  onActionStart?: () => void;
+};
 type BindingOptions = { authenticated?: boolean };
 
 /** Bind named tools for direct invocation with argument validation, access checks and approval handling. */
@@ -35,8 +48,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
     const enabled = (context: C) => available(availabilityOf(entry), context);
     if (authenticated && availabilityOf(entry) === undefined)
       throw new TypeError('Declare enabled on authenticated tool: ' + name);
-    const kind =
-      'read' in operation ? ToolKind.Read : 'confirmation' in operation ? ToolKind.Action : ToolKind.Proposal;
+    const kind = 'read' in operation ? ToolKind.Read : operation.operationKind;
     return {
       name,
       kind,
@@ -46,23 +58,20 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       enabled,
       outputSchema: entry[publicOutput]?.(),
 
-      async execute(
-        args: unknown,
-        options: Omit<ToolContext<C>, 'toolCallId'> &
-          AccessBoundary & {
-            reauthorize?: () => Promise<void>;
-            /** Trusted hosts atomically consume an exact approval and return its business key. */
-            consumeApproval?: (
-              name: string,
-              input: unknown,
-              preview: import('./preview.js').ToolPreview,
-            ) => Promise<string | undefined>;
-            onInvalidArguments?: (fields: string[]) => void;
-            /** Best-effort dispatch notification. Use authorization for admission decisions. */
-            onActionStart?: () => void;
-          },
-      ) {
-        checkAccessKeys(options);
+      async execute<O extends CallOptions<C>>(args: unknown, options: O & ExactKeys<O, CallOptions<C>>) {
+        checkKeys(
+          options,
+          [
+            'context',
+            'abortSignal',
+            'progress',
+            'reauthorize',
+            'consumeApproval',
+            'onInvalidArguments',
+            'onActionStart',
+          ],
+          'tool invocation',
+        );
         if (!enabled(options.context)) throw new Error('Tool disabled');
         const call = dispatchCall({ name, args });
         let dispatchedKey: string | undefined;

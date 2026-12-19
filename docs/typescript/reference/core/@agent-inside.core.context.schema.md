@@ -63,7 +63,7 @@ memory: ZodObject<
     batch: ZodOptional<
       ZodObject<
         {
-          ids: ZodOptional<ZodArray<ZodString>>;
+          ids: ZodArray<ZodString>;
           through: ZodString;
           turns: ZodArray<ZodString>;
         },

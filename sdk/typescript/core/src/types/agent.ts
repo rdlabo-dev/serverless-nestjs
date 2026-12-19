@@ -3,6 +3,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';
 import type { ExecutionConfig, InterruptDecision } from './approval.js';
 import type { StreamEvent } from './events.js';
+import type { ExactKeys } from '../utils/options.js';
 import type { RunOptions, ThreadOptions, ThreadRunOptions } from '../agent/request.js';
 import type { Projection, RunResult } from './result.js';
 type Identified<T, I> = RunResult<T> & { threadId: I };
@@ -29,6 +30,11 @@ export interface StreamedRun<T = never, I extends Id = Id> {
   /** Wait for the final result even if you skip the event stream. */
   result: Promise<Identified<T, I>>;
 }
+type RunSettings<T, O> = T &
+  ExactKeys<T, O> &
+  (T extends { limits: infer L }
+    ? { limits: L & ExactKeys<L, import('../usage/invocation.js').InvocationLimits> }
+    : unknown);
 type Args<C, O> = object extends C ? [options?: O] : [options: O];
 type Mode = ExecutionConfig | undefined;
 type Ledger<E> = E extends { checkpoints: true }
@@ -56,9 +62,9 @@ interface StructuredRunner<O, I extends Id> {
    * @param options - Context and turn settings, including the schema for the final answer.
    * @since 0.1.0
    */
-  run: <S extends ModelSchema>(
+  run: <S extends ModelSchema, T extends O & { output: S } = O & { output: S }>(
     message: AgentInput | Request,
-    options: O & { output: S },
+    options: RunSettings<T, O & { output: S }> & { output: S },
   ) => Promise<Identified<StandardSchemaV1.InferOutput<S>, I>>;
   /**
    * Start a turn and follow progress while waiting for the validated output or a stop reason.
@@ -66,9 +72,9 @@ interface StructuredRunner<O, I extends Id> {
    * @param options - Context and turn settings, including the schema for the final answer.
    * @since 0.1.0
    */
-  runStreamed: <S extends ModelSchema>(
+  runStreamed: <S extends ModelSchema, T extends O & { output: S } = O & { output: S }>(
     message: AgentInput | Request,
-    options: O & { output: S },
+    options: RunSettings<T, O & { output: S }> & { output: S },
   ) => StreamedRun<StandardSchemaV1.InferOutput<S>, I>;
 }
 interface TextRunner<C, O, I extends Id> {
@@ -78,14 +84,20 @@ interface TextRunner<C, O, I extends Id> {
    * @param args - Turn options. Supply context when required by your tools.
    * @since 0.1.0
    */
-  run: (message: AgentInput | Request, ...args: Args<C, O>) => Promise<Identified<never, I>>;
+  run: <T extends O = O>(
+    message: AgentInput | Request,
+    ...args: Args<C, RunSettings<T, O>>
+  ) => Promise<Identified<never, I>>;
   /**
    * Start a turn immediately and return controls for progress, corrections and cancellation.
    * @param message - User input or an HTTP request containing the message.
    * @param args - Turn options. Supply context when required by your tools.
    * @since 0.1.0
    */
-  runStreamed: (message: AgentInput | Request, ...args: Args<C, O>) => StreamedRun<never, I>;
+  runStreamed: <T extends O = O>(
+    message: AgentInput | Request,
+    ...args: Args<C, RunSettings<T, O>>
+  ) => StreamedRun<never, I>;
 }
 type Resume<C, O> = {
   /**
@@ -94,7 +106,10 @@ type Resume<C, O> = {
    * @param args - Turn options. Supply context when required by your tools.
    * @since 0.1.0
    */
-  resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Identified<never, string>>;
+  resume: <T extends O = O>(
+    input: InterruptDecision,
+    ...args: Args<C, RunSettings<T, O>>
+  ) => Promise<Identified<never, string>>;
 };
 type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends { interrupts: true }
   ? Resume<C, O>
@@ -109,7 +124,10 @@ type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends 
          * @param args - Turn options. Supply context when required by your tools.
          * @since 0.1.0
          */
-        recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;
+        recover: <T extends O = O>(
+          runId: string,
+          ...args: Args<C, RunSettings<T, O>>
+        ) => Promise<Identified<never, string>>;
         /**
          * With checkpoints enabled, discard a read checkpoint. Returns false if removal is unsafe.
          * @param runId - The run ID saved with the checkpoint.
@@ -156,7 +174,7 @@ type Http<C, O> = {
    * @param args - Turn options. Supply context when required by your tools.
    * @since 0.3.0
    */
-  handle(request: Request, ...args: Args<C, O>): Promise<Response>;
+  handle<T extends O = O>(request: Request, ...args: Args<C, RunSettings<T, O>>): Promise<Response>;
 };
 /**
  * Run individual turns, handle HTTP requests or continue a conversation through a thread.
@@ -169,14 +187,17 @@ export type Agent<C extends object = object> = Runner<C, RunOptions<C>> &
      * @param options - Conversation settings, including the trusted owner scope for stored threads.
      * @since 0.1.0
      */
-    startThread: (options?: ThreadOptions) => Thread<C>;
+    startThread: <T extends ThreadOptions = ThreadOptions>(options?: T & ExactKeys<T, ThreadOptions>) => Thread<C>;
     /**
      * Open an existing conversation by ID under the same owner scope used to start it.
      * @param threadId - ID returned when the thread was created.
      * @param options - Conversation settings, including the trusted owner scope for stored threads.
      * @since 0.1.0
      */
-    resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C>;
+    resumeThread: <T extends ThreadOptions = ThreadOptions>(
+      threadId: string,
+      options?: T & ExactKeys<T, ThreadOptions>,
+    ) => Thread<C>;
   };
 type Scoped = { scope: readonly [string, ...string[]] };
 /**
@@ -194,12 +215,17 @@ export type ScopedAgent<C extends object, E extends Mode = ExecutionConfig> = Ru
      * @param options - Conversation settings, including the trusted owner scope for stored threads.
      * @since 0.1.0
      */
-    startThread: (options: ThreadOptions & Scoped) => Thread<C, E>;
+    startThread: <T extends ThreadOptions = ThreadOptions>(
+      options: T & Scoped & ExactKeys<T, ThreadOptions>,
+    ) => Thread<C, E>;
     /**
      * Open an existing conversation by ID under the same owner scope used to start it.
      * @param id - ID returned when the thread was created.
      * @param options - Conversation settings, including the trusted owner scope for stored threads.
      * @since 0.1.0
      */
-    resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, E>;
+    resumeThread: <T extends ThreadOptions = ThreadOptions>(
+      id: string,
+      options: T & Scoped & ExactKeys<T, ThreadOptions>,
+    ) => Thread<C, E>;
   };

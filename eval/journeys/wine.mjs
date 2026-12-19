@@ -1,9 +1,6 @@
 import { createAgent, tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay } from '../replay.mjs';
-import { Observation } from '../../sdk/typescript/core/dist/conversation/observation.js';
-import { responseRunner, textPlan } from '../../sdk/typescript/core/dist/agent/response.js';
-import { toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { observe } from './observe.mjs';
 
 const wines = [
@@ -61,29 +58,25 @@ export function inventory(record, remaining) {
   };
 }
 
-// Limit the experiment to these authorized, public fixture reads. The two
-// controls use Core's own compiled evidence handlers, reply tools and limits.
+// Reproduce the historical controls at the classifier boundary only.
 function start(model, tools, variant) {
   if (variant === 'C') return createAgent({ model, tools }).startThread();
-  const catalog = toolEntries(tools).map(entry => entry.operation);
-  const settings = textPlan({ provider: model, models: model.models }, catalog);
   if (variant !== 'A' && variant !== 'B') throw Error('Unknown comparison');
-  // The historical shortcut excluded the guide. B always asks the model.
-  const directReads =
-    variant === 'A' ? { tools: settings.directReads.tools.filter(t => t.name !== 'wineGuide') } : undefined;
-  const { runWithState } = responseRunner({ ...settings, directReads });
-  let state;
-  return {
-    async run(question) {
-      const { result, next } = await runWithState(question, state, {
-        observation: new Observation(),
-        signal: new AbortController().signal,
-      });
-      state = next ?? state;
-      if (result.reply instanceof Response) throw Error('Control failed: ' + result.reply.status);
-      return { text: result.reply.message, usage: result.usage };
-    },
-  };
+  const control = Object.assign(models => {
+    const provider = model(models);
+    return {
+      ...provider,
+      jev(input, ...rest) {
+        const { read, ...questions } = input.questions;
+        if (read && variant === 'A') {
+          const { wineGuide: _, ...criteria } = read.criteria;
+          questions.read = { ...read, criteria };
+        }
+        return provider.jev({ ...input, questions }, ...rest);
+      },
+    };
+  }, model);
+  return createAgent({ model: control, tools }).startThread();
 }
 
 // This script controls proposals only. Score the actual reads and model-visible history separately.

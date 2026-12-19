@@ -673,6 +673,11 @@ test('rejects foreign origins and obsolete access lists before dispatch', async 
   assert.equal((await server.handle(request('https://shop.example.evil'), { context: {} })).status, 403);
   assert.equal((await server.handle(request('https://shop.example'), { context: {}, allowedTools: [] })).status, 403);
   assert.equal((await server.handle(request('https://shop.example'), { context: {}, scopes: undefined })).status, 403);
+  const inherited = Object.assign(Object.create({ unknownGrant: true }), { context: {} });
+  const hidden = Object.defineProperty({ context: {} }, 'unknownGrant', { get: assert.fail });
+  for (const grant of [inherited, hidden]) {
+    assert.equal((await server.handle(request('https://shop.example'), grant)).status, 403);
+  }
   assert.equal((await server.handle(request('https://shop.example'), { context: {} })).status, 405);
 });
 

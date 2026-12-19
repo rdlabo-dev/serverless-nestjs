@@ -75,7 +75,7 @@ function omit(data: unknown, action: boolean, message: string): CallToolResult {
 
 export function result(
   value: unknown,
-  legacy = false,
+  plainText = false,
   validate?: (data: unknown) => boolean,
   action = false,
 ): CallToolResult {
@@ -88,7 +88,7 @@ export function result(
   // Core checked the host value. JSON serialization can change the advertised shape.
   if (validate && !validate(data)) return omit(data, action, 'Tool result does not match its output schema.');
   return {
-    content: [{ type: 'text', text: legacy && typeof data === 'string' ? data : json }],
+    content: [{ type: 'text', text: plainText && typeof data === 'string' ? data : json }],
     structuredContent: data,
   };
 }

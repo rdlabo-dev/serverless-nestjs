@@ -130,7 +130,7 @@ test('legacy interrupt switches are rejected without reading getters', () => {
           },
         },
       ),
-    /derived/,
+    /Unsupported execution setting: interrupts/,
   );
   assert.equal(interrupts, 0);
   assert.equal(checkpoints, 0);

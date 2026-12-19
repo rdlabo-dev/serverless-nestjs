@@ -136,17 +136,23 @@ Run individual turns, handle HTTP requests or continue a conversation through a 
 ##### resumeThread
 
 ```ts
-resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C>;
+resumeThread: <T>(threadId: string, options?: T & ExactKeys<T, ThreadOptions>) => Thread<C>;
 ```
 
 Open an existing conversation by ID under the same owner scope used to start it.
 
+###### Type Parameters
+
+| Type Parameter                | Default type    |
+| ----------------------------- | --------------- |
+| `T` _extends_ `ThreadOptions` | `ThreadOptions` |
+
 ###### Parameters
 
-| Parameter  | Type            | Description                                                                  |
-| ---------- | --------------- | ---------------------------------------------------------------------------- |
-| `threadId` | `string`        | ID returned when the thread was created.                                     |
-| `options?` | `ThreadOptions` | Conversation settings, including the trusted owner scope for stored threads. |
+| Parameter  | Type                                      | Description                                                                  |
+| ---------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
+| `threadId` | `string`                                  | ID returned when the thread was created.                                     |
+| `options?` | `T` & `ExactKeys`\<`T`, `ThreadOptions`\> | Conversation settings, including the trusted owner scope for stored threads. |
 
 ###### Returns
 
@@ -159,33 +165,28 @@ Open an existing conversation by ID under the same owner scope used to start it.
 ##### run
 
 ```ts
-run: (<S>(
+run: (<S, T>(
   message: AgentInput | Request,
-  options: Omit<
-    RunBoundary &
-      NoInvocationLimits &
-      object &
-      object &
-      (object extends C ? object : object) &
-      OwnerOptions &
-      object &
-      object,
-    'output'
-  > &
+  options: T &
+    ExactKeys<
+      T,
+      Omit<
+        NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & object,
+        'output'
+      > &
+        object
+    > &
+    (T extends object ? object : unknown) &
     object,
 ) => Promise<Identified<InferOutput<S>, string>>) &
-  ((
+  (<T>(
     message: AgentInput | Request,
     ...args: Args<
       C,
-      RunBoundary &
-        NoInvocationLimits &
-        object &
-        object &
-        (object extends C ? object : object) &
-        OwnerOptions &
-        object &
-        object
+      RunSettings<
+        T,
+        NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & object
+      >
     >
   ) => Promise<Identified<never, string>>);
 ```
@@ -211,33 +212,28 @@ Context and turn settings, including the schema for the final answer.
 ##### runStreamed
 
 ```ts
-runStreamed: (<S>(
+runStreamed: (<S, T>(
   message: AgentInput | Request,
-  options: Omit<
-    RunBoundary &
-      NoInvocationLimits &
-      object &
-      object &
-      (object extends C ? object : object) &
-      OwnerOptions &
-      object &
-      object,
-    'output'
-  > &
+  options: T &
+    ExactKeys<
+      T,
+      Omit<
+        NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & object,
+        'output'
+      > &
+        object
+    > &
+    (T extends object ? object : unknown) &
     object,
 ) => StreamedRun<InferOutput<S>, string>) &
-  ((
+  (<T>(
     message: AgentInput | Request,
     ...args: Args<
       C,
-      RunBoundary &
-        NoInvocationLimits &
-        object &
-        object &
-        (object extends C ? object : object) &
-        OwnerOptions &
-        object &
-        object
+      RunSettings<
+        T,
+        NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & object
+      >
     >
   ) => StreamedRun<never, string>);
 ```
@@ -263,16 +259,22 @@ Context and turn settings, including the schema for the final answer.
 ##### startThread
 
 ```ts
-startThread: (options?: ThreadOptions) => Thread<C>;
+startThread: <T>(options?: T & ExactKeys<T, ThreadOptions>) => Thread<C>;
 ```
 
 Create a handle for a new conversation and reuse it for subsequent turns.
 
+###### Type Parameters
+
+| Type Parameter                | Default type    |
+| ----------------------------- | --------------- |
+| `T` _extends_ `ThreadOptions` | `ThreadOptions` |
+
 ###### Parameters
 
-| Parameter  | Type            | Description                                                                  |
-| ---------- | --------------- | ---------------------------------------------------------------------------- |
-| `options?` | `ThreadOptions` | Conversation settings, including the trusted owner scope for stored threads. |
+| Parameter  | Type                                      | Description                                                                  |
+| ---------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
+| `options?` | `T` & `ExactKeys`\<`T`, `ThreadOptions`\> | Conversation settings, including the trusted owner scope for stored threads. |
 
 ###### Returns
 
@@ -287,17 +289,23 @@ Create a handle for a new conversation and reuse it for subsequent turns.
 ##### handle()
 
 ```ts
-handle(request: Request, ...args: Args<C, RunOptions<C>>): Promise<Response>;
+handle<T extends NoInvocationLimits & object & object & ({ context?: Context<C> | undefined; } | { context: Context<C>; }) & OwnerOptions & { output?: undefined; threadId?: string | null | undefined; } = RunOptions<C>>(request: Request, ...args: Args<C, RunSettings<T, RunOptions<C>>>): Promise<Response>;
 ```
 
 Handle a POST request and return JSON or a stream of server-sent events based on the Accept header.
 
+###### Type Parameters
+
+| Type Parameter                                                                                                                                                                                                                                           | Default type                       |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| <a id="type-parameter-t"></a> `T` _extends_ `NoInvocationLimits` & `object` & `object` & (\{ context?: Context\<C\> \| undefined; \} \| \{ context: Context\<C\>; \}) & OwnerOptions & \{ output?: undefined; threadId?: string \| null \| undefined; \} | [`RunOptions`](#runoptions)\<`C`\> |
+
 ###### Parameters
 
-| Parameter | Type                                              | Description                                                                |
-| --------- | ------------------------------------------------- | -------------------------------------------------------------------------- |
-| `request` | `Request`                                         | A POST with a JSON message. Request text/event-stream for progress events. |
-| ...`args` | `Args`\<`C`, [`RunOptions`](#runoptions)\<`C`\>\> | Turn options. Supply context when required by your tools.                  |
+| Parameter | Type                                                                    | Description                                                                |
+| --------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `request` | `Request`                                                               | A POST with a JSON message. Request text/event-stream for progress events. |
+| ...`args` | `Args`\<`C`, `RunSettings`\<`T`, [`RunOptions`](#runoptions)\<`C`\>\>\> | Turn options. Supply context when required by your tools.                  |
 
 ###### Returns
 
@@ -324,17 +332,23 @@ Agent with the context requirements and thread capabilities inferred from its to
 ##### resumeThread
 
 ```ts
-resumeThread: (threadId: string, options?: ThreadOptions) => Thread<Services<Entries<O>>>;
+resumeThread: <T>(threadId: string, options?: T & ExactKeys<T, ThreadOptions>) => Thread<Services<Entries<O>>>;
 ```
 
 Open an existing conversation by ID under the same owner scope used to start it.
 
+###### Type Parameters
+
+| Type Parameter                | Default type    |
+| ----------------------------- | --------------- |
+| `T` _extends_ `ThreadOptions` | `ThreadOptions` |
+
 ###### Parameters
 
-| Parameter  | Type            | Description                                                                  |
-| ---------- | --------------- | ---------------------------------------------------------------------------- |
-| `threadId` | `string`        | ID returned when the thread was created.                                     |
-| `options?` | `ThreadOptions` | Conversation settings, including the trusted owner scope for stored threads. |
+| Parameter  | Type                                      | Description                                                                  |
+| ---------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
+| `threadId` | `string`                                  | ID returned when the thread was created.                                     |
+| `options?` | `T` & `ExactKeys`\<`T`, `ThreadOptions`\> | Conversation settings, including the trusted owner scope for stored threads. |
 
 ###### Returns
 
@@ -347,33 +361,40 @@ Open an existing conversation by ID under the same owner scope used to start it.
 ##### run
 
 ```ts
-run: (<S>(
+run: (<S, T>(
   message: AgentInput | Request,
-  options: Omit<
-    RunBoundary &
-      NoInvocationLimits &
-      object &
-      object &
-      (object extends Services<Entries<O>> ? object : object) &
-      OwnerOptions &
-      object &
-      object,
-    'output'
-  > &
+  options: T &
+    ExactKeys<
+      T,
+      Omit<
+        NoInvocationLimits &
+          object &
+          object &
+          (object extends Services<Entries<O>> ? object : object) &
+          OwnerOptions &
+          object &
+          object,
+        'output'
+      > &
+        object
+    > &
+    (T extends object ? object : unknown) &
     object,
 ) => Promise<Identified<InferOutput<S>, string>>) &
-  ((
+  (<T>(
     message: AgentInput | Request,
     ...args: Args<
       Services<Entries<O>>,
-      RunBoundary &
+      RunSettings<
+        T,
         NoInvocationLimits &
-        object &
-        object &
-        (object extends Services<Entries<O>> ? object : object) &
-        OwnerOptions &
-        object &
-        object
+          object &
+          object &
+          (object extends Services<Entries<O>> ? object : object) &
+          OwnerOptions &
+          object &
+          object
+      >
     >
   ) => Promise<Identified<never, string>>);
 ```
@@ -399,33 +420,40 @@ Context and turn settings, including the schema for the final answer.
 ##### runStreamed
 
 ```ts
-runStreamed: (<S>(
+runStreamed: (<S, T>(
   message: AgentInput | Request,
-  options: Omit<
-    RunBoundary &
-      NoInvocationLimits &
-      object &
-      object &
-      (object extends Services<Entries<O>> ? object : object) &
-      OwnerOptions &
-      object &
-      object,
-    'output'
-  > &
+  options: T &
+    ExactKeys<
+      T,
+      Omit<
+        NoInvocationLimits &
+          object &
+          object &
+          (object extends Services<Entries<O>> ? object : object) &
+          OwnerOptions &
+          object &
+          object,
+        'output'
+      > &
+        object
+    > &
+    (T extends object ? object : unknown) &
     object,
 ) => StreamedRun<InferOutput<S>, string>) &
-  ((
+  (<T>(
     message: AgentInput | Request,
     ...args: Args<
       Services<Entries<O>>,
-      RunBoundary &
+      RunSettings<
+        T,
         NoInvocationLimits &
-        object &
-        object &
-        (object extends Services<Entries<O>> ? object : object) &
-        OwnerOptions &
-        object &
-        object
+          object &
+          object &
+          (object extends Services<Entries<O>> ? object : object) &
+          OwnerOptions &
+          object &
+          object
+      >
     >
   ) => StreamedRun<never, string>);
 ```
@@ -451,16 +479,22 @@ Context and turn settings, including the schema for the final answer.
 ##### startThread
 
 ```ts
-startThread: (options?: ThreadOptions) => Thread<Services<Entries<O>>>;
+startThread: <T>(options?: T & ExactKeys<T, ThreadOptions>) => Thread<Services<Entries<O>>>;
 ```
 
 Create a handle for a new conversation and reuse it for subsequent turns.
 
+###### Type Parameters
+
+| Type Parameter                | Default type    |
+| ----------------------------- | --------------- |
+| `T` _extends_ `ThreadOptions` | `ThreadOptions` |
+
 ###### Parameters
 
-| Parameter  | Type            | Description                                                                  |
-| ---------- | --------------- | ---------------------------------------------------------------------------- |
-| `options?` | `ThreadOptions` | Conversation settings, including the trusted owner scope for stored threads. |
+| Parameter  | Type                                      | Description                                                                  |
+| ---------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
+| `options?` | `T` & `ExactKeys`\<`T`, `ThreadOptions`\> | Conversation settings, including the trusted owner scope for stored threads. |
 
 ###### Returns
 
@@ -475,17 +509,23 @@ Create a handle for a new conversation and reuse it for subsequent turns.
 ##### handle()
 
 ```ts
-handle(request: Request, ...args: Args<Services<Entries<O>>, RunOptions<Services<Entries<O>>>>): Promise<Response>;
+handle<T extends NoInvocationLimits & object & object & ({ context?: Context<Services<Entries<O>>> | undefined; } | { context: Context<Services<Entries<O>>>; }) & OwnerOptions & { ...; } = RunOptions<Services<Entries<O>>>>(request: Request, ...args: Args<Services<Entries<O>>, RunSettings<T, RunOptions<Services<Entries<O>>>>>): Promise<Response>;
 ```
 
 Handle a POST request and return JSON or a stream of server-sent events based on the Accept header.
 
+###### Type Parameters
+
+| Type Parameter                                                                                                                                                                                                                                    | Default type                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| <a id="type-parameter-t-1"></a> `T` _extends_ `NoInvocationLimits` & `object` & `object` & (\{ context?: Context\<Services\<Entries\<O\>\>\> \| undefined; \} \| \{ context: Context\<Services\<Entries\<O\>\>\>; \}) & OwnerOptions & \{ ...; \} | [`RunOptions`](#runoptions)\<`Services`\<`Entries`\<`O`\>\>\> |
+
 ###### Parameters
 
-| Parameter | Type                                                                                                    | Description                                                                |
-| --------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `request` | `Request`                                                                                               | A POST with a JSON message. Request text/event-stream for progress events. |
-| ...`args` | `Args`\<`Services`\<`Entries`\<`O`\>\>, [`RunOptions`](#runoptions)\<`Services`\<`Entries`\<`O`\>\>\>\> | Turn options. Supply context when required by your tools.                  |
+| Parameter | Type                                                                                                                          | Description                                                                |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `request` | `Request`                                                                                                                     | A POST with a JSON message. Request text/event-stream for progress events. |
+| ...`args` | `Args`\<`Services`\<`Entries`\<`O`\>\>, `RunSettings`\<`T`, [`RunOptions`](#runoptions)\<`Services`\<`Entries`\<`O`\>\>\>\>\> | Turn options. Supply context when required by your tools.                  |
 
 ###### Returns
 
@@ -566,9 +606,9 @@ Atomically update the budget snapshot for this scope.
 
 ###### Type Parameters
 
-| Type Parameter                    |
-| --------------------------------- |
-| <a id="type-parameter-t"></a> `T` |
+| Type Parameter                      |
+| ----------------------------------- |
+| <a id="type-parameter-t-2"></a> `T` |
 
 ###### Parameters
 
@@ -601,7 +641,7 @@ Apply a change atomically to the monthly account and return its result.
 
 | Type Parameter                      |
 | ----------------------------------- |
-| <a id="type-parameter-t-1"></a> `T` |
+| <a id="type-parameter-t-3"></a> `T` |
 
 ###### Parameters
 
@@ -754,8 +794,6 @@ readonly title?: string;
 [bind](name: string, io: SchemaView):
   | {
   approval?: undefined;
-  approve?: undefined;
-  constraints?: undefined;
   description: string;
   execute: (call: ToolCall, ctx: unknown) => Promise<
      | {
@@ -769,26 +807,22 @@ readonly title?: string;
   kind?: undefined;
   name: string;
   needsApproval?: undefined;
+  operationKind: Proposal;
   paginate?: undefined;
   parameters: object;
-  permissions?: undefined;
-  presentation: true;
   preview?: undefined;
   strict: boolean;
   validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
 }
   | {
   approval?: undefined;
-  approve?: undefined;
-  confirmation: true;
-  constraints?: undefined;
   description: string;
   kind?: undefined;
   name: string;
   needsApproval?: undefined;
+  operationKind: Action;
   paginate?: undefined;
   parameters: object;
-  permissions?: undefined;
   preview?: undefined;
   strict: boolean;
   validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
@@ -823,8 +857,6 @@ readonly title?: string;
 ```ts
 {
   approval?: undefined;
-  approve?: undefined;
-  constraints?: undefined;
   description: string;
   execute: (call: ToolCall, ctx: unknown) => Promise<
      | {
@@ -838,10 +870,9 @@ readonly title?: string;
   kind?: undefined;
   name: string;
   needsApproval?: undefined;
+  operationKind: Proposal;
   paginate?: undefined;
   parameters: object;
-  permissions?: undefined;
-  presentation: true;
   preview?: undefined;
   strict: boolean;
   validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
@@ -852,18 +883,6 @@ readonly title?: string;
 
 ```ts
 approval?: undefined;
-```
-
-###### approve?
-
-```ts
-approve?: undefined;
-```
-
-###### constraints?
-
-```ts
-constraints?: undefined;
 ```
 
 ###### description
@@ -925,6 +944,12 @@ name: string;
 needsApproval?: undefined;
 ```
 
+###### operationKind
+
+```ts
+operationKind: Proposal;
+```
+
 ###### paginate?
 
 ```ts
@@ -935,18 +960,6 @@ paginate?: undefined;
 
 ```ts
 parameters: object;
-```
-
-###### permissions?
-
-```ts
-permissions?: undefined;
-```
-
-###### presentation
-
-```ts
-presentation: true;
 ```
 
 ###### preview?
@@ -987,16 +1000,13 @@ Validate the proposed call and optionally report invalid fields.
 ```ts
 {
   approval?: undefined;
-  approve?: undefined;
-  confirmation: true;
-  constraints?: undefined;
   description: string;
   kind?: undefined;
   name: string;
   needsApproval?: undefined;
+  operationKind: Action;
   paginate?: undefined;
   parameters: object;
-  permissions?: undefined;
   preview?: undefined;
   strict: boolean;
   validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
@@ -1020,24 +1030,6 @@ Validate the proposed call and optionally report invalid fields.
 
 ```ts
 approval?: undefined;
-```
-
-###### approve?
-
-```ts
-approve?: undefined;
-```
-
-###### confirmation
-
-```ts
-confirmation: true;
-```
-
-###### constraints?
-
-```ts
-constraints?: undefined;
 ```
 
 ###### description
@@ -1064,6 +1056,12 @@ name: string;
 needsApproval?: undefined;
 ```
 
+###### operationKind
+
+```ts
+operationKind: Action;
+```
+
 ###### paginate?
 
 ```ts
@@ -1074,12 +1072,6 @@ paginate?: undefined;
 
 ```ts
 parameters: object;
-```
-
-###### permissions?
-
-```ts
-permissions?: undefined;
 ```
 
 ###### preview?
@@ -1180,18 +1172,23 @@ A resumable operation must be bound to an owner on its first request.
 ##### resumeThread
 
 ```ts
-resumeThread: (id: string, options: OwnerOptions & RunBoundary & NoInvocationLimits & object & object & Scoped) =>
-  Thread<C, E>;
+resumeThread: <T>(id: string, options: T & Scoped & ExactKeys<T, ThreadOptions>) => Thread<C, E>;
 ```
 
 Open an existing conversation by ID under the same owner scope used to start it.
 
+###### Type Parameters
+
+| Type Parameter                | Default type    |
+| ----------------------------- | --------------- |
+| `T` _extends_ `ThreadOptions` | `ThreadOptions` |
+
 ###### Parameters
 
-| Parameter | Type                                                                                   | Description                                                                  |
-| --------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `id`      | `string`                                                                               | ID returned when the thread was created.                                     |
-| `options` | `OwnerOptions` & `RunBoundary` & `NoInvocationLimits` & `object` & `object` & `Scoped` | Conversation settings, including the trusted owner scope for stored threads. |
+| Parameter | Type                                                 | Description                                                                  |
+| --------- | ---------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `id`      | `string`                                             | ID returned when the thread was created.                                     |
+| `options` | `T` & `Scoped` & `ExactKeys`\<`T`, `ThreadOptions`\> | Conversation settings, including the trusted owner scope for stored threads. |
 
 ###### Returns
 
@@ -1205,8 +1202,8 @@ Open an existing conversation by ID under the same owner scope used to start it.
 
 ```ts
 run:
-  | ((message: AgentInput | Request, ...args: Args<C & Scoped, RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object>) => Promise<Identified<never, string>>)
-  | (<S>(message: AgentInput | Request, options: Omit<RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object, "output"> & object) => Promise<Identified<InferOutput<S>, string>>) & ((message: AgentInput | Request, ...args: Args<C & Scoped, RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object>) => Promise<Identified<never, string>>);
+  | (<T>(message: AgentInput | Request, ...args: Args<C & Scoped, RunSettings<T, NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object>>) => Promise<Identified<never, string>>)
+  | (<S, T>(message: AgentInput | Request, options: T & ExactKeys<T, Omit<NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object, "output"> & object> & (T extends object ? object : unknown) & object) => Promise<Identified<InferOutput<S>, string>>) & (<T>(message: AgentInput | Request, ...args: Args<C & Scoped, RunSettings<T, NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object>>) => Promise<Identified<never, string>>);
 ```
 
 Run one turn and inspect finishReason before displaying the reply or requesting approval.
@@ -1231,8 +1228,8 @@ Turn options. Supply context when required by your tools.
 
 ```ts
 runStreamed:
-  | ((message: AgentInput | Request, ...args: Args<C & Scoped, RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object>) => StreamedRun<never, string>)
-  | (<S>(message: AgentInput | Request, options: Omit<RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object, "output"> & object) => StreamedRun<InferOutput<S>, string>) & ((message: AgentInput | Request, ...args: Args<C & Scoped, RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object>) => StreamedRun<never, string>);
+  | (<T>(message: AgentInput | Request, ...args: Args<C & Scoped, RunSettings<T, NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object>>) => StreamedRun<never, string>)
+  | (<S, T>(message: AgentInput | Request, options: T & ExactKeys<T, Omit<NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object, "output"> & object> & (T extends object ? object : unknown) & object) => StreamedRun<InferOutput<S>, string>) & (<T>(message: AgentInput | Request, ...args: Args<C & Scoped, RunSettings<T, NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object) & object>>) => StreamedRun<never, string>);
 ```
 
 Start a turn immediately and return controls for progress, corrections and cancellation.
@@ -1256,16 +1253,22 @@ Turn options. Supply context when required by your tools.
 ##### startThread
 
 ```ts
-startThread: (options: OwnerOptions & RunBoundary & NoInvocationLimits & object & object & Scoped) => Thread<C, E>;
+startThread: <T>(options: T & Scoped & ExactKeys<T, ThreadOptions>) => Thread<C, E>;
 ```
 
 Create a handle for a new conversation and reuse it for subsequent turns.
 
+###### Type Parameters
+
+| Type Parameter                | Default type    |
+| ----------------------------- | --------------- |
+| `T` _extends_ `ThreadOptions` | `ThreadOptions` |
+
 ###### Parameters
 
-| Parameter | Type                                                                                   | Description                                                                  |
-| --------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `options` | `OwnerOptions` & `RunBoundary` & `NoInvocationLimits` & `object` & `object` & `Scoped` | Conversation settings, including the trusted owner scope for stored threads. |
+| Parameter | Type                                                 | Description                                                                  |
+| --------- | ---------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `options` | `T` & `Scoped` & `ExactKeys`\<`T`, `ThreadOptions`\> | Conversation settings, including the trusted owner scope for stored threads. |
 
 ###### Returns
 
@@ -1280,17 +1283,23 @@ Create a handle for a new conversation and reuse it for subsequent turns.
 ##### handle()
 
 ```ts
-handle(request: Request, ...args: Args<C & Scoped, RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object)>): Promise<Response>;
+handle<T extends NoInvocationLimits & object & object & (({ context?: Context<C> | undefined; } | { context: Context<C>; }) & OwnerOptions) & { output?: undefined; threadId?: string | null | undefined; } & Scoped = NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object)>(request: Request, ...args: Args<C & Scoped, RunSettings<T, NoInvocationLimits & object & object & (object extends C ? object : object) & OwnerOptions & object & Scoped & Ledger<E> & (E extends undefined ? unknown : object)>>): Promise<Response>;
 ```
 
 Handle a POST request and return JSON or a stream of server-sent events based on the Accept header.
 
+###### Type Parameters
+
+| Type Parameter                                                                                                                                                                                                                                                        | Default type                                                                                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a id="type-parameter-t-4"></a> `T` _extends_ `NoInvocationLimits` & `object` & `object` & ((\{ context?: Context\<C\> \| undefined; \} \| \{ context: Context\<C\>; \}) & OwnerOptions) & \{ output?: undefined; threadId?: string \| null \| undefined; \} & Scoped | `NoInvocationLimits` & `object` & `object` & (`object` _extends_ `C` ? `object` : `object`) & `OwnerOptions` & `object` & `Scoped` & `Ledger`\<`E`\> & (`E` _extends_ `undefined` ? `unknown` : `object`) |
+
 ###### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                | Description                                                                |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `request` | `Request`                                                                                                                                                                                                                                           | A POST with a JSON message. Request text/event-stream for progress events. |
-| ...`args` | `Args`\<`C` & `Scoped`, `RunBoundary` & `NoInvocationLimits` & `object` & `object` & (`object` _extends_ `C` ? `object` : `object`) & `OwnerOptions` & `object` & `Scoped` & `Ledger`\<`E`\> & (`E` _extends_ `undefined` ? `unknown` : `object`)\> | Turn options. Supply context when required by your tools.                  |
+| Parameter | Type                                                                                                                                                                                                                                                      | Description                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `request` | `Request`                                                                                                                                                                                                                                                 | A POST with a JSON message. Request text/event-stream for progress events. |
+| ...`args` | `Args`\<`C` & `Scoped`, `RunSettings`\<`T`, `NoInvocationLimits` & `object` & `object` & (`object` _extends_ `C` ? `object` : `object`) & `OwnerOptions` & `object` & `Scoped` & `Ledger`\<`E`\> & (`E` _extends_ `undefined` ? `unknown` : `object`)\>\> | Turn options. Supply context when required by your tools.                  |
 
 ###### Returns
 
@@ -1310,7 +1319,7 @@ A running turn with optional progress events, controls and an independently awai
 
 | Type Parameter                                   | Default type |
 | ------------------------------------------------ | ------------ |
-| <a id="type-parameter-t-2"></a> `T`              | `never`      |
+| <a id="type-parameter-t-5"></a> `T`              | `never`      |
 | <a id="type-parameter-i"></a> `I` _extends_ `Id` | `Id`         |
 
 #### Properties
@@ -1430,8 +1439,8 @@ readonly id: string;
 
 ```ts
 run:
-  | ((message: AgentInput | Request, ...args: Args<C, RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object>) => Promise<Identified<never, string>>)
-  | (<S>(message: AgentInput | Request, options: Omit<RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object, "output"> & object) => Promise<Identified<InferOutput<S>, string>>) & ((message: AgentInput | Request, ...args: Args<C, RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object>) => Promise<Identified<never, string>>);
+  | (<T>(message: AgentInput | Request, ...args: Args<C, RunSettings<T, NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object>>) => Promise<Identified<never, string>>)
+  | (<S, T>(message: AgentInput | Request, options: T & ExactKeys<T, Omit<NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object, "output"> & object> & (T extends object ? object : unknown) & object) => Promise<Identified<InferOutput<S>, string>>) & (<T>(message: AgentInput | Request, ...args: Args<C, RunSettings<T, NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object>>) => Promise<Identified<never, string>>);
 ```
 
 Run one turn and inspect finishReason before displaying the reply or requesting approval.
@@ -1456,8 +1465,8 @@ Turn options. Supply context when required by your tools.
 
 ```ts
 runStreamed:
-  | ((message: AgentInput | Request, ...args: Args<C, RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object>) => StreamedRun<never, string>)
-  | (<S>(message: AgentInput | Request, options: Omit<RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object, "output"> & object) => StreamedRun<InferOutput<S>, string>) & ((message: AgentInput | Request, ...args: Args<C, RunBoundary & NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object>) => StreamedRun<never, string>);
+  | (<T>(message: AgentInput | Request, ...args: Args<C, RunSettings<T, NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object>>) => StreamedRun<never, string>)
+  | (<S, T>(message: AgentInput | Request, options: T & ExactKeys<T, Omit<NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object, "output"> & object> & (T extends object ? object : unknown) & object) => StreamedRun<InferOutput<S>, string>) & (<T>(message: AgentInput | Request, ...args: Args<C, RunSettings<T, NoInvocationLimits & object & object & (object extends C ? object : object) & object & Ledger<E> & object>>) => StreamedRun<never, string>);
 ```
 
 Start a turn immediately and return controls for progress, corrections and cancellation.
@@ -1595,8 +1604,6 @@ readonly title?: string;
 [bind](name: string, io: SchemaView):
   | {
   approval?: undefined;
-  approve?: undefined;
-  constraints?: undefined;
   description: string;
   execute: (call: ToolCall, ctx: unknown) => Promise<
      | {
@@ -1610,26 +1617,22 @@ readonly title?: string;
   kind?: undefined;
   name: string;
   needsApproval?: undefined;
+  operationKind: Proposal;
   paginate?: undefined;
   parameters: object;
-  permissions?: undefined;
-  presentation: true;
   preview?: undefined;
   strict: boolean;
   validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
 }
   | {
   approval?: undefined;
-  approve?: undefined;
-  confirmation: true;
-  constraints?: undefined;
   description: string;
   kind?: undefined;
   name: string;
   needsApproval?: undefined;
+  operationKind: Action;
   paginate?: undefined;
   parameters: object;
-  permissions?: undefined;
   preview?: undefined;
   strict: boolean;
   validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
@@ -1664,8 +1667,6 @@ readonly title?: string;
 ```ts
 {
   approval?: undefined;
-  approve?: undefined;
-  constraints?: undefined;
   description: string;
   execute: (call: ToolCall, ctx: unknown) => Promise<
      | {
@@ -1679,10 +1680,9 @@ readonly title?: string;
   kind?: undefined;
   name: string;
   needsApproval?: undefined;
+  operationKind: Proposal;
   paginate?: undefined;
   parameters: object;
-  permissions?: undefined;
-  presentation: true;
   preview?: undefined;
   strict: boolean;
   validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
@@ -1693,18 +1693,6 @@ readonly title?: string;
 
 ```ts
 approval?: undefined;
-```
-
-###### approve?
-
-```ts
-approve?: undefined;
-```
-
-###### constraints?
-
-```ts
-constraints?: undefined;
 ```
 
 ###### description
@@ -1766,6 +1754,12 @@ name: string;
 needsApproval?: undefined;
 ```
 
+###### operationKind
+
+```ts
+operationKind: Proposal;
+```
+
 ###### paginate?
 
 ```ts
@@ -1776,18 +1770,6 @@ paginate?: undefined;
 
 ```ts
 parameters: object;
-```
-
-###### permissions?
-
-```ts
-permissions?: undefined;
-```
-
-###### presentation
-
-```ts
-presentation: true;
 ```
 
 ###### preview?
@@ -1828,16 +1810,13 @@ Validate the proposed call and optionally report invalid fields.
 ```ts
 {
   approval?: undefined;
-  approve?: undefined;
-  confirmation: true;
-  constraints?: undefined;
   description: string;
   kind?: undefined;
   name: string;
   needsApproval?: undefined;
+  operationKind: Action;
   paginate?: undefined;
   parameters: object;
-  permissions?: undefined;
   preview?: undefined;
   strict: boolean;
   validate: (call: ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
@@ -1861,24 +1840,6 @@ Validate the proposed call and optionally report invalid fields.
 
 ```ts
 approval?: undefined;
-```
-
-###### approve?
-
-```ts
-approve?: undefined;
-```
-
-###### confirmation
-
-```ts
-confirmation: true;
-```
-
-###### constraints?
-
-```ts
-constraints?: undefined;
 ```
 
 ###### description
@@ -1905,6 +1866,12 @@ name: string;
 needsApproval?: undefined;
 ```
 
+###### operationKind
+
+```ts
+operationKind: Action;
+```
+
 ###### paginate?
 
 ```ts
@@ -1915,12 +1882,6 @@ paginate?: undefined;
 
 ```ts
 parameters: object;
-```
-
-###### permissions?
-
-```ts
-permissions?: undefined;
 ```
 
 ###### preview?
@@ -2111,7 +2072,7 @@ Successful JSON body or terminal SSE reply, before client validation.
 
 | Type Parameter                      | Default type |
 | ----------------------------------- | ------------ |
-| <a id="type-parameter-t-3"></a> `T` | `object`     |
+| <a id="type-parameter-t-6"></a> `T` | `object`     |
 
 ---
 
@@ -2264,7 +2225,7 @@ A streamed progress update or the final run.completed event carrying the result.
 
 | Type Parameter                                     | Default type |
 | -------------------------------------------------- | ------------ |
-| <a id="type-parameter-t-4"></a> `T`                | `never`      |
+| <a id="type-parameter-t-7"></a> `T`                | `never`      |
 | <a id="type-parameter-i-1"></a> `I` _extends_ `Id` | `Id`         |
 
 ---
@@ -2313,7 +2274,7 @@ Inspect finishReason to distinguish a completed reply, a pending decision or a s
 
 | Type Parameter                      | Default type |
 | ----------------------------------- | ------------ |
-| <a id="type-parameter-t-5"></a> `T` | `never`      |
+| <a id="type-parameter-t-8"></a> `T` | `never`      |
 
 ---
 
@@ -2391,7 +2352,7 @@ The combined application context required by every tool in a map.
 
 | Type Parameter                                                                  |
 | ------------------------------------------------------------------------------- |
-| <a id="type-parameter-t-6"></a> `T` _extends_ [`PortableTools`](#portabletools) |
+| <a id="type-parameter-t-9"></a> `T` _extends_ [`PortableTools`](#portabletools) |
 
 ---
 
@@ -3079,8 +3040,11 @@ function tool<
   C extends object | undefined = undefined,
   Output = FinalOutput<Result>,
   Raw = unknown,
+  T extends object = object,
 >(
-  options: Explicit<S, Result, C, Output, Raw, Read> & object,
+  options: T &
+    ToolKeys<T> &
+    Explicit<S, Result, C, Output, Raw, ToolKind.Read> & { outputSchema: StandardSchemaV1<Raw, Output> },
 ): PortableRead<C extends object ? C : object, Output, InputOf<S>>;
 ```
 
@@ -3095,12 +3059,13 @@ Declare a portable read, proposal or confirmed action. The map key supplies its 
 | <a id="type-parameter-c-12"></a> `C` _extends_ `object` \| `undefined`   | `undefined`               |
 | <a id="type-parameter-output"></a> `Output`                              | `FinalOutput`\<`Result`\> |
 | <a id="type-parameter-raw"></a> `Raw`                                    | `unknown`                 |
+| <a id="type-parameter-t-10"></a> `T` _extends_ `object`                  | `object`                  |
 
 ##### Parameters
 
-| Parameter | Type                                                                          | Description                                                                                   |
-| --------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `options` | `Explicit`\<`S`, `Result`, `C`, `Output`, `Raw`, [`Read`](#read)\> & `object` | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
+| Parameter | Type                                                                                                                                  | Description                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `options` | `T` & `ToolKeys`\<`T`\> & Explicit\<S, Result, C, Output, Raw, ToolKind.Read\> & \{ outputSchema: StandardSchemaV1\<Raw, Output\>; \} | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
 
 ##### Returns
 
@@ -3119,8 +3084,9 @@ function tool<
   C extends object | undefined = undefined,
   Output = FinalOutput<Result>,
   Raw = unknown,
+  T extends object = object,
 >(
-  options: Explicit<S, Result, C, Output, Raw, Read>,
+  options: T & ToolKeys<T> & Explicit<S, Result, C, Output, Raw, ToolKind.Read>,
 ): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
 ```
 
@@ -3135,12 +3101,13 @@ Declare a portable read, proposal or confirmed action. The map key supplies its 
 | <a id="type-parameter-c-13"></a> `C` _extends_ `object` \| `undefined`   | `undefined`               |
 | <a id="type-parameter-output-1"></a> `Output`                            | `FinalOutput`\<`Result`\> |
 | <a id="type-parameter-raw-1"></a> `Raw`                                  | `unknown`                 |
+| <a id="type-parameter-t-11"></a> `T` _extends_ `object`                  | `object`                  |
 
 ##### Parameters
 
-| Parameter | Type                                                               | Description                                                                                   |
-| --------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| `options` | `Explicit`\<`S`, `Result`, `C`, `Output`, `Raw`, [`Read`](#read)\> | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
+| Parameter | Type                                                                       | Description                                                                                   |
+| --------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `options` | `T` & ToolKeys\<T\> & Explicit\<S, Result, C, Output, Raw, ToolKind.Read\> | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
 
 ##### Returns
 
@@ -3158,7 +3125,10 @@ function tool<
   Result = unknown,
   C extends object | undefined = undefined,
   Raw = Fields,
->(options: Explicit<S, Result, C, unknown, Raw, Action>): PortableAction<C extends object ? C : object, InputOf<S>>;
+  T extends object = object,
+>(
+  options: T & ToolKeys<T> & Explicit<S, Result, C, unknown, Raw, ToolKind.Action>,
+): PortableAction<C extends object ? C : object, InputOf<S>>;
 ```
 
 Declare a portable read, proposal or confirmed action. The map key supplies its name.
@@ -3171,12 +3141,13 @@ Declare a portable read, proposal or confirmed action. The map key supplies its 
 | <a id="type-parameter-result-2"></a> `Result`                            | `unknown`    |
 | <a id="type-parameter-c-14"></a> `C` _extends_ `object` \| `undefined`   | `undefined`  |
 | <a id="type-parameter-raw-2"></a> `Raw`                                  | `Fields`     |
+| <a id="type-parameter-t-12"></a> `T` _extends_ `object`                  | `object`     |
 
 ##### Parameters
 
-| Parameter | Type                                                                    | Description                                                                                   |
-| --------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `options` | `Explicit`\<`S`, `Result`, `C`, `unknown`, `Raw`, [`Action`](#action)\> | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
+| Parameter | Type                                                                          | Description                                                                                   |
+| --------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `options` | `T` & ToolKeys\<T\> & Explicit\<S, Result, C, unknown, Raw, ToolKind.Action\> | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
 
 ##### Returns
 
@@ -3189,32 +3160,7 @@ Declare a portable read, proposal or confirmed action. The map key supplies its 
 #### Call Signature
 
 ```ts
-function tool<
-  S extends ToolInput | undefined = undefined,
-  Result = unknown,
-  C extends object | undefined = undefined,
-  Raw = Fields,
->(
-  options:
-    | (object & object & AccessBoundary & object & object)
-    | (object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never))
-    | never
-    | never
-    | never
-    | never
-    | never
-    | never
-    | (object & object & object & object & AccessBoundary & object & object)
-    | (object & object & object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never))
-    | (object & object & object & object & AccessBoundary & object & object)
-    | (object & object & object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never))
-    | never
-    | never
-    | (object & object & object & object & AccessBoundary & object & object)
-    | (object & object & object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never))
-    | (object & object & object & object & AccessBoundary & object & object)
-    | (object & object & object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never)),
-): ToolOperation<C extends object ? C : object>;
+function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields, T extends object = object>(options: T & ToolKeys<T> & (({ kind: ToolKind.Proposal; execute?: undefined; approval?: undefined; preview?: undefined; reconcile?: undefined; toModelOutput?: undefined; reply?: undefined; } & { ...; } & { ...; } & { ...; }) | ... 8 more ... | ({ ...; } & ... 4 more ... & ([...] extends [...] ? { ...; } : never)))): ToolOperation<C extends object ? C : object>;
 ```
 
 Declare a portable read, proposal or confirmed action. The map key supplies its name.
@@ -3227,12 +3173,13 @@ Declare a portable read, proposal or confirmed action. The map key supplies its 
 | <a id="type-parameter-result-3"></a> `Result`                            | `unknown`    |
 | <a id="type-parameter-c-15"></a> `C` _extends_ `object` \| `undefined`   | `undefined`  |
 | <a id="type-parameter-raw-3"></a> `Raw`                                  | `Fields`     |
+| <a id="type-parameter-t-13"></a> `T` _extends_ `object`                  | `object`     |
 
 ##### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Description                                                                                   |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `options` | \| `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `never` \| `never` \| `never` \| `never` \| `never` \| `never` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `never` \| `never` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                     | Description                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `options` | `T` & ToolKeys\<T\> & ((\{ kind: ToolKind.Proposal; execute?: undefined; approval?: undefined; preview?: undefined; reconcile?: undefined; toModelOutput?: undefined; reply?: undefined; \} & \{ ...; \} & \{ ...; \} & \{ ...; \}) \| ... 8 more ... \| (\{ ...; \} & ... 4 more ... & (\[...\] extends \[...\] ? \{ ...; \} : never))) | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
 
 ##### Returns
 

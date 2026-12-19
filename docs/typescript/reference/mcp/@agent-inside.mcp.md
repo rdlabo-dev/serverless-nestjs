@@ -96,21 +96,27 @@ readonly authorization: "manual";
 ##### handle()
 
 ```ts
-handle(
+handle<A extends McpRequestOptions<T>>(
    request: Request,
-   options: McpRequestOptions<T>,
+   options: AccessOptions<T, A>,
    challenge?: (tool: ToolOperation<never>) => Promise<Response | undefined>
 ): Promise<Response>;
 ```
 
 Handle an MCP request with caller-provided access.
 
+###### Type Parameters
+
+| Type Parameter                                                                               |
+| -------------------------------------------------------------------------------------------- |
+| <a id="type-parameter-a"></a> `A` _extends_ [`McpRequestOptions`](#mcprequestoptions)\<`T`\> |
+
 ###### Parameters
 
 | Parameter    | Type                                                                           |
 | ------------ | ------------------------------------------------------------------------------ |
 | `request`    | `Request`                                                                      |
-| `options`    | [`McpRequestOptions`](#mcprequestoptions)\<`T`\>                               |
+| `options`    | `AccessOptions`\<`T`, `A`\>                                                    |
 | `challenge?` | (`tool`: `ToolOperation`\<`never`\>) => `Promise`\<`Response` \| `undefined`\> |
 
 ###### Returns
@@ -120,23 +126,24 @@ Handle an MCP request with caller-provided access.
 ##### register()
 
 ```ts
-register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;
+register<S extends SdkServer, A extends McpRequestOptions<T> = McpRequestOptions<T>>(sdk: S, access: AccessOptions<T, A>): S;
 ```
 
 Attach to a fresh official McpServer before connecting an SDK transport.
 
 ###### Type Parameters
 
-| Type Parameter                                          |
-| ------------------------------------------------------- |
-| <a id="type-parameter-s"></a> `S` _extends_ `SdkServer` |
+| Type Parameter                                                                                 | Default type                                     |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| <a id="type-parameter-s"></a> `S` _extends_ `SdkServer`                                        | -                                                |
+| <a id="type-parameter-a-1"></a> `A` _extends_ [`McpRequestOptions`](#mcprequestoptions)\<`T`\> | [`McpRequestOptions`](#mcprequestoptions)\<`T`\> |
 
 ###### Parameters
 
-| Parameter | Type                                             |
-| --------- | ------------------------------------------------ |
-| `sdk`     | `S`                                              |
-| `access`  | [`McpRequestOptions`](#mcprequestoptions)\<`T`\> |
+| Parameter | Type                        |
+| --------- | --------------------------- |
+| `sdk`     | `S`                         |
+| `access`  | `AccessOptions`\<`T`, `A`\> |
 
 ###### Returns
 
@@ -171,7 +178,7 @@ auth: McpAuth<ToolServices<NoInfer<T>>>;
 ### McpRequestOptions
 
 ```ts
-type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & object;
+type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>>;
 ```
 
 Supplies trusted tool context and approval handling. Set `consumeApproval` to null to hide actions.
@@ -181,20 +188,6 @@ Supplies trusted tool context and approval handling. Set `consumeApproval` to nu
 | Type Parameter                                                |
 | ------------------------------------------------------------- |
 | <a id="type-parameter-t-2"></a> `T` _extends_ `PortableTools` |
-
-#### Type Declaration
-
-##### allowedTools?
-
-```ts
-allowedTools?: never;
-```
-
-##### scopes?
-
-```ts
-scopes?: never;
-```
 
 ---
 

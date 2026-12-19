@@ -1,6 +1,6 @@
 import { resourceRoutes } from './resource-routes.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
-import { grant, type Identity, type Policy } from './policy.js';
+import { knownKeys, grant, type Identity, type Policy } from './policy.js';
 export type { PersonalToken, TokenStore, TokenInput } from './tokens.js';
 export type { Identity, Access, Principal, Restrictions } from './policy.js';
 
@@ -50,7 +50,8 @@ export function createAuth<C extends object, P extends string = string>(
 ): ResourceAuth<C>;
 export function createAuth<C extends object>(options: AuthOptions<C>): ResourceAuth<C> {
   const { storage, oauth, resource, authorize, activeScopes } = options;
-  if ('permissions' in options) throw new TypeError('Use enabled on the tool');
+  if (!knownKeys(options, ['storage', 'oauth', 'resource', 'authorize', 'activeScopes', 'restrictions']))
+    throw new TypeError('Unsupported auth option');
   if (typeof authorize !== 'function') throw new TypeError('Expected an authorize function');
 
   if (activeScopes !== undefined && typeof activeScopes !== 'function')

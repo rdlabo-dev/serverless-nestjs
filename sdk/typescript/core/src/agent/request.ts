@@ -9,7 +9,7 @@ import {
   type InvocationLimits,
 } from '../usage/invocation.js';
 import { outputContract, type OutputContract } from '../loop/output.js';
-import { checkKeys } from './admission.js';
+import { checkKeys } from '../utils/options.js';
 import type { BudgetStore } from '../usage/budget-store.js';
 import { tokenAllowance, type TokenAllowance, type ReservedBudget } from '../usage/budget.js';
 import { checkBudget } from '../usage/limits.js';
@@ -43,8 +43,6 @@ interface OwnerOptions {
   /** Stable owner partition. Always set this from authentication on a shared server. */
   scope?: readonly string[];
 }
-// Handles carry identity only. Reject misplaced grants even through variables.
-type RunBoundary = { [K in 'auth' | 'principal' | 'permissions' | 'allowedTools' | 'storage']?: never };
 const runKeys = [
   'ephemeral',
   'context',
@@ -58,21 +56,20 @@ const runKeys = [
 ] as const;
 const invocationKeys = [...runKeys, 'scope'];
 /** Owner scope for starting or reopening a thread. Derive it from the authenticated caller. */
-export type ThreadOptions = OwnerOptions & RunBoundary & NoTopLevelLimits & { [K in (typeof runKeys)[number]]?: never };
+export type ThreadOptions = OwnerOptions & NoTopLevelLimits & { [K in (typeof runKeys)[number]]?: never };
 /** Token allowance or reservation policy applied before the run starts inference. */
 type RunBudget = BudgetOptions | ReservedBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
-export type ExecutionOptions<C extends object = object> = RunBoundary &
-  NoTopLevelLimits & {
-    budget?: RunBudget | undefined;
-    instructions?: string;
-    /** Observe events from this turn as they occur. */
-    onEvent?: import('../types/events.js').Observer;
-    limits?: InvocationLimits;
-    ephemeral?: Readonly<Record<string, JsonValue>>;
-    output?: ModelSchema;
-    signal?: AbortSignal;
-  } & (object extends C ? { context?: Context<C> } : { context: Context<C> });
+export type ExecutionOptions<C extends object = object> = NoTopLevelLimits & {
+  budget?: RunBudget | undefined;
+  instructions?: string;
+  /** Observe events from this turn as they occur. */
+  onEvent?: import('../types/events.js').Observer;
+  limits?: InvocationLimits;
+  ephemeral?: Readonly<Record<string, JsonValue>>;
+  output?: ModelSchema;
+  signal?: AbortSignal;
+} & (object extends C ? { context?: Context<C> } : { context: Context<C> });
 /** Settings for one turn on a thread that already holds its ID and owner scope. */
 export type ThreadRunOptions<C extends object = object> = ExecutionOptions<C> & {
   output?: never;

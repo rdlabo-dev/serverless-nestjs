@@ -10,7 +10,7 @@ import type { Fact, Observer } from '../tools/reads.js';
 import { prepareDialogue } from '../conversation/store.js';
 import { isOperation } from '../tools/terminal.js';
 import type { ReadTool } from '../types/tool.js';
-import { answerRead, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
+import { answerRead, lookup, checkReads, isRead, evidenceInstructions } from '../tools/reads.js';
 import { isBuiltinReply, replyTools } from '../tools/replies.js';
 import type { TextReply } from '../tools/replies.js';
 import type { TurnAccounting } from '../types/result.js';
@@ -52,7 +52,7 @@ export function textPlan(plan: TextPlan, catalog: readonly ReturnType<typeof bin
     if (!execute || !isOperation(tool)) throw new TypeError('Expected a declared action or proposal: ' + tool.name);
     // Writes end the turn. Never expose private handler results in HTTP or history.
     operations.push({
-      ...('confirmation' in tool ? { confirmation: true } : { presentation: true }),
+      operationKind: tool.operationKind,
       name: tool.name,
       description: tool.description,
       ...(pairedDescription in tool && { [pairedDescription]: descriptionOf(tool) }),
@@ -69,13 +69,11 @@ export function textPlan(plan: TextPlan, catalog: readonly ReturnType<typeof bin
       },
     });
   }
-  const lookups = reads.map(answerRead);
   return {
     connection: prepareStructured(plan),
     rates: plan.rates,
     modelHistory: plan.modelHistory,
-    ...(reads.length && { instructions: evidenceInstructions, directReads: { tools: lookups } }),
-    tools: [...tools, ...lookups, ...operations],
+    tools: [...tools, ...reads.map(answerRead), ...operations],
   };
 }
 
@@ -89,18 +87,19 @@ export function responseRunner(plan: BoundPlan) {
     const { signal, observation, context, allowance } = request;
     const base = allowance ? { ...plan, budget: allowance } : plan;
     const allowed = request.activeNames;
-    const directReads =
-      allowed && base.directReads
-        ? { tools: base.directReads.tools.filter(t => allowed.includes(t.name)) }
-        : base.directReads;
+    const activeTools = allowed ? tools.filter(t => isBuiltinReply(t) || allowed.includes(t.name)) : tools;
     const active = {
       ...base,
-      tools: allowed ? tools.filter(t => isBuiltinReply(t) || allowed.includes(t.name)) : tools,
-      directReads,
+      tools: activeTools,
       invocationLimits: request.limits,
       outputContract: request.output,
       instructions:
-        [[request.instructions, base.instructions].filter(Boolean).join(' '), request.output?.instructions]
+        [
+          [request.instructions, activeTools.some(tool => lookup in tool) && evidenceInstructions]
+            .filter(Boolean)
+            .join(' '),
+          request.output?.instructions,
+        ]
           .filter(Boolean)
           .join('\n') || undefined,
     };

@@ -89,9 +89,7 @@ export function structuredTools<Context extends object>(options: {
     if (lookupOnly) required = undefined;
     if (!selection.all) {
       tools = (lookupOnly ? available : tools).filter(
-        tool =>
-          (selection.reads && (lookup in tool || (lookupOnly && plan.isRead(tool)))) ||
-          (selection.replies && replyKind(tool) !== undefined),
+        tool => (selection.reads && lookup in tool) || (selection.replies && replyKind(tool) !== undefined),
       );
     }
     const target = selection.required ?? (selection.replies ? (reply ?? replyRevision) : undefined);

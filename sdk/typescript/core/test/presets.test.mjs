@@ -266,9 +266,9 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
   }
   assert.throws(() => tool({ ...action, approval: 'not_required', approve: () => true }), TypeError);
   assert.throws(() => bindOperation({ ...base, kind: 'proposal' }), /Proposals/);
-  assert.throws(() => bindOperation({ ...base, approve: () => false }), /action/);
+  assert.throws(() => bindOperation({ ...base, approve: () => false }), /approve/);
   assert.throws(() => bindOperation({ ...base, kind: 'write' }), /action/);
-  assert.throws(() => bindOperation({ ...base, constraints: [] }), /inputSchema/);
+  assert.throws(() => bindOperation({ ...base, constraints: [] }), /constraints/);
   for (const needsApproval of [true, async () => true]) {
     const sdk = sdkTool({
       description: base.description,

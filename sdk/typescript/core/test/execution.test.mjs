@@ -1175,7 +1175,7 @@ test('an explicit interrupt override cannot disable required approval', async ()
         ...options,
         execution: { version: '1', checkpoints: true, interrupts: false },
       }),
-    /Interrupts/,
+    /Unsupported execution setting: interrupts/,
   );
   assert.equal(calls, 0);
   assert.equal(store.rows.size, 0);
