@@ -255,9 +255,14 @@ pub fn page_result(source: &str, version: &str, cursor: Option<String>) -> Strin
 #[cfg(any(target_arch = "wasm32", feature = "python"))]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 #[cfg_attr(all(not(target_arch = "wasm32"), feature = "python"), pyfunction)]
-pub fn resume_decision(state: &str, approved: bool, same_target: bool) -> String {
+pub fn resume_decision(
+    state: &str,
+    approved: bool,
+    same_target: bool,
+    has_receipt: bool,
+) -> String {
     // Journal expiry is checked by the host at approval and atomic claim.
-    crate::interrupt::resume(state, approved, same_target, false, false).to_owned()
+    crate::interrupt::resume(state, approved, same_target, false, has_receipt).to_owned()
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]

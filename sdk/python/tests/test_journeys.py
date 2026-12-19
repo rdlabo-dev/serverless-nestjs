@@ -356,6 +356,14 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result.text, "予約Aは3人に変更済みです。")
                 else:
                     self.assertEqual(result.text, "saved")
+            # A lost response after the store committed must not re-run the handler.
+            accepted = case not in ("withdraw", "stop-before")
+            reopened = agent.resume_thread(thread.id, scope="shop")
+            replay = await reopened.resume(pending.interrupt_id, approved=accepted, journal=options["journal"])
+            self.assertEqual(replay.text, "Action completed." if accepted else "Action declined. No action taken.")
+            self.assertEqual(replay.run_id, pending.run_id)
+            with self.assertRaises(ValueError):
+                await reopened.resume(pending.interrupt_id, approved=not accepted, journal=options["journal"])
             if case == "stop-after":
                 # A late withdrawal cannot undo a committed change. Echo only
                 # what the next generation actually received after recovery.

@@ -158,16 +158,17 @@ export function page_result(source, version, cursor) {
  * @param {string} state
  * @param {boolean} approved
  * @param {boolean} same_target
+ * @param {boolean} has_receipt
  * @returns {string}
  */
-export function resume_decision(state, approved, same_target) {
+export function resume_decision(state, approved, same_target, has_receipt) {
     let deferred2_0;
     let deferred2_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(state, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
-        wasm.resume_decision(retptr, ptr0, len0, approved, same_target);
+        wasm.resume_decision(retptr, ptr0, len0, approved, same_target, has_receipt);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         deferred2_0 = r0;
