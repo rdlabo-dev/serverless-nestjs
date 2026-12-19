@@ -68,9 +68,11 @@ jobs:
       - run: sh test/native/check.sh
       - run: python3 eval/turn/bundle.py
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        if: github.event_name == 'pull_request'
         with:
           php-version: '8.2'
           extensions: ffi, pdo_sqlite, mbstring, dom
           tools: composer:v2
           coverage: none
       - run: sh sdk/php/check.sh
+        if: github.event_name == 'pull_request'

@@ -130,3 +130,14 @@ $revoke = function ($question, $request) use (&$allowed) {
 };
 $agent = new Agent($revoke, [$lookup], authorize: $checks);
 stopped('forbidden', fn() => $agent->run('How many?'));
+
+$raw = AgentInside\Turn::open(1, '[]');
+check(isset(json_decode($raw->step('{"value":null}'))->generate));
+$raw->close();
+$raw->close();
+try {
+    $raw->step('{"value":null}');
+    check(false);
+} catch (RuntimeException $closed) {
+    check($closed->getMessage() === 'Closed turn');
+}

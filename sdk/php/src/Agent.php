@@ -87,7 +87,7 @@ final class Agent
             }
             $catalog[$tool->name] = $spec;
         }
-        $turn = new NativeTurn($this->maxSteps, self::wire(array_values($catalog)));
+        $turn = Turn::open($this->maxSteps, self::wire(array_values($catalog)));
         $saved = $journal?->load();
         $operation = $journal?->operation();
         if ($approved && !$saved) {

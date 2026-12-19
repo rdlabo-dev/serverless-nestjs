@@ -6,13 +6,18 @@ namespace AgentInside;
 use FFI;
 use RuntimeException;
 
-/** @internal One owner per turn. Keep the library and the PHP host on the same revision. */
-final class NativeTurn
+/** Experimental. One owner per turn. Keep the library and the PHP host on the same revision. */
+final class Turn
 {
     private FFI $ffi;
     private FFI\CData $handle;
 
-    public function __construct(int $steps, string $catalog)
+    public static function open(int $steps, string $catalog): self
+    {
+        return new self($steps, $catalog);
+    }
+
+    private function __construct(int $steps, string $catalog)
     {
         if (PHP_INT_SIZE !== 8 || $steps < 0 || $steps > 4294967295) {
             throw new RuntimeException('Expected 64-bit PHP and a uint32 step limit');
@@ -36,16 +41,24 @@ final class NativeTurn
 
     public function step(string $receipt): string
     {
+        if (!isset($this->handle)) {
+            throw new RuntimeException('Closed turn');
+        }
         $output = $this->ffi->turn_step($this->handle, $receipt, strlen($receipt))
             ?? throw new RuntimeException('Invalid or closed turn');
         return is_string($output) ? $output : FFI::string($output);
     }
 
-    public function __destruct()
+    public function close()
     {
         if (isset($this->handle)) {
             $this->ffi->turn_close($this->handle);
             unset($this->handle);
         }
+    }
+
+    public function __destruct()
+    {
+        $this->close();
     }
 }

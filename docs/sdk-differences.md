@@ -1,6 +1,6 @@
 # SDK differences
 
-The [PHP preview](php/README.md) covers synchronous lookups and versioned actions through FFI. The table below compares the two full SDKs.
+The [experimental PHP SDK](php/README.md) covers synchronous lookups and versioned actions through FFI. The table below compares the two full SDKs.
 
 The [TypeScript API](typescript/reference.md) defines the shared agent and
 thread operations. The [Python API](python/reference.md) uses `Agent(...)` for

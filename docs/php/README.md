@@ -1,4 +1,6 @@
-# Use a PHP lookup in chat
+# PHP (Experimental)
+
+This source-only prototype has no stable release.
 
 Give the agent the same function your shop already calls. Keep the shop ID
 and database connection inside the function. The model supplies only the SKU.
@@ -119,3 +121,16 @@ The [fixture tests](../../sdk/php/tests/agent.php) use an in-memory journal
 for illustration. PHP currently runs synchronous turns and versioned actions.
 Streaming, MCP serving, conversation history, budgets and standalone proposal
 tools are outside this binding.
+
+## API coverage
+
+| Operation | PHP | Comparison with TypeScript and Python |
+| --- | --- | --- |
+| Define a lookup | Named callable or `Tool::read` | Scalar inputs only |
+| Review, execute and answer | `Agent(...)->run($question)` | Synchronous text result, no usage envelope |
+| Approval and recovery | `Tool::action`, `Journal`, `TurnStopped` | Explicit host persistence, no thread facade |
+| Raw receipts | `Turn::open($steps, $catalogJson)`, `step($receiptJson)`, `close()` | Same native protocol, distinct from the TypeScript command driver |
+
+A raw turn has one owner. Send the catalog once, then one JSON receipt per step.
+Close it in a finally block. A raw client must enforce authorization, preserve
+claims and supply authenticated facts independently of model output.
