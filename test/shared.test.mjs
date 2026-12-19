@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
+import { tool, ToolKind } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { bindTools } from '@agent-inside/core/tools';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 import { connect, localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
-import { Permission, permissions, tools } from '../examples/typescript/support/staff-tools.mjs';
+import { Scope, tools } from '../examples/typescript/support/staff.mjs';
 import { inventoryScreen, history } from '../examples/typescript/screen.mjs';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
@@ -41,52 +41,50 @@ test('a second permissioned read works offline without changing the model or MCP
   assert.equal(output.trim(), 'Chat: ' + expected + '\nMCP: ' + expected);
 });
 
-async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
-  const permissions = definePermissions({ Write: 'stock.write', Issue: 'tokens.issue' });
+const ownerScope = { scope: [principal.tenantId, principal.userId] };
+async function setup(t, confirmation = false, skuSchema = z.string()) {
   const writes = [],
     log = [];
   let active = true;
-  const auth = localAuth(permissions, async owner => {
-    assert.deepEqual(owner, principal);
-    return {
-      context: { shop: owner.tenantId },
-      permissions: active ? ['stock.write', 'tokens.issue'] : [],
-      credentialVersion: 'membership',
-      accessVersion: active ? '1' : '2',
-    };
-  });
-  const tools = createToolCatalog({
-    reserve: {
-      permissions: ['stock.write'],
-      tool: tool({
-        kind: ToolKind.Action,
-        description: 'Reserve stock',
-        inputSchema: z.strictObject({ sku: skuSchema }),
-        approval: confirmation ? 'required' : 'not_required',
-        preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
-        execute({ sku }, { context }) {
-          writes.push([context.shop, sku]);
-          return { count: 11, privateId: 'never-publish' };
-        },
-        reply: ({ count }) => `Reserved. ${count} remain.`,
-        toModelOutput: ({ count }) => ({ remainingStock: count }),
-      }),
+  const auth = localAuth(
+    async owner => {
+      assert.deepEqual(owner, principal);
+      return {
+        context: { shop: owner.tenantId, active },
+        scopes: active ? ['stock.write', 'tokens.issue'] : [],
+        credentialVersion: 'membership',
+        accessVersion: active ? '1' : '2',
+      };
     },
-  });
-  const agent = createAgent({
-    model: aiSdk(actionSdk(log)),
-    onEvent,
-    tools,
-    auth,
-    storage: { conversations: lockedStore() },
-    execution: { interrupts: true, version: '1' },
-  });
+    (ctx, scopes) => ({ ...ctx, active: ctx.active && scopes.includes('stock.write') }),
+  );
+  const tools = {
+    reserve: tool({
+      enabled: ctx => ctx.active,
+      kind: ToolKind.Action,
+      description: 'Reserve stock',
+      inputSchema: z.strictObject({ sku: skuSchema }),
+      approval: confirmation ? 'required' : 'not_required',
+      preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
+      execute({ sku }, { context }) {
+        writes.push([context.shop, sku]);
+        return { count: 11, privateId: 'never-publish' };
+      },
+      reply: ({ count }) => `Reserved. ${count} remain.`,
+      toModelOutput: ({ count }) => ({ remainingStock: count }),
+    }),
+  };
+  const agent = createAgent({ model: aiSdk(actionSdk(log)), tools }).threads(
+    { conversations: lockedStore() },
+    { version: '1' },
+  );
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
   const client = await connect(mcp, auth, ['stock.write']);
   t.after(() => client.close());
   const call = () => client.callTool({ name: 'reserve', arguments: { sku: 'red' } });
   return {
     agent,
+    settings: { context: async () => ({ shop: principal.tenantId, active }) },
     operation: bindTools(tools)[0],
     client,
     call,
@@ -99,8 +97,8 @@ async function setup(t, confirmation = false, onEvent, skuSchema = z.string()) {
 }
 
 test('one protected action supplies a user receipt and a separate MCP projection', async t => {
-  const { agent, call, writes, log } = await setup(t);
-  const turn = await agent.run('Reserve red', { principal });
+  const { agent, settings, call, writes, log } = await setup(t);
+  const turn = await agent.run('Reserve red', { ...ownerScope, ...settings });
   assert.equal(turn.finishReason, 'completed');
   assert.equal(turn.text, 'Reserved. 11 remain.');
   assert.doesNotMatch(JSON.stringify(log), /remainingStock|11 remain/);
@@ -115,22 +113,22 @@ test('one protected action supplies a user receipt and a separate MCP projection
 });
 
 test('MCP cannot consume a pending chat confirmation', async t => {
-  const { agent, call, writes } = await setup(t, true);
-  const thread = agent.startThread({ principal });
-  const turn = await thread.run('Reserve red');
+  const { agent, settings, call, writes } = await setup(t, true);
+  const thread = agent.startThread(ownerScope);
+  const turn = await thread.run('Reserve red', settings);
   assert.equal(turn.finishReason, 'interrupted');
   assert.deepEqual((await call()).structuredContent, { status: 'confirmation_required' });
   assert.equal(writes.length, 0);
   const decision = { interruptId: turn.interrupt.interruptId, approved: true };
-  assert.equal((await thread.resume(decision)).finishReason, 'completed');
-  await thread.resume(decision);
+  assert.equal((await thread.resume(decision, settings)).finishReason, 'completed');
+  await thread.resume(decision, settings);
   assert.deepEqual(writes, [['shop', 'red']]);
 });
 
 test('permission removal hides a listed MCP tool and blocks the pending chat write', async t => {
-  const { agent, client, call, writes, revoke } = await setup(t, true);
-  const thread = agent.startThread({ principal });
-  const turn = await thread.run('Reserve red');
+  const { agent, settings, client, call, writes, revoke } = await setup(t, true);
+  const thread = agent.startThread(ownerScope);
+  const turn = await thread.run('Reserve red', settings);
   assert.equal(turn.finishReason, 'interrupted');
   assert.deepEqual(
     (await client.listTools()).tools.map(tool => tool.name),
@@ -139,69 +137,73 @@ test('permission removal hides a listed MCP tool and blocks the pending chat wri
   revoke();
   assert.deepEqual((await client.listTools()).tools, []);
   await assert.rejects(call(), /Unknown tool/);
-  const resumed = await thread.resume({ interruptId: turn.interrupt.interruptId, approved: true });
+  const resumed = await thread.resume({ interruptId: turn.interrupt.interruptId, approved: true }, settings);
   assert.equal(resumed.errorCode, 'thread_not_found');
   assert.equal(writes.length, 0);
 });
 
 for (const cancel of [false, true])
   test('saved approval after disconnect, explicit cancellation=' + cancel, async t => {
-    const { agent, writes, operation, client, log } = await setup(t, true, e => {
-      if (e.type === 'interrupt.created') controller.abort();
-    });
+    const { agent, settings, writes, operation, client, log } = await setup(t, true);
     const controller = new AbortController();
-    const thread = agent.startThread({ principal });
-    const run = thread.runStreamed('reserve red', { signal: controller.signal });
+    const thread = agent.startThread(ownerScope);
+    const run = thread.runStreamed('reserve red', {
+      ...settings,
+      signal: controller.signal,
+      onEvent(e) {
+        if (e.type === 'interrupt.created') controller.abort();
+      },
+    });
     for await (const _event of run.events) break;
     const { interrupt } = await run.result;
     assert.ok(controller.signal.aborted);
-    const access = { context: { shop: 'shop' }, permissions: ['stock.write'] };
+    const access = { context: { shop: 'shop', active: true } };
     const args = { sku: 'red' };
-    await assert.rejects(operation.execute(args, { ...access, permissions: [] }), /permission/);
+    await assert.rejects(operation.execute(args, { context: { ...access.context, active: false } }), /disabled/);
     assert.equal(await operation.execute({ sku: 1 }, access), undefined);
     assert.deepEqual(await operation.execute(args, access), { status: 'confirmation_required' });
     assert.equal((await client.callTool({ name: 'reserve', arguments: { sku: 1 } })).isError, true);
     assert.equal(writes.length, 0);
-    const device = agent.resumeThread(thread.id, { principal });
+    const device = agent.resumeThread(thread.id, ownerScope);
     const approval = { interruptId: interrupt.interruptId, approved: true };
     const calls = log.length;
-    if (cancel) await device.resume({ ...approval, approved: false });
-    const turn = await thread.resume(approval);
+    if (cancel) await device.resume({ ...approval, approved: false }, settings);
+    const turn = await thread.resume(approval, settings);
     assert.equal(turn.finishReason === 'completed', !cancel);
     assert.equal(log.length, calls);
     assert.deepEqual(writes, cancel ? [] : [['shop', 'red']]);
   });
 
 test('approval cannot rebuild the order from a changed selection', async t => {
-  const { agent, writes, log } = await setup(t, true);
-  const thread = agent.startThread({ principal });
-  const { interrupt } = await thread.run('reserve red');
+  const { agent, settings, writes, log } = await setup(t, true);
+  const thread = agent.startThread(ownerScope);
+  const { interrupt } = await thread.run('reserve red', settings);
   const saved = { interruptId: interrupt.interruptId, approved: true };
   const calls = log.length;
   assert.throws(() => thread.resume({ ...saved, args: { sku: 'blue' } }), TypeError);
   assert.equal(writes.length, 0);
-  await thread.resume(saved);
+  await thread.resume(saved, settings);
   assert.deepEqual(writes, [['shop', 'red']]);
   assert.equal(log.length, calls);
 });
 
-test('a tool outside the configured vocabulary fails at registration on both paths', () => {
-  const auth = localAuth(definePermissions({ Read: 'inventory.read' }), async () => null);
-  const tools = createToolCatalog({
-    stock: {
-      permissions: ['other'],
-      tool: tool({
-        kind: ToolKind.Read,
-        description: 'Stock',
-        inputSchema: z.object({}),
-        execute: () => 12,
-      }),
-    },
-  });
+test('MCP requires explicit availability even for an otherwise public chat tool', () => {
+  const auth = localAuth(
+    async () => null,
+    () => null,
+  );
+  const tools = {
+    stock: tool({
+      kind: ToolKind.Read,
+      description: 'Stock',
+      inputSchema: z.object({}),
+      execute: () => 12,
+    }),
+  };
   assert.equal([tools, tools].map(bindTools).length, 2);
-  assert.throws(() => bindTools(tools, { auth }), /Unknown permission/);
-  assert.throws(() => createAgent({ model: aiSdk(actionSdk([])), tools, auth }), /Unknown permission/);
-  assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /Unknown permission/);
+  assert.throws(() => bindTools(tools, { authenticated: true }), /enabled/);
+  assert.doesNotThrow(() => createAgent({ model: aiSdk(actionSdk([])), tools }));
+  assert.throws(() => createMcpServer({ name: 'inventory', version: '1', tools, auth }), /enabled/);
 });
 
 test('async validation runs once per dispatch and again on the saved input at approval', async t => {
@@ -211,9 +213,9 @@ test('async validation runs once per dispatch and again on the saved input at ap
     calls++;
     return valid && value === 'red';
   });
-  const { agent, client, writes, call } = await setup(t, true, undefined, sku);
-  const thread = agent.startThread({ principal });
-  const pending = await thread.run('reserve red');
+  const { agent, settings, client, writes, call } = await setup(t, true, sku);
+  const thread = agent.startThread(ownerScope);
+  const pending = await thread.run('reserve red', settings);
   assert.equal(pending.finishReason, 'interrupted');
   assert.equal(calls, 1);
   const result = await call();
@@ -224,7 +226,7 @@ test('async validation runs once per dispatch and again on the saved input at ap
   assert.match(bad.content[0].text, /sku/);
   assert.equal(calls, 3);
   valid = false;
-  await thread.resume({ interruptId: pending.interrupt.interruptId, approved: true });
+  await thread.resume({ interruptId: pending.interrupt.interruptId, approved: true }, settings);
   assert.equal(calls, 4);
   assert.deepEqual(writes, []);
 });
@@ -235,8 +237,8 @@ test('shared async tool schemas admit valid calls once and reject invalid calls 
     checks++;
     return value === 'red';
   });
-  const { agent, call, writes } = await setup(t, false, undefined, sku);
-  assert.equal((await agent.run('reserve red', { principal })).finishReason, 'completed');
+  const { agent, settings, call, writes } = await setup(t, false, sku);
+  assert.equal((await agent.run('reserve red', { ...ownerScope, ...settings })).finishReason, 'completed');
   assert.equal(checks, 1);
   assert.equal((await call()).structuredContent.status, 'completed');
   assert.equal(checks, 2);
@@ -244,29 +246,13 @@ test('shared async tool schemas admit valid calls once and reject invalid calls 
   const denied = await setup(
     t,
     false,
-    undefined,
     z.string().refine(async () => false),
   );
-  await denied.agent.run('reserve red', { principal });
+  await denied.agent.run('reserve red', { ...ownerScope, ...denied.settings });
   assert.deepEqual(denied.writes, []);
 });
 
-test('the screen example checks access before exposing a read and projects only public facts', async () => {
-  const provider = workersProvider({ run: async () => assert.fail('unexpected inference') }, 'offline');
-  let access;
-  const screen = inventoryScreen(provider, () => access);
-  const input = { message: 'How many red bottles?' };
-  assert.equal((await screen.plan(input)).status, 403);
-  access = { context: {}, permissions: [] };
-  assert.equal(
-    (await screen.plan(input)).tools.some(t => t.name === 'stock'),
-    false,
-  );
-  access.permissions.push('inventory.read');
-  assert.equal(
-    (await screen.plan(input)).tools.some(t => t.name === 'stock'),
-    true,
-  );
+test('the screen example projects only public facts', () => {
   const rows = [
     { id: 'q', speaker: 'user', time: 1, text: 'red' },
     {
@@ -304,7 +290,9 @@ test('screen and MCP share the same read and honor permission removal on the nex
             : { review: choice('accept') };
           return { result: { answers, usage: { input_tokens: 3, output_tokens: 1 } } };
         }
-        const name = body.tools.some(tool => tool.name === 'stock') ? 'stock' : 'answer_question';
+        const offered = body.tools.some(tool => tool.name === 'stock');
+        if (!allowed) assert.equal(offered, false);
+        const name = offered ? 'stock' : 'answer_question';
         const args = name === 'stock' ? { sku: 'red' } : { message: 'red: 12 bottles' };
         return {
           status: 'completed',
@@ -318,65 +306,69 @@ test('screen and MCP share the same read and honor permission removal on the nex
   let allowed = true;
   function access() {
     return {
-      context: { inventory },
-      permissions: allowed ? [Permission.Read, Permission.Issue] : [Permission.Issue],
+      context: { inventory, canReadInventory: allowed },
+      scopes: allowed ? [Scope.Read, Scope.Issue] : [Scope.Issue],
       accessVersion: allowed ? '1' : '2',
       credentialVersion: 'member',
     };
   }
-  const screen = inventoryScreen(provider, access);
+  const screen = inventoryScreen(provider);
   const response = await screen.handle(
     new Request('https://example.test/screen', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ message: 'How many red bottles?' }),
     }),
+    { context: access().context },
   );
   assert.equal(response.status, 200);
   assert.deepEqual(reads, ['red']);
-  assert.deepEqual((await response.json()).data, { message: 'red: 12 bottles', action: null, fields: [] });
+  assert.deepEqual((await response.json()).data, { text: 'red: 12 bottles', finishReason: 'completed' });
 
-  const auth = localAuth(permissions, async () => access());
+  const auth = localAuth(
+    async () => access(),
+    (ctx, scopes) => ({ ...ctx, canReadInventory: ctx.canReadInventory && scopes.includes(Scope.Read) }),
+  );
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
-  const client = await connect(mcp, auth, [Permission.Read]);
+  const client = await connect(mcp, auth, [Scope.Read]);
   t.after(() => client.close());
   const call = () => client.callTool({ name: 'stock', arguments: { sku: 'red' } });
   assert.deepEqual((await call()).structuredContent, { sku: 'red', count: 12 });
   assert.deepEqual(reads, ['red', 'red']);
 
   allowed = false;
-  const plan = await screen.plan({ message: 'Check again' });
-  assert.equal(
-    plan.tools.some(tool => tool.name === 'stock'),
-    false,
-  );
+  await screen.run('Check again', { context: access().context });
   await assert.rejects(call());
   assert.deepEqual(reads, ['red', 'red']);
 });
 
 test('MCP advertises the date inputs it can resolve in the configured time zone', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T15:05Z') });
-  const auth = localAuth(permissions, async () => ({
-    context: {},
-    permissions: [Permission.Read, Permission.Issue],
-    accessVersion: '1',
-  }));
+  const auth = localAuth(
+    async () => ({
+      context: {},
+      scopes: [Scope.Read, Scope.Issue],
+      accessVersion: '1',
+    }),
+    (_, scopes) => ({ canRead: scopes.includes(Scope.Read) }),
+  );
   const stock = tool({
+    enabled: ctx => ctx.canRead,
     kind: ToolKind.Read,
     description: 'Read stock',
     inputSchema: z.strictObject({ date: z.iso.date() }),
     execute: ({ date }) => ({ date }),
   });
-  const tools = createToolCatalog({ stock: { tool: stock, permissions: [Permission.Read] } });
+  const tools = { stock };
   const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth, timeZone: 'Asia/Tokyo' });
-  const client = await connect(mcp, auth, [Permission.Read]);
+  const client = await connect(mcp, auth, [Scope.Read]);
   t.after(() => client.close());
   assert.match(JSON.stringify((await client.listTools()).tools[0].inputSchema), /tomorrow/);
   const result = await client.callTool({ name: 'stock', arguments: { date: 'today' } });
   assert.deepEqual(result.structuredContent, { date: '2027-01-01' });
 });
 
-test('the shared playground retains permissions when starting a new thread', () => {
+test('the shared playground retains scopes when starting a new thread', () => {
   const output = execFileSync(process.execPath, ['examples/typescript/playground.mjs', '--shared', 'shortage'], {
     cwd: new URL('../', import.meta.url),
     encoding: 'utf8',

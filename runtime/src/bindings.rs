@@ -138,8 +138,6 @@ impl Turn {
         if !matches!(self.phase, Phase::Start)
             || !self.catalog.iter().any(|tool| {
                 tool.name == call.name
-                    && tool.kind == super::Kind::Action
-                    && tool.preview
                     && tool.contract_version.is_some()
                     && tool.accepts(&call.args)
             })
@@ -257,7 +255,6 @@ pub fn page_result(source: &str, version: &str, cursor: Option<String>) -> Strin
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pymodule]
 fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(crate::access::visible_tools, module)?)?;
     module.add_function(wrap_pyfunction!(crate::access::can_delegate, module)?)?;
     module.add_function(wrap_pyfunction!(read_summaries, module)?)?;
     module.add_function(wrap_pyfunction!(accepts_arguments, module)?)?;

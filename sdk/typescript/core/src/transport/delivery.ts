@@ -1,25 +1,6 @@
-import { checkPlanLimits, type NoRunLimits } from '../usage/invocation.js';
-import { checkHostAccess, type HostAuthorized } from '../agent/admission.js';
-import type { Checkpoint } from '../context/compaction.js';
-import type { TurnAccounting } from '../types/result.js';
 import { streamError } from './errors.js';
-import { replyResponse } from './http.js';
 
-export type Progress = (stage: string, detail?: string) => Promise<void>;
-export function checkDelivery(options: object) {
-  checkHostAccess(options);
-  checkPlanLimits(options);
-  if ('threadId' in options || 'id' in options) throw new TypeError('Use a thread to resume a conversation');
-  if ('budget' in options) throw new TypeError('Supply budget on the plan');
-}
-export interface Delivery extends HostAuthorized, NoRunLimits {
-  budget?: never;
-  signal?: AbortSignal;
-  stream?: boolean;
-  defer?(completion: Promise<void>): void;
-  errorStatus?(error: unknown): number;
-}
-
+type Progress = (stage: string, detail?: string) => Promise<void>;
 // Streams require an explicit Accept entry. Wildcards alone keep JSON.
 export function acceptsEvents(request: Request) {
   const entries = (request.headers.get('accept') ?? '')
@@ -40,37 +21,8 @@ export function acceptsEvents(request: Request) {
   return !json || events.q > json.q || (events.q === json.q && events.index < json.index);
 }
 
-export function deliveredReply(
-  result: { reply: object; checkpoint?: Checkpoint } & TurnAccounting,
-  privateMemory = false,
-): Response {
-  const { reply } = result;
-  if (reply instanceof Response) return reply;
-  return replyResponse(reply, result, privateMemory ? undefined : result.checkpoint);
-}
-
-export async function deliver(
-  run: (
-    signal?: AbortSignal,
-    progress?: Progress,
-  ) => Promise<{ reply: object; checkpoint?: Checkpoint } & TurnAccounting>,
-  delivery: Delivery,
-  privateMemory: boolean,
-) {
-  async function complete(signal?: AbortSignal, progress?: Progress) {
-    const result = await run(signal, progress);
-    return deliveredReply(result, privateMemory);
-  }
-  if (!delivery.stream) return complete(delivery.signal);
-  return streamResponse(complete, delivery);
-}
-
-export async function streamResponse(
-  complete: (signal: AbortSignal, progress: Progress) => Promise<Response>,
-  delivery: Pick<Delivery, 'signal' | 'defer' | 'errorStatus'> = {},
-) {
+export async function streamResponse(complete: (signal: AbortSignal, progress: Progress) => Promise<Response>) {
   const abort = new AbortController();
-  const signal = delivery.signal ? AbortSignal.any([delivery.signal, abort.signal]) : abort.signal;
   const encoder = new TextEncoder();
   let output: ReadableStreamDefaultController<Uint8Array> | undefined;
   const { promise: started, resolve: open } = Promise.withResolvers<Response>();
@@ -79,7 +31,7 @@ export async function streamResponse(
     const lines = value.replace(/\r\n|\r|\n/g, '\ndata: ');
     output?.enqueue(encoder.encode('event: ' + name + '\ndata: ' + lines + '\n\n'));
   }
-  const work = complete(signal, async (stage, detail) => {
+  const work = complete(abort.signal, async (stage, detail) => {
     if (!output) {
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -103,18 +55,17 @@ export async function streamResponse(
   });
   const response = await Promise.race([started, work]);
   if (output) {
-    const sending = work
+    void work
       .then(async result => {
         if (result.ok) event('reply', await result.text());
         else event('error', streamError(result.status, result));
       })
-      .catch(error => {
-        if (!abort.signal.aborted) event('error', streamError(delivery.errorStatus?.(error) ?? 500));
+      .catch(() => {
+        if (!abort.signal.aborted) event('error', streamError(500));
       })
       .finally(() => {
         if (!abort.signal.aborted) output?.close();
       });
-    delivery.defer?.(sending);
   }
   return response;
 }

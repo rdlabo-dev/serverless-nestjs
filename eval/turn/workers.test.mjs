@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { createAgent, createToolCatalog, tool } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
@@ -491,7 +491,10 @@ for (const engine of ['core', 'rust'])
       };
       function run() {
         return engine === 'core'
-          ? createAgent({ model: provider, ...options }).run('Total?')
+          ? createAgent({ model: provider, tools: options.tools }).run('Total?', {
+              limits: options.limits,
+              instructions: options.instructions,
+            })
           : direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
       }
       if (mode === 'async' || mode === 'cross-realm') {
@@ -547,7 +550,10 @@ for (const engine of ['core', 'rust'])
       };
       const result =
         engine === 'core'
-          ? await createAgent({ model: provider, ...options }).run('Total?')
+          ? await createAgent({ model: provider, tools: options.tools }).run('Total?', {
+              limits: options.limits,
+              instructions: options.instructions,
+            })
           : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
       assert.equal(result.text, '3');
       assert.deepEqual(reviewed, ['red', 'blue']);
@@ -615,7 +621,10 @@ test('retry preserves the reviewed question or blocker and its review criteria',
       };
       const result =
         engine === 'core'
-          ? await createAgent({ model: provider, ...options }).run('Total?')
+          ? await createAgent({ model: provider, tools: options.tools }).run('Total?', {
+              limits: options.limits,
+              instructions: options.instructions,
+            })
           : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
       assert.equal(result.text, 'Which day?');
       assert.deepEqual(trace.offered[1], [name], engine);
@@ -713,7 +722,10 @@ test('agent evidence preserves the public JSON projection of native arguments', 
     const options = { tools: { stock }, instructions: 'Count.', limits: { maxSteps: 2 } };
     const result =
       engine === 'core'
-        ? await createAgent({ model: provider, ...options }).run('Total?')
+        ? await createAgent({ model: provider, tools: options.tools }).run('Total?', {
+            limits: options.limits,
+            instructions: options.instructions,
+          })
         : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
     assert.equal(result.text, '1');
     assert.deepEqual(reads, ['red']);
@@ -742,7 +754,11 @@ test('Workers and Rust use the same system messages without app instructions', a
       true,
     );
     const options = { tools: { stock }, limits: { maxSteps: 1 } };
-    if (engine === 'core') await createAgent({ model: provider, ...options }).run('Total?');
+    if (engine === 'core')
+      await createAgent({ model: provider, tools: options.tools }).run('Total?', {
+        limits: options.limits,
+        instructions: options.instructions,
+      });
     else await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
   }
   assert.equal(inputs.length, 2);
@@ -765,7 +781,11 @@ test('a reply without reads uses the same proposal and instructions on both engi
       true,
     );
     const options = { tools: {}, instructions: 'Reply briefly.', limits: { maxSteps: 1 } };
-    if (engine === 'core') await createAgent({ model: provider, ...options }).run('Ready?');
+    if (engine === 'core')
+      await createAgent({ model: provider, tools: options.tools }).run('Ready?', {
+        limits: options.limits,
+        instructions: options.instructions,
+      });
     else await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
   }
   assert.equal(requests.length, 2);
@@ -811,7 +831,10 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
       const options = { tools, instructions: 'Be brief.', limits: { maxSteps: 2 } };
       const result =
         engine === 'core'
-          ? await createAgent({ model: provider, ...options }).run('Ready?')
+          ? await createAgent({ model: provider, tools: options.tools }).run('Ready?', {
+              limits: options.limits,
+              instructions: options.instructions,
+            })
           : await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
       assert.ok(result.text);
       assert.equal(trace.inputs.length, 2);
@@ -1056,16 +1079,20 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
     },
     true,
   );
-  const agent = createAgent({
-    model: provider,
-    tools: { stock },
-    instructions: 'Compare.',
-    storage: { conversations },
-    execution: { version: '1', checkpoints: true },
-    limits: { maxSteps: 4, maxParallelReads: 2, maxTokens: 12000 },
-  });
+  const agent = createAgent({ model: provider, tools: { stock } }).threads(
+    { conversations },
+    { version: '1', checkpoints: true },
+  );
   const thread = agent.startThread({ scope: ['user'] });
-  assert.equal((await thread.run('Total?')).finishReason, 'error');
+  assert.equal(
+    (
+      await thread.run('Total?', {
+        instructions: 'Compare.',
+        limits: { maxSteps: 4, maxParallelReads: 2, maxTokens: 12000 },
+      })
+    ).finishReason,
+    'error',
+  );
   const { execution } = [...conversations.rows.values()][0];
   assert.equal((await thread.recover(execution.runId)).finishReason, 'completed');
   const expected = [{ ...call('green'), result: { count: 3 } }];
@@ -1074,21 +1101,16 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
   for (const facts of saved) assert.ok(facts.every(fact => fact.args.sku === 'green'));
 });
 
-test('the standalone Workers binding cannot discover an owner-scoped read', async () => {
+test('the standalone Workers binding rejects disabled reads', async () => {
   const secret = tool({
     kind: 'read',
+    enabled: false,
     description: 'Private',
     inputSchema: z.object({}),
     execute: assert.fail,
   });
-  const catalog = createToolCatalog(
-    { secret: { tool: secret, permissions: ['private'] } },
-    {
-      visible: () => false,
-      authorize: assert.fail,
-    },
-  );
-  for (const tools of [catalog.tools, { secret: catalog.tools.secret }]) {
+  {
+    const tools = { secret };
     await assert.rejects(
       direct({
         provider: replay({ next: assert.fail }, true),

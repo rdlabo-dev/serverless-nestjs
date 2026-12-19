@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lockedStore } from './action-fixture.mjs';
 import { createAgent, tool, ToolKind } from '@agent-inside/core';
-import { createAgent as createSdkAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createSdkAgent } from './runtime-fixture.mjs';
 import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
 import { defineProvider } from '@agent-inside/core/provider';
@@ -56,8 +56,8 @@ test('incompatible or undeclared models fail before classification', () => {
   assert.throws(() => createAgent({ provider }), /model/);
   assert.throws(() => createAgent({ model: provider, provider }), /model/);
   assert.throws(() => createAgent({ model: provider, models: [] }), /models/);
-  assert.throws(() => createAgent({ model: provider, models: { typo: 'large' } }), /tier/);
-  assert.throws(() => createAgent({ model: provider, models: { routine: 'small' } }), /Unsupported provider model/);
+  assert.throws(() => createAgent({ model: provider, models: { typo: 'large' } }), /models/);
+  assert.throws(() => createAgent({ model: provider, models: { routine: 'small' } }), /models/);
 });
 
 test('per-run output limits use only compatible models after overrides', async () => {
@@ -74,7 +74,9 @@ test('per-run output limits use only compatible models after overrides', async (
   const mixed = createAgent({ model: provider });
   await mixed.run('Stock?');
   await mixed.run('Stock?', { limits });
-  const restricted = createAgent({ model: provider, models: { routine: 'large', reasoning: 'large' } });
+  const restricted = createAgent({
+    model: defineProvider({ ...options, models: 'large', generate: provider(provider.models).transport }),
+  });
   await restricted.run('Stock?', { limits });
   assert.deepEqual(calls, [
     ['small', undefined],
@@ -110,7 +112,9 @@ function scriptedAgent(path, config, decide, next) {
     },
   });
   const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
-  return path === 'direct' ? createAgent({ model: direct, ...config }) : createSdkAgent({ provider: sdk, ...config });
+  if (path !== 'direct') return createSdkAgent({ provider: sdk, ...config });
+  const agent = createAgent({ model: direct, tools: config.tools });
+  return config.storage ? agent.threads(config.storage, config.execution) : agent;
 }
 
 const scenarios = [
@@ -267,13 +271,10 @@ for (const path of ['direct', 'sdk']) {
       },
     });
     const sdk = { models: { routine: model, reasoning: model, advanced: model }, jev: decide };
-    const agent =
-      path === 'direct'
-        ? createAgent({ model: direct, instructions })
-        : createSdkAgent({ provider: sdk, instructions });
+    const agent = path === 'direct' ? createAgent({ model: direct }) : createSdkAgent({ provider: sdk });
     const turn = await agent.run(
       'Weeks one and two are both marked. How many bookings are there for the circled week?',
-      { output },
+      { instructions, output },
     );
     assert.equal(turn.text, text);
     for (const [stage, messages] of Object.entries({ generated, reviewed })) {

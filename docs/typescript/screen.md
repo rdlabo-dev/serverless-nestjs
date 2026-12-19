@@ -1,319 +1,56 @@
 # Use a custom request and propose screen actions
 
-“Put four on the form” should leave the guest on the booking screen with
-the party size filled in. They can still change it or leave without saving.
-
-Use this path when the app needs validated proposals for visible controls.
-Core proposes a control or fields. The app owns the page, visibility,
-permissions, localization, confirmation and submission. Plain conversation
-and structured text replies require no screen configuration.
-
-Use `tool({ kind: ToolKind.Proposal, description, inputSchema })` for a proposal
-without a handler. A proposed form value grants no permission to write.
-For a [confirmed action](confirmation.md), show the interrupt summary,
-changes and warnings again whenever its ID changes. Keep the approval
-button separate from model-generated controls.
-
-Start with the [inventory screen](../../examples/typescript/screen.mjs) to reuse a permissioned MCP read.
-Use the [shared checks example](tools.md#define-tools-that-share-a-scope) with `assistant.handle(request)`. The `prepare` callback runs after input validation and rate limiting. Build its result from trusted settings and never spread the request into it.
-
-If middleware already loaded the current shop, pass it as `{ context }` to
-`run(input, { context })`, `handle(request, { context })` or the server-side
-`plan(input, { context })`. The handler calls `prepare(input, context)`, or
-`prepare(input, question, context)` with a transcript. The last argument is
-`null` when omitted. A field in the request body cannot supply it.
-
-Return the authorized context for this turn to share the app's existing
-checks with `enabled`, the guard and the lookup. For example, a staff-only
-screen can use this callback.
-
-```ts
-prepare({ message }, context) {
-  if (!context || !canViewStock(context)) return new Response(null, { status: 403 });
-  return { message, context };
-}
-```
-
-You can still load services inside `prepare`. Only return public routing
-hints in `facts`. Never copy a private context into model-visible fields.
-
-For an answer that needs no model call, import `immediateReply` from
-`@agent-inside/core` and return `immediateReply(data)` from `prepare`.
-Supply the public reply fields your client expects. The handler sends JSON
-with `meta.threadId` set to `null` and zero tokens, even when the client
-accepts a progress stream. A raw `Response` is reserved for 4xx and 5xx errors.
-
-- `prepare` returns a private `context` for tools. Returning `context: null` disables the entire registered tool map. To offer read-only renderers even without a selected record, return a separate read tool map from `presentation(input, context)`. These tools run outside the shared guard and receive no private context automatically. Use only authorized data in their closures. Portable reads can report display-safe progress with `await progress?.('inventory')` inside `execute(args, { context, progress })`.
-- `facts` contains public routing hints. Use `selection: { kind: "invoice" }` for a selected record even on the first turn. The runtime does not infer selection from field names.
-- Set `timeZone` once for calendar-aware requests. A trusted `calendar.today` or `calendar.timeZone` in `prepare` overrides the defaults for this turn. Tools and model input use the same date anchor. Keep `today` and `timeZone` out of your data to use these defaults.
-- Put public evidence needed by every lookup in `sharedData`. The classifier still receives only routing facts. A lookup without `data` inherits the full turn input. Set `lookup.data` to limit it to those fields and shared evidence. Use `data: {}` for shared evidence alone. Explicit fields take precedence over shared defaults.
-- A direct read inherits `readInstructions`, falling back to the turn's `instructions`. Use `instructions: { append: 'Preserve quantities in their original units.' }` to add a rule. A string replaces the domain instructions for that read.
-- For a [tagged transcript](context.md), set `transcript: format` and use `prepare(input, question) { return { context: authorizedServices, data: { events: question.events } } }` if the events are safe to share. Core supplies the message and history.
-- When supplying `history` manually, include the latest user message at the end of the authorized dialogue. Only role and content reach the classifier and model. Tool handlers receive validated input and the host context. Use `isolated: true` to exclude memory from a broader conversation. The runtime uses validated controls, memory and observation IDs when present. Authorize proposals again on submission.
-- Add `policies: { stock: { enabled: ctx => ctx.canRead, progress: 'inventory' } }` for a shop with a `canRead` flag. Unknown policy keys fail registration. Rethrow permission failures in `onToolError`.
-- By default Jev can directly select a screen read. For a restricted lookup use `policies: { stock: { lookup: { key: 'inventory' } } }`. The available primary supplies the description and activates the lookup. Related tools can declare `topic: 'inventory'`. Keep lookup-only companions disabled when their primary is disabled. Reference material with `routing: 'reference'` is excluded from the fallback, including on retries with incomplete classification. Give independent primary tools distinct keys. With multiple active groups Jev chooses one key or `other` in a single question. Each group retains its own data, instructions and companions.
-- For a tagged transcript, enable `shareEvents: true` only when every tagged UI event is safe to send to all model reads. Only the event text and turn index are included. Custom reader metadata stays private by default.
-- Set `instructions` and an optional shorter `readInstructions` once on the agent. A selected record inherits the full instructions plus `selection.instructions`. Per-turn overrides take precedence.
-- By default, acknowledgements follow the same language instructions as other replies.
-- Return a localized `acknowledgement` from `prepare` to answer a standalone thank-you without generation. The runtime reserves the `thanks` constraint and offers the same response after a lookup on follow-up turns.
-- Supply `budget: { limitTokens, usedTokens }` on the assistant or return it from `prepare` for a known balance, or
-  `budget: { store, scope, period, limitTokens }` for atomic reservations.
-  The server supplies these values. The restaurant app
-  uses one reservation for the entire turn.
-- To inspect routing without inference, call `assistant.plan(validatedInput)`
-  in a server test. It runs the application callback, including any database
-  reads. It skips HTTP validation and rate limiting. Keep the plan private.
-
 ## Register a catalog once
 
-Select the reads the host can share with MCP. Register their permissions
-once, apply shared input guards, then format the same reads for the screen.
-Keep screen-only tools such as `previousCount` in the screen map.
-
-```ts
-import { createAgent } from '@agent-inside/core';
-import { createToolCatalog, formatReply, formatToolError } from '@agent-inside/core';
-import { guardReads } from '@agent-inside/core/tools';
-import { screenReply } from '@agent-inside/core/structured';
-import { createMcpServer } from '@agent-inside/mcp';
-
-const shared = guardReads(shopGuard, createToolCatalog({
-  inventory: { tool: inventory, permissions: ['inventory.read'] },
-}));
-const agent = createAgent({
-  model: provider,
-  tools: {
-    inventory: formatReply(shared.inventory, value =>
-      screenReply(typeof value === 'string' ? value : value.sku + ' has ' + value.count + ' bottles left.')),
-    previousCount,
-  },
-  request: {
-    schema, prepare,
-    policies: { previousCount: { enabled: ctx => !!ctx.previous } },
-    onToolError: formatToolError<Services, Reply>({ inventory: ledgerError }),
-  },
-});
-const mcp = createMcpServer({ name: 'shop', version: '1', tools: shared, auth });
-```
-
-For a read returning `{ sku: 'red', count: 12 }`, MCP receives those two fields.
-Chat displays “red has 12 bottles left.” The formatter runs without another
-model call. Keep private fields out of the read result even if the chat
-formatter ignores them.
-
-For authenticated MCP use permissioned tools and supply the current grants
-in the chat request's `prepare` result. Use `guardReads` for shared input checks.
-Use `enabled` only for chat-only entries. Renderers, progress, routing and
-`onToolError` apply to chat only. The MCP adapter receives the
-original portable result after the same guard. Check that it is safe to share.
-
-Pass a map of tool names to `formatToolError`. Each value is either a reply
-function receiving `(error, context)` or a policy with `{ when, report, message }`.
-Failures for tools without a handler propagate.
-Only a synchronous `when(error)` returning true enables the fallback.
-Core calls the optional `report(error, context)` once and formats
-`message(context)` even if reporting fails. Let authorization failures
-propagate. Avoid sending exception details to the model.
-
-For cards and buttons, return [typed data](structured.md) and render it
-in the app. Select public fields and authorize links on the server before
-sending them to the client.
-
-## Share reads without sharing the chat response
-
-Wrap a portable read in `formatReply` for deterministic text or
-`draftReply` for a reviewed model draft. Use `guardReads` from
-`@agent-inside/core/tools` to validate a shared field on every path.
-The guard receives the authenticated context. The operation receives only its own arguments.
-Pass the resulting catalog to MCP. Use `formatReply` from `@agent-inside/core` to render its result in chat.
-
-```ts
-const shared = guardReads({
-  fields: { shop: z.string() },
-  check: ({ shop }, context: Shop) => shop === context.name ? undefined : 'Select this shop first.',
-}, { stock });
-
-const chat = {
-  stock: formatReply(shared.stock, result =>
-    screenReply(typeof result === 'string' ? result : String(result.quantity))),
-};
-```
-
-A guard explanation goes directly to the chat reply. An allowed result goes through the formatter.
-Use `screenReply` from `@agent-inside/core/structured` for a message with empty fields and no proposed action.
-Use `stepSchema` with a `screenStep` schema to inherit the message length limit.
-Declare permissions in `createToolCatalog` and authorize current access on each request.
-Chat routing (direct by default, with `reference` or `model` overrides) and `enabled` control discovery in chat only.
-Return `context: null` to exclude scoped operations and drop checkpoint memory by default.
-The supplied dialogue stays visible. Filter it by authorized scope before submission.
+Reuse the same tools for [chat and MCP](tools.md#restrict-a-screen-to-the-current-shop).
+The [inventory example](../../examples/typescript/screen.mjs) accepts a JSON POST
+with `{"message":"How many red bottles?"}`. Authenticate the caller and pass
+the authorized shop service as `context` on each call.
 
 ## Custom requests
 
-The `@agent-inside/core/context/schema` entry provides `readTurn` for an
-observation index and `choiceSelections(fields, { groups, items })` for bounded
-one-based positions. Resolve them against the original authorized offers
-with `resolveChoices`. Use `nextCalendarDay` from `@agent-inside/core/tools`
-for a civil day increment. The application determines opening days.
-
-Use `createAgent({ model, tools })` from the root entry for text and managed threads. For an
-app with its own authorized transcript, pass `request: { schema, prepare, transcript }` to
-`createAgent`. Core uses `screenReply` by default. Supply `reply` when your
-response requires additional fields. This mode uses a structured
-provider. It accepts a typed request object, and the host owns authorization
-and history. Do not supply `auth`, server thread storage or durable execution
-in this mode.
-
-```ts
-const turn = await agent.run({ message: 'How much stock is left?' });
-if (turn instanceof Response) return turn;
-if (turn.finishReason === 'completed') console.log(turn.output);
-return turn.toResponse();
-```
-
-Validation, admission or the host can return a Response before inference.
-For JSON or SSE delivery, use `agent.handle(request)`. Both paths validate the
-same input and use the same authorized tools, budget and reviewed reply.
-A request without controls needs no UI configuration.
+For a different body, enforce your size limit and parse JSON in the HTTP handler.
+Validate it once with your application's input schema. For example, with Zod,
+use `const input = await schema.safeParseAsync(body)`. Return HTTP 400 for
+invalid input. Pass `input.data.message` to `run` and forward the request signal.
+Derive access and available controls from trusted application state.
 
 ## Optional controls
 
-The second argument of `reply` carries validated proposals and clarification
-choices. Preserve those fields if your app renders them. The callback also
-formats plain text returned by a read, where the second argument is absent.
+Install `zod@^4.5.4` to use `screenStep`. Supply visible controls to the model
+and use that same list to validate its proposal.
 
 ```ts
-reply: (message, details) => ({ message, fields: [], action: null, ...details }),
+import { createAgent } from '@agent-inside/core';
+import { screenStep } from '@agent-inside/core/context/schema';
+
+const agent = createAgent({ model, tools });
+const controls = [{ id: 1, kind: 'open', label: 'Reservation' }] as const;
+const turn = await agent.run(request, {
+  context: session.shop,
+  ephemeral: { controls: [...controls] },
+  output: screenStep(controls),
+});
+if (turn.finishReason !== 'completed') return turn.toResponse();
+return turn.toResponse({ serialize: value => value });
 ```
 
-
-Supply visible controls with unique nonnegative integer IDs, a `kind`
-(`input`, `open`, `press` or `manual`) and model-safe labels. This adds
-answer, clarification and blocker tools, plus `choose_control` and
-`fill_form` when applicable. The model can propose a single action
-or edits to distinct inputs. The UI confirms proposals and enforces
-authorization on submission. The `screenStep()` schema from
-`@agent-inside/core/context/schema` describes the reply shape.
-
-`configure` may return an early HTTP Response. Pass only server-selected
-options and authorized tools into the plan. The handler accepts the same
-`stream`, `defer` and `errorStatus` delivery options as `assistant.handle`.
+The proposal can edit visible input fields or name one action. With no
+controls, only empty fields and a null action are valid. The application
+displays the proposal and rechecks access and values on submission.
 
 ## Structured replies in the restaurant app
 
-Use [the structured example](../../examples/typescript/structured.ts) with Zod 4 and a direct
-transport. The structured entry loads no AI SDK and needs no Workers binding.
-
-```ts
-import { ToolKind, tool } from '@agent-inside/core';
-import { createAgent } from '@agent-inside/core';
-
-const lookup = tool({
-  kind: ToolKind.Read,
-  description: 'Look up stock by SKU.',
-  inputSchema: z.strictObject({ sku: z.string() }),
-  outputSchema: z.object({ sku: z.string(), count: z.number().int() }),
-  execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
-});
-
-const assistant = createAgent({
-  model: provider,
-  models,
-  replies: {},
-  tools: { lookup },
-  instructions: 'Check inventory using the requested SKU and report the exact count.',
-});
-const { reply, usage } = await assistant.run('How many bottles of R12 are left?');
-```
-
-The read supplies evidence for the structured reply. Keep application-specific
-formatting in the host when the UI needs a deterministic representation.
-
-The restaurant app adds policies for its staff workflow.
-
-- **Direct reads.** Set `directReads: { tools: authorizedReads }` for
-  side-effect-free lookups. The runtime derives a single `read` question
-  from names and descriptions and batches it with difficulty. A confident
-  choice (default 0.8) takes priority over explicit routes. If review rejects
-  it, the next model can choose again only within the read list. Uncertain
-  choices fall through to the explicit routes and default tools. Reserve
-  `other` for the fallback and omit a top-level `required` when using this option.
-- **Selection.** `classification.questions` travels with the difficulty check.
-  Set `classification.minimumConfidence` per question (for example
-  `{ read: 0.8 }`) to ignore missing or low confidence for that decision.
-  The first route matching all entries in `when` supplies its tools and optional
-  required tool. It can override instructions, retry instructions and data.
-  Missing or unknown decisions use the default tools. Only offer authorized tools
-  in each set. The existing `prepare` API remains available for custom queries.
-- **Dialogue.** `renderDialogue` from `/context` projects packed turns into messages
-  and retains the original indices for evidence. Supply the complete dialogue
-  including the current question, or omit it for a single question.
-  Jev receives up to six preceding projected messages in `state.dialogue`.
-  Use `classification.context.dialogue` to override this projection.
-- **Progress.** `onProgress` reports interpretation and drafting. Built-in
-  replies and tools marked `presentation: true` signal the answer stage
-  on selection. Only the active branch contributes progress.
-- **Budget.** Optional `budget.reserve(estimatedTokens)` runs before any model call.
-  The estimate uses the largest initial route and `budget.maxOutputTokens`.
-  Return `{ reply }` to decline or `{ settle }` to admit. The runtime calls
-  `settle(usage)` once on success, cancellation or error. The host decides
-  the account, quota, storage and denial response.
-
-The [client](context.md#encrypted-history-with-cursor-pagination)
-decrypts authorized messages independently of scrolling. It can load up to
-two additional pages per question during catch-up. A missing prefix blocks
-new checkpoints until restored. The restaurant app’s projection
-uses model-safe text, keeps order evidence separately and skips general
-memory when an event is selected. The checkpoint travels inside the next
-encrypted reply. The server stores opaque envelopes.
+Use [typed output](structured.md) for a reservation card. Keep the reservation
+write behind the application's usual approval and validation checks.
 
 ## Using a custom HTTP transport
 
-For XHR or another transport that owns authentication, pass your application payload schema to
-`createReplyDecoder({ replySchema, onProgress })` from `@agent-inside/core/client`.
-Use `isEventStream(contentType)` to choose the decoding path and `AgentClientError.fromResponse(status, body)` for HTTP failures. Use `await decoder.finish(jsonText)` for JSON. For SSE call `decoder.cumulative(textSoFar)` on progress and
-`await decoder.finish()` at EOF. The client awaits Standard Schema validation, including async transformations. Client schemas need no JSON Schema converter. Read your validated result from `data` and the separately validated usage, budget and checkpoint from `meta`.
-A transactional quota store can import `mergeOutcomes` and the `Outcomes` type from `@agent-inside/core/structured`.
-
+Use the [HTTP guide](http.md) for JSON and streaming responses. Handle
+non-completed turns before serializing a card.
 
 ## Ground an answer in the selected record
 
-An app can require a read before the first model decision. Inside
-`prepare(input)`, authorize the user and return the selection with the
-private service context.
-
-```ts
-return {
-  message: input.message,
-  context: { invoices },
-  selection: {
-    kind: 'invoice',
-    async load({ invoices }) {
-      const row = await invoices.findVisible(input.id);
-      return row && { invoice: { dueDate: row.dueDate, total: row.total } };
-    },
-  },
-};
-```
-
-Core loads the record once per plan. A missing context or an undefined
-result stops the request with HTTP 403. A loaded selection keeps the
-authorized dialogue and drops broader memory by default. The classifier
-receives the public kind as `selectedRecord`. Model input receives the
-fields returned by `load`. Never return a raw database row or use the
-selection kind as an authorization decision.
-
-For optional reads, put public hints in `lookup.facts` on the primary tool
-policy. Core merges them with request facts only for eligible tools.
-Duplicate keys are rejected.
-
-### Migrating progress and direct reads
-
-Remove `routing: 'direct'` from ordinary screen reads. They already take
-part in direct selection when enabled and authorized. Keep the
-`reference` or `model` override where it restricts selection.
-
-Remove `answerTools` from reply plans. Built-in replies, presentations
-and evidence drafts report answer progress automatically. A custom name
-alone no longer signals an answer. For custom status text use the tool's
-progress callback. Marking an evidence read as a presentation changes
-which tools are eligible for lookup, so keep that flag for renderers.
+Load the selected record after checking access. Pass only the fields the
+model may see in `ephemeral`. Keep private services in `context`. If a tool
+must be scoped to that record, bind the authorized service to it in the host.

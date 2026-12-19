@@ -33,7 +33,7 @@ const conversations = {
   },
 };
 function build() {
-  return createAgent({ model: aiSdk(provider), tools, storage: { conversations } });
+  return createAgent({ model: aiSdk(provider), tools }).threads({ conversations });
 }
 let thread = build().startThread({ scope: ['local'] });
 const rows = [];

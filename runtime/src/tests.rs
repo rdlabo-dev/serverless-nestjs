@@ -1,16 +1,19 @@
 use super::*;
+use crate::tool::parameters;
 
 fn step(turn: &mut Turn, request: Value) -> Value {
     serde_json::from_str(&turn.step_json(&request.to_string()).unwrap()).unwrap()
 }
 
 fn inventory() -> Turn {
+    let schema = parameters(&[("sku", "string")]);
     start(
         5,
-        r#"[
-      {"name":"stock","kind":"read","fields":{"sku":"string"}},
-      {"name":"reserve","kind":"action","fields":{"sku":"string"}}
-    ]"#,
+        &json!([
+          {"name":"stock","kind":"read","parameters":schema},
+          {"name":"reserve","kind":"action","parameters":schema}
+        ])
+        .to_string(),
     )
     .unwrap()
 }
@@ -161,15 +164,13 @@ fn a_write_receipt_closes_the_turn_even_if_malformed() {
 
 #[test]
 fn reject_positional_calls_and_ambiguous_tools() {
-    assert!(
-        start(
-            1,
-            r#"[
-        {"name":"stock","kind":"read","fields":{}},
-        {"name":"stock","kind":"action","fields":{}}
-    ]"#
-        )
-        .is_err()
+    let duplicate = json!([
+        {"name":"stock","kind":"read","parameters":parameters(&[])},
+        {"name":"stock","kind":"action","parameters":parameters(&[])}
+    ]);
+    assert_eq!(
+        start(1, &duplicate.to_string()).err(),
+        Some("empty or duplicate tool name")
     );
     let mut turn = inventory();
     turn.advance(Value::Null).unwrap();
@@ -182,12 +183,14 @@ fn reject_positional_calls_and_ambiguous_tools() {
 #[test]
 fn reject_mixed_or_duplicate_batches_before_review() {
     for name in ["reserve", "stock"] {
+        let schema = parameters(&[("sku", "string"), ("qty", "integer")]);
         let mut turn = start(
             5,
-            r#"[
-          {"name":"stock","kind":"read","fields":{"sku":"string","qty":"integer"}},
-          {"name":"reserve","kind":"action","fields":{"sku":"string","qty":"integer"}}
-        ]"#,
+            &json!([
+              {"name":"stock","kind":"read","parameters":schema},
+              {"name":"reserve","kind":"action","parameters":schema}
+            ])
+            .to_string(),
         )
         .unwrap();
         turn.set_limits(None, Some(2)).unwrap();
@@ -366,7 +369,7 @@ fn redirect_discards_pending_approval_without_refunding_tokens() {
 fn restarted_page_hides_only_older_pages_of_its_query() {
     let mut t = start(
         5,
-        r#"[{"name":"list","kind":"read","fields":{"cursor":"string","sku":"string"}}]"#,
+        &json!([{"name":"list","kind":"read","parameters":parameters(&[("cursor","string"),("sku","string")])}]).to_string(),
     )
     .unwrap();
     t.advance(Value::Null).unwrap();
@@ -538,7 +541,9 @@ fn configured_limits_are_applied_before_the_first_request() {
 
 #[test]
 fn a_start_receipt_cannot_expand_the_configured_read_limit() {
-    let catalog = r#"[{"name":"stock","kind":"read","fields":{"sku":"string"}}]"#;
+    let catalog =
+        &json!([{"name":"stock","kind":"read","parameters":parameters(&[("sku","string")])}])
+            .to_string();
     let mut turn = Turn::configured(r#"{"maxSteps":3}"#, catalog).unwrap();
     let request = turn
         .step_json(r#"{"value":null,"maxParallelReads":2}"#)
@@ -699,27 +704,27 @@ fn only_machine_signals_authorize_a_bounded_generation_retry() {
 #[test]
 fn reservation_contract() {
     let schema = json!({"type":"object","properties":{"day":{"type":"string"},"guests":{"type":"integer"}},"required":["day","guests"],"additionalProperties":false});
-    let catalog = |kind: &str, version: &str| {
-        json!([{"name":"reserve","kind":kind,"contractVersion":version,"fields":{"when":"string"},"normalizedParameters":schema,"capabilities":{"approval":kind=="action","preview":kind=="action"}}]).to_string()
+    let catalog = |version: &str| {
+        json!([{"name":"reserve","kind":"action","contractVersion":version,"parameters":schema}])
+            .to_string()
     };
-    let raw = json!({"name":"reserve","args":{"when":"tomorrow"}});
     let call = json!({"name":"reserve","args":{"day":"2026-12-17","guests":3}});
     let begin = |saved: Value| json!({"value":null,"operation":"booking-1","journal":{"question":"2 to 3","saved":saved}});
-    let propose = |kind: &str| {
-        let mut t = start(4, &catalog(kind, "v1")).unwrap();
-        step(&mut t, begin(Value::Null));
-        assert_eq!(
-            step(&mut t, json!({"value":{"calls":[raw]}}))["normalize"],
-            raw
-        );
-        assert_eq!(step(&mut t, json!({"value":call["args"]}))["review"], call);
-        let next = step(&mut t, json!({"value":"accept"}));
-        assert!(next.get("execute").is_none());
-        (t, next)
-    };
-    assert_eq!(propose("proposal").1["proposal"], call);
-    let (mut t, preview) = propose("action");
+    let mut missing = start(4, &catalog("v1")).unwrap();
+    missing.advance(Value::Null).unwrap();
+    assert_eq!(
+        missing.advance(json!({"calls":[call]})).unwrap_err(),
+        "missing operation"
+    );
+    let mut t = start(4, &catalog("v1")).unwrap();
+    step(&mut t, begin(Value::Null));
+    assert_eq!(
+        step(&mut t, json!({"value":{"calls":[call]}}))["review"],
+        call
+    );
+    let preview = step(&mut t, json!({"value":"accept"}));
     assert_eq!(preview["preview"], call);
+    assert!(preview.get("execute").is_none() && preview.get("approve").is_none());
     let diff = json!({"revision":"r1","summary":"Change guests","changes":{"guests":{"before":2,"after":3}}});
     let approval = step(&mut t, json!({"value":diff}));
     assert_eq!(approval["approve"], call);
@@ -727,15 +732,39 @@ fn reservation_contract() {
     let pending = step(&mut t, json!({"value":false}))["pending"].clone();
     assert_eq!(pending["call"], call);
     assert_eq!(pending["contractVersion"], "v1");
+    for state in ["pending", "claimed"] {
+        let mut old = pending.clone();
+        old["state"] = json!(state);
+        old.as_object_mut().unwrap().remove("previewResult");
+        assert_eq!(
+            step(&mut start(4, &catalog("v1")).unwrap(), begin(old.clone()))["stop"],
+            "thread_conflict"
+        );
+        old["previewResult"] = diff.clone();
+        old["previewResult"]
+            .as_object_mut()
+            .unwrap()
+            .remove("revision");
+        assert_eq!(
+            step(&mut start(4, &catalog("v1")).unwrap(), begin(old))["stop"],
+            "thread_conflict"
+        );
+    }
+    let mut invalid = pending.clone();
+    invalid["call"]["args"]["guests"] = json!("3");
+    assert_eq!(
+        step(&mut start(4, &catalog("v1")).unwrap(), begin(invalid))["stop"],
+        "thread_conflict"
+    );
     assert_eq!(
         step(
-            &mut start(4, &catalog("action", "v2")).unwrap(),
+            &mut start(4, &catalog("v2")).unwrap(),
             begin(pending.clone())
         )["stop"],
         "thread_conflict"
     );
     let resume = || {
-        let mut t = start(4, &catalog("action", "v1")).unwrap();
+        let mut t = start(4, &catalog("v1")).unwrap();
         assert_eq!(step(&mut t, begin(pending.clone()))["preview"], call);
         assert_eq!(step(&mut t, json!({"value":diff}))["previewResult"], diff);
         t
@@ -755,6 +784,12 @@ fn reservation_contract() {
                 .is_some()
         );
     }
+    let mut missing_revision = consent.clone();
+    missing_revision.as_object_mut().unwrap().remove("revision");
+    assert_eq!(
+        step(&mut resume(), json!({"value":missing_revision}))["stop"],
+        "confirmation_required"
+    );
     let mut t = resume();
     let claim = step(&mut t, json!({"value":consent}))["claim"].clone();
     assert_eq!(claim["call"], call);
@@ -766,6 +801,7 @@ fn reservation_contract() {
     );
     for invalid in [
         json!(true),
+        json!({"claimed":claim,"authorized":true,"valid":true}),
         json!({"claimed":claim,"authorized":false,"valid":true,"revision":"r1"}),
         json!({"claimed":claim,"authorized":true,"valid":true,"revision":"r2"}),
     ] {
@@ -788,7 +824,7 @@ fn reservation_contract() {
         updates += 1;
     }
     assert_eq!(guests, 3);
-    let mut recovered = start(4, &catalog("action", "v1")).unwrap();
+    let mut recovered = start(4, &catalog("v1")).unwrap();
     let result = step(&mut recovered, begin(claim));
     assert_eq!(result["reconcile"], call);
     updates += result["execute"].as_array().map_or(0, Vec::len);
@@ -797,7 +833,11 @@ fn reservation_contract() {
 
 #[test]
 fn accepted_proposal_completes_without_dispatch() {
-    let mut turn = start(2, r#"[{"name":"suggest","kind":"proposal","fields":{}}]"#).unwrap();
+    let mut turn = start(
+        2,
+        &json!([{"name":"suggest","kind":"proposal","parameters":parameters(&[])}]).to_string(),
+    )
+    .unwrap();
     turn.events = Some(Default::default());
     let mut result = Value::Null;
     for value in [
@@ -831,8 +871,7 @@ fn approval_replay_revalidates_before_claim_and_checks_version_at_commit() {
     .unwrap();
     let catalog = json!([{
         "name":data["tool"],"kind":"action","contractVersion":"1",
-        "fields":{"reservationId":"string","guests":"integer"},
-        "capabilities":{"approval":true,"preview":true}
+        "parameters":data["parameters"]
     }])
     .to_string();
     let call = json!({"name":data["tool"],"args":data["input"]});
@@ -1062,7 +1101,9 @@ fn cached_charge_and_reported_cost_fill_the_last_fraction_of_a_budget() {
 
 #[test]
 fn three_reads_require_explicit_capacity() {
-    let catalog = r#"[{"name":"stock","kind":"read","fields":{"sku":"string"}}]"#;
+    let catalog =
+        &json!([{"name":"stock","kind":"read","parameters":parameters(&[("sku","string")])}])
+            .to_string();
     let mut turn = Turn::configured(r#"{"maxSteps":3,"maxParallelReads":3}"#, catalog).unwrap();
     assert_eq!(
         turn.advance(Value::Null).unwrap()["generate"]["maxParallelReads"],

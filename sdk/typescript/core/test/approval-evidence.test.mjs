@@ -47,18 +47,11 @@ for (const workers of [false, true])
         },
       });
       function build() {
-        return createAgent({
-          instructions: 'Use the current shop.',
-          recentCount: 0,
-          model,
-          tools: { update },
-          storage: { conversations: store },
-          execution: { interrupts: true, version: '1' },
-        });
+        return createAgent({ model, tools: { update } }).threads({ conversations: store }, { version: '1' });
       }
       const options = { scope: ['tenant', 'member'] };
       let thread = build().startThread(options);
-      const pending = thread.runStreamed('Update it');
+      const pending = thread.runStreamed('Update it', { instructions: 'Use the current shop.' });
       const body = await (await pending.toResponse()).text();
       const {
         interrupt: { interruptId },
@@ -71,7 +64,10 @@ for (const workers of [false, true])
       assert.equal(writes, Number(approved));
       generations.length = reviews.length = 0;
       thread = build().resumeThread(thread.id, options);
-      const turn = await thread.run('Wait', { ephemeral: { selected: 'visible-item' } });
+      const turn = await thread.run('Wait', {
+        instructions: 'Use the current shop.',
+        ephemeral: { selected: 'visible-item' },
+      });
       assert.equal(turn.text, 'Noted.');
       for (const inputs of [generations, reviews]) {
         assert.equal(inputs.length, 1);
@@ -83,8 +79,8 @@ for (const workers of [false, true])
         assert.ok(input.includes('visible-item'));
         // Resolve the prior approval and apply app guidance before untrusted screen data.
         assert.ok(input.indexOf('Use the current shop.') >= 0);
-        assert.ok(input.includes('pendingTurns'));
-        assert.ok(input.indexOf('Use the current shop.') < input.indexOf('pendingTurns'));
+        assert.ok(input.includes('Update it'));
+        assert.ok(input.indexOf('Use the current shop.') < input.indexOf('Update it'));
         assert.ok(input.indexOf('Use the current shop.') < input.indexOf('visible-item'));
         for (const secret of [interruptId, 'private-sku', 'private-version', 'private-title'])
           assert.equal(input.includes(secret), false);

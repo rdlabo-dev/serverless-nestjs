@@ -21,14 +21,14 @@ export interface Identity {
 
 export interface Access<C extends object, P extends string = string> {
   context: C;
-  permissions: readonly P[];
+  scopes?: readonly P[];
   /** Change on visibility changes. Never reuse within a credential lifetime. */
   accessVersion: string;
   /** Stable across role changes, unique per membership. Defaults to accessVersion. */
   credentialVersion?: string;
 }
 export interface Restrictions<C extends object> {
-  apply(context: C, value: string, permissions: readonly string[]): C | null;
+  apply(context: C, value: string, effective: readonly string[]): C | null;
   /** Required only to delegate a different restriction. Unknown subsets are refused. */
   contains?(parent: string, child: string): boolean;
 }
@@ -37,11 +37,11 @@ export function restrict<C extends object>(
   policy: Restrictions<C> | undefined,
   context: C,
   value: string | undefined,
-  permissions: readonly string[],
+  effective: readonly string[],
 ): C | null {
   if (value === undefined) return context;
   if (!policy || !validId(value)) return null;
-  const limited = policy.apply(context, value, permissions);
+  const limited = policy.apply(context, value, effective);
   return limited && typeof limited === 'object' && !('then' in limited) ? limited : null;
 }
 
@@ -50,17 +50,16 @@ export function validSelection<C extends object>(
   policy: Restrictions<C> | undefined,
   context: C,
   value: unknown,
-  permissions: readonly string[],
+  effective: readonly string[],
 ): boolean {
   return policy === undefined
     ? value === undefined
-    : typeof value === 'string' && restrict(policy, context, value, permissions) !== null;
+    : typeof value === 'string' && restrict(policy, context, value, effective) !== null;
 }
 
 export interface Policy<C extends object, P extends string = string> {
   restrictions?: Restrictions<C>;
-  /** Application vocabulary, never a grant by itself. */
-  permissions?: { isPermission(value: string): value is P };
+
   authorize(principal: Principal): Promise<Access<C, NoInfer<P>> | null>;
 }
 
@@ -77,30 +76,22 @@ export function snapshot({ userId, tenantId, scopeId }: Principal): Principal {
   return Object.freeze({ userId, tenantId, scopeId });
 }
 
-export function session<C extends object>(policy: Policy<C>, input: Principal) {
+export async function resolveAccess<C extends object>(policy: Policy<C>, input: Principal) {
   const principal = snapshot(input);
-  const { tenantId, userId, scopeId } = principal;
-  return {
-    scope: ['principal', tenantId, userId, JSON.stringify(scopeId)],
-    billingScope: ['principal', tenantId, userId],
-    async authorize() {
-      const access = await policy.authorize(principal);
-      if (!access) return null;
-      const { context, permissions, accessVersion, credentialVersion = accessVersion } = access;
-      if (
-        !context ||
-        typeof context !== 'object' ||
-        !validScopes(permissions) ||
-        !validId(accessVersion) ||
-        !validId(credentialVersion)
-      )
-        throw new TypeError('Invalid application access');
-      const catalog = policy.permissions;
-      const granted =
-        catalog === undefined ? permissions : permissions.filter(name => catalog.isPermission(name) === true);
-      return { context, permissions: [...new Set(granted)], accessVersion, credentialVersion };
-    },
-  };
+
+  const access = await policy.authorize(principal);
+  if (!access) return null;
+  const { context, scopes = [], accessVersion, credentialVersion = accessVersion } = access;
+  if (
+    !context ||
+    typeof context !== 'object' ||
+    'permissions' in access ||
+    !validScopes(scopes) ||
+    !validId(accessVersion) ||
+    !validId(credentialVersion)
+  )
+    throw new TypeError('Invalid application access');
+  return { context, scopes: [...new Set(scopes)], accessVersion, credentialVersion };
 }
 
 export async function grant<C extends object>(
@@ -118,12 +109,24 @@ export async function grant<C extends object>(
   const scopes = new Set(identity.scopes);
   if (!required.every(scope => scopes.has(scope))) return new Response('Forbidden', { status: 403 });
   try {
-    const access = await session(policy, identity.principal).authorize();
+    const access = await resolveAccess(policy, identity.principal);
     if (!access || access.credentialVersion !== identity.credentialVersion)
       return new Response('Forbidden', { status: 403 });
-    const { permissions } = scopeGrant({ current: access.permissions, scopes: identity.scopes });
-    const context = restrict(policy.restrictions, access.context, identity.restriction, permissions);
-    return context ? { context, permissions } : new Response('Forbidden', { status: 403 });
+    const { scopes: effective } = scopeGrant({ current: access.scopes, scopes: identity.scopes });
+    const context = restrict(policy.restrictions, access.context, identity.restriction, effective);
+    return context
+      ? {
+          context,
+          scopes: effective,
+          accessVersion: JSON.stringify([
+            snapshot(identity.principal),
+            access.accessVersion,
+            access.credentialVersion,
+            identity.restriction,
+            [...effective].sort(),
+          ]),
+        }
+      : new Response('Forbidden', { status: 403 });
   } catch {
     return new Response('Authorization unavailable', { status: 503 });
   }

@@ -44,12 +44,12 @@ ownership across the runtime and its hosts.
   [default](src/limits.rs) to TypeScript through the generated policy and
   checks batch size and read eligibility in both turn drivers. A start
   receipt can narrow a configured limit. Hosts advertise parallel support
-  to providers and execute approved calls. Delegation can require a
-  stricter serial limit. The comparison harness explicitly enables pairs.
+  to providers and execute approved calls. The comparison harness explicitly
+  enables pairs.
 - [Generation budgets](src/engine.rs) count drafts, corrections and
   transport retries against the same limit. [Rust](src/policy.rs) exports
   the default of five and the unsigned 32-bit maximum to TypeScript.
-  The smaller of registration and request limits applies. Zero skips
+  Set the generation limit per invocation. Zero skips
   model work and new reservations, while saved approvals can still resume.
 - Workers and Python construct the turn before reserving budget or
   classifying input. Rust validates limits. Adapters reject values that
@@ -69,7 +69,7 @@ ownership across the runtime and its hosts.
 | Published routing, history, account storage, approval and event handling | The probes cover a subset. Require compatible provider streaming, persistent history, atomic settlement, permission rechecks, write recovery and event order on each supported target before replacing the corresponding policy. |
 | Workers call normalization and Python signature handling | Workers retains provider IDs, native validation and transformations. Python expands function defaults and checks native types. Share any further policy once equivalent typed receipts can preserve these details. Keep native adapters for types and I/O. |
 | Private host catalog and receipt handling | Workers direct execution accepts actions only with a versioned journal. Python supports both legacy and versioned journals. Native probes replay fixed proposals. Keep permission checks and atomic claims with the host. |
-| Published auth and MCP | The npm and native bindings use the same Rust grant policy for scope intersection and delegation. The npm catalog asks Rust for visibility at discovery and dispatch. The host verifies credentials, refreshes membership and parent grants, checks app-defined resource containment and handles HTTP challenges. |
+| Published auth and MCP | The npm and native bindings use the same Rust grant policy for scope intersection and delegation. The TypeScript SDK evaluates `enabled` at discovery and dispatch. The host verifies credentials, refreshes membership and parent grants, checks app-defined resource containment and handles HTTP challenges. |
 
 Keep the TypeScript runtime available until supported package formats load the
 replacement without a new installation requirement. Run the [conformance

@@ -147,8 +147,7 @@ Provider framing, token counts and cache hits are outside this measurement.
   Limit tools by permission and task, and check the length of each definition.
 - By default, the runtime omits ordinary tool results over 16 KiB. Paginate lists and compute totals in the application.
   The model input limit excludes tool definitions sent separately. Bound custom display data in the host too.
-- Keep enough evidence for review. Parent and child agents each classify, generate and review. Use a direct Read
-  for a simple lookup and delegate when a task needs independent judgment.
+- Keep enough evidence for review. Use a Read tool for a lookup.
 - The [history example](../examples/typescript/history.mjs) distinguishes prior answers from current lookups.
   Avoid reinserting summarized turns. Treat past tool results as observations made at a particular time.
 

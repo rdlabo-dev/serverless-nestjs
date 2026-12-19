@@ -1,6 +1,12 @@
 {
   "schemaVersion": 1,
   "tool": "updateReservation",
+  "parameters": {
+    "type": "object",
+    "properties": { "reservationId": { "type": "string" }, "guests": { "type": "integer" } },
+    "required": ["reservationId", "guests"],
+    "additionalProperties": false
+  },
   "input": { "reservationId": "123", "guests": 4 },
   "initialPreview": {
     "revision": "v1",

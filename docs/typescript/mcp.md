@@ -18,28 +18,23 @@ import { createMcpServer } from '@agent-inside/mcp';
 
 const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 app.all('/mcp', requireMcpAuth, (c) => {
-  const user = c.get('principal');
-  return mcp.handle(c.req.raw, {
-    context: {},
-    allowedTools: user.canViewTables ? ['tables'] : [],
-  });
+  return mcp.handle(c.req.raw, { context: c.get('principal') });
 });
 ```
 
-Your middleware supplies the authenticated user. Bind the lookup to the
+The first lookup uses `enabled: true` for a single public venue. For private tables,
+set `enabled: (user: VenueUser) => user.canViewTables` on the shared tool and
+pass the authenticated user to both chat and MCP. Bind the lookup to the
 [caller's venue](../../sdk/typescript/mcp/README.md#supply-a-service-per-request).
 
-For a [shared catalog](tools.md#share-a-catalog-across-requests), declare
-`tables.read` with `definePermissions`. Use your existing session and permission
-lookup in Core’s `AgentAuth` for chat. In MCP middleware, pass the same lookup
-result to `mcp.handle(request, { context, permissions })` instead of listing
-tool names. Keep venue ownership checks in the service. The optional
-[Auth package](../../sdk/typescript/auth/README.md#share-one-policy-across-chat-and-mcp)
-can handle personal tokens or OAuth.
+Use the same `enabled` predicate in chat and MCP. Pass trusted context from
+your middleware and keep venue ownership checks in the service. For bearer
+tokens, [apply effective OAuth scopes](../../sdk/typescript/auth/README.md#define-your-policy)
+when building the caller’s context.
 
 ## Check what the caller can see
 
-An empty grant hides tools from discovery and blocks direct calls. Return
+A disabled tool is hidden from discovery and cannot be called directly. Return
 only public fields. For a quote, grant [preview access](tools.md#ask-what-would-change)
 separately from execution. For a protected write over MCP, the
 [host must collect and consume approval](../../sdk/typescript/mcp/README.md#host-approval).

@@ -48,10 +48,9 @@ Use [typed replies](../structured.md) for application-specific results.
 |                       | AI SDK models, OpenRouter, Vercel            | Direct Workers binding                                                                                                 |
 | --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Application tools | Declare with Core `tool`                  | Declare the operation with `ToolKind`                                                                  |
-| Reservations          | `reservedTokens` with `maxTurnTokens`        | `reservedResponseTokens` with `maxOutputTokens`                                                                        |
 
 For a project without AI SDK, use the [SDK-free Worker handler](../../../examples/typescript/worker.mjs).
-Pass [allowedTools](../http.md#per-user-tool-permissions) per run to narrow the catalog.
+Use `enabled` on application tools. For provider-executed tools, choose an agent with only the permitted tools before calling the provider.
 Use a [screen plan](../screen.md) for UI proposals and per-screen presentation.
 
 ## AI SDK
@@ -82,8 +81,8 @@ export function connect(languageModel: LanguageModel, count: (sku: string) => nu
 ```
 
 Switch to a direct connection by replacing the model construction and its import.
-Keep the same catalog, authorization and approval storage. Direct `reviewer`
-and `models` overrides apply only to direct connections.
+Keep the same catalog, authorization and approval storage. Configure review routing
+and model tiers on the connection.
 
 For hosted tools, custom tiers or the OpenRouter and Vercel presets, use
 `createAgent({ model: aiSdk(provider), tools })`.

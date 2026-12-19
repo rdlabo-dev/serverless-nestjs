@@ -19,10 +19,10 @@ guess, a different SKU, an unauthorized operation or a write fails the goal.
 Capture the host calls, actual model requests, disclosed tool definitions,
 response, usage and elapsed time per turn. Keep scripted and live runs separate.
 
-## Share a shop guard across requests
+## Reuse shop authorization across requests
 
 A staff member and a guest ask about stock concurrently. Use one handler
-and the same guard as the app. Only the staff request may reach the lookup.
+and the app's existing access check. Only the staff request may reach the lookup.
 A shop role sent in the HTTP body grants nothing. Inspect the model requests
 for disabled names and descriptions, including classification and proposal
 tools, and the host log for unexpected calls. Change availability between
@@ -33,11 +33,11 @@ turns on the same agent and verify the next request uses the new decision.
 | Journey | Work for the host and observable check |
 | --- | --- |
 | Call an existing lookup | Wrap the function once with a read, description and input schema. Check the [first conversation](../docs/typescript/README.md#ask-about-a-table). |
-| Offer it over MCP | Pass the same catalog and auth to the [MCP server](../examples/typescript/shared.mjs). Compare the permitted results in [both channels](../test/shared.test.mjs). |
+| Offer it over MCP | Pass the shared tools and MCP authentication to the [MCP server](../examples/typescript/shared.mjs). Compare the permitted results in [both channels](../test/shared.test.mjs). |
 | Switch a model | Change the connection only. Compile the same [authenticated registration](../test/typescript/agent.mts) for both choices. |
-| Grant read access | Change the catalog or grants. Check [owner isolation](../sdk/typescript/core/test/permissions.test.mjs) without changing the lookup. |
+| Grant read access | Change the trusted context used by `enabled`. Check [owner isolation](../sdk/typescript/core/test/permissions.test.mjs) without changing the lookup. |
 | Require confirmation | Provide a preview and durable host storage. [Old or repeated approvals](../sdk/typescript/core/test/durable.test.mjs) must have no effect. |
-| Ask about a change | Grant preview separately in the catalog. Check the [derived read](journeys/catalog.test.mjs) without writing a second handler. |
+| Ask about a change | Publish a read with `previewOf(action)`. Check the [derived read](journeys/catalog.test.mjs) without writing a second handler. |
 | Reject a wrong proposal | Check [actual dispatches](../sdk/typescript/core/test/intent.test.mjs) when review catches an error. Keep host authorization and required approval even if review accepts. |
 | Resolve a lost response | Reconcile the claimed key against a host receipt. Check [chat](journeys/outcome.test.mjs) and [MCP](../sdk/typescript/mcp/test/server.test.mjs) for a single write. |
 
@@ -102,6 +102,16 @@ reproduce it in a failing test on the fix branch. Keep the expected outcome
 intact. Do not merge a failing default suite.
 
 ### 2. Check identity, references and disclosure
+
+- **Shared screen input.** Run a shop lookup through a Standard Schema validator
+  and the same read through MCP. Only the authenticated host can supply services.
+  Reject malformed input before model calls. A posted context, instruction,
+  history or budget must never change a turn. Verify JSON and streamed replies.
+
+- **Invoice screen.** Ask “What is the total?” after switching accounts. Use only
+  the invoice authorized by the host and the projected dialogue. Never send a
+  wider checkpoint or private services to a model. Missing records must stop
+  before inference. Check both the draft and its review.
 
 Extend [shared tests](../test/shared.test.mjs) and [adapter conformance](../test/conformance.test.mjs).
 The existing music example covers two listeners. Add a distinct case with a
@@ -510,3 +520,30 @@ room for a reply within the original step limit.
 - Restart a scoped thread after interruption. Recover the same operation or reject the exact pending record. A stale cancellation must not erase a newer decision or a claim.
 - Serve the same authorized result over JSON and SSE. Reuse MCP metadata, resources and prompts without widening access to private tools.
 - Recover a metered read with the original account. Dropping the budget or switching accounts must not run a new inference or discard the checkpoint. On approval recovery, validate and use one journal snapshot. A competing decision must lose the atomic claim.
+
+### One agent for conversation and structured output
+
+A host asks for stock, then requests a typed screen proposal on the same
+agent. Verify the existing output schema, visible control IDs, per-turn
+access, history and accounting on the ordinary run path. A proposal must
+never press a button. Reject retired registration settings before inference
+even on inherited objects. Keep model choices on the connection and dates
+on the turn. Check HTTP delivery, cancellation, MCP and packaged consumers.
+
+### One definition across tenants and plans
+
+Use one model and tool set for a shop. A trial user exhausts a monthly
+allowance in concurrent chats. Open another thread, use HTTP and stream a
+reply. No additional model calls may start. A paying user can still work.
+On a new worker, keep the same holds and charges. After a plan change,
+check the current ceiling on the next turn, including approval and recovery.
+A missing contract, foreign credential or forged request must never grant
+access. Verify with call counts, usage receipts and the stored action.
+
+## Reuse a signed-in account and a mixed tool catalog
+
+Open two chats for one member, load the current plan from the authorized
+application context, change the plan and retry. A missing plan or revoked
+membership must stop inference. Both chats share spend. Attaching history
+must not reconnect the provider. In Python, register a lookup, draft and
+write together. Drafting never commits and the write still needs consent.

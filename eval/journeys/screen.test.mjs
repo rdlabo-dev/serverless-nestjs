@@ -75,7 +75,7 @@ test('MCP shares the scoped menu read without exposing the underlying record', a
   };
   await client.connect(
     new StreamableHTTPClientTransport(new URL('https://wine.example/mcp'), {
-      fetch: (url, init) => server.handle(new Request(url, init), { context, allowedTools: ['pairing'] }),
+      fetch: (url, init) => server.handle(new Request(url, init), { context }),
     }),
   );
   const read = () => client.callTool({ name: 'pairing', arguments: {} });

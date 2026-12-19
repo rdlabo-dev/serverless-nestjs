@@ -1,13 +1,11 @@
 import type { Tool, ToolSet } from 'ai';
 import type { AssistantTool, AssistantToolSpec } from '../../types/ai-sdk.js';
 import { checkBoundTool } from '../../tools/contract.js';
-import { requiresOwner } from '../../tools/collection.js';
 import { checkReads, isRead } from '../../tools/reads.js';
-import { required } from '../../tools/access.js';
-import { delegated, toolEntries, type AgentOperation } from '../../tools/registry.js';
+import { toolEntries, type ToolOperation } from '../../tools/registry.js';
 
 type HostedTool = Extract<Tool, { type: 'provider' }> & { needsApproval?: false };
-export type ManagedEntry<C extends object> = AgentOperation<C, false> | HostedTool | AssistantToolSpec;
+export type ManagedEntry<C extends object> = ToolOperation<C> | HostedTool | AssistantToolSpec;
 export type AssistantTools = Record<string, ManagedEntry<object>>;
 
 // A provider may execute before the app sees the call. Never drop an approval
@@ -33,7 +31,7 @@ export function registerTools(tools: AssistantTools = {}) {
       checkBoundTool(entry);
       const { tool, retain, references } = entry;
       const [read] = toolEntries({ [name]: tool });
-      if (!read?.operation || !isRead(read.operation) || tool[required] || tool[delegated] || requiresOwner in tool)
+      if (!read?.operation || !isRead(read.operation))
         throw new TypeError('Retention requires a public read defined with tool(): ' + name);
       catalog.push({ ...read.operation, retain, references });
     } else {

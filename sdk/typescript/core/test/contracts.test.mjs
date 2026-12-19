@@ -1,10 +1,11 @@
+import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { bindOperation } from '../dist/tools/define.js';
 import { createAgent as createScreen } from '@agent-inside/core';
-import { immediateReply } from '@agent-inside/core';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
-import { createAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { tool } from '@agent-inside/core';
 import { modelHistory } from '@agent-inside/core/structured';
 import { workersProvider } from '@agent-inside/core/cloudflare';
@@ -79,7 +80,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
           return [];
         }
       }
-      await run(agent, new Restricted());
+      await assert.rejects(async () => run(agent, new Restricted()), /allowedTools/);
       assert.equal(calls, 0);
       const capped = Object.defineProperty({}, 'budget', { value: { limitTokens: 0 } });
       assert.equal((await run(agent, capped)).finishReason, 'budget_exceeded');
@@ -128,9 +129,9 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         const agent = createAgent({
           provider: connect(),
           tools: { stock },
-          storage: { usage, conversations },
+          storage: { conversations },
         });
-        const turn = await run(agent, { budget: { limitTokens: 50000 }, signal: controller.signal });
+        const turn = await run(agent, { budget: { store: usage, limitTokens: 50000 }, signal: controller.signal });
         assert.equal(reads, 1);
         assert.equal(saves, Number(scenario === 'save'));
         assert.equal(turn.finishReason, scenario === 'abort' ? 'cancelled' : 'error');
@@ -157,7 +158,8 @@ test('browser client receives the public turn report', async () => {
 });
 
 import { actionSdk, lockedStore } from './action-fixture.mjs';
-import { createToolCatalog, tool as portable } from '@agent-inside/core';
+import { approvedAction } from '@agent-inside/core/tools';
+import { tool as portable } from '@agent-inside/core';
 
 function actionWorkers(log) {
   let first = true;
@@ -218,7 +220,7 @@ function testAgentContract(name, connect) {
           provider: connect([]),
           tools: { reserve },
           storage: { conversations: lockedStore() },
-          execution: { interrupts: true, checkpoints: true, version: '1' },
+          execution: { checkpoints: true, version: '1' },
         });
         const thread = agent.startThread({ scope: ['owner'] });
         const first = await thread.run('Reserve red');
@@ -239,52 +241,34 @@ function testAgentContract(name, connect) {
     test(name + ' catalog failure during ' + phase, async () => {
       let consumed = false,
         writes = 0;
-      const checks = [],
-        approvals = [];
       const reserve = portable({
+        enabled: () => !consumed || phase === 'execution',
         kind: 'action',
         description: 'Reserve',
         inputSchema: z.strictObject({ sku: z.string() }),
-        approval(_, request) {
-          approvals.push(request);
-          return 'not_required';
-        },
-        preview: () => ({ summary: 'Reserve red', revision: '1', changes: {} }),
-        execute() {
-          writes++;
-          throw Error('response lost');
-        },
-      });
-      const catalog = createToolCatalog(
-        { reserve: { tool: reserve, permissions: ['write'] } },
-        {
-          visible: () => true,
-          authorize() {
-            checks.push(consumed);
-            if (consumed && phase === 'reauthorization') throw Error('permission revoked');
+        ...approvedAction(
+          async () => {
+            consumed = true;
+            return 'key';
           },
-        },
-      );
+          async () => {
+            writes++;
+            throw Error('response lost');
+          },
+        ),
+      });
       const conversations = lockedStore();
       const agent = createAgent({
         provider: connect([]),
-        tools: catalog.tools,
+        tools: { reserve },
         storage: { conversations },
         execution: { checkpoints: true, version: '1' },
       });
       const turn = await agent.run('Reserve red', {
         scope: ['owner'],
-        ...catalog.access({}, async () => {
-          consumed = true;
-          return 'key';
-        }),
+        context: {},
       });
-      assert.deepEqual(checks, phase === 'execution' ? [false, false, true, true] : [false, false, true]);
-      assert.equal(approvals.length, phase === 'execution' ? 2 : 1);
-      for (const request of approvals) {
-        assert.ok(request.toolCallId);
-        assert.ok(!('idempotencyKey' in request));
-      }
+      assert.equal(consumed, true);
       const { execution } = conversations.rows.values().next().value;
       if (phase === 'reauthorization') {
         assert.equal(writes, 0);
@@ -322,9 +306,7 @@ function testAgentContract(name, connect) {
       const observed = [];
       const agent = createAgent({
         provider: connect(log),
-        onEvent(event) {
-          observed.push(event);
-        },
+
         tools: { reserve },
         storage: {
           conversations: {
@@ -337,7 +319,7 @@ function testAgentContract(name, connect) {
           },
         },
       });
-      const options = { scope: ['owner'], allowedTools: ['reserve'], budget: { limitTokens: 1000 } };
+      const options = { onEvent: e => observed.push(e), scope: ['owner'], budget: { limitTokens: 1000 } };
       const turn = await agent.run('Reserve one', options);
       assert.equal(turn.finishReason, 'completed');
       assert.equal(turn.budget.usedTokens, turn.usage.totalTokens);
@@ -374,12 +356,12 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const admission = { allow: () => false };
     assert.throws(() => agent.startThread(admission), TypeError);
     await assert.rejects(agent.run('red', admission), TypeError);
-    const inheritedCap = Object.assign(Object.create({ limits: { maxTokens: 0 } }), options);
-    const stopped = await createAgent(inheritedCap).run('red');
+    const inheritedCap = Object.create({ limits: { maxTokens: 0 } });
+    const stopped = await agent.run('red', inheritedCap);
     assert.equal(stopped.finishReason, 'budget_exceeded');
     assert.equal(stopped.usage.totalTokens, 0);
-    const inherited = Object.create({ ...options, budget: { limitTokens: 0 } });
-    assert.equal((await createAgent(inherited).run('red')).finishReason, 'budget_exceeded');
+    const inherited = Object.create({ budget: { limitTokens: 0 } });
+    assert.equal((await agent.run('red', inherited)).finishReason, 'budget_exceeded');
     for (const bad of [
       { allowedTools: [] },
       { budget: { limitTokens: 0 } },
@@ -390,7 +372,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       const settings = Object.assign(Object.create(bad), { scope: ['tenant'] });
       assert.throws(() => agent.startThread(settings), TypeError);
       assert.throws(() => agent.resumeThread(id, settings), TypeError);
-      if (!('budget' in bad)) assert.throws(() => createAgent({ ...options, ...bad }), TypeError);
+      assert.throws(() => createAgent({ ...options, ...bad }), TypeError);
     }
     assert.throws(
       () =>
@@ -421,19 +403,15 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 
   test(name + ' preserves settled work and history when routing statistics fail', async () => {
     let attempts = 0;
-    const agent = createAgent({
-      provider: connect(),
-      tools,
-      storage: {
-        modelHistory: {
-          ...modelHistory(),
-          record() {
-            if (++attempts === 1) throw Error('write failed');
-            return Promise.reject(Error('async write failed'));
-          },
-        },
+    const model = name === 'sdk' ? aiSdk(connect()) : connect();
+    const history = {
+      ...modelHistory(),
+      record() {
+        if (++attempts === 1) throw Error('write failed');
+        return Promise.reject(Error('async write failed'));
       },
-    });
+    };
+    const agent = createScreen({ model: Object.assign(model, { modelHistory: history }), tools });
     const thread = agent.startThread();
     let spent = 0;
     for (const message of ['red', 'blue']) {
@@ -472,50 +450,22 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
   });
 }
 
-test('screen admission runs before prepare for class and plain configurations', async () => {
-  class Policy {
-    enabled = false;
-    allow() {
-      return this.enabled;
-    }
-  }
-  for (const policy of [new Policy(), { allow: () => false }, { allow: null }]) {
-    let prepared = 0;
-    const screen = createScreen({
-      model: workers(),
-      tools: {},
-      request: Object.assign(policy, {
-        schema: z.object({}),
-        reply: message => ({ message }),
-        prepare() {
-          prepared++;
-          return immediateReply({ message: 'prepared' });
-        },
-      }),
-    });
-    const send = () => screen.handle(new Request('https://app.test', { method: 'POST', body: '{}' }));
-    assert.equal((await send()).status, 429);
-    assert.equal(prepared, 0);
-    if (policy instanceof Policy) {
-      policy.enabled = true;
-      assert.equal((await send()).status, 200);
-      assert.equal(prepared, 1);
-    }
-  }
+test('rejects retired screen admission on plain objects and prototypes', () => {
+  const retired = { allow: () => false, prepare: assert.fail, schema: z.object({}) };
+  for (const request of [retired, Object.create(retired)])
+    assert.throws(() => createScreen({ model: workers(), tools: {}, request }), /request/);
 });
 
-test('structured entry points never drop inherited limits or accept misplaced grants', async () => {
-  const { createStructuredAgent } = await import('../dist/agent/response.js');
-  const options = Object.assign(Object.create({ budget: { limitTokens: 0 } }), { provider: workers() });
-  assert.equal((await createStructuredAgent(options).run('red')).reply.status, 429);
-  assert.throws(() => createStructuredAgent(Object.create({ ...options, allow: () => false })), TypeError);
-  const assistant = createStructuredAgent({ provider: workers() });
+test('direct threads honor inherited budgets and reject misplaced grants', async () => {
+  const assistant = createScreen({ model: workers() });
   const thread = assistant.startThread();
-  assert.throws(() => assistant.thread({ scope: ['a'], context: {} }), TypeError);
-  for (const option of [{ allowedTools: [] }, { budget: { limitTokens: 0 } }, { permissions: [] }]) {
-    assert.throws(() => assistant.thread({ scope: ['a'], ...option }), TypeError);
-    assert.throws(() => thread.run('red', option), TypeError);
-    assert.throws(() => thread.runStreamed('red', option), TypeError);
+  const options = Object.create({ budget: { limitTokens: 0 } });
+  assert.equal((await thread.run('red', options)).toResponse().status, 429);
+  for (const option of [{ context: {} }, { budget: { limitTokens: 0 } }, { allowedTools: [] }, { permissions: [] }])
+    assert.throws(() => assistant.startThread({ scope: ['a'], ...option }), TypeError);
+  for (const option of [{ allowedTools: [] }, { permissions: [] }]) {
+    await assert.rejects(thread.run('red', option), TypeError);
+    await assert.rejects(thread.runStreamed('red', option).result, TypeError);
   }
 });
 
@@ -525,177 +475,118 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const denial = agentError('forbidden', 'account paused');
     denial.headers.set('x-reason', 'paused');
     let saves = 0;
-    function create(reply) {
-      return createAgent({
-        provider: connect(),
-        storage: {
-          conversations: {
-            load: async () => undefined,
-            async save() {
-              saves++;
-            },
+    const agent = createAgent({
+      provider: connect(),
+      storage: {
+        conversations: {
+          load: async () => undefined,
+          async save() {
+            saves++;
           },
         },
-        budget: { maxTurnTokens: 100, maxOutputTokens: 100, reserve: async () => ({ reply }) },
+      },
+    });
+    const run = reply =>
+      agent.run('red', {
+        scope: ['local'],
+        budget: { maxTurnTokens: 100, reserve: async () => ({ reply }) },
       });
-    }
-    const turn = await create(denial).run('red', { scope: ['local'] });
+    const turn = await run(denial);
     assert.equal(turn.errorCode, 'forbidden');
     assert.equal(turn.usage.totalTokens, 0);
     assert.equal(turn.toResponse().headers.get('x-reason'), 'paused');
     assert.equal(await turn.toResponse().text(), await denial.text());
-    await assert.rejects(create({ message: 'not admitted' }).run('red', { scope: ['local'] }), /Response/);
+    await assert.rejects(run({ message: 'not admitted' }), /Response/);
     assert.equal(saves, 0);
   });
 }
 
-test('screen isolation survives a class-based turn and reads the gate only once', async () => {
-  let reads = 0;
-  const screen = createScreen({
+test('HTTP configuration preserves non-enumerable budget and message before inference', async () => {
+  const config = {
     model: workers(),
     tools: {},
-    request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      get allow() {
-        reads++;
-        return async () => true;
-      },
-      prepare: async () => Object.assign(Object.create({ isolated: true }), { message: 'stock', context: {} }),
-    },
-  });
-  const plan = await screen.plan({ memory: { checkpoint: 'private' } });
-  assert.equal(plan.memory, undefined);
-  assert.equal(reads, 1);
-});
-
-test('HTTP configuration preserves non-enumerable budget and message before inference', async () => {
-  const { handleAssistant } = await import('../dist/agent/response.js');
-  const provider = workers();
-  const plan = Object.create({ message: 'red', models: provider.models });
-  Object.defineProperty(plan, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });
-  const response = await handleAssistant(new Request('https://app.test', { method: 'POST', body: '{}' }), {
-    schema: z.object({}),
-    provider,
-    configure: async () => plan,
-  });
+  };
+  const grant = Object.defineProperty({}, 'budget', { value: { limitTokens: 0, usedTokens: 0 } });
+  const response = await createScreen(config).handle(
+    new Request('https://app.test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'red' }),
+    }),
+    grant,
+  );
   assert.equal(response.status, 429);
 });
 
 for (const [name, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
   test(name + ' requires all declared business permissions on every invocation', async () => {
-    const { createAuth } = await import('@agent-inside/auth');
     const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
     const calls = [];
-    let permissions = ['inventory.read'];
-    const { stock } = createToolCatalog({
-      stock: {
-        permissions: ['inventory.read', 'price.read'],
-        tool: portable({
-          kind: ToolKind.Read,
-          description: 'Stock',
-          inputSchema: z.strictObject({ sku: z.string() }),
-          execute({ sku }, { context }) {
-            calls.push(context.scopeId);
-            return { sku, count: 3 };
-          },
-        }),
-      },
-    });
-    const auth = createAuth({
-      authorize: async owner => ({ context: owner, permissions, accessVersion: '1' }),
-    });
-    const create = () => createAgent({ provider: connect(), tools: { stock }, auth });
-    await create().run('red', { principal });
+    let canRead = false;
+    const { stock } = {
+      stock: portable({
+        enabled: ctx => ctx.canRead,
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema: z.strictObject({ sku: z.string() }),
+        execute({ sku }, { context }) {
+          calls.push(context.scopeId);
+          return { sku, count: 3 };
+        },
+      }),
+    };
+    const context = () => ({ ...principal, canRead });
+    const scope = ['shop', 'alice', 'A'];
+    const create = () => createAgent({ provider: connect(), tools: { stock } });
+    await create().run('red', { scope, context });
     assert.deepEqual(calls, []);
-    permissions = ['price.read', 'inventory.read'];
-    const result = await create().runStreamed('red', { principal }).result;
+    canRead = true;
+    const result = await create().runStreamed('red', { scope, context }).result;
     assert.equal(result.finishReason, 'completed');
     assert.deepEqual(calls, ['A']);
   });
 }
 
-test('screen plans filter portable reads on every request', async () => {
-  const { stock } = createToolCatalog({
-    stock: {
-      permissions: ['stock.read'],
-      tool: portable({
-        kind: ToolKind.Read,
-        description: 'Stock',
-        inputSchema: z.object({}),
-        execute: () => '12',
-      }),
-    },
-  });
-  let permissions;
-  const screen = createScreen({
-    model: workers(),
-    tools: { stock },
-    request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      prepare: () => ({ context: {}, message: 'stock', permissions }),
-    },
-  });
-  for (const grants of [undefined, ['stock.read'], []]) {
-    permissions = grants;
-    const plan = await screen.plan({});
-    assert.deepEqual(
-      plan.directReads.tools.map(t => t.name),
-      grants?.length ? ['stock'] : [],
-    );
-    assert.equal(
-      plan.tools.some(entry => entry.name === 'stock'),
-      !!grants?.length,
-    );
-  }
-});
-
 for (const [transport, connect] of Object.entries({ direct: workers, sdk: () => localProvider })) {
   for (const route of ['run', 'runStreamed', 'startThread', 'resumeThread']) {
     test(transport + ' ' + route + ' checks live access before history, tools or billing', async () => {
-      const { createAuth } = await import('@agent-inside/auth');
-      const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'A' };
+      const scope = ['shop', 'alice', 'A'];
       const effects = [];
-      const auth = createAuth({
-        async authorize() {
-          effects.push('authorize');
-          return null;
-        },
-      });
-      const { stock } = createToolCatalog({
-        stock: {
-          permissions: ['read'],
-          tool: portable({
-            description: 'Stock',
-            kind: ToolKind.Read,
-            inputSchema: z.object({}),
-            execute: () => effects.push('tool'),
-          }),
-        },
-      });
+      const context = async () => {
+        effects.push('authorize');
+        return null;
+      };
+      const { stock } = {
+        stock: portable({
+          enabled: true,
+          description: 'Stock',
+          kind: ToolKind.Read,
+          inputSchema: z.object({}),
+          execute: () => effects.push('tool'),
+        }),
+      };
       const storage = {
         conversations: {
           load: async () => effects.push('load'),
           save: async () => effects.push('save'),
         },
-        usage: { update: () => effects.push('reserve') },
       };
       const observed = [];
       const agent = createAgent({
         provider: connect(),
         tools: { stock },
-        auth,
         storage,
-        onEvent: e => observed.push(e),
       });
-      const budget = { limitTokens: 50000 };
+      const settings = {
+        budget: { store: { update: () => effects.push('reserve') }, limitTokens: 50000 },
+        context,
+        onEvent: e => observed.push(e),
+      };
       const invoke = {
-        run: () => agent.run('red', { principal, budget }),
-        runStreamed: () => agent.runStreamed('red', { principal, budget }).result,
-        startThread: () => agent.startThread({ principal }).run('red', { budget }),
-        resumeThread: () =>
-          agent.resumeThread(crypto.randomUUID(), { principal }).runStreamed('red', { budget }).result,
+        run: () => agent.run('red', { scope, ...settings }),
+        runStreamed: () => agent.runStreamed('red', { scope, ...settings }).result,
+        startThread: () => agent.startThread({ scope }).run('red', settings),
+        resumeThread: () => agent.resumeThread(crypto.randomUUID(), { scope }).runStreamed('red', settings).result,
       };
       const turn = await invoke[route]();
       assert.deepEqual(
@@ -740,6 +631,10 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
             },
           },
         },
+      });
+      const stream = agent.runStreamed('red', {
+        scope: ['sensitive-scope'],
+        budget: { limitTokens: 1000 },
         onEvent: observe
           ? e => {
               events.push(e);
@@ -749,11 +644,13 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
             }
           : undefined,
       });
-      const stream = agent.runStreamed('red', { scope: ['sensitive-scope'], budget: { limitTokens: 1000 } });
+
       const turn = await stream.result;
       const received = await Array.fromAsync(stream.events);
       if (observe) {
         assert.equal(turn.finishReason, 'completed');
+        assert.equal(events.at(-1).status, turn.finishReason);
+        assert.equal(events.at(-1).errorCode, turn.errorCode);
         assert.deepEqual(effects, ['load', 'red', 'save', 'end']);
         assert.equal(new Set(events.map(e => e.runId)).size, 1);
         assert.ok(events.every(e => Object.isFrozen(e) && e.runId === received[0].runId));
@@ -761,7 +658,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
           events.map(e => e.sequence),
           events.map((_, i) => i + 1),
         );
-        assert.ok(events.every(e => e.rootRunId === e.runId && Number.isSafeInteger(e.timestamp)));
+        assert.ok(events.every(e => typeof e.runId === 'string' && Number.isSafeInteger(e.timestamp)));
         assert.deepEqual(
           events.filter(e => e.type === 'usage.recorded').map(e => e.entry),
           turn.usage.entries,
@@ -811,7 +708,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
     const agent = createAgent({
       provider: connect(),
       tools,
-      onEvent: e => events.push(e),
+
       storage: {
         conversations: {
           async load() {},
@@ -822,14 +719,18 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       },
     });
     const turns = [
-      await agent.run('red', { scope: ['local'] }),
-      await agent.run('red', { scope: ['local'], budget: { limitTokens: 0 } }),
-      await agent.run('red', { scope: ['local'], signal: AbortSignal.abort() }),
+      await agent.run('red', { onEvent: e => events.push(e), scope: ['local'] }),
+      await agent.run('red', { onEvent: e => events.push(e), scope: ['local'], budget: { limitTokens: 0 } }),
+      await agent.run('red', { onEvent: e => events.push(e), scope: ['local'], signal: AbortSignal.abort() }),
     ];
     const ends = events.filter(e => e.type === 'run.completed');
     assert.deepEqual(
       ends.map(e => e.status),
       ['error', 'budget_exceeded', 'cancelled'],
+    );
+    assert.deepEqual(
+      ends.map(e => [e.status, e.errorCode]),
+      turns.map(t => [t.finishReason, t.errorCode]),
     );
     assert.equal(new Set(ends.map(e => e.runId)).size, 3);
     assert.deepEqual(
@@ -842,20 +743,19 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
 }
 test('screen observes execution only after HTTP admission', async () => {
   const events = [];
-  const screen = createScreen({
-    model: workers(),
-    tools: {},
-    request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      prepare: () => ({ message: 'private', context: {} }),
-      onEvent: e => events.push(e),
-    },
-  });
-  assert.throws(() => screen.handle(new Request('https://app.test/'), { onEvent() {} }), /onEvent/);
-  await screen.handle(new Request('https://app.test/'));
+  const screen = createScreen({ model: workers(), tools: {} });
+  await assert.rejects(screen.handle(new Request('https://app.test/'), { onEvent: true }), /observer/);
+  const options = { onEvent: e => events.push(e) };
+  await screen.handle(new Request('https://app.test/'), options);
   assert.equal(events.length, 0);
-  const response = await screen.handle(new Request('https://app.test/', { method: 'POST', body: '{}' }));
+  const response = await screen.handle(
+    new Request('https://app.test/', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'private' }),
+    }),
+    options,
+  );
   assert.equal(response.status, 200);
   assert.equal(events[0].type, 'run.started');
   assert.equal(events.at(-1).type, 'run.completed');
@@ -876,12 +776,15 @@ for (const failure of ['classify', 'review', 'abort', 'invalid usage']) {
         },
       },
       tools,
+    });
+    const turn = await agent.run('red', {
+      signal: controller.signal,
       onEvent(e) {
         events.push(e);
         if (e.type === 'stage.started' && failure === 'abort') controller.abort();
       },
     });
-    const turn = await agent.run('red', { signal: controller.signal });
+
     const end = events.findLast(e => e.type === 'stage.completed');
     assert.equal(end.status, failure === 'abort' ? 'cancelled' : 'failed');
     assert.equal(turn.trace.find(e => e.stepId === end.stepId).status, end.status);
@@ -911,7 +814,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     createAgent({
       provider: connect([]),
       tools: { reserve },
-      execution: { interrupts: true, version: '1' },
+      execution: { version: '1' },
       storage: { conversations: lockedStore() },
     });
     assert.equal(defaults, 1);
@@ -934,18 +837,19 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
         return { secret: 1 };
       },
     });
+    const history = modelHistory();
     function create() {
-      return createAgent({
-        provider: connect(log),
-        tools: { reserve },
-        onEvent: e => events.push(e),
-        storage: { conversations },
-        execution: { interrupts: true, checkpoints, version: '1' },
-      });
+      const provider = connect(log);
+      const model = name === 'sdk' ? aiSdk(provider) : provider;
+      return createScreen({ model: Object.assign(model, { modelHistory: history }), tools: { reserve } }).threads(
+        { conversations },
+        { version: '1', checkpoints },
+      );
     }
     const scope = ['tenant', 'owner'];
     const thread = create().startThread({ scope });
     return {
+      history,
       thread,
       log,
       writes,
@@ -983,8 +887,8 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
   });
 
   test(name + ' pauses a reviewed action and resumes once without model reselection', async () => {
-    const { thread, log, writes, events, reopen } = interruptFixture();
-    const result = await thread.runStreamed('reserve red').result;
+    const { thread, log, writes, events, reopen, history } = interruptFixture();
+    const result = await thread.runStreamed('reserve red', { onEvent: e => events.push(e) }).result;
     assert.equal(result.finishReason, 'interrupted');
     assert.equal(result.interrupt.summary, 'Reserve red');
     assert.equal(events.at(-1).status, 'interrupted');
@@ -1017,6 +921,12 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       });
       assert.deepEqual((await client.send('reserve')).interrupt, result.interrupt);
     }
+    const recorded = history.snapshot();
+    assert.equal(
+      Object.values(recorded).reduce((n, row) => n + row.tokens, 0),
+      result.usage.calls.find(call => call.stage === 'generate').tokens,
+    );
+    assert.ok(Object.keys(recorded).length);
     const before = log.length;
     assert.equal((await thread.run('reserve')).errorCode, 'thread_conflict');
     const decision = { interruptId: result.interrupt.interruptId, approved: true };
@@ -1029,11 +939,11 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
       assert.doesNotMatch(JSON.stringify(turn), /secret/);
     }
     assert.equal(log.length, before);
+    assert.deepEqual(history.snapshot(), recorded);
     assert.deepEqual(writes, [{ args: { sku: 'red' }, key: decision.interruptId, version: 'v1' }]);
   });
   for (const phase of ['pending', 'claimed']) {
-    test(name + ' protects ' + phase + ' commands from another API sharing the same store', async () => {
-      const { createStructuredAgent } = await import('../dist/agent/response.js');
+    test(name + ' protects ' + phase + ' commands from another agent sharing the same store', async () => {
       const { thread, conversations } = interruptFixture();
       await thread.run('reserve');
       const command = conversations.rows.values().next().value.interrupt;
@@ -1042,11 +952,23 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
         conversations.rows.values().next().value.interrupt = { name, version, interruptId, state: phase };
       }
       const expected = structuredClone(conversations.rows.values().next().value.interrupt);
-      const other = createStructuredAgent({ provider: workers(), threads: conversations }).thread({
-        scope: ['tenant', 'owner'],
-        id: thread.id,
-      });
-      await assert.rejects(other.run('overwrite'), asyncError => asyncError.response.status === 409);
+      const owner = { scope: ['tenant', 'owner'] };
+      const other = createScreen({ model: workers() }).threads({ conversations }).resumeThread(thread.id, owner);
+      assert.equal((await other.run('overwrite')).errorCode, 'thread_not_found');
+      const same = createScreen({
+        model: workers(),
+        tools: {
+          reserve: tool({
+            kind: ToolKind.Read,
+            description: 'Reserve',
+            inputSchema: z.object({}),
+            execute: assert.fail,
+          }),
+        },
+      })
+        .threads({ conversations })
+        .resumeThread(thread.id, owner);
+      assert.equal((await same.run('overwrite')).errorCode, 'thread_conflict');
       assert.deepEqual(conversations.rows.values().next().value.interrupt, expected);
     });
   }
@@ -1055,7 +977,7 @@ for (const [name, connect] of Object.entries({ direct: actionWorkers, sdk: actio
     conversations.save = async () => {
       throw Error('offline');
     };
-    const turn = await thread.run('reserve', { budget: { limitTokens: 10000 } });
+    const turn = await thread.run('reserve', { onEvent: e => events.push(e), budget: { limitTokens: 10000 } });
     assert.equal(turn.finishReason, 'error');
     assert.ok(turn.usage.totalTokens > 0);
     assert.equal(events.at(-1).totalTokens, turn.usage.totalTokens);
@@ -1135,60 +1057,62 @@ for (const [name, connect] of Object.entries({ sdk: actionSdk, direct: actionWor
   test(
     name + ' confirmation requires live membership and binds the original owner and permission version',
     async () => {
-      const { createAuth } = await import('@agent-inside/auth');
       const conversations = lockedStore();
       const principal = { tenantId: 'shop', userId: 'alice', scopeId: 'A' };
       let writes = 0,
         active = true,
         credentialVersion = 'v1',
         accessVersion = '1';
-      const auth = createAuth({
-        authorize: async owner =>
-          active ? { context: { owner }, permissions: ['stock.write'], credentialVersion, accessVersion } : null,
+      const context = async () => (active ? { owner: principal } : null);
+      const owner = (user = principal.userId) => ({
+        scope: [principal.tenantId, user, principal.scopeId, credentialVersion, accessVersion],
       });
-      const { reserve } = createToolCatalog({
-        reserve: {
-          permissions: ['stock.write'],
-          tool: portable({
-            kind: ToolKind.Action,
-            description: 'Reserve',
-            inputSchema: z.object({ sku: z.string().transform(value => value + '!') }),
-            approval: 'required',
-            preview: args => ({ summary: args.sku, revision: 'stock1', changes: {} }),
-            execute(args, { context }) {
-              assert.equal(args.sku, 'red!');
-              assert.equal(context.owner.userId, 'alice');
-              writes++;
-            },
-          }),
-        },
-      });
+      const { reserve } = {
+        reserve: portable({
+          enabled: true,
+          kind: ToolKind.Action,
+          description: 'Reserve',
+          inputSchema: z.object({ sku: z.string().transform(value => value + '!') }),
+          approval: 'required',
+          preview: args => ({ summary: args.sku, revision: 'stock1', changes: {} }),
+          execute(args, { context }) {
+            assert.equal(args.sku, 'red!');
+            assert.equal(context.owner.userId, 'alice');
+            writes++;
+          },
+        }),
+      };
       const agent = createAgent({
         tools: { reserve },
         provider: connect([]),
         storage: { conversations },
-        execution: { interrupts: true, version: 'v1' },
-        auth,
+        execution: { version: 'v1' },
       });
-      const thread = agent.startThread({ principal });
-      const first = await thread.run('reserve');
+      const thread = agent.startThread(owner());
+      const first = await thread.run('reserve', { context });
       assert.equal(first.finishReason, 'interrupted');
       const input = { interruptId: first.interrupt.interruptId, approved: true };
       active = false;
-      assert.equal((await thread.resume(input)).errorCode, 'forbidden');
+      assert.equal((await agent.resumeThread(thread.id, owner()).resume(input, { context })).errorCode, 'forbidden');
       active = true;
       credentialVersion = 'v2';
-      assert.equal((await thread.resume(input)).errorCode, 'thread_not_found');
+      assert.equal(
+        (await agent.resumeThread(thread.id, owner()).resume(input, { context })).errorCode,
+        'thread_not_found',
+      );
       credentialVersion = 'v1';
       accessVersion = '2';
-      assert.equal((await thread.resume(input)).errorCode, 'thread_not_found');
+      assert.equal(
+        (await agent.resumeThread(thread.id, owner()).resume(input, { context })).errorCode,
+        'thread_not_found',
+      );
       accessVersion = '1';
       assert.equal(
-        (await agent.resumeThread(thread.id, { principal: { ...principal, userId: 'bob' } }).resume(input)).errorCode,
+        (await agent.resumeThread(thread.id, owner('bob')).resume(input, { context })).errorCode,
         'thread_not_found',
       );
       assert.equal(writes, 0);
-      const result = await agent.resumeThread(thread.id, { principal }).resume(input);
+      const result = await agent.resumeThread(thread.id, owner()).resume(input, { context });
       assert.equal(result.finishReason, 'completed');
       assert.equal(writes, 1);
     },
@@ -1209,7 +1133,7 @@ test('direct approval needs no model output capability', async () => {
     provider: Object.assign(actionWorkers([]), { supportsMaxOutputTokens: false }),
     tools: { reserve },
     storage: { conversations: lockedStore() },
-    execution: { interrupts: true, version: '1', checkpoints: true },
+    execution: { version: '1', checkpoints: true },
   });
   const thread = agent.startThread({ scope: ['tenant'] });
   const turn = await thread.run('Reserve red');
@@ -1254,7 +1178,7 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
         },
       },
     };
-    const agent = createAgent(options);
+    const agent = createAgent({ provider: options.provider, tools });
     for (const key of [
       'maxTurnTokens',
       'maxSteps',
@@ -1265,14 +1189,13 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       'maxOutputTokens',
     ]) {
       const misplaced = { [key]: 0 };
-      assert.throws(() => createAgent({ ...options, ...misplaced }), /limits/);
+      assert.throws(() => createAgent({ provider: options.provider, tools, ...misplaced }), new RegExp(key));
       assert.throws(() => agent.startThread(misplaced), /limits/);
       await assert.rejects(agent.run('red', misplaced), /limits/);
       await assert.rejects(agent.startThread().runStreamed('red', misplaced).result, /limits/);
     }
     const adapter = {
       maxTurnTokens: 100,
-      maxOutputTokens: 20,
       async reserve() {
         reservations++;
         throw Error();
@@ -1286,10 +1209,8 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       { maxRetries: 0 },
       { limits: { maxTokens: 0 } },
     ]) {
-      assert.throws(() => createAgent({ ...options, budget: { ...adapter, ...misplaced } }), /limits/);
+      await assert.rejects(agent.run('red', { budget: { ...adapter, ...misplaced } }), /limits/);
     }
-    assert.doesNotThrow(() => createAgent({ ...options, budget: adapter }));
-    const standalone = createAgent({ provider: options.provider, tools });
     for (const misplaced of [
       { maxTokens: 0 },
       { maxSteps: 1 },
@@ -1301,122 +1222,28 @@ for (const [name, connect] of Object.entries({ direct: workers, sdk: () => local
       Object.create({ maxTokens: 0 }),
     ]) {
       const budget = Object.assign(misplaced, options.budget);
-      assert.throws(() => createAgent({ ...options, budget }), /limits/);
-      await assert.rejects(standalone.run('red', { budget }), /limits/);
+      await assert.rejects(agent.run('red', { budget }), /limits/);
     }
     assert.equal(reservations, 0);
   });
 }
 
-test('custom requests share validation, admission, execution and safe delivery', async () => {
-  const events = [];
-  let calls = 0;
-  let allowed = false;
-  const agent = createScreen({
-    model: workers(),
-    tools: {},
-    request: {
-      schema: z.strictObject({ message: z.string().trim().min(1) }),
-      allow: async () => allowed,
-      reply: message => ({ message }),
-      prepare({ message }) {
-        calls++;
-        return { message, context: { secret: 'hidden' }, budget: { limitTokens: 1000, usedTokens: 2 } };
-      },
-      onEvent: event => events.push(event),
-    },
-  });
-  const input = { message: 'hello' };
-  const post = body =>
-    agent.handle(new Request('https://example.test/', { method: 'POST', body: JSON.stringify(body) }));
-  for (const send of [post, body => agent.run(body)]) {
-    assert.equal((await send({ ...input, permissions: ['all'] })).status, 400);
-    assert.equal((await send(input)).status, 429);
-  }
-  assert.equal(calls, 0);
-  assert.equal(events.length, 0);
-  allowed = true;
-  const turn = await agent.run(input);
-  assert.equal(turn.finishReason, 'completed');
-  assert.equal(turn.runId, events[0].runId);
-  assert.equal(turn.text, turn.output.message);
-  const json = await turn.toResponse().json();
-  assert.deepEqual(await (await post(input)).json(), json);
-  assert.doesNotMatch(JSON.stringify(json), /hidden|runId|trace/);
-  assert.equal(calls, 2);
-});
-
-test('run rejects misplaced authorization and limits before preparing a request', async () => {
-  let prepared = 0;
-  const agent = createScreen({
-    model: workers(),
-    tools: {},
-    request: {
-      schema: z.object({}),
-      reply: message => ({ message }),
-      prepare() {
-        prepared++;
-        return { message: '  ', context: {} };
-      },
-    },
-  });
-  for (const bad of [
-    { allowedTools: [] },
-    { permissions: [] },
-    { limits: { maxTokens: 5 } },
-    { context: [] },
-    { budget: { limitTokens: 0 } },
-  ]) {
-    await assert.rejects(agent.run({}, bad), TypeError);
-    await assert.rejects(agent.run({}, Object.create(bad)), TypeError);
-  }
-  assert.equal(prepared, 0);
-  assert.equal((await agent.run({})).status, 400);
-  assert.equal((await agent.handle(new Request('https://test', { method: 'POST', body: '{}' }))).status, 400);
-});
-test('built-in replies use the host formatter and preserve verified proposals', async () => {
-  const agent = createScreen({
-    model: workers(),
-    tools: {},
-    request: {
-      schema: z.object({}),
-      reply: message => ({ custom: message }),
-      prepare: () => ({ message: 'hello', context: {} }),
-    },
-  });
-  const turn = await agent.run({});
-  assert.deepEqual(turn.output, { custom: 'done' });
-  assert.deepEqual((await turn.toResponse().json()).data, turn.output);
-  const plan = await agent.plan({ controls: [{ id: 1, kind: 'open' }] });
-  const choose = plan.tools.find(t => t.name === 'choose_control');
-  assert.deepEqual(await choose.execute({ name: choose.name, args: { action: 1, message: 'open' } }, {}), {
-    custom: 'open',
-  });
-  assert.equal(await choose.execute({ name: choose.name, args: { action: 2, message: 'open' } }, {}), undefined);
-});
-
-test('host replies retain validated edits and clarification choices', async () => {
-  const agent = createScreen({
-    model: workers(),
-    tools: {},
-    request: {
-      schema: z.object({}),
-      reply: (message, details) => ({ message, ...details }),
-      prepare: () => ({ message: 'hello', context: {} }),
-    },
-  });
-  const plan = await agent.plan({ controls: [{ id: 1, kind: 'input' }] });
-  const execute = (name, args) => plan.tools.find(t => t.name === name).execute({ name, args }, {});
-  const fields = [{ id: 1, value: '12' }];
-  assert.deepEqual(await execute('fill_form', { message: 'fill', fields }), {
-    message: 'fill',
-    fields,
-    action: null,
-  });
-  const message = 'Red or blue?';
-  const options = ['Red', 'blue'];
-  const reply = await execute('ask_user', { message, options, clarification: 'none' });
-  assert.deepEqual(reply.replyOptions, options);
+test('one allowance accumulates across run and HTTP calls', async () => {
+  const agent = createScreen({ model: workers(), tools: {} });
+  const grant = { budget: { limitTokens: 1000, usedTokens: 2 } };
+  const turn = await agent.run('hello', grant);
+  const second = await agent.handle(
+    new Request('https://example.test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'hello' }),
+    }),
+    grant,
+  );
+  const json = await second.json();
+  assert.equal(turn.budget.usedTokens, 2 + turn.usage.totalTokens);
+  assert.equal(json.meta.budget.usedTokens, turn.budget.usedTokens + json.meta.usage.totalTokens);
+  assert.doesNotMatch(JSON.stringify(json), /runId|trace/);
 });
 
 test('standalone reads preserve native return values for synchronous and asynchronous handlers', async () => {

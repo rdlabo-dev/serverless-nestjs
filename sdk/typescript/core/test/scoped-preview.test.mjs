@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { createToolCatalog, tool } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 
-function scoped({ approval = 'not_required', preview, execute, approve, abortSignal, visible = () => true }) {
+function scoped({ approval = 'not_required', preview, execute, approve, abortSignal, enabled = () => true }) {
   const update = tool({
+    enabled,
     kind: 'action',
     description: 'Update stock',
     inputSchema: z.object({ count: z.string().transform(Number) }),
@@ -13,32 +14,15 @@ function scoped({ approval = 'not_required', preview, execute, approve, abortSig
     preview,
     execute,
   });
-  const catalog = createToolCatalog(
-    { update: { tool: update, permissions: ['write'] } },
-    {
-      visible,
-      async authorize() {},
-    },
-  );
-  const [operation] = bindTools(catalog.tools);
-  return operation.execute({ count: '12' }, { ...catalog.access({ shop: 'east' }, approve), abortSignal });
+  const [operation] = bindTools({ update });
+  return operation.execute({ count: '12' }, { context: { shop: 'east' }, consumeApproval: approve, abortSignal });
 }
 
 const change = { revision: 'v1', summary: 'Update stock', changes: { count: { before: 3, after: 12 } } };
 
-test('a scoped host receipt cannot authorize a dynamically required action', async () => {
-  let previews = 0;
-  const result = await scoped({
-    approval: ({ count }) => (count > 10 ? 'required' : 'not_required'),
-    preview() {
-      previews++;
-      return change;
-    },
-    approve: assert.fail,
-    execute: assert.fail,
-  });
-  assert.equal(previews, 1);
-  assert.deepEqual(result, { status: 'confirmation_required' });
+test('a required action without an approval cannot dispatch', async () => {
+  const result = await scoped({ approval: 'required', preview: () => change, execute: assert.fail });
+  assert.equal(result.status, 'confirmation_required');
 });
 
 test('scoped actions compare validated previews and forward the matching version and host key', async () => {
@@ -68,19 +52,17 @@ test('scoped actions compare validated previews and forward the matching version
 test('a change while consuming a scoped receipt stops dispatch even at the same revision', async () => {
   let writes = 0;
   const current = structuredClone(change);
-  await assert.rejects(
-    scoped({
-      preview: () => current,
-      async approve() {
-        current.changes.count.before++;
-        return 'key';
-      },
-      execute() {
-        writes++;
-      },
-    }),
-    /not permitted/,
-  );
+  const denied = await scoped({
+    preview: () => current,
+    async approve() {
+      current.changes.count.before++;
+      return 'key';
+    },
+    execute() {
+      writes++;
+    },
+  });
+  assert.equal(denied.status, 'confirmation_required');
   assert.equal(writes, 0);
 });
 
@@ -111,7 +93,7 @@ test('a scoped grant revoked during preview cannot authorize a receipt or a writ
       approvals = 0;
     await assert.rejects(
       scoped({
-        visible: () => previews < revokeAt,
+        enabled: () => previews < revokeAt,
         preview() {
           previews++;
           return change;
@@ -122,7 +104,7 @@ test('a scoped grant revoked during preview cannot authorize a receipt or a writ
         },
         execute: assert.fail,
       }),
-      /not permitted/,
+      /disabled|not permitted/,
     );
     assert.equal(previews, revokeAt);
     assert.equal(approvals, revokeAt - 1);
@@ -141,7 +123,7 @@ test('a scoped action cannot use a host receipt after its approval policy tighte
       },
       execute: assert.fail,
     }),
-    /not permitted/,
+    /disabled|not permitted/,
   );
   assert.equal(requirement, 'required');
 });

@@ -20,7 +20,7 @@ and the credential's scopes from your authentication layer. Neither value
 comes from model arguments or MCP request metadata.
 
 ```python
-from agent_inside import Agent, authorized_tools
+from agent_inside import Agent
 from agent_inside.mcp import create_mcp_server
 
 def tools_for(principal):
@@ -30,8 +30,7 @@ def tools_for(principal):
             raise ValueError("Expected at least one guest")
         return principal.venue.find_tables(guests)
 
-    return authorized_tools({tables: ["tables.read"]},
-                            current=principal.permissions, scopes=principal.scopes)
+    return [tables] if principal.can_view_tables and "tables.read" in principal.scopes else []
 
 def chat(model, principal):
     return Agent(model, tools=tools_for(principal))
@@ -53,9 +52,7 @@ Reject unauthenticated requests before dispatch. For a mounted app, run
 - `tools(request)` may be synchronous or async. Return only authorized,
   side-effect-free functions. An empty list hides every read. Listing
   and calling both resolve the catalog again, including calls by name.
-- `authorized_tools` requires every permission in both grants. If the host
-  already filters functions, return its list directly. Keep object-level
-  checks in the service. Do not register write handlers as reads.
+- Check the target venue in the service. Keep write handlers out of the read list.
 - The client sees docstrings, parameter schemas, declared output schemas and the
   [public result](tools.md#select-public-fields). Select public fields in the lookup. The adapter rejects invalid
   inputs before dispatch and keeps handler exception details private.
@@ -89,7 +86,7 @@ def booking_server(agent):
     )
 ```
 
-With no `operation` resolver the adapter hides writes. Only versioned
+A request resolver returning a list exposes reads and drafts. Pass the versioned agent to include its approved preview reads. With no `operation` resolver the adapter hides writes. Only versioned
 actions are eligible. A direct call bypasses model inference. The resolver
 must bind a stable business ID and durable journal to the authenticated
 tenant, user and intended operation. Reuse them across retries, but never

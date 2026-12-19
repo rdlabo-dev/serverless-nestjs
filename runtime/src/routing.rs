@@ -13,10 +13,9 @@ struct Routing {
     needs_reasoning: bool,
     min_confidence: Option<f64>,
     eligible: Option<Vec<String>>,
-    rates: Value,
 }
 
-pub fn attempts(input: Value) -> Result<Vec<&'static str>, &'static str> {
+pub fn attempts(input: Value, rates: &Value) -> Result<Vec<&'static str>, &'static str> {
     if !input.is_null() && !input.is_object() {
         return Err("invalid routing input");
     }
@@ -42,7 +41,7 @@ pub fn attempts(input: Value) -> Result<Vec<&'static str>, &'static str> {
         {
             continue;
         }
-        let rate = &policy.rates[*tier];
+        let rate = &rates[*tier];
         let number = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
         route.offer(
             index,

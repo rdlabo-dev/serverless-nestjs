@@ -1,11 +1,9 @@
 import type { AgentInput } from './input.js';
-import type { NoStartupOptions } from '../agent/settings.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';
 import type { ExecutionConfig, InterruptDecision } from './approval.js';
 import type { StreamEvent } from './events.js';
-import type { NoTopLevelLimits } from '../usage/invocation.js';
-import type { ExecutionOptions, RunOptions, ThreadOptions, ThreadRunOptions } from '../agent/request.js';
+import type { RunOptions, ThreadOptions, ThreadRunOptions } from '../agent/request.js';
 import type { Projection, RunResult } from './result.js';
 type Identified<T, I> = RunResult<T> & { threadId: I };
 export type RunEvent<T = never, I extends Id = Id> = StreamEvent<Identified<T, I>>;
@@ -18,6 +16,14 @@ export interface StreamedRun<T = never, I extends Id = Id> {
 }
 type Args<C, O> = object extends C ? [options?: O] : [options: O];
 type Mode = ExecutionConfig | undefined;
+type Ledger<E> = E extends { checkpoints: true }
+  ? { budget?: import('../agent/request.js').BudgetOptions }
+  : E extends { interrupts: true }
+    ? {
+        budget?:
+          import('../agent/request.js').BudgetOptions | { approval: import('../usage/policy.js').ApprovalBudget };
+      }
+    : unknown;
 type Id = string | null;
 type Runner<C, O, E extends Mode = undefined> = RunMethods<C, O & { threadId?: string | undefined }, E, string> &
   (null extends O[keyof O & 'threadId']
@@ -52,62 +58,40 @@ type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends 
         recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;
         discard(
           runId: string,
-          options?: Omit<O, 'context'> & {
-            context?: never;
-            limits?: never;
-            calendar?: never;
-            ephemeral?: never;
-          },
+          ...args: Args<
+            C,
+            O & {
+              instructions?: never;
+              onEvent?: never;
+              limits?: never;
+              calendar?: never;
+              ephemeral?: never;
+            }
+          >
         ): Promise<boolean>;
       }
     : unknown);
 
-export type Thread<C extends object = object, Name extends string = string, E extends Mode = undefined> = Runner<
+export type Thread<C extends object = object, E extends Mode = undefined> = Runner<
   C,
-  ThreadRunOptions<C, Name>,
+  ThreadRunOptions<C> & Ledger<E>,
   E
 > &
-  ThreadMethods<C, ThreadRunOptions<C, Name>, E>;
+  ThreadMethods<C, ThreadRunOptions<C> & Ledger<E>, E>;
 type Http<C, O> = { handle(request: Request, ...args: Args<C, O>): Promise<Response> };
-export type Agent<C extends object = object, Name extends string = string> = Runner<C, RunOptions<C, Name>> &
-  Http<C, RunOptions<C, Name>> & {
-    startThread: (options?: ThreadOptions) => Thread<C, Name>;
-    resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C, Name>;
+export type Agent<C extends object = object> = Runner<C, RunOptions<C>> &
+  Http<C, RunOptions<C>> & {
+    startThread: (options?: ThreadOptions) => Thread<C>;
+    resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C>;
   };
 type Scoped = { scope: readonly [string, ...string[]] };
 /** A resumable operation must be bound to an owner on its first request. */
-export type ScopedAgent<C extends object, Name extends string, E extends Mode = ExecutionConfig> = Runner<
+export type ScopedAgent<C extends object, E extends Mode = ExecutionConfig> = Runner<
   C & Scoped,
-  RunOptions<C, Name> & Scoped & (E extends undefined ? unknown : { threadId?: string | undefined }),
+  RunOptions<C> & Scoped & Ledger<E> & (E extends undefined ? unknown : { threadId?: string | undefined }),
   E
 > &
-  Http<C & Scoped, RunOptions<C, Name> & Scoped & (E extends undefined ? unknown : { threadId?: string })> & {
-    startThread: (options: ThreadOptions & Scoped) => Thread<C, Name, E>;
-    resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, Name, E>;
-  };
-type ProtectedRun = NoStartupOptions &
-  NoTopLevelLimits &
-  Pick<ExecutionOptions, 'budget' | 'signal' | 'auth' | 'limits' | 'calendar' | 'ephemeral'> & {
-    output?: never;
-    scope?: never;
-    context?: never;
-    allowedTools?: never;
-    permissions?: never;
-  };
-type Owner<P> = Omit<ThreadOptions, 'principal' | 'scope'> & { principal: P; scope?: never };
-type ProtectedThreadRun = ProtectedRun & { principal?: never; threadId?: never };
-export type AuthenticatedThread<E extends Mode = undefined> = Runner<object, ProtectedThreadRun, E> &
-  ThreadMethods<object, ProtectedThreadRun, E>;
-export type AuthenticatedRunOptions<P> = ProtectedRun & {
-  principal: P;
-  threadId?: string | null | undefined;
-};
-export type AuthenticatedAgent<P, E extends Mode = undefined> = Runner<
-  { principal: P },
-  AuthenticatedRunOptions<P> & (E extends undefined ? unknown : { threadId?: string | undefined }),
-  E
-> &
-  Http<{ principal: P }, AuthenticatedRunOptions<P> & (E extends undefined ? unknown : { threadId?: string })> & {
-    startThread: (options: Owner<P>) => AuthenticatedThread<E>;
-    resumeThread: (threadId: string, options: Owner<P>) => AuthenticatedThread<E>;
+  Http<C & Scoped, RunOptions<C> & Scoped & Ledger<E> & (E extends undefined ? unknown : { threadId?: string })> & {
+    startThread: (options: ThreadOptions & Scoped) => Thread<C, E>;
+    resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, E>;
   };

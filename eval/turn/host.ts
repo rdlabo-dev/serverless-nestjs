@@ -5,10 +5,14 @@ import type cases from './cases.json';
 
 import { inventory } from './fixture.ts';
 
-export const catalog = JSON.stringify([
-  { name: 'stock', kind: 'read', fields: { sku: 'string' } },
-  { name: 'reserve', kind: 'action', fields: { sku: 'string' } },
-]);
+const parameters = {
+  type: 'object',
+  properties: { sku: { type: 'string' } },
+  required: ['sku'],
+  additionalProperties: false,
+};
+export const stockTool = { name: 'stock', kind: 'read', parameters };
+export const catalog = JSON.stringify([stockTool, { name: 'reserve', kind: 'action', parameters }]);
 
 type Scenario = (typeof cases)[number] & { charges: { tokens: number; charge: object }[] };
 

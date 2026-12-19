@@ -3,8 +3,7 @@
 import { appendFile, mkdir, readFile, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createAuth } from '@agent-inside/auth';
-import { createToolCatalog, tool } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { z } from 'zod';
@@ -32,15 +31,9 @@ conversations.withLock = async (_, work) => {
     await rmdir(lock);
   }
 };
-const auth = createAuth({
-  authorize: async principal => ({
-    context: principal,
-    accessVersion: '1',
-    permissions: JSON.parse(await readFile(join(directory, 'permissions'), 'utf8')),
-  }),
-});
 const reserve = tool({
   kind: 'action',
+  enabled: ctx => ctx.canReserve,
   description: 'Reserve stock',
   inputSchema: z.strictObject({ sku: z.string() }),
   approval: 'required',
@@ -49,20 +42,22 @@ const reserve = tool({
     // Record every dispatch, including duplicates that a real service might deduplicate.
     await appendFile(
       join(directory, 'writes'),
-      JSON.stringify({ ...context, sku, expectedVersion, idempotencyKey }) + '\n',
+      JSON.stringify({ ...context.principal, sku, expectedVersion, idempotencyKey }) + '\n',
     );
   },
 });
-const agent = createAgent({
-  auth,
-  model: aiSdk(actionSdk([])),
-  tools: createToolCatalog({ reserve: { tool: reserve, permissions: ['reserve'] } }),
-  storage: { conversations },
-  execution: { interrupts: true, version: '1' },
-});
+const agent = createAgent({ model: aiSdk(actionSdk([])), tools: { reserve } }).threads(
+  { conversations },
+  { version: '1' },
+);
 
 async function handler(event) {
   const principal = event.requestContext.authorizer;
+  const scope = [principal.tenantId, principal.userId, JSON.stringify(principal.scopeId)];
+  const context = async () => ({
+    principal,
+    canReserve: JSON.parse(await readFile(join(directory, 'permissions'), 'utf8')).includes('reserve'),
+  });
   const request = new Request('https://inventory.example' + event.path, {
     method: event.httpMethod,
     headers: event.headers,
@@ -71,9 +66,9 @@ async function handler(event) {
   let response;
   if (event.path === '/resume') {
     const { threadId, ...decision } = await request.json();
-    response = (await agent.resumeThread(threadId, { principal }).resume(decision)).toResponse();
+    response = (await agent.resumeThread(threadId, { scope }).resume(decision, { context })).toResponse();
   } else {
-    response = (await agent.run(request, { principal })).toResponse();
+    response = (await agent.run(request, { scope, context })).toResponse();
   }
   return { statusCode: response.status, body: await response.text() };
 }

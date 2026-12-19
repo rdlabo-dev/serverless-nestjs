@@ -7,7 +7,7 @@ import { isRead, type Fact } from '../tools/reads.js';
 import { signature } from '../tools/arguments.js';
 import type { ToolCall } from '../types/tool.js';
 import type { ExecutionCheckpoint, ThreadState } from './thread-state.js';
-import type { StateStore } from './thread-store.js';
+import type { StateStore, StateKey } from './thread-store.js';
 
 // Durable state contains only JSON evidence and receipts, never the live
 // provider, service context, authentication grants or raw action results.
@@ -24,17 +24,7 @@ export function checkpointPolicy(
   return { reads, writes, version, ttlMs };
 }
 export function matchesCheckpoint(policy: Policy | undefined, row: ExecutionCheckpoint, current?: string): boolean {
-  return !!policy && row.version === policy.version && matchesTokenScope(row.budgetScope, current);
-}
-
-// Named accounts belong to the same ledger wherever they were configured.
-// Keep the v1 scope encoding so existing claims remain recoverable.
-export function matchesTokenScope(saved?: string, current?: string): boolean {
-  if (saved === current) return true;
-  if (!saved || !current) return false;
-  const [source, monthly, scope] = JSON.parse(current);
-  if (typeof scope !== 'string' || !scope.startsWith('{')) return false;
-  return saved === JSON.stringify([source === 'run' ? 'agent' : 'run', monthly, scope]);
+  return !!policy && row.version === policy.version && row.budgetScope === current;
 }
 
 export type Policy = ReturnType<typeof checkpointPolicy>;
@@ -73,7 +63,7 @@ export class Journal {
   static open(
     policy: Policy,
     store: StateStore,
-    key: string,
+    key: StateKey,
     state: ThreadState | undefined,
     message: string,
     runId: string,
@@ -91,7 +81,7 @@ export class Journal {
         facts: [],
       },
     );
-    const base = state ?? snapshot({ messages: [] }, 6);
+    const base = state ?? snapshot({ messages: [] });
     return new Journal(policy, row, async execution => {
       await store.save(key, { ...base, execution: structuredClone(execution) });
       saved();

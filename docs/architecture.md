@@ -29,8 +29,8 @@ in your app to change the booking.
 
 | Work | With separate registrations | With Agent Inside |
 | --- | --- | --- |
-| Offer a quote | Connect the same quote function and input schema to both registrations. | Add a preview permission to [one action](typescript/tools.md#ask-what-would-change). Both adapters expose `preview_update`. |
-| Restrict access | Apply the policy to chat, MCP discovery and direct calls. | Pass the catalog to both adapters. Derive each caller's grants from your login or token. |
+| Offer a quote | Connect the same quote function and input schema to both registrations. | Share [one action](typescript/tools.md#ask-what-would-change) and its `quote: previewOf(update)` read. |
+| Restrict access | Apply the policy to chat, MCP discovery and direct calls. | Share the tools. Evaluate `enabled` against trusted request context. |
 | Confirm in chat | Save the proposed change and compare it with current terms on approval. | Supply a locked thread store. The agent saves the command and requests a fresh decision if the preview changes. |
 | Save the booking | Check ownership, version and idempotency in the service. | Keep those same checks. The action receives the approved version and idempotency key. |
 
@@ -132,8 +132,7 @@ flowchart TD
   confidence of at least 0.8 by default. An uncertain or missing verdict sets
   a reasoning minimum. An explicit advanced decision wins. The classifier receives recent text for follow-ups
   (up to six messages and 512 UTF-16 code units per message). Wording alone never forces a
-  tier. An optional `reasoningSignal(question, hasPriorContext)` can impose
-  an application-specific minimum.
+  tier.
 - **Check before executing.** The default is one local call. With
   [parallel reads](typescript/execution.md#parallel-reads), the runtime validates the
   entire batch and reviews each read separately before starting any.

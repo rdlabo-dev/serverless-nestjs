@@ -18,7 +18,7 @@ pub enum Schema {
 }
 
 impl Schema {
-    pub fn scalar(name: &str) -> Option<Self> {
+    fn scalar(name: &str) -> Option<Self> {
         match name {
             "string" => Some(Self::String),
             "integer" => Some(Self::Integer),

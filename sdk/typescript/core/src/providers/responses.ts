@@ -73,10 +73,6 @@ async function readResponsesStream(
   return null;
 }
 
-/** Parse one Responses API body into an `Inference`, tolerating SDK variations. */
-export function singleCallResult(body: unknown, requiredName?: string): Awaited<ReturnType<StructuredTransport>> {
-  return callResult(body, requiredName, 1);
-}
 function callResult(
   body: unknown,
   requiredName: string | undefined,

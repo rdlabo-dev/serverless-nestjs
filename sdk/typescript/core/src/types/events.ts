@@ -38,8 +38,6 @@ export type ProgressEvent = Readonly<
 export type Rejection = 'unavailable' | 'invalid_arguments' | 'multiple_calls' | 'review_rejected' | 'budget_exceeded';
 export interface EventMetadata {
   readonly runId: string;
-  readonly rootRunId: string;
-  readonly parentRunId?: string;
   readonly sequence: number;
   readonly timestamp: number;
 }
@@ -72,7 +70,7 @@ export type TraceTiming = Timing & { status: ToolStatus; targetStepId?: number }
 export type TraceEntry = TraceTiming &
   (
     | { stage: 'route'; difficulty: Tier; selected: Tier; confidence?: number }
-    | { stage: 'tool' | 'constraint'; name: string }
+    | { stage: 'tool'; name: string }
     | (Readonly<Sample> & {
         readonly compaction?: ReturnType<typeof import('../context/compaction.js').measureHandoff>;
       })

@@ -2,20 +2,13 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import {
-  createBudget,
-  memoryBudgetStore,
-  createToolCatalog,
-  definePermissions,
-  ToolKind,
-  tool,
-} from '@agent-inside/core';
+import { createBudget, memoryBudgetStore, ToolKind, tool } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { createMcpServer } from '@agent-inside/mcp';
-import { connect, localAuth, principal } from '../examples/typescript/support/local-auth.mjs';
+import { connect, localAuth } from '../examples/typescript/support/local-auth.mjs';
 import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { z } from 'zod';
 const contract = JSON.parse(readFileSync(new URL('fixtures/stock.v1.json', import.meta.url)));
@@ -37,30 +30,30 @@ function answers(q) {
 }
 for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
   test(channel + ' stock v1 input and execution contract', async t => {
-    const permissions = definePermissions({ Read: 'inventory.read', Issue: 'tokens.issue' });
-    const auth = localAuth(permissions, async () => ({
-      context: {},
-      permissions: ['inventory.read', 'tokens.issue'],
-      accessVersion: '1',
-    }));
+    const auth = localAuth(
+      async () => ({
+        context: {},
+        scopes: ['inventory.read', 'tokens.issue'],
+        accessVersion: '1',
+      }),
+      (_, scopes) => ({ canRead: scopes.includes('inventory.read') }),
+    );
     const calls = [];
-    const tools = createToolCatalog({
-      stock: {
-        permissions: ['inventory.read'],
-        tool: tool({
-          kind: ToolKind.Read,
-          description: 'Stock',
-          inputSchema: z.strictObject({
-            sku: z.string().max(50),
-            quantity: z.number().int().min(1).max(100),
-          }),
-          execute(args) {
-            calls.push(args);
-            return { stock: 12 };
-          },
+    const tools = {
+      stock: tool({
+        enabled: ctx => ctx?.canRead ?? channel !== 'mcp',
+        kind: ToolKind.Read,
+        description: 'Stock',
+        inputSchema: z.strictObject({
+          sku: z.string().max(50),
+          quantity: z.number().int().min(1).max(100),
         }),
-      },
-    });
+        execute(args) {
+          calls.push(args);
+          return { stock: 12 };
+        },
+      }),
+    };
     let schema, input, feedback;
     const sdk = actionSdk([]);
     sdk.jev = async ({ questions }) => ({ answers: answers(questions), tokens: 1 });
@@ -164,12 +157,7 @@ for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
     const provider = channel === 'workers' ? workers : channel === 'openrouter' ? openRouter('offline') : sdk;
     const agent = client
       ? undefined
-      : createAgent({
-          model: channel === 'workers' ? provider : aiSdk(provider),
-          tools,
-          auth,
-          limits: { maxSteps: 2 },
-        });
+      : createAgent({ model: channel === 'workers' ? provider : aiSdk(provider), tools });
     for (const scenario of contract.cases) {
       input = scenario.input;
       calls.length = 0;
@@ -180,7 +168,7 @@ for (const channel of ['workers', 'openrouter', 'sdk', 'mcp'])
         if (scenario.expectedCalls) assert.deepEqual(result.structuredContent, { stock: 12 });
         else assert.equal(result.isError, true);
       } else {
-        const turn = await agent.run('check', { principal });
+        const turn = await agent.run('check', { limits: { maxSteps: 2 }, scope: ['shop', 'alice'], context: {} });
         assert.ok(schema, JSON.stringify(turn));
         check(schema);
         if (scenario.expectedCalls) {
@@ -217,7 +205,7 @@ for (const channel of ['sdk', 'workers'])
       );
     }
 
-    for (const kind of ['dispatch', 'agent', 'run']) {
+    for (const kind of ['dispatch', 'run']) {
       test(kind + ' budget binds approval and lost-response recovery', async t => {
         const db = new DatabaseSync(':memory:');
         t.after(() => db.close());
@@ -232,6 +220,7 @@ for (const channel of ['sdk', 'workers'])
           lookups = [];
         const storage = { conversations: lockedStore() };
         const action = tool({
+          enabled: true,
           kind: 'action',
           description: 'Update reservation',
           inputSchema: z.strictObject({ reservationId: z.string(), guests: z.number().int() }),
@@ -251,14 +240,13 @@ for (const channel of ['sdk', 'workers'])
               : 'unknown';
           },
         });
-        function agent(budget) {
+
+        function agent() {
+          const tools = { [approval.tool]: action };
           return createAgent({
             model: channel === 'workers' ? reservationProvider(log) : aiSdk(reservationProvider(log)),
-            storage,
-            budget,
-            tools: { [approval.tool]: action },
-            execution: { interrupts: true, version: '1' },
-          });
+            tools,
+          }).threads(storage, { version: '1' });
         }
         const limits = [{ metric: 'tool.dispatch', period: 'day', limit: 2, reserve: 1 }];
         const store = memoryBudgetStore();
@@ -272,32 +260,31 @@ for (const channel of ['sdk', 'workers'])
           kind === 'dispatch'
             ? [createBudget({ scope: 'other', limits }), allowance('original'), undefined]
             : [allowance('other'), { accountId: 'original', monthlyTokens: 50000, store }, undefined];
-        const scope = ['restaurant', 'staff'];
-        const host = account => (kind === 'run' ? agent() : agent(account));
-        const options = account => (kind === 'run' ? { budget: account } : {});
-        const thread = host(budget).startThread({ scope });
-        const first = await thread.run('Update reservation 123', options(budget));
+        const owner = { scope: ['restaurant', 'staff'] };
+        const thread = agent().startThread(owner);
+        const first = await thread.run('Update reservation 123', { budget });
         assert.equal(first.finishReason, 'interrupted');
         const decision = { interruptId: first.interrupt.interruptId, approved: true };
-        const resume = account => host(account).resumeThread(thread.id, { scope }).resume(decision, options(account));
-        function moved() {
-          return kind === 'dispatch'
-            ? resume(budget)
-            : kind === 'agent'
-              ? agent().resumeThread(thread.id, { scope }).resume(decision, { budget })
-              : agent(budget).resumeThread(thread.id, { scope }).resume(decision);
+        const resume = account => agent().resumeThread(thread.id, owner).resume(decision, { budget: account });
+        if (kind === 'run') {
+          const { interrupt } = storage.conversations.rows.values().next().value;
+          const original = interrupt.tokenScope;
+          const [, monthly, account] = JSON.parse(original);
+          interrupt.tokenScope = JSON.stringify(['agent', monthly, account]);
+          assert.equal((await resume(budget)).errorCode, 'thread_conflict');
+          interrupt.tokenScope = original;
         }
         const calls = log.length;
         for (const other of replacements) assert.equal((await resume(other)).errorCode, 'thread_conflict');
         assert.deepEqual(writes, []);
-        await moved();
+        await resume(budget);
         assert.equal(
           db.prepare('SELECT guests FROM reservations WHERE receipt=?').get(decision.interruptId)?.guests,
           approval.input.guests,
         );
         for (const other of replacements) assert.equal((await resume(other)).errorCode, 'thread_conflict');
         assert.deepEqual(lookups, []);
-        for (const result of await Promise.all([moved(), resume(budget)]))
+        for (const result of await Promise.all([resume(budget), resume(budget)]))
           assert.equal(result.text, 'Action completed.');
         assert.deepEqual(writes, [decision.interruptId]);
         assert.deepEqual(lookups, [decision.interruptId]);
@@ -314,6 +301,7 @@ for (const channel of ['sdk', 'workers'])
         let writeCount = 0;
         let receivedVersion, receivedInput;
         const action = tool({
+          enabled: true,
           kind: 'action',
           description: 'Update reservation',
           inputSchema: z.strictObject({ reservationId: z.string(), guests: z.number().int() }),
@@ -334,9 +322,7 @@ for (const channel of ['sdk', 'workers'])
         const agent = createAgent({
           model: channel === 'workers' ? provider : aiSdk(provider),
           tools: { [approval.tool]: action },
-          storage: { conversations: lockedStore() },
-          execution: { interrupts: true, version: '1', checkpoints: true },
-        });
+        }).threads({ conversations: lockedStore() }, { version: '1', checkpoints: true });
         const scope = ['restaurant', 'staff'];
         const thread = agent.startThread({ scope });
         function checkInterrupt(interrupt) {
@@ -388,6 +374,7 @@ for (const mode of ['stop', 'continue', 'stricter', 'cancel']) {
       model: aiSdk(actionSdk([], approval.input, approval.tool)),
       tools: {
         [approval.tool]: tool({
+          enabled: true,
           kind: 'action',
           description: 'Update reservation',
           inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),
@@ -402,17 +389,17 @@ for (const mode of ['stop', 'continue', 'stricter', 'cancel']) {
           },
         }),
       },
-      storage: { conversations: lockedStore() },
-      execution: {
+    }).threads(
+      { conversations: lockedStore() },
+      {
         version: '1',
-        interrupts: true,
         requireApproval: mode === 'stricter',
         async reviewPreview(display) {
           seen.push(structuredClone(display));
           return mode === 'stop' ? 'stop' : 'continue';
         },
       },
-    });
+    );
     const thread = agent.startThread({ scope: ['restaurant', 'staff'] });
     const first = await thread.run('Update reservation', { signal: controller.signal });
     const { revision, ...display } = approval.initialPreview;
@@ -436,6 +423,7 @@ for (const mode of ['stop', 'conflict', 'failed_refresh']) {
       model: aiSdk(actionSdk([], approval.input, approval.tool)),
       tools: {
         [approval.tool]: tool({
+          enabled: true,
           kind: 'action',
           description: 'Update reservation',
           inputSchema: z.object({ reservationId: z.string(), guests: z.number() }),
@@ -451,17 +439,17 @@ for (const mode of ['stop', 'conflict', 'failed_refresh']) {
           },
         }),
       },
-      storage: { conversations: lockedStore() },
-      execution: {
+    }).threads(
+      { conversations: lockedStore() },
+      {
         version: '1',
-        interrupts: true,
         checkpoints: true,
         async reviewPreview({ summary }) {
           seen.push(summary);
           return mode === 'stop' && summary === 'Update 2' ? 'stop' : 'continue';
         },
       },
-    });
+    );
     const thread = agent.startThread({ scope: ['restaurant', 'staff'] });
     const first = await thread.run('Update reservation');
     assert.equal(first.finishReason, 'interrupted');

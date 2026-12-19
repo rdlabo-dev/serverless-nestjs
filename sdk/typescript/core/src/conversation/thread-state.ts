@@ -24,12 +24,10 @@ export interface ExecutionCheckpoint {
 }
 
 export type Receipt =
-  | ({ interruptId: string; state: 'claimed' } & Pick<
-      Pending,
-      'budgetScope' | 'tokenScope' | 'delegated' | 'name' | 'version'
-    >)
+  | ({ interruptId: string; state: 'claimed' } & Pick<Pending, 'budgetScope' | 'tokenScope' | 'name' | 'version'>)
   | { interruptId: string; state: 'completed' | 'declined' | 'expired' | 'invalidated' };
 export interface ThreadState extends Conversation {
+  access?: string;
   execution?: ExecutionCheckpoint;
   interrupt?: (Pending & { state: 'pending' }) | Receipt;
 }

@@ -1,4 +1,3 @@
-import { ToolKind } from '../../tools/define.js';
 import { expect, it } from 'vitest';
 import { aiSdkUsage, fromAiSdkResult, offerOnly, toModelMessages } from './messages.js';
 import type { Item } from '../../types/turn.js';
@@ -341,45 +340,6 @@ it('toModelMessages mixes provider-executed and local results in one step', () =
       ],
     },
   ]);
-});
-
-it('runs an AI SDK model through the public assistant and feeds back validated output', async () => {
-  const { MockLanguageModelV3 } = await import('ai/test');
-  const { z } = await import('zod');
-  const { createModelAssistant } = await import('./model-session.js');
-  const { tool } = await import('../../tools/registry.js');
-  const usage: number[] = [];
-  const model = new MockLanguageModelV3({
-    async doGenerate({ prompt }) {
-      const next = prompt.some(message => message.role === 'tool');
-      return {
-        content: next
-          ? [{ type: 'text' as const, text: 'done' }]
-          : [{ type: 'tool-call' as const, toolCallId: 'c', toolName: 'lookup', input: '{}' }],
-        finishReason: { unified: next ? ('stop' as const) : ('tool-calls' as const), raw: undefined },
-        usage: {
-          inputTokens: { total: 2, noCache: 2, cacheRead: 0, cacheWrite: 0 },
-          outputTokens: { total: 1, text: 1, reasoning: 0 },
-        },
-        warnings: [],
-      };
-    },
-  });
-  const session = createModelAssistant({
-    model,
-    tools: {
-      lookup: tool({
-        kind: ToolKind.Read,
-        description: 'lookup',
-        inputSchema: z.strictObject({}),
-        execute: async () => 7,
-      }),
-    },
-    onUsage: tokens => usage.push(tokens),
-  }).open();
-  expect(await session.send('read')).toBe('done');
-  expect(session.items).toContainEqual({ kind: 'output', callId: 'c', name: 'lookup', result: 7 });
-  expect(usage).toEqual([3, 3]);
 });
 
 it('reads generation cost from OpenRouter without treating an absent cost as zero', () => {

@@ -25,13 +25,8 @@ const reserve = tool({
     await reserveStock(quantity, idempotencyKey, expectedVersion);
   },
 });
-export const agent = createAgent({
-  limits: { maxSteps: 4 },
-  model,
-  tools: { reserve },
-  storage: { conversations },
-  execution: { interrupts: true, version: 'v1' },
-});
+const common = createAgent({ model, tools: { reserve } });
+export const agent = common.threads({ conversations }, { version: 'v1' });
 // @ts-expect-error Durable execution requires a trusted owner.
 agent.startThread();
 const owner = { scope: ['tenant', 'user'] as const };
@@ -42,16 +37,7 @@ thread.resume(decision, { context });
 thread.run('stock', { context, output: z.object({ total: z.number() }) });
 // @ts-expect-error No recovery in approval-only mode.
 thread.recover('r', { context });
-const common = { model, tools: { reserve }, storage: { conversations } };
-const recovery = createAgent({ ...common, execution: { checkpoints: true, version: '1' } }).startThread(owner);
-recovery.recover('r', { context });
-recovery.discard('r');
-// @ts-expect-error No approvals in checkpoint-only mode.
-recovery.resume(decision, { context });
-const both = createAgent({
-  ...common,
-  execution: { interrupts: true, checkpoints: true, version: '1' },
-}).startThread(owner);
+const both = common.threads({ conversations }, { checkpoints: true, version: '1' }).startThread(owner);
 both.resume(decision, { context });
 both.recover('r', { context });
 // @ts-expect-error Text only while checkpointing.
@@ -62,7 +48,7 @@ agent.run('reserve');
 // @ts-expect-error The tool requires inventory context.
 thread.run('reserve');
 
-const turn = await thread.run('Reserve six bottles', { context });
+const turn = await thread.run('Reserve six bottles', { context, limits: { maxSteps: 4 } });
 if (turn.finishReason === 'interrupted') {
   const { interruptId } = turn.interrupt;
   const approved = await requestApproval(turn.interrupt);
@@ -91,7 +77,7 @@ void turn.output;
 // @ts-expect-error Account balances belong to budget.
 await thread.run('stock', { limits: { usedTokens: 10 } });
 
-// @ts-expect-error A checkpoint needs an actual tool boundary.
+// @ts-expect-error Storage and checkpoint configuration belong on agent.threads.
 createAgent({ model, storage: { conversations }, execution: { version: '1', checkpoints: true } });
 
 const textOptions: import('@agent-inside/core').RunOptions = { limits: { maxSteps: 2 } };

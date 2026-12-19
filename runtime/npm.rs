@@ -70,7 +70,6 @@ binding! {
     enum Restriction {Allow,Empty,Multiple,Unavailable}
     enum Reason {None,Multiple,Unavailable,Invalid}
     enum Outcome {Accept,Retry,Arguments,Lookup,Clarify,Blocked,Unavailable,Exhausted}
-    enum Draft {Generate,Parse,Review,Accept,Stop}
     enum Reservation {Granted,Limit,Busy}
     fn complete_tokens(known: f64, missing: bool) -> f64;
     fn token_sum(total: f64, next: f64) -> f64;
@@ -84,32 +83,26 @@ binding! {
     fn requested_scope(id: u32) -> ();
     fn required_scope(id: u32) -> ();
     fn permits(id: u32) -> bool;
-    fn in_scope(id: u32) -> bool;
     fn allows_requested() -> bool;
     fn can_issue(issue: u32) -> bool;
     fn can_delegate(issue: u32, now: f64, expires: f64, parent: f64) -> bool;
-    fn approval_unavailable(action: bool, can_approve: bool) -> bool;
-    fn catalog_access(visible: bool, unavailable: bool, restricted: bool, declared: bool, missing: bool) -> bool;
     fn route_begin(classified: bool, routine: bool, advanced: bool, confidence: f64, threshold: f64, reasoning: bool) -> u32;
     fn route_offer(tier: usize, input: f64, output: f64, cached: f64, success: f64) -> ();
     fn route_next() -> u32;
     fn start(limit: f64) -> ();
     fn budget(limit: f64, retries: f64) -> ();
-    fn compose() -> ();
-    fn composing() -> bool;
-    fn raw_attempt(success: bool) -> u32;
     fn answer_scope(accepted: bool, evidence: bool) -> ();
     fn next(aborted: bool) -> Command;
     fn step() -> f64;
     fn sampled(unavailable: bool,  answer: bool,  aborted: bool, stale: bool, remote_terminal: bool) -> Command;
-    fn recorded_answer(aborted: bool,  review: bool) -> Command;
+    fn recorded_answer(aborted: bool) -> Command;
     fn reviewed_answer(accepted: bool,  aborted: bool,  stale: bool) -> Command;
-    fn begin(count: usize, local: usize, limit: f64, reads: bool, each: bool) -> ();
+    fn begin(count: usize, local: usize, limit: f64, reads: bool) -> ();
     fn check(i: usize,  ambiguous: bool, remote: bool, invalid: bool, offered: bool) -> bool;
     fn parallel() -> bool;
     fn restrict(answer: bool, count: usize, limit: f64, offered: bool) -> Restriction;
     fn checked(i: usize, valid: bool, key: u32) -> ();
-    fn validated(aborted: bool, stale: bool, review: bool, undeclared_operation: bool) -> Command;
+    fn validated(aborted: bool, stale: bool, undeclared_operation: bool) -> Command;
     fn reason() -> Reason;
     fn reviewed(accepted: bool, aborted: bool, stale: bool) -> Command;
     fn cursor() -> u32;
@@ -140,8 +133,4 @@ binding! {
     fn retain_field(boolean: bool, number: bool, text: bool, utf16: usize) -> bool;
     fn keep_summary(original: usize, summary: usize, fields: usize) -> bool;
     fn observed(key: u32) -> ();
-    fn draft(left: f64, aborted: bool) -> Draft;
-    fn drafted(aborted: bool, unavailable: bool, count: usize, valid: bool) -> Draft;
-    fn parsed(aborted: bool, valid: bool) -> Draft;
-    fn assessed(aborted: bool, accepted: bool) -> Draft;
 }

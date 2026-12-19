@@ -1,6 +1,10 @@
-import { agentError } from '../transport/errors.js';
+import type { Observer, StreamSignal } from '../types/events.js';
+import { usageSummary } from '../usage/cost.js';
+import { failureReason } from './turn.js';
+import { BudgetDenied } from '../transport/http.js';
+import { agentError, responseCode, type AgentErrorCode } from '../transport/errors.js';
 import type { Control } from '../conversation/control.js';
-import type { Observation } from '../conversation/observation.js';
+import { Observation } from '../conversation/observation.js';
 import type { ThreadState } from '../conversation/thread-state.js';
 import type { ResolvedRequest } from './request.js';
 import type { RunCommand } from './transition.js';
@@ -25,10 +29,8 @@ export class RunContext {
     if (command.kind === 'recover') this.originalId = command.runId;
     this.runId = observation.runId;
     this.request = { ...request, signal: request.signal ?? new AbortController().signal };
-    observation.limits = request.limits;
     observation.control = control;
     observation.ephemeral = request.ephemeral;
-    observation.maxParallelReads = request.limits?.maxParallelReads;
   }
 
   restoreIdentity(state?: ThreadState) {
@@ -48,5 +50,45 @@ export class RunContext {
     const text = this.observation.receipt;
     if (!code || !text) return run;
     return { ...run, text, toResponse: () => agentError(code, text) };
+  }
+}
+
+// Own the entire operation, including the durable write and lock release.
+// Returning SSE headers does not end a run.
+export async function observeRun(
+  observer: Observer | undefined,
+  signal: AbortSignal | undefined,
+  work: (run: Observation) => Promise<RunResult>,
+  stream?: (event: StreamSignal) => void,
+): Promise<RunResult> {
+  const run = new Observation(observer, stream);
+  const { runId, startedAt } = run;
+  run.notify({ type: 'run.started', runId, startedAt });
+  let result: RunResult | undefined;
+  let errorCode: AgentErrorCode | undefined;
+  try {
+    result = await work(run);
+    errorCode = result.errorCode;
+    return result;
+  } catch (error) {
+    errorCode = signal?.aborted
+      ? 'cancelled'
+      : error instanceof BudgetDenied
+        ? responseCode(error.response)
+        : 'internal_error';
+    throw error;
+  } finally {
+    const status = result?.finishReason ?? failureReason(errorCode ?? 'internal_error');
+    const { totalTokens } = usageSummary(result?.usage ?? { totalTokens: run.tokens, entries: run.meter.snapshot() });
+    const end = run.notify({
+      type: 'run.completed',
+      runId,
+      startedAt,
+      status,
+      ...(errorCode && { errorCode }),
+      durationMs: run.elapsed(),
+      totalTokens,
+    });
+    stream?.(end);
   }
 }

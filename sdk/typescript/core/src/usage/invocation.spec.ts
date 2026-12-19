@@ -1,17 +1,14 @@
 import { expect, it } from 'vitest';
-import { mergeLimits, stepLimit, validateLimits, type InvocationLimits } from './invocation.js';
+import { stepLimit, validateLimits, type InvocationLimits } from './invocation.js';
 
-it('snapshots only validated limits and takes each narrower ceiling, including zero', () => {
-  const registration = validateLimits({ maxRetries: 2, maxSteps: 3, timeoutMs: 2000 });
-  expect(mergeLimits(registration)).toBe(registration);
+it('snapshots only validated limits including zero', () => {
   const request = { maxRetries: 0, maxSteps: 6, maxTokens: 0, maxOutputTokens: 100, timeoutMs: 300 };
-  const effective = mergeLimits(registration, request);
-  expect(effective).toEqual({ ...request, maxSteps: 3 });
-  expect(mergeLimits(validateLimits(request), registration)).toEqual(effective);
+  const effective = validateLimits(request);
+  expect(effective).toEqual(request);
   request.timeoutMs = 3000;
   expect(effective?.timeoutMs).toBe(300);
   expect(Object.isFrozen(effective)).toBe(true);
-  expect(mergeLimits()).toBeUndefined();
+  expect(validateLimits()).toBeUndefined();
 });
 
 it('reads prototype settings without exposing the host object', () => {
@@ -38,14 +35,12 @@ it.each([
   { timeoutMs: 2 ** 31 },
   { usedTokens: 2 },
 ])('rejects invalid invocation limits %j before merging', value => {
-  expect(() => mergeLimits({ maxSteps: 2 }, value as InvocationLimits)).toThrow();
+  expect(() => validateLimits(value as InvocationLimits)).toThrow();
 });
 
-it('uses a single generation budget and rejects invalid ceilings before narrowing', () => {
+it('defaults the generation limit only when omitted and validates explicit limits', () => {
   expect(stepLimit()).toBe(5);
   expect(stepLimit(7)).toBe(7);
-  expect(stepLimit(undefined, 8)).toBe(8);
-  expect(stepLimit(2, 6)).toBe(2);
-  expect(stepLimit(2, 0)).toBe(0);
-  expect(() => stepLimit(2, 2 ** 32)).toThrow(RangeError);
+  expect(stepLimit(0)).toBe(0);
+  expect(() => stepLimit(2 ** 32)).toThrow(RangeError);
 });

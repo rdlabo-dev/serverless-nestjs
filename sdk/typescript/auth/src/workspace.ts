@@ -1,9 +1,16 @@
-import { scopeGrant } from '@agent-inside/core';
+import { scopeGrant, type PortableTools } from '@agent-inside/core';
 import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createWorkersOAuthProvider, workersGrant } from './workers-oauth.js';
 import { actionInbox, tokenStore, type PendingAction, type WorkspaceStore } from './approvals.js';
 import { ownsToken, personalTokens } from './tokens.js';
-import { validSelection, type Restrictions, storedVersion, session, type Access, type Principal } from './policy.js';
+import {
+  validSelection,
+  type Restrictions,
+  storedVersion,
+  resolveAccess,
+  type Access,
+  type Principal,
+} from './policy.js';
 
 import {
   WorkspaceScope,
@@ -28,18 +35,24 @@ export interface WorkspaceOptions<C extends object> {
     scopes?: readonly string[];
   };
   /** Return the complete required scopes only for operations safe to disclose to this OAuth client. */
-  stepUp?(context: C, tool: string, granted: readonly string[]): readonly string[] | undefined;
+  stepUp?(context: C, tool: PortableTools[string], granted: readonly string[]): readonly string[] | undefined;
   store: WorkspaceStore;
-  authorize(
-    principal: Principal,
-  ): Promise<{ context: C; permissions: readonly string[]; credentialVersion: string } | null>;
+  authorize(principal: Principal): Promise<{ context: C; scopes: readonly string[]; credentialVersion: string } | null>;
   mcp: {
-    readonly authorization: 'catalog';
+    readonly authorization: 'manual';
     handle: (
       request: Request,
-      context: C,
-      approve?: (name: string, input: unknown, description: string) => Promise<string | undefined>,
-      challenge?: (tool: string) => Promise<Response | undefined>,
+      access: {
+        context: C;
+        consumeApproval:
+          | null
+          | ((
+              name: string,
+              input: unknown,
+              preview: import('@agent-inside/core').ToolPreview,
+            ) => Promise<string | undefined>);
+      },
+      challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>,
     ) => Promise<Response>;
   };
 }
@@ -61,7 +74,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
     if (!/^[A-Za-z0-9._:-]+$/.test(name) || scopes.includes(name)) throw new TypeError('Invalid workspace scope');
     scopes.push(name);
   }
-  if (options.mcp.authorization !== 'catalog') throw new TypeError('Expected a workspace catalog');
+  if (options.mcp.authorization !== 'manual') throw new TypeError('Expected a manual MCP server');
   async function authorize(principal: Principal): Promise<Access<C> | null> {
     const access = await options.authorize(principal);
     return access && { ...access, accessVersion: access.credentialVersion };
@@ -78,7 +91,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
   const authorizeEndpoint = routes.authorize;
 
   async function manage(request: Request, api: OAuthHelpers, principal: Principal) {
-    const access = await session({ authorize }, principal).authorize();
+    const access = await resolveAccess({ authorize }, principal);
     if (!access) return forbidden();
     const choices = (requested: readonly string[]) =>
       restrictions ? { choices: restrictions.choices(access.context, requested) } : {};
@@ -86,7 +99,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       Array.isArray(requested) &&
       requested.includes(WorkspaceScope.Read) &&
       new Set(requested).size === requested.length &&
-      scopeGrant({ current: access.permissions, scopes, requested }).allowsRequested;
+      scopeGrant({ current: access.scopes, scopes, requested }).allowsRequested;
     const owner = principal.userId;
     const audience = audienceOf(principal);
     const pendingAudience = actionAudience(principal, access.credentialVersion);
@@ -102,15 +115,14 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       } while (cursor);
       return grants;
     }
-    const issuancePolicy = () =>
-      tokenOptions(access.permissions, options.allowNonExpiringTokens, options.tokenDurations);
+    const issuancePolicy = () => tokenOptions(access.scopes, options.allowNonExpiringTokens, options.tokenDurations);
     if (request.method === 'GET') {
       const [records, grants] = await Promise.all([store.list(owner, true), listGrants()]);
       return json({
         endpoint: resource,
         approvalMinutes: workspacePolicy.approvalMinutes,
         tokenOptions: issuancePolicy(),
-        ...choices(access.permissions),
+        ...choices(access.scopes),
         tokens: records.flatMap(r =>
           'principal' in r &&
           ownsToken(r, principal, resource) &&
@@ -262,14 +274,14 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
       authorize,
       mcp: {
         authorization: 'manual',
-        async handle(request, { context, permissions, identity }) {
-          if (!permissions.includes(WorkspaceScope.Read)) return forbidden();
+        async handle(request, { context, scopes: effective, identity }) {
+          if (!effective.includes(WorkspaceScope.Read)) return forbidden();
           // A refresh rotates the bearer, not the grant. PAT ids are digests, never raw bearer values.
           const credential = 'id' in identity ? identity.id : identity.grantId;
           const client = 'label' in identity && typeof identity.label === 'string' ? identity.label : identity.clientId;
           const audience = actionAudience(identity.principal, identity.credentialVersion);
           const approve =
-            permissions.includes(WorkspaceScope.Write) && typeof credential === 'string' && credential
+            effective.includes(WorkspaceScope.Write) && typeof credential === 'string' && credential
               ? actionInbox(
                   store,
                   identity.principal.userId,
@@ -283,7 +295,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
           const { stepUp } = options;
           const challenge =
             stepUp && !('id' in identity)
-              ? async (tool: string) => {
+              ? async (tool: PortableTools[string]) => {
                   const needed = stepUp(context, tool, identity.scopes);
                   if (
                     !needed?.length ||
@@ -295,7 +307,7 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
                   if (
                     !current ||
                     current.credentialVersion !== identity.credentialVersion ||
-                    !scopeGrant({ current: current.permissions, scopes, requested: needed }).allowsRequested
+                    !scopeGrant({ current: current.scopes ?? [], scopes, requested: needed }).allowsRequested
                   )
                     return;
                   const requested = [...new Set([WorkspaceScope.Read, ...needed])].join(' ');
@@ -314,7 +326,16 @@ export function createWorkersWorkspace<C extends object>(options: WorkspaceOptio
                   });
                 }
               : undefined;
-          const response = await options.mcp.handle(request, context, approve, challenge);
+          const response = await options.mcp.handle(
+            request,
+            {
+              context,
+              consumeApproval: approve
+                ? (name, input, preview) => approve(name, input, preview.summary, preview)
+                : null,
+            },
+            challenge,
+          );
           const personal = 'id' in identity && !('parent' in identity && identity.parent);
           if (response.ok && personal && typeof identity.id === 'string' && store.recordTokenUse) {
             // A bookkeeping failure must never turn a completed mutation into a retry.

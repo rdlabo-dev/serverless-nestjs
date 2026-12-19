@@ -1,11 +1,3 @@
-export const requiresOwner = Symbol.for('@agent-inside/catalog-owner');
-export function needsOwner(tools: object) {
-  return (
-    requiresOwner in tools ||
-    Object.values(tools).some(entry => entry && typeof entry === 'object' && requiresOwner in entry)
-  );
-}
-
 export const pairedDescription = Symbol('paired description');
 export function descriptionOf(tool: object) {
   return (tool as { [pairedDescription]?: (visible: ReadonlySet<string>, requireApproval?: boolean) => string })[
@@ -14,7 +6,8 @@ export function descriptionOf(tool: object) {
 }
 
 export function checkNoPermissions(options: object) {
-  if ('permissions' in options) throw new TypeError('Declare permissions with createToolCatalog()');
+  if ('scopes' in options || 'permissions' in options || 'enable' in options || 'visible' in options)
+    throw new TypeError('Use enabled on the tool');
 }
 
 export function checkBoundTool(tool: object) {

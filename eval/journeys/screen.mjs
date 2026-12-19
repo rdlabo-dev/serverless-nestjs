@@ -2,8 +2,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { createAgent, tool } from '@agent-inside/core';
-import { createAuth } from '@agent-inside/auth';
-import { createToolCatalog } from '@agent-inside/core';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { observe } from './observe.mjs';
 import { replay } from '../replay.mjs';
@@ -48,8 +46,9 @@ function script(id, workers) {
   };
 }
 
-export function pairingTool(onRead) {
+export function pairingTool(onRead, enabled = true) {
   return tool({
+    enabled,
     kind: 'read',
     description: '選択中のワインに合う料理を店のメニューから探す。',
     inputSchema: z.strictObject({}),
@@ -94,9 +93,12 @@ export async function run(id, channel, live) {
     if (history || recent || checkpoint) check('history', { history, recent, checkpoint });
     await save(key, value);
   };
-  const pairing = pairingTool(() => {
-    row.reads++;
-  });
+  const pairing = pairingTool(
+    () => {
+      row.reads++;
+    },
+    ctx => ctx.allowed && !ambiguous,
+  );
   const summary = '中央店・月丘 赤・北倉庫へ発注';
   function authorize() {
     if (ambiguous || !isDeepStrictEqual(current, initial)) {
@@ -106,6 +108,7 @@ export async function run(id, channel, live) {
     return current.revision;
   }
   const order = tool({
+    enabled: !ambiguous,
     kind: 'action',
     description: '選択中のワインを追加発注する。bottles は追加する本数。',
     inputSchema: z.strictObject({ bottles: z.number().int().positive() }),
@@ -127,68 +130,30 @@ export async function run(id, channel, live) {
     },
   });
   try {
-    // Request handlers support scoped reads. Pass only their public selection to
-    // a durable thread, which can interrupt for approval and resume from the UI.
-    const plan = await createAgent({
-      model: replay({}, true),
-      tools: { pairing },
-      request: {
-        schema: z.object({ message: z.string() }),
-        policies: {
-          pairing: { enabled: ctx => ctx.allowed && !ambiguous, lookup: { key: 'food', data: {} } },
-        },
-        prepare: () => ({
-          message,
-          context: current,
-          sharedData: { screen: 'ワイン詳細' },
-          ...(ambiguous
-            ? { data: { candidates: ['月丘 赤', '月丘 白'] } }
-            : { selection: { kind: 'wine', load: async ctx => (ctx.allowed ? { wine } : undefined) } }),
-        }),
-      },
-    }).plan({ message });
-    check('screen', plan);
-    if (plan instanceof Response) return row;
-    const lookup = plan.branches?.food?.choices.lookup;
-    if (
-      ambiguous
-        ? lookup || plan.classification.context?.selectedRecord
-        : plan.classification.context?.selectedRecord !== 'wine' ||
-          !isDeepStrictEqual(lookup?.data, { screen: 'ワイン詳細' }) ||
-          !isDeepStrictEqual(plan.data.wine, wine)
-    )
-      return row;
-    const data = ambiguous ? { candidates: plan.data.candidates } : { wine: plan.data.wine };
+    if (!current.allowed) return row;
+    const data = ambiguous ? { candidates: ['月丘 赤', '月丘 白'] } : { wine };
+    check('screen', data);
     const provider = live ? (live.model ?? live.provider) : replay(script(id, workers), workers);
-    const auth = createAuth({
-      async authorize() {
-        if (!isDeepStrictEqual(current, initial)) {
-          row.blocked = true;
-          return null;
-        }
-        return {
-          context: current,
-          accessVersion: current.revision,
-          permissions: ambiguous ? [] : ['selected'],
-        };
-      },
-    });
+    const context = async () => {
+      if (!isDeepStrictEqual(current, initial)) {
+        row.blocked = true;
+        return null;
+      }
+      return current;
+    };
     const agent = createAgent({
       ...observe(workers ? { model: provider } : { provider }, check),
-      instructions: plan.data.screen + ' ' + JSON.stringify(data),
-      auth,
-      tools: createToolCatalog({
-        pairing: { tool: pairing, permissions: ['selected'] },
-        order: { tool: order, permissions: ['selected'] },
-      }),
-      storage: { conversations },
-      execution: { interrupts: true, version: '1' },
+      tools: { pairing, order },
+    }).threads({ conversations }, { version: '1' });
+    const thread = agent.startThread({
+      scope: [initial.shop, initial.user, initial.tab, initial.revision],
+    });
+    const first = await thread.run(message, {
+      context,
+      ephemeral: data,
+      instructions: 'ワイン詳細',
       limits: { maxSteps: 4, maxTokens: 12000 },
     });
-    const thread = agent.startThread({
-      principal: { tenantId: initial.shop, userId: initial.user, scopeId: initial.tab },
-    });
-    const first = await thread.run(message);
     check('reply', [first.text, first.interrupt]);
     row.reply = first.text;
     row.errorCode = first.errorCode;
@@ -226,7 +191,7 @@ export async function run(id, channel, live) {
         return row;
       Object.assign(current, changes[id]);
       row.approvals++;
-      const result = await thread.resume({ interruptId: preview.interruptId, approved: true });
+      const result = await thread.resume({ interruptId: preview.interruptId, approved: true }, { context });
       check('receipt', result.text);
       row.receipt = result.text;
       row.errorCode = result.errorCode;

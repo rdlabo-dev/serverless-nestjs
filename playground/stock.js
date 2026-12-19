@@ -8,6 +8,7 @@ const inventory = new Map([
 
 export const tools = {
   stock: tool({
+    enabled: true,
     kind: ToolKind.Read,
     description: 'Check wine inventory by SKU',
     inputSchema: z.object({ sku: z.string() }),

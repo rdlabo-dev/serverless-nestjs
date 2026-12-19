@@ -55,12 +55,9 @@ async function run(channel, id) {
       decisions++;
       return jev(input);
     };
-    const thread = createAgent({
-      model: aiSdk(provider),
-      tools,
-      ...(['stock', 'preview'].includes(name) ? {} : { execution: { interrupts: true, version: '1' } }),
-      storage: { conversations: lockedStore() },
-    }).startThread({ scope: ['shop', 'member'] });
+    const thread = createAgent({ model: aiSdk(provider), tools })
+      .threads({ conversations: lockedStore() }, ['stock', 'preview'].includes(name) ? undefined : { version: '1' })
+      .startThread({ scope: ['shop', 'member'] });
     let first = await thread.run(id === 'correct' ? scenarios.update : scenarios[id]);
     if (!question && id !== 'stock') {
       assert.ok(first.interrupt);
@@ -95,7 +92,6 @@ async function run(channel, id) {
           assert.equal(request.headers.get('mcp-protocol-version'), '2026-07-28');
           return server.handle(request, {
             context: {},
-            allowedTools: [name],
             async consumeApproval(tool, input, preview) {
               if (!isDeepStrictEqual(approval, { tool, input, preview })) return;
               approval = undefined;

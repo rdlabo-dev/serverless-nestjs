@@ -1,4 +1,4 @@
-import { runtime } from '../loop/runtime.js';
+import { runtime } from '../wasm.js';
 import { it, expect } from 'vitest';
 import { liveHistory } from './live-history.js';
 import { compactResult, compressible } from './live-evidence.js';

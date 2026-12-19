@@ -8,9 +8,9 @@ import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
 import { packTurns } from '../../sdk/typescript/core/dist/context/history.js';
-import { runtime as turnRuntime } from '../../sdk/typescript/core/dist/loop/runtime.js';
+import { runtime as turnRuntime } from '../../sdk/typescript/core/dist/wasm.js';
 import { compactResult } from '../../sdk/typescript/core/dist/context/live-evidence.js';
-import { routeModel } from '../../sdk/typescript/core/dist/routing/route-model.js';
+import { routeForTurn } from '../../sdk/typescript/core/dist/routing/route-model.js';
 
 const report = 'dist/parity.json';
 rmSync(report, { force: true });
@@ -18,7 +18,7 @@ const { reference, runDirect } = await import('./baseline.mjs');
 const { direct } = await import('./direct.mjs');
 
 await build({ entryPoints: ['host.ts'], outfile: 'dist/host.js', format: 'esm', bundle: true });
-const { initSync, replay, Turn } = await import('./dist/host.js');
+const { initSync, replay, Turn, stockTool: stock } = await import('./dist/host.js');
 const wasm = readFileSync('dist/turn_probe_bg.wasm');
 const start = performance.now();
 const module = new WebAssembly.Module(wasm);
@@ -69,7 +69,7 @@ for (const policy of [
   { rates: { ...rates, routine: { ...rates.routine, successRate: 0 } } },
 ]) {
   const classify = 'classification' in policy ? async () => policy.classification : undefined;
-  const route = await routeModel({ models, classify, ...policy }, 'stock', policy);
+  const route = await routeForTurn(turnRuntime().core, { models, classify, ...policy }, 'stock', policy);
   withTurn(4, [], step => {
     let request = step(policy);
     for (let i = 0; i < 4; i++) {
@@ -99,7 +99,6 @@ for (const n of [1, room, room + 1, 16384]) {
   });
 }
 
-const stock = { name: 'stock', kind: 'read', fields: { sku: 'string' } };
 const { core: evidenceCore } = turnRuntime();
 for (const result of [
   12,

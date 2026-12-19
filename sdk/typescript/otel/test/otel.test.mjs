@@ -93,8 +93,8 @@ test('exporter failures cannot alter a real run or expose its message', async ()
       throw Error('offline');
     },
   };
-  const agent = createAgent({ model: aiSdk(localProvider), onEvent: openTelemetry({ tracer, meter }) });
-  const result = await agent.run('private question');
+  const agent = createAgent({ model: aiSdk(localProvider) });
+  const result = await agent.run('private question', { onEvent: openTelemetry({ tracer, meter }) });
   assert.equal(result.finishReason, 'completed');
   assert.ok(ended > 1);
   assert.equal(ended, sent.filter(value => typeof value === 'string').length);

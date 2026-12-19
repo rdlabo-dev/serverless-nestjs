@@ -2,7 +2,7 @@ import { bindOperation } from '../dist/tools/define.js';
 import { handleAgent } from '../../../../examples/typescript/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { tool } from '@agent-inside/core';
@@ -83,11 +83,9 @@ function fixture(difficulty = 'routine', { logs, textOnly, counts, cost, lookups
   };
 }
 
-test('OpenRouter builds the full loop from one key and permits one tier override', () => {
+test('OpenRouter selects the default routine model and rejects a blank key', () => {
   const provider = openRouter('test-key');
   assert.equal(provider.model(provider.models.routine).modelId, 'openai/gpt-4o-mini');
-  assert.equal(typeof createAgent({ provider, tools }).run, 'function');
-  assert.equal(typeof createAgent({ provider, tools, models: { advanced: 'openai/gpt-5' } }).runStreamed, 'function');
   assert.throws(() => openRouter(' '));
 });
 
@@ -121,7 +119,7 @@ test('a portable read receives the model call ID through the AI SDK preset', asy
   assert.ok(result.usage.totalTokens > 0);
 });
 
-test('the five-option HTTP setup keeps server context private and bills the entire turn', async () => {
+test('an HTTP run keeps server context private and bills the entire turn', async () => {
   const { provider, calls } = fixture();
   const context = { userId: 'server-only-user', messages: 'private-field' };
   let reads = 0;
@@ -140,14 +138,19 @@ test('the five-option HTTP setup keeps server context private and bills the enti
   });
   const assistant = createAgent({
     provider,
-    instructions: 'Help with inventory.',
+
     tools: { stock },
-    budget: { limitTokens: 20000, usedTokens: 100 },
   });
   const denied = await handleAgent(assistant, request({ message: 'stock?', context: { userId: 'other' }, budget: {} }));
   assert.equal(denied.status, 400);
   assert.equal(calls.length, 0);
-  const response = await handleAgent(assistant, request({ message: 'red stock?' }), { context });
+  const response = (
+    await assistant.run(request({ message: 'red stock?' }), {
+      context,
+      instructions: 'Help with inventory.',
+      budget: { limitTokens: 20000, usedTokens: 100 },
+    })
+  ).toResponse();
   const body = await response.json();
   assert.equal(reads, 1);
   assert.equal(body.data.text, '12 bottles');
@@ -285,18 +288,18 @@ test('invalid JavaScript tool definitions fail before any handler can run', () =
     assert.throws(() => createAgent({ provider, tools }), /tool|portable read/i);
   }
   assert.throws(() => createAgent({ provider, sdkTools: { reserve: raw } }), /tool/i);
-  assert.throws(() => createAgent({ model: 'single' }), /agent/);
-  assert.throws(() => createAgent({ provider: { transport() {} } }), /structured/);
+  assert.throws(() => createAgent({ model: 'single' }), /aiSdk/);
+  assert.throws(() => createAgent({ provider: { transport() {} } }), /direct model/);
 });
 
 test('rejects ambiguous reviewer and instruction sources before a turn', () => {
   const provider = openRouter('test');
   const jev = () => assert.fail('unexpected request');
-  assert.throws(() => createAgent({ provider, jev }), /own jev/);
-  assert.throws(() => createAgent({ provider, system: 'Keep private' }), /instructions/);
+  assert.throws(() => createAgent({ provider, jev }), /setting: jev/);
+  assert.throws(() => createAgent({ provider, system: 'Keep private' }), /setting: system/);
   assert.throws(() => createAgent({ provider: { ...provider, jev: undefined } }), /provider.jev/);
-  assert.throws(() => createAgent({ models: {}, jev }), /routine/);
-  assert.throws(() => createAgent({ models: { routine: 'r', reasoning: 'm' }, jev }), /advanced/);
+  assert.throws(() => createAgent({ provider: { models: {}, jev } }), /routine/);
+  assert.throws(() => createAgent({ provider: { models: { routine: 'r', reasoning: 'm' }, jev } }), /advanced/);
   assert.throws(() => createAgent({ provider, models: { routine: {} } }), /routine/);
   assert.throws(
     () =>
@@ -353,10 +356,11 @@ test('AI SDK estimates only reported counts and preserves a total without a brea
     const { usage } = await createAgent({
       provider,
       rates,
+    }).run('hello', {
       onEvent(event) {
         if (event.type === 'run.completed') observed.push(event.totalTokens);
       },
-    }).run('hello');
+    });
     assert.equal(usage.totalTokens, counts === undefined ? null : tokens + 4);
     assert.equal(
       usage.calls.reduce((sum, call) => sum + call.tokens, 0),
@@ -411,7 +415,7 @@ test('only reads are eligible for direct lookup in a map with actions and propos
   const result = await createAgent({ provider, tools: { stock, reserve, draft } }).run('red?');
   assert.equal(result.text, '12 bottles');
   assert.deepEqual(Object.keys(calls[0].input.questions.read.criteria).sort(), ['other', 'stock']);
-  assert.throws(() => createAgent({ provider, budget: 50000 }), /contextBytes/);
+  await assert.rejects(createAgent({ provider }).run('hi', { budget: 50000 }), /contextBytes/);
 });
 
 test('the map cannot replace a confirmation handler or absorb another approval policy', () => {

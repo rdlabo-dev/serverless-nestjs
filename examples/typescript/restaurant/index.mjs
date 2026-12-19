@@ -6,11 +6,11 @@ import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createAgentClient } from '@agent-inside/core/client';
 import { createMcpServer } from '@agent-inside/mcp';
 import { connect } from '../support/local-auth.mjs';
-import { auth, offlineRead, Permission, principal, tools } from '../support/staff.mjs';
+import { auth, offlineRead, Scope, scope, context, tools } from '../support/staff.mjs';
 
 // The offline model calls the shortage read with the SKU supplied by the user.
 const { provider } = offlineRead('shortage');
-const agent = createAgent({ model: aiSdk(provider), tools, auth });
+const agent = createAgent({ model: aiSdk(provider), tools });
 const mcp = createMcpServer({ name: 'restaurant', version: '1', tools, auth });
 const shortage = z.strictObject({ sku: z.string(), missing: z.int().nonnegative() });
 const estimate = shortage.extend({ budget: z.int().nonnegative() });
@@ -23,7 +23,8 @@ async function estimateOrder(request) {
   if (!body || Object.keys(body.context).length || typeof body.message !== 'string')
     return agentError('invalid_request');
   const turn = await agent.run(body.message, {
-    principal,
+    scope,
+    context,
     threadId: null,
     signal: request.signal,
     output: shortage,
@@ -51,7 +52,7 @@ assert.equal(meta.budget.usedTokens, meta.usage.totalTokens);
 console.log(`Chat: order ${data.missing} bottles of ${data.sku}. Estimated cost $${(data.budget / 100).toFixed(2)}.`);
 console.log(`Model: ${meta.usage.totalTokens} of ${meta.budget.limitTokens} tokens used.`);
 
-const staff = await connect(mcp, auth, [Permission.Read]);
+const staff = await connect(mcp, auth, [Scope.Read]);
 try {
   const result = await staff.callTool({ name: 'shortage', arguments: { sku: data.sku } });
   assert.ok(!result.isError);

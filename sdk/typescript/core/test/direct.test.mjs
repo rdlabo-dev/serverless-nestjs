@@ -1,4 +1,3 @@
-import { bindOperation } from '../dist/tools/define.js';
 import { handleAgent } from '../../../../examples/typescript/server.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -47,13 +46,11 @@ test('direct preset runs a declared read and resumes with its own history and ac
     }),
   };
   const assistant = createAgent({
-    model: provider,
+    model: Object.assign(provider, { models: { ...provider.models, routine: 'small' } }),
     tools,
-    models: { routine: 'small' },
-    budget: { limitTokens: 50000 },
   });
   const thread = assistant.startThread();
-  const first = await thread.run('How many red bottles?');
+  const first = await thread.run('How many red bottles?', { budget: { limitTokens: 50000 } });
   assert.equal(first.text, '12 bottles');
   assert.deepEqual(reads, ['red']);
   assert.equal(requests[1].model, 'openai/small');
@@ -62,6 +59,44 @@ test('direct preset runs a declared read and resumes with its own history and ac
   await assistant.resumeThread(thread.id).run('Again?');
   assert.match(JSON.stringify(requests.at(-2).body.input), /How many red bottles/);
 });
+for (const maxSteps of [2, 3]) {
+  test('a rejected answer reuses the read and settles once with ' + maxSteps + ' steps', async () => {
+    const { provider, requests } = workers(
+      [['stock', { sku: 'red' }], ['answer_question', { message: '8 bottles' }], answer],
+      ['accept', 'retry', 'accept'],
+    );
+    let reads = 0;
+    const lookup = tool({
+      ...stock,
+      kind: ToolKind.Read,
+      execute() {
+        reads++;
+        return { count: 12 };
+      },
+    });
+    const charges = [];
+    const turn = await createAgent({ model: provider, tools: { stock: lookup } }).run('How many red bottles?', {
+      limits: { maxSteps },
+      budget: {
+        maxOutputTokens: 100,
+        async reserve() {
+          return {
+            async settle(usage) {
+              charges.push(usage.totalTokens);
+            },
+          };
+        },
+      },
+    });
+    assert.equal(turn.finishReason, maxSteps === 2 ? 'max_steps' : 'completed');
+    if (maxSteps === 3) assert.equal(turn.text, '12 bottles');
+    assert.equal(reads, 1);
+    assert.deepEqual(charges, [2 + maxSteps * 5]);
+    const generations = requests.filter(({ body }) => !body.questions);
+    assert.equal(generations.length, maxSteps);
+    for (const { body } of generations.slice(1)) assert.match(JSON.stringify(body.input), /count/);
+  });
+}
 test('direct review receives the current question once and retains identical history and evidence', async () => {
   const question = 'How many red bottles?';
   const { provider, requests } = workers([answer, ['stock', { sku: 'red' }], answer]);
@@ -84,7 +119,10 @@ test('direct review receives the current question once and retains identical his
 });
 test('empty tools still allow built-in answers and zero budget prevents all calls', async () => {
   const { provider, requests } = workers([answer]);
-  assert.equal((await createAgent({ model: provider, budget: { limitTokens: 0 } }).run('hi')).toResponse().status, 429);
+  assert.equal(
+    (await createAgent({ model: provider }).run('hi', { budget: { limitTokens: 0 } })).toResponse().status,
+    429,
+  );
   assert.equal(requests.length, 0);
   assert.equal((await createAgent({ model: provider, tools: {} }).startThread().run('hi')).text, '12 bottles');
 });
@@ -130,7 +168,18 @@ test('direct providers reject unmarked SDK tools and unsupported policies before
     { jev() {} },
     { guard: {} },
     { memory: {} },
-    { tools: { other: bindOperation({ ...stock, kind: 'read', name: 'stock', execute: () => 1 }) } },
+    {
+      tools: {
+        stock: {
+          name: 'stock',
+          description: stock.description,
+          parameters: z.toJSONSchema(stock.inputSchema),
+          strict: true,
+          validate: () => true,
+          read: async () => 1,
+        },
+      },
+    },
   ])
     assert.throws(() => createAgent({ model: provider, ...options }), TypeError);
   assert.equal(requests.length, 0);
@@ -160,7 +209,7 @@ test('the shared server checks tenant and user before inference and rebinds auth
   const reads = [];
   const alice = {
     tenantId: 'venue-1',
-    allowedTools: ['stock'],
+    canReadStock: true,
     userId: 'alice',
     inventory: {
       count() {
@@ -289,12 +338,12 @@ test('root direct preset uses text replies in run, HTTP, and streamed turns', as
 
 test('a direct mid-turn budget stop preserves billed usage and skips persistence', async () => {
   const { provider } = workers([answer]);
-  const assistant = createAgent({ model: provider, limits: { maxTokens: 1 } });
-  const result = await assistant.run('How many?');
+  const assistant = createAgent({ model: provider });
+  const result = await assistant.run('How many?', { limits: { maxTokens: 1 } });
   assert.equal(result.errorCode, 'budget_exceeded');
   assert.equal(result.usage.totalTokens, 2);
   const thread = assistant.startThread();
-  const stopped = await thread.run('How many?');
+  const stopped = await thread.run('How many?', { limits: { maxTokens: 1 } });
   assert.equal(stopped.toResponse().status, 429);
   assert.equal(stopped.usage.totalTokens, 2);
   assert.equal((await assistant.resumeThread(thread.id).run('Again?')).toResponse().status, 404);
@@ -302,7 +351,7 @@ test('a direct mid-turn budget stop preserves billed usage and skips persistence
 
 test('Workers filters reads and actions before routing and preserves only reply tools with an empty list', async () => {
   let executions = 0;
-  const hidden = { ...stock, description: 'Private tool', execute: () => ++executions };
+  const hidden = { ...stock, enabled: false, description: 'Private tool', execute: () => ++executions };
   const tools = {
     secretRead: tool({ ...hidden, kind: ToolKind.Read }),
     reserve: tool({
@@ -317,7 +366,7 @@ test('Workers filters reads and actions before routing and preserves only reply 
   };
   const { provider, requests } = workers([['reserve', { sku: 'red' }], answer, answer]);
   const agent = createAgent({ model: provider, tools });
-  const session = { scope: ['venue', 'alice'], context: {}, allowedTools: [] };
+  const session = { scope: ['venue', 'alice'], context: {} };
   await handleAgent(agent, post(), session);
   const next = await handleAgent(agent, post(), session);
   assert.equal(next.status, 200);
@@ -338,6 +387,7 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
       return tool({
         ...stock,
         kind: ToolKind.Read,
+        enabled: ctx => !ctx.restricted,
         execute() {
           seen.push('stock');
           return 12;
@@ -348,6 +398,7 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
       ...stock,
       kind: ToolKind.Read,
       description: 'Do not expose',
+      enabled: false,
       execute() {
         seen.push('hidden');
         return 0;
@@ -357,16 +408,16 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
   };
   const agent = createAgent({ model: provider, tools });
   const session = { scope: ['venue', 'bob'], context: {} };
-  const first = await handleAgent(agent, post(), { ...session, allowedTools: ['stock', 'draft'] });
+  const first = await handleAgent(agent, post(), { ...session });
   assert.equal(first.status, 200);
   assert.match(JSON.stringify(requests[0].body.questions.read), /stock/);
   const threadId = first.headers.get('X-Thread-Id');
-  const next = await handleAgent(agent, post(), { ...session, threadId, allowedTools: ['draft', 'stock'] });
+  const next = await handleAgent(agent, post(), { ...session, threadId });
   assert.equal(next.status, 200);
   assert.deepEqual(seen, ['stock']);
   assert.doesNotMatch(JSON.stringify(requests), /Do not expose/);
   const before = requests.length;
-  assert.equal((await handleAgent(agent, post(), { ...session, threadId, allowedTools: ['draft'] })).status, 404);
+  assert.equal((await handleAgent(agent, post(), { ...session, threadId, context: { restricted: true } })).status, 404);
   assert.equal(requests.length, before);
   assert.equal(registrations, 1);
 });
@@ -374,19 +425,17 @@ test('Workers narrows Jev and execution per request without rebuilding the regis
 test('direct agents report a step limit on an unfinished read', async () => {
   const { provider } = workers([['stock', { sku: 'red' }]]);
   const tools = { stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }) };
-  const turn = await createAgent({ model: provider, tools, limits: { maxSteps: 1 } }).run('red');
+  const turn = await createAgent({ model: provider, tools }).run('red', { limits: { maxSteps: 1 } });
   assert.equal(turn.finishReason, 'max_steps');
   assert.equal('output' in turn, false);
   assert.ok(turn.usage.totalTokens > 0);
 });
 
 test('the default five read steps can be overridden and narrowed per request', async () => {
-  for (const [startup, request, expected] of [
-    [undefined, undefined, 5],
-    [6, undefined, 6],
-    [undefined, 6, 6],
-    [6, 4, 4],
-    [4, 6, 4],
+  for (const [request, expected] of [
+    [undefined, 5],
+    [6, 6],
+    [4, 4],
   ]) {
     const { provider, requests } = workers([
       ...Array.from({ length: 5 }, (_, i) => ['stock', { sku: 'red' + i }]),
@@ -395,7 +444,6 @@ test('the default five read steps can be overridden and narrowed per request', a
     const agent = createAgent({
       model: provider,
       tools: { stock: tool({ ...stock, kind: ToolKind.Read, execute: () => ({ count: 12 }) }) },
-      limits: { maxSteps: startup },
     });
     const result = await agent.run('stock', { limits: { maxSteps: request } });
     assert.equal(requests.filter(({ body }) => !body.questions).length, expected);
@@ -413,8 +461,14 @@ test('direct connection and limits are resolved once at registration', async () 
     },
     { models: provider.models },
   );
-  assert.throws(() => createAgent({ model: factory, modelInputBytes: { small: 0 } }), /input byte limit/);
-  assert.throws(() => createAgent({ model: factory, maxToolOutputBytes: 0 }), RangeError);
+  assert.throws(
+    () =>
+      createAgent({
+        model: Object.assign(models => factory(models), { models: factory.models, modelInputBytes: { small: 0 } }),
+      }),
+    /input byte limit/,
+  );
+  assert.throws(() => createAgent({ model: factory, maxToolOutputBytes: 0 }), /maxToolOutputBytes/);
   assert.equal(calls, 0);
   const agent = createAgent({ model: factory });
   assert.equal(calls, 1);
@@ -426,7 +480,7 @@ test('direct connection and limits are resolved once at registration', async () 
   assert.equal(calls, 1);
 });
 
-test('direct async read validation is reused for execution and zero recent does not erase history', async () => {
+test('direct async read validation is reused for execution and retains history', async () => {
   const { provider } = workers([['stock', { sku: 'red' }], answer]);
   let saved;
   const conversations = {
@@ -441,8 +495,6 @@ test('direct async read validation is reused for execution and zero recent does 
     reads = 0;
   const agent = createAgent({
     model: provider,
-    recentCount: 0,
-    storage: { conversations },
     tools: {
       stock: tool({
         ...stock,
@@ -459,28 +511,33 @@ test('direct async read validation is reused for execution and zero recent does 
         },
       }),
     },
-  });
+  }).threads({ conversations });
   assert.equal((await agent.run('red stock?', { scope: ['local'] })).text, '12 bottles');
   assert.equal(checks, 1);
   assert.equal(reads, 1);
-  assert.deepEqual(JSON.parse(saved).state.recent, []);
+  assert.deepEqual(JSON.parse(saved).state.recent, ['red stock?', '12 bottles']);
   assert.equal(JSON.parse(saved).state.history.messages.length, 2);
 });
 
-test('one agent offers only enabled tools for each run and respects the manual list', async () => {
+test('one agent offers only enabled tools for each run', async () => {
   const { provider, requests } = workers([answer, answer, answer]);
   const tools = {
-    stock: tool({ ...stock, kind: 'read', enabled: ({ staff }) => staff, execute: () => 12 }),
+    stock: tool({
+      ...stock,
+      kind: 'read',
+      enabled: ({ staff, restricted }) => staff && !restricted,
+      execute: () => 12,
+    }),
     hidden: tool({ ...stock, kind: 'read', enabled: false, execute: () => 0 }),
   };
   const agent = createAgent({ model: provider, tools });
-  for (const [staff, allowedTools, expected] of [
+  for (const [staff, restricted, expected] of [
     [false, undefined, false],
     [true, undefined, true],
-    [true, [], false],
+    [true, true, false],
   ]) {
     requests.length = 0;
-    await agent.run('hello', { context: { staff }, ...(allowedTools && { allowedTools }) });
+    await agent.run('hello', { context: { staff, restricted } });
     const offered = requests.find(({ body }) => body.tools)?.body.tools;
     assert.ok(offered);
     assert.equal(
@@ -495,11 +552,10 @@ test('one agent offers only enabled tools for each run and respects the manual l
 });
 
 test('structured turns hide disabled reads and proposals before classification and generation', async () => {
-  const { createStructuredAgent } = await import('../dist/agent/response.js');
   let open = false;
   const { provider, requests } = workers([['private_draft', { sku: 'red' }], answer, answer]);
-  const agent = createStructuredAgent({
-    provider,
+  const agent = createAgent({
+    model: provider,
     tools: {
       private_stock: tool({ ...stock, kind: 'read', enabled: () => open, execute: assert.fail }),
       private_draft: tool({ ...stock, kind: 'proposal', enabled: false }),
@@ -507,10 +563,23 @@ test('structured turns hide disabled reads and proposals before classification a
   });
   const result = await agent.run('hello');
   assert.doesNotMatch(JSON.stringify(requests), /private_stock|private_draft|Check stock/);
-  assert.equal(result.reply.message, '12 bottles');
+  assert.equal(result.text, '12 bottles');
   requests.length = 0;
   open = true;
   await agent.run('again');
   assert.match(JSON.stringify(requests), /private_stock/);
   assert.doesNotMatch(JSON.stringify(requests), /private_draft/);
+});
+
+test('structured threads isolate prior replies when enabled changes', async () => {
+  const { provider, requests } = workers([answer]);
+  const agent = createAgent({
+    model: provider,
+    tools: { stock: tool({ ...stock, kind: 'read', enabled: ctx => ctx.member, execute: () => 12 }) },
+  });
+  const thread = agent.startThread();
+  await thread.run('hello', { context: { member: true } });
+  const before = requests.length;
+  assert.equal((await thread.run('again', { context: { member: false } })).errorCode, 'thread_not_found');
+  assert.equal(requests.length, before);
 });

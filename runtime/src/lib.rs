@@ -43,7 +43,6 @@ use wasm_bindgen::prelude::*;
 enum Phase {
     Start,
     Generate,
-    Normalize(Vec<Call>, usize, Kind),
     Preview(Call),
     Review(Vec<Call>, usize, Kind),
     Answer(String, Option<Reply>),
@@ -349,27 +348,12 @@ impl Turn {
         else {
             return Ok(self.reject("invalid_call"));
         };
-        self.prepare(calls, 0, kind)
-    }
-
-    // The host transforms each proposed input once. Everything downstream,
-    // including duplicate detection, operates on the checked execution value.
-    fn prepare(
-        &mut self,
-        calls: Vec<Call>,
-        from: usize,
-        kind: Kind,
-    ) -> Result<Value, &'static str> {
-        for (i, call) in calls.iter().enumerate().skip(from) {
-            let tool = self.tool(call);
-            if kind == Kind::Action && tool.contract_version.is_some() && self.operation.is_none() {
-                return Err("missing operation");
-            }
-            if tool.needs_normalization() {
-                let request = json!({"normalize":call,"contractVersion":tool.contract_version});
-                self.phase = Phase::Normalize(calls, i, kind);
-                return Ok(request);
-            }
+        // The only valid action batch is a single call.
+        if kind == Kind::Action
+            && self.operation.is_none()
+            && self.tool(&calls[0]).contract_version.is_some()
+        {
+            return Err("missing operation");
         }
         if let Some(reason) = self.flow.check_calls(&calls, |_| {}) {
             return Ok(self.reject(match reason {
@@ -404,7 +388,7 @@ impl Turn {
         let phase = std::mem::replace(&mut self.phase, Phase::End);
         Ok(match phase {
             Phase::Start => {
-                self.tiers = routing::attempts(input)?;
+                self.tiers = routing::attempts(input, &self.usage.rates)?;
                 self.generate(Value::Null)
             }
             Phase::Generate => {
@@ -416,13 +400,6 @@ impl Turn {
                     return Err("invalid call");
                 }
                 self.propose(serde_json::from_value(input).map_err(|_| "invalid proposal")?)?
-            }
-            Phase::Normalize(mut calls, i, kind) => {
-                if !self.tool(&calls[i]).accepts_normalized(&input) {
-                    return Ok(self.reject("invalid_call"));
-                }
-                calls[i].args = input;
-                self.prepare(calls, i + 1, kind)?
             }
             Phase::Preview(call) => {
                 if !journal::valid_preview(&input) {
@@ -547,7 +524,6 @@ impl Turn {
         matches!(
             self.phase,
             Phase::Generate
-                | Phase::Normalize(..)
                 | Phase::Review(..)
                 | Phase::Answer(..)
                 | Phase::Read(_)
@@ -595,7 +571,7 @@ impl Turn {
         }
     }
 
-    fn receive(&mut self, receipt: Receipt) -> Result<Value, &'static str> {
+    fn receive(&mut self, mut receipt: Receipt) -> Result<Value, &'static str> {
         if matches!(self.phase, Phase::End) {
             return Err("closed turn");
         }
@@ -609,7 +585,15 @@ impl Turn {
                 || !receipt.failure.is_null()
                 || !receipt.charge.is_null());
         if matches!(self.phase, Phase::Start) {
-            self.usage.rates = receipt.value["rates"].clone();
+            // Host rates are accounting metadata, even when classification failed.
+            if let Some(start) = receipt.value.as_object_mut()
+                && let Some(rates) = start.remove("rates")
+            {
+                self.usage.rates = rates;
+                if start.is_empty() {
+                    receipt.value = Value::Null;
+                }
+            }
             if let Some(grant) = receipt.grant.as_ref() {
                 self.usage.grant(grant)?;
             }

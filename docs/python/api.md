@@ -7,34 +7,26 @@ Start with the [table lookup](README.md#ask-about-a-table) for a runnable exampl
 ```python
 from agent_inside import Agent
 
-agent = Agent(model, reviewer=None, tools=(), actions=(), proposals=(),
-              approve=None, contract_version=None, enabled=None, storage=None)
+agent = Agent(model, tools=(),
+              approve=None, contract_version=None, storage=None)
 ```
 
 Only `model` can be positional. Pass a [Chat Completions model](providers/README.md)
-or a [custom provider](providers/README.md#implement-the-provider). The model reviews proposals
-by default. Pass `reviewer` to use a separate provider. `Agent(None)` can resume
+or a [custom provider](providers/README.md#implement-the-provider). The provider's `review` method checks proposals. `Agent(None)` can resume
 a journal without inference and raises `TypeError` if generation is needed.
 
-- `tools` registers [read functions](tools.md). Bind each to the caller’s authorized services.
-- `enabled(name, context)` can be sync or async. Return literal `True` to expose the tool and permit dispatch. Check access to the specific record in the handler.
-- `actions` registers writes. `proposals` registers [drafts](tools.md#draft-a-change). Names must be unique across all collections.
+- `tools` registers [read functions](tools.md), writes and drafts together. Bind each to the caller’s authorized services.
+- Set `enabled` on `@read`, `@action` or `@proposal`. The predicate receives the private context and can be sync or async. Return literal `True` to expose the tool and permit dispatch. Check access to the specific record in the handler.
+- Plain functions are reads. Mark writes with `@action()` and [drafts](tools.md#draft-a-change) with `@proposal()`. Each name must be unique.
 - `storage` enables [durable threads](conversations.md#recover-after-a-restart) with host locking.
 - `approve(name, args)` must return `True` for an unversioned write to run.
 - With `contract_version` set to a nonempty string, every action takes a keyword-only
   `expected_version`. Use [`approve(pending)` and a journal](confirmation.md) to check the exact preview.
 
-## authorized_tools
-
-`authorized_tools(requirements, *, current, scopes)` selects functions from a
-mapping of callables to nonempty permission lists. The caller must have every
-required permission in both current membership and credential scopes. Use
-the result for `Agent(..., tools=...)` or the [MCP server](mcp.md).
-
 ## Agent.run
 
 ```python
-result = await agent.run(question, context=None, output=None, max_steps=None, routing=None, max_tokens=None,
+result = await agent.run(question, context=None, output=None, max_steps=None, max_tokens=None,
                          journal=None, prior=(), max_parallel_reads=None,
                          steering=None, operation=None, budget=None,
                          on_event=None, run_id=None)
@@ -48,7 +40,7 @@ Pass a question as text. All other arguments are keyword-only.
 | `output` | A [public result type](tools.md#validate-a-read-result) for the final model answer. |
 | `prior` | Supply earlier `(question, answer)` pairs from this conversation. |
 | `max_steps`, `max_tokens`, `max_parallel_reads` | Limit steps, token use and concurrent reads. Token accounting requires metered providers. |
-| `routing`, `steering` | Configure model selection or supply corrections during a run. See the [binding protocol](../../runtime/README.md#use-the-installed-python-wheel). |
+| `steering` | Supply corrections during a run. See the [binding protocol](../../runtime/README.md#use-the-installed-python-wheel). |
 | `operation`, `journal` | Reuse the same operation ID and journal to [recover a lost response](../../runtime/README.md#recover-a-lost-write-response). |
 | `budget` | Reserve and settle charges against an [application account](../../runtime/README.md#reserve-and-settle-a-private-test-account). |
 | `on_event`, `run_id` | Observe progress and correlate events. A run ID identifies an invocation. Use `operation` for write recovery. |

@@ -27,3 +27,11 @@ test('a rejected stock draft can switch from reference material to fresh invento
   assert.equal(stock.offered[0], 1);
   assert.ok(stock.offered[2] > 1);
 });
+
+test('historical comparison controls still measure forced selection separately from the public agent', async () => {
+  const a = await run({ variant: 'A' });
+  const b = await run({ variant: 'B' });
+  assert.ok(a.ok && b.ok);
+  assert.equal(a.turns[0].offered[0], 1);
+  assert.ok(b.turns[0].offered[0] > 1);
+});

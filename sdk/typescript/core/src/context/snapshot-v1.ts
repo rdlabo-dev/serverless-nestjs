@@ -111,7 +111,7 @@ const checkpoint = object(
   },
   ['constraints'],
 );
-const command = { delegated: literal(true), interruptId: text, name: text, version: text };
+const command = { interruptId: text, name: text, version: text };
 const interrupt = choice(
   'oneOf',
   object(
@@ -122,18 +122,13 @@ const interrupt = choice(
       expiresAt: count,
       budgetScope: text,
       tokenScope: text,
-      previewVersion: literal(1),
-      resourceVersion: text,
+      previewJson: text,
       input: text,
       args: text,
     },
-    ['delegated', 'budgetScope', 'tokenScope', 'previewVersion'],
+    ['budgetScope', 'tokenScope'],
   ),
-  object({ ...command, state: literal('claimed'), budgetScope: text, tokenScope: text }, [
-    'delegated',
-    'budgetScope',
-    'tokenScope',
-  ]),
+  object({ ...command, state: literal('claimed'), budgetScope: text, tokenScope: text }, ['budgetScope', 'tokenScope']),
   object({ interruptId: text, state: states('completed', 'declined', 'expired', 'invalidated') }),
 );
 const execution = object(
@@ -156,12 +151,13 @@ const state = object(
   {
     history,
     recent: list(string()),
+    access: string(),
     pending: list(string()),
     checkpoint,
     interrupt,
     execution,
   },
-  ['pending', 'checkpoint', 'interrupt', 'execution'],
+  ['pending', 'checkpoint', 'interrupt', 'execution', 'access'],
 );
 const wire = object({ schemaVersion: literal(1), state });
 

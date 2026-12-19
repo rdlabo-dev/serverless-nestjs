@@ -1,27 +1,21 @@
 import { readSummaries } from '../tools/read-summaries.js';
 import { descriptionOf } from '../tools/contract.js';
-import { currentFacts, omittedOutputs } from '../context/page-evidence.js';
+import { currentFacts, omittedOutputs, isPage } from '../context/page-evidence.js';
 import { precedingReads } from '../loop/parallel.js';
 import { compactResult, compressible } from '../context/live-evidence.js';
 import type { decisions } from '../loop/decisions.js';
 import { repairs } from '../loop/repair.js';
 import { lookup, observations, type Observer } from '../tools/reads.js';
 import { ReplyTool, replyKind, languageInstructions, isBuiltinReply } from '../tools/replies.js';
-import { Evidence } from '../tools/evidence.js';
 import type { preparePlan } from './structured-plan.js';
-import type { AnswerStep, StructuredPlan } from '../types/structured-plan.js';
+import type { StructuredStep } from '../types/structured-plan.js';
 import type { StructuredQuery } from '../types/provider.js';
 
 // The active selection, evidence and repair requests belong to one turn.
 // Only registered lookups can supply facts for a subsequent step.
-export function structuredTools<Context extends object, Reply>(options: {
+export function structuredTools<Context extends object>(options: {
   observation: import('../conversation/observation.js').Observation;
-  registered?: StructuredPlan<Context, Reply>['tools'];
-  prepare(
-    attempt: number,
-    metadata: Record<string, string | undefined>,
-  ): Omit<StructuredQuery, 'tools'> & { tools: StructuredPlan<Context, Reply>['tools'] };
-  plan?: ReturnType<typeof preparePlan<Context, Reply>>;
+  plan: ReturnType<typeof preparePlan<Context>>;
   metadata?: Record<string, string | undefined>;
   progress: ReturnType<typeof decisions>['progress'];
   review: ReturnType<typeof decisions>['review'];
@@ -29,8 +23,8 @@ export function structuredTools<Context extends object, Reply>(options: {
   outputBytes: number;
   signal?: AbortSignal;
 }) {
-  const { registered, prepare, plan, progress, review, withMemory, outputBytes, signal } = options;
-  const catalog = registered?.some(t => lookup in t) ? registered : undefined;
+  const { plan, progress, review, withMemory, outputBytes, signal } = options;
+  const catalog = plan.tools.some(t => lookup in t) ? plan.tools : undefined;
   const evidence: { name: string; args: unknown; result: unknown }[] = [];
 
   const successfulSteps = new Set<number>();
@@ -49,14 +43,17 @@ export function structuredTools<Context extends object, Reply>(options: {
     const revision = repair?.reason === 'retry' ? repair.call?.name : undefined;
     const replyRevision = revision === ReplyTool.Ask || revision === ReplyTool.Blocker ? revision : undefined;
     const metadata = routing();
-    const prepared = prepare(step - successfulSteps.size, metadata);
+    const prepared = plan.prepare(step - successfulSteps.size, metadata);
     let { tools, required } = prepared;
     if (catalog && !repair && required && required === metadata.read) progress.selectRead(required);
-    const input = [...prepared.input];
+    const input: StructuredQuery['input'] = [...prepared.input];
     const facts = options.observation.journal?.restored;
     const combined = currentFacts(facts?.length ? [...facts, ...evidence] : evidence);
     if (combined.length) {
       const omitted = omittedOutputs(combined, fact => fact.result, outputBytes);
+      // An omitted page has neither the requested records nor a cursor to continue.
+      const latest = combined.at(-1)!;
+      if (omitted.has(latest) && isPage(latest.result)) return { tools: [], input: [], required: undefined };
       const visible = combined.map(fact => (omitted.has(fact) ? { ...fact, result: omitted.get(fact) } : fact));
       function render(rows: typeof visible, start = 0): { role: string; content: string } {
         return compressible(
@@ -95,7 +92,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     if (!selection.all) {
       tools = (lookupOnly ? available : tools).filter(
         tool =>
-          (selection.reads && (lookup in tool || (lookupOnly && plan?.isRead(tool)))) ||
+          (selection.reads && (lookup in tool || (lookupOnly && plan.isRead(tool)))) ||
           (selection.replies && replyKind(tool) !== undefined),
       );
     }
@@ -103,7 +100,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     if (target) {
       const allowed =
         available.find(t => t.name === target && (selection.required !== undefined || replyKind(t) !== undefined)) ??
-        (reply || replyRevision ? plan?.replyForRead(target, required) : undefined);
+        (reply || replyRevision ? plan.replyForRead(target, required) : undefined);
       if (allowed) {
         tools = [allowed];
         required = target;
@@ -125,29 +122,23 @@ export function structuredTools<Context extends object, Reply>(options: {
             terminal: !(lookup in tool),
             reviewKind: replyKind(tool),
             validate: tool.validate?.bind(tool),
-            async execute(call: Parameters<typeof tool.execute>[0], ctx: Context & AnswerStep) {
-              if (lookup in tool) {
-                const result = await tool.execute(call, ctx);
-                if (result === undefined) return undefined;
+            async execute(call: Parameters<typeof tool.execute>[0], ctx: Context & StructuredStep) {
+              const result = await tool.execute(call, ctx);
+              if (lookup in tool && result !== undefined) {
                 const before = precedingReads(call);
                 if (before) await before();
                 const fact = { name: call.name, args: call.args, result };
                 evidence.push(fact);
                 (ctx as Observer)[observations]?.push(fact);
-                return result;
               }
-              const value = await tool.execute(call, ctx);
-              if (!(value instanceof Evidence)) return value;
-              if (!plan) throw new TypeError('Evidence requires a declarative plan');
-              if (signal?.aborted) return undefined;
-              return value.resolve(ctx.answer);
+              return result;
             },
           },
           signal,
           lookup in tool
             ? call => {
                 successfulSteps.add(step);
-                plan?.readCompleted();
+                plan.readCompleted();
                 progress.observed(call);
               }
             : undefined,
@@ -171,7 +162,7 @@ export function structuredTools<Context extends object, Reply>(options: {
       tool?.description,
       tool && lookup in tool ? tool.parameters : undefined,
       name => {
-        if (!plan?.replyForRead(ReplyTool.Ask, name)) return false;
+        if (!plan.replyForRead(ReplyTool.Ask, name)) return false;
         plan.reconsiderRead(name);
         return true;
       },
@@ -179,7 +170,7 @@ export function structuredTools<Context extends object, Reply>(options: {
     );
     const reason = progress.repair?.reason;
     if ((reason === 'retry' || reason === 'lookup') && queryInput.required === routing().read)
-      plan?.reconsiderRead(queryInput.required);
+      plan.reconsiderRead(queryInput.required);
     return accepted;
   }
   return { query, review: reviewProposal };

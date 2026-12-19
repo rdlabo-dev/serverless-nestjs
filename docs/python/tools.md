@@ -13,6 +13,10 @@ def tables(guests: int) -> list[str]:
     return venue.find_tables(guests)
 ```
 
+Use one list for all roles, for example `tools=[tables, edit, update]`.
+Plain functions are reads. When migrating an existing list of writes or
+drafts, mark each function with `@action()` or `@proposal()` before registering it.
+
 Pass `tools=[tables]` to `Agent` or [serve the same lookup over MCP](mcp.md).
 The docstring describes the lookup and the parameter types define its input. The return type defines the public result.
 Register only functions the caller can use. Names must be unique.
@@ -30,21 +34,27 @@ from agent_inside import Agent, action
 def quote(guests, *, context):
     return context.booking.preview(guests)
 
-@action(preview=quote, preview_enabled=lambda ctx: ctx.can_view)
+@action(enabled=lambda ctx: ctx.can_edit, preview=quote, preview_enabled=lambda ctx: ctx.can_view)
 def update(guests: int, *, context, expected_version):
     """Change the number of guests."""
     return context.booking.commit(guests, expected_version, context.operation_id)
 
 def build_agent(model, approve):
-    return Agent(model, actions=[update], contract_version="1", approve=approve,
-                 enabled=lambda name, ctx: ctx.can_edit if name == "update" else ctx.can_view)
+    return Agent(model, tools=[update], contract_version="1", approve=approve)
 ```
 
 For “What would four cost?”, call `await agent.run(question, context=ctx)`.
-The available read is `preview_update`. It returns summary, changes and
+The read uses the preview function’s name, `quote`. It returns summary, changes and
 optional warnings. It cannot consume approval. The preview function must
 be side-effect free and return only public fields plus a private revision.
-Omit `preview_enabled` to keep the entire preview private.
+Omit `preview_enabled` to keep the entire preview private. If the preview
+function also has `@read(enabled=...)`, both checks must allow the public
+read. A public preview returns a single change summary, so omit `paginate=True`.
+Permission to apply the change is separate. Use `@read(enabled=...)`,
+`@action(enabled=...)` or `@proposal(enabled=...)` for application checks.
+Pass a boolean or a synchronous or asynchronous predicate receiving the private context.
+Plain functions remain available. A change to the available tools requires a new
+thread. Change the thread scope when the same tools expose different records.
 
 For “Change it to three”, supply `operation=ctx.operation_id` and
 `journal=ctx.journal` as well. Only then can the versioned action be offered.
@@ -159,13 +169,14 @@ projection. Without one, reconciliation must return public text.
 ## Draft a change
 
 ```python
-from agent_inside import Agent
+from agent_inside import Agent, proposal
 
+@proposal()
 def edit(guests: int):
     """Propose a party size for the user to review."""
 
 def draft_agent(model):
-    return Agent(model, proposals=[edit])
+    return Agent(model, tools=[edit])
 ```
 
 A reviewed proposal returns `result.proposal` with `name` and `args`.

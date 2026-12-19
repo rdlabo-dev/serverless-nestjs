@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, immediateReply, tool } from '@agent-inside/core';
+import { createAgent, tool } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { ReplyTool } from '@agent-inside/core/structured';
 import { localProvider } from '../../../../examples/typescript/support/local-provider.mjs';
@@ -43,61 +43,64 @@ test('one authorized stock read per turn, including streamed and resumed turns',
   ]);
 });
 
-test('typed clarification keeps choices and review across direct and HTTP calls', async () => {
-  let generations = 0;
-  const provider = {
-    jev: localProvider.jev,
-    async transport() {
-      generations++;
-      return {
-        status: 'calls',
-        tokens: 2,
-        calls: [{ name: ReplyTool.Ask, args: { message: 'red or blue?', options: ['red', 'blue'] } }],
-      };
-    },
+test('one agent alternates between chat and a validated screen proposal', async () => {
+  const { screenStep } = await import('@agent-inside/core/context/schema');
+  const controls = [
+    { id: 1, kind: 'open' },
+    { id: 2, kind: 'input' },
+    { id: 3, kind: 'input' },
+  ];
+  const output = screenStep(controls);
+  const proposal = {
+    message: 'Red or blue?',
+    fields: [{ id: 2, value: 'x'.repeat(1300) }],
+    action: null,
+    replyOptions: ['Red', 'blue'],
   };
-  const agent = createAgent({ model: provider, models, replies: {} });
-  const turn = await agent.run('Stock?');
-  assert.deepEqual(turn.reply.replyOptions, ['red', 'blue']);
-  assert.deepEqual(
-    turn.usage.calls.map(c => c.stage),
-    ['classify', 'generate', 'review'],
-  );
-  const response = await agent.handle(post({ message: 'Stock?' }));
-  assert.deepEqual((await response.json()).data, turn.reply);
-  assert.equal((await agent.handle(post({ message: 'Stock?', context: {} }))).status, 400);
-  assert.equal(generations, 2);
+  const answers = ['Stock is available', JSON.stringify({ ...proposal, action: 99 }), JSON.stringify(proposal)];
+  const agent = createAgent({
+    model: {
+      models,
+      jev: localProvider.jev,
+      async transport() {
+        return { status: 'calls', tokens: 2, calls: [{ name: ReplyTool.Answer, args: { message: answers.shift() } }] };
+      },
+    },
+    tools: {},
+  });
+  assert.equal((await agent.run('Stock?')).text, 'Stock is available');
+  const turn = await agent.run(post({ message: 'Select one' }), { output, ephemeral: { controls } });
+  assert.equal(turn.finishReason, 'completed');
+  assert.deepEqual(turn.output, proposal);
+  assert.equal(answers.length, 0);
+  assert.deepEqual((await turn.toResponse({ serialize: value => value }).json()).data, proposal);
+  assert.throws(() => screenStep([controls[0], controls[0]]));
+  const field = { id: 2, value: '1' };
+  for (const patch of [
+    { action: 2 },
+    { fields: [field, field] },
+    { fields: [{ id: 1, value: 'x' }] },
+    { fields: [field], action: 1 },
+    { action: 7 },
+    { replyOptions: ['Red', 'Red'] },
+    { replyOptions: ['Red', 'green'] },
+    { message: 'A B C', replyOptions: ['A', 'B', 'C'], clarification: 'yes_no' },
+    { replyOptions: undefined, clarification: 'yes_no' },
+    { extra: true },
+  ])
+    assert.equal(output.safeParse({ ...proposal, ...patch }).success, false);
+  for (const patch of [{ action: 1, fields: [] }, { fields: [field] }])
+    assert.ok(output.safeParse({ ...proposal, ...patch }).success);
 });
 
 test('validated screen input cannot supply authority or force a model call', async () => {
-  let preparations = 0;
   const agent = createAgent({
     model: { jev: assert.fail, transport: assert.fail, models },
     tools: {},
-    request: {
-      schema: z.object({ shop: z.string() }),
-      prepare(input, context) {
-        preparations++;
-        return context?.shop === input.shop
-          ? immediateReply({ message: 'Selected' })
-          : new Response(null, { status: 403 });
-      },
-    },
   });
-  const context = { shop: 'a' };
-  const responses = await Promise.all([
-    agent.handle(post({ shop: 'a' }, 'text/event-stream'), { context }),
-    agent.handle(post({ shop: 'a', context })),
-    agent.handle(post({ shop: false }), { context }),
-  ]);
-  assert.deepEqual(
-    responses.map(r => r.status),
-    [200, 403, 400],
-  );
-  assert.equal((await responses[0].json()).meta.usage.totalTokens, 0);
-  assert.equal(preparations, 2);
+  for (const body of [{ message: 'x', context: {} }, { message: false }])
+    assert.equal((await agent.handle(post(body))).status, 400);
 });
-
 test('provider tiers resolve once with overrides before the first turn', async () => {
   const ids = [];
   const model = aiSdk(
@@ -149,31 +152,19 @@ test('reply tools see only the current turn context on direct, HTTP and thread c
     enabled: context => context.canRead,
     execute: (_, { context }) => ({ count: context.count }),
   });
-  const agent = createAgent({ model, tools: { stock }, replies: {} });
+  const agent = createAgent({ model, tools: { stock } });
   const staff = { context: { canRead: true, count: 123456 } };
   const guest = { context: { canRead: false } };
   await agent.run('Stock?', staff);
   await agent.handle(post({ message: 'Stock?' }), guest);
-  const thread = agent.thread({ scope: ['staff'] });
+  const thread = agent.startThread({ scope: ['staff'] });
   lookup = true;
   await thread.runStreamed('Stock?', staff).result;
   assert.match(sent.join(''), /123456/);
   sent.length = 0;
-  await agent.thread({ scope: ['guest'] }).run('Stock?', guest);
+  await agent.startThread({ scope: ['guest'] }).run('Stock?', guest);
   assert.doesNotMatch(sent.join(''), /123456/);
   assert.deepEqual(offered, [true, false, true, false]);
-});
-
-test('reply configuration keeps inherited budget and rejects misplaced grants', async () => {
-  const model = { models, jev: assert.fail, transport: assert.fail };
-  const replies = Object.create({ budget: { limitTokens: 0 } });
-  const agent = createAgent({ model, replies });
-  assert.equal((await agent.run('hello')).reply.status, 429);
-  for (const invalid of [{ budget: { limitTokens: 0 } }, { limits: { maxTokens: 0 } }, { threadId: 'other' }]) {
-    await assert.rejects(async () => agent.run('hello', invalid), TypeError);
-    assert.throws(() => createAgent(Object.assign(Object.create(invalid), { model, replies: {} })), TypeError);
-  }
-  assert.throws(() => createAgent({ model, replies: Object.create({ permissions: ['read'] }) }), TypeError);
 });
 
 test('handle negotiates JSON and SSE through the same conversation runtime', async () => {
@@ -202,16 +193,69 @@ test('class-based admission keeps its receiver and stops denied requests before 
       return !this.denied;
     }
     prepare() {
-      return immediateReply({ message: 'unexpected' });
+      assert.fail();
     }
   }
   const model = { models, jev: assert.fail, transport: assert.fail };
-  const agent = createAgent({ model, tools: {}, request: new Screen() });
-  assert.equal((await agent.handle(post({}))).status, 429);
+  assert.throws(() => createAgent({ model, tools: {}, request: new Screen() }), TypeError);
   class Invalid extends Screen {
     get limits() {
       return { maxTokens: 0 };
     }
   }
   assert.throws(() => createAgent({ model, tools: {}, request: new Invalid() }), TypeError);
+});
+
+test('no alternate agent registrations or hidden tuning options', () => {
+  const model = { models, jev: assert.fail, transport: assert.fail };
+  for (const [key, value] of Object.entries({
+    request: z.object({ message: z.string() }),
+    replies: {},
+    prepare: assert.fail,
+    models,
+    reviewer: model,
+    timeZone: 'UTC',
+    contextBytes: 4096,
+    recall: {},
+  })) {
+    for (const input of [
+      { model, tools: {}, [key]: value },
+      Object.assign(Object.create({ [key]: value }), { model, tools: {} }),
+    ])
+      assert.throws(() => createAgent(input), TypeError, key);
+  }
+  const agent = createAgent({ model, tools: {} });
+  assert.equal('plan' in agent, false);
+});
+
+test('typed clarification and blocker replies retry invalid JSON and preserve long fields', async () => {
+  const { screenStep } = await import('@agent-inside/core/context/schema');
+  const controls = [{ id: 1, kind: 'input' }];
+  for (const name of [ReplyTool.Ask, ReplyTool.Blocker]) {
+    const proposal = {
+      message: name === ReplyTool.Ask ? 'Red or blue?' : 'Missing selection.',
+      fields: [{ id: 1, value: 'x'.repeat(1300) }],
+      action: null,
+      ...(name === ReplyTool.Ask && { replyOptions: ['Red', 'blue'] }),
+    };
+    const answers = ['invalid', JSON.stringify(proposal)];
+    const agent = createAgent({
+      model: {
+        models,
+        jev: localProvider.jev,
+        async transport() {
+          const args = {
+            message: answers.shift(),
+            ...(name === ReplyTool.Ask && { clarification: 'none', options: proposal.replyOptions }),
+          };
+          return { status: 'calls', tokens: 2, calls: [{ name, args }] };
+        },
+      },
+      tools: {},
+    });
+    const turn = await agent.run('Which?', { output: screenStep(controls), ephemeral: { controls } });
+    assert.equal(turn.finishReason, 'completed', name);
+    assert.deepEqual(turn.output, proposal);
+    assert.equal(answers.length, 0);
+  }
 });

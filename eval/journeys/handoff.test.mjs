@@ -1,10 +1,9 @@
+import { previewOf } from '@agent-inside/core/tools';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createAgent } from '@agent-inside/core';
-import { createAuth } from '@agent-inside/auth';
-import { createToolCatalog } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { fixture } from '../effect-fixture.mjs';
@@ -15,12 +14,10 @@ const principal = { userId: 'member', tenantId: 'shop', scopeId: 'booking' };
 
 async function setup(t) {
   const { state, update, quote } = fixture('update');
-  const tools = createToolCatalog({
-    update: { tool: update, permissions: ['write'], preview: { permissions: ['view'] } },
-  });
+  const tools = { preview_update: previewOf(update, true), update };
   let approval;
   const actor = { ...principal };
-  const session = { context: {}, permissions: ['view', 'write'], accessVersion: '1' };
+  const session = { context: {}, accessVersion: '1' };
   const server = createMcpServer({
     name: 'shop',
     version: '1',
@@ -63,15 +60,16 @@ async function setup(t) {
 }
 
 test('a chat approval cannot be consumed by MCP or reused after UI confirmation', async t => {
-  const { state, tools, session, call } = await setup(t);
+  const { state, tools, call } = await setup(t);
   const options = {
     model: replay({ next: () => ({ name: 'update', args }) }, true),
     tools,
-    auth: createAuth({ authorize: async () => session }),
     storage: { conversations: lockedStore() },
-    execution: { interrupts: true, version: '1' },
+    execution: { version: '1' },
   };
-  const thread = createAgent(options).startThread({ principal });
+  const thread = createAgent({ model: options.model, tools })
+    .threads(options.storage, options.execution)
+    .startThread({ scope: [principal.tenantId, principal.userId, principal.scopeId] });
   const { interrupt } = await thread.run('予約を4人に変更して。');
   assert.equal(interrupt.changes.guests.after, 4);
   assert.equal((await call('update')).status, 'confirmation_required');

@@ -8,13 +8,12 @@ Use a normal `agent.run()` for short requests. For multi-step work, enable
 checkpoints on a trusted thread with a persistent, locking conversation store.
 
 ```ts
-const agent = createAgent({
-  model, tools, auth,
-  storage: { conversations },
-  execution: { version: 'inventory-v1', checkpoints: true },
-});
-const thread = agent.startThread({ principal });
-const execution = thread.runStreamed('Analyze red wine inventory');
+import { createAgent } from '@agent-inside/core';
+
+const agent = createAgent({ model, tools })
+  .threads({ conversations }, { version: 'inventory-v1', checkpoints: true });
+const thread = agent.startThread({ scope });
+const execution = thread.runStreamed('Analyze red wine inventory', { context });
 for await (const event of execution.events) {
   if (event.type === 'run.started') await remember(thread.id, event.runId);
 }
@@ -22,11 +21,11 @@ const turn = await execution.result;
 ```
 
 Keep the IDs on the server. To restore the last saved checkpoint in another
-worker, bind the same principal and use the original run ID.
+worker, derive the current scope and use the original run ID.
 
 ```ts
-const thread = agent.resumeThread(threadId, { principal });
-const turn = await thread.recover(runId);
+const thread = agent.resumeThread(threadId, { scope });
+const turn = await thread.recover(runId, { context });
 ```
 
 Every server-side run includes `turn.threadId` and `turn.runId`, including
@@ -36,11 +35,9 @@ turn. Events and trace entries identify each new inference segment separately.
 The public HTTP response excludes the execution ID.
 
 Cancellation stops work but preserves saved evidence. After cancellation or
-disconnect, call `await thread.discard(turn.runId)` to abandon a read-only
-checkpoint. A named budget can move between agent and run configuration
-when the account ID, period type and backing store stay the same. The host
-must keep the store consistent. Supply the same tool restrictions and budget account as for
-recovery. It returns true only when the matching checkpoint was removed.
+disconnect, pass the same trusted context to `await thread.discard(turn.runId, { context })` to abandon a read-only
+checkpoint. Supply the original budget account and fresh context. Discard returns
+true only when the matching checkpoint was removed.
 It preserves conversation history and settled charges. A stale ID, different
 owner, approval or write receipt prevents removal. Store failures reject.
 
@@ -72,9 +69,10 @@ until its TTL expires.
 
 ## Continue after confirmation
 
-Threads expose `resume` when interrupts are enabled and `recover` and `discard` when checkpoints are enabled. TypeScript infers the methods from the configuration.
-
-To use both, set `execution: { version: "inventory-v1", checkpoints: true, interrupts: true }`.
+Versioned threads with portable actions support `resume` automatically.
+Opt into saving intermediate results with `checkpoints: true` for `recover`
+and `discard`. Read-only threads need this flag for durable execution.
+To use both, pass `{ version: "inventory-v1", checkpoints: true }` as the second argument to `threads`.
 Pass the original budget account on resume. Approval rechecks the command,
 executes it once and returns the [Action reply](confirmation.md). Approval,
 decline and receipt replay use no model calls.
@@ -145,6 +143,12 @@ Use
 Reject unknown versions. Migrate a copy under lock using an explicit reader
 for its original version before replacing the record. Never reset a claim.
 
+Checkpoints bind the available tool names and access version to the stored
+snapshot. Only the original owner can discard a matching unfinished read after
+access changes. Discard never restores prior messages or retries an operation.
+Older readers reject the optional `access` field. Upgrade readers together and
+start fresh conversations when moving to the new storage keys.
+
 The [versioned schema](../../test/fixtures/thread-snapshot.v1.schema.json) describes
 the wire shape. The [acceptance cases](../../sdk/typescript/core/test/snapshot-cases.v1.json)
 also exercise invariants across fields. A reader must reject incomplete
@@ -172,12 +176,9 @@ Route a resume, claim lookup or cancellation to that worker, even during
 rollback. If it is unavailable, leave the record intact and reconcile with
 the business service. Never turn a routing failure into an empty thread.
 
-New pending approvals carry `previewVersion: 1`. Older strict readers reject
-this field. Deploy the readers before sending new operations to the new
-writer. This reader accepts earlier full previews. It stops before charging
-a dispatch when a legacy record contains only a revision. A revision is
-opaque, so its contents alone cannot identify the writer. Keep the original
-route until all pending approvals and claims on that route have drained.
+Pending approvals store the full preview in `previewJson`. The access key
+stores the enabled tool names. Drain older operations on their original
+worker before switching formats.
 
 ## Durable attachments
 

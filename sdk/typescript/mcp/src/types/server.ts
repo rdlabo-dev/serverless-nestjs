@@ -1,8 +1,7 @@
-import type { CalendarOptions, PortableTools, ToolOperation, ToolPreview, ToolServices } from '@agent-inside/core';
+import type { CalendarOptions, PortableTools, ToolPreview, ToolServices } from '@agent-inside/core';
 
 type Icon = { src: string; mimeType?: string; sizes?: string[]; theme?: 'light' | 'dark' };
 
-export type ProtectedTools = Record<string, ToolOperation<never, true>>;
 interface ServerInfo {
   name: string;
   version: string;
@@ -24,8 +23,6 @@ export interface ServerOptions<T extends PortableTools> extends ServerInfo {
     info: ServerInfo,
     access: {
       context: ToolServices<NoInfer<T>>;
-      permissions?: readonly string[];
-      allowedTools: readonly string[];
     },
   ): SdkServer;
   /** Maximum entries per page of tools, resources, templates or prompts. */
@@ -59,38 +56,29 @@ interface RequestAccess<C> {
   calendar?: CalendarOptions;
   context: C;
   /** Match this principal's exact, unexpired approval once and return its business idempotency key. */
-  consumeApproval?: (name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>;
+  consumeApproval?: null | ((name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>);
 }
 export interface McpAuth<C extends object> {
-  isPermission?(value: string): boolean;
-  authenticate(request: Request): Promise<(RequestAccess<C> & { permissions: readonly string[] }) | Response>;
+  authenticate(request: Request): Promise<(RequestAccess<C> & { scopes?: never; accessVersion: string }) | Response>;
 }
-export type AuthenticatedMcpServerOptions<T extends ProtectedTools> = ServerOptions<T> & {
+export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptions<T> & {
   auth: McpAuth<ToolServices<NoInfer<T>>>;
 };
 
-// A manual name list can only select operations without declared permissions.
-type ManualNames<T> = {
-  [K in keyof T]: T[K] extends ToolOperation<never, false> ? K : never;
-}[keyof T] &
-  string;
-export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> &
-  (
-    | (keyof T extends never
-        ? { allowedTools: readonly never[]; permissions?: never }
-        : T extends ProtectedTools
-          ? never
-          : { allowedTools: readonly ManualNames<T>[]; permissions?: never })
-    | (T extends Record<string, ToolOperation<never, false>>
-        ? never
-        : { permissions: readonly string[]; allowedTools?: never })
-  );
+export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & {
+  scopes?: never;
+  allowedTools?: never;
+};
 
 export interface McpServer<T extends PortableTools> {
   readonly authorization: 'manual';
   /** Attach to a fresh official McpServer before connecting an SDK transport. */
   register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;
-  handle(request: Request, options: McpRequestOptions<T>): Promise<Response>;
+  handle(
+    request: Request,
+    options: McpRequestOptions<T>,
+    challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>,
+  ): Promise<Response>;
 }
 export interface AuthenticatedMcpServer {
   readonly authorization: 'bearer';

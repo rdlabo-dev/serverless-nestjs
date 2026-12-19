@@ -16,28 +16,24 @@ export type Item =
   | { kind: 'answer'; value: unknown; rejected?: boolean };
 
 // A tool is executable only while offered on this step. `terminal` marks a
-// tool whose result completes the turn — through finalize, or as the reply
-// itself when finalize is absent. A non-terminal result is fed back through
+// tool whose result is the reply. A non-terminal result is fed back through
 // the item list for the next step. The description/parameters/strict fields
 // carry the wire metadata a transport serializes; the loop itself only
 // needs the name.
-export interface TurnTool<Context, Reply> extends BoundOptions {
+export interface TurnTool<Context> extends BoundOptions {
   name: string;
   description?: string;
   parameters?: object;
   strict?: boolean;
   terminal?: boolean;
-  // Optional argument check applied when the step's verdicts are fixed —
-  // a failing call is recorded 'invalid' without dispatching, so 'each'
-  // never runs a sibling ahead of its rejection. When absent, argument
-  // validation inside execute stays the tool's own concern.
+  // Validate the entire proposed batch before executing any local operation.
   validate?(call: ToolCall): boolean | Promise<boolean>;
   execute(call: ToolCall, context: Context): Promise<unknown>;
-  finalize?(result: unknown, context: Context): Reply | Promise<Reply>;
 }
 
 // The options a single turn runs under.
-export interface TurnOptions<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }> {
+export interface TurnOptions<Context, Reply, Query extends { tools: readonly TurnTool<Context>[] }> {
+  runtime: ReturnType<typeof import('../wasm.js').runtime>;
   /** The turn-local trajectory the runtime appends to. */
   items?: Item[];
   onRejected?: (reason: import('./events.js').Rejection) => void;
@@ -47,17 +43,13 @@ export interface TurnOptions<Context, Reply, Query extends { tools: readonly Tur
   /** Maximum infer→dispatch iterations. */
   maxSteps: number;
   /** Build the step's tool set and prompt input from the trajectory so far. */
-  query(step: number, items: readonly Item[]): Query;
+  query(step: number): Query;
   /** Derive the tool execution context for this step. */
-  context(query: Query, step: number): Context;
+  context(query: Query): Context;
   /** The one inference call for this step. */
-  infer(query: Query, step: number): Promise<Inference>;
-  /** Metered tokens after every inference call. */
-  usage(tokens: number): void;
-  /** Called once per tool dispatch with the tool name. */
-  onTool?(name: string): void;
+  infer(query: Query): Promise<Inference>;
   // Runs after deterministic checks, before local side effects or accepting a reply.
-  review?(proposal: { calls: ToolCall[] } | { answer: unknown }, query: Query): Promise<boolean>;
+  review(proposal: { calls: ToolCall[] } | { answer: unknown }, query: Query): Promise<boolean>;
   /** Reply when inference produces no output at all. */
   unavailable(): Reply;
   /** Reply when the step limit is reached without an accepted result. */
@@ -65,15 +57,7 @@ export interface TurnOptions<Context, Reply, Query extends { tools: readonly Tur
   /** Format an accepted inference answer as the turn reply. */
   answer(value: unknown): Reply | Promise<Reply>;
   /** Reply when the signal aborts the turn. */
-  aborted?(): Reply;
+  aborted(): Reply;
   /** Cancellation for inference and tool execution. */
   signal?: AbortSignal;
-  // 'single' (default): the step must propose exactly one call or nothing
-  // executes — multiple calls are rejected as 'invalid'. Provider-executed
-  // calls are not local proposals and do not count toward the limit; a
-  // provider-invalidated call still does. 'each' dispatches every offered
-  // call in order — the valid subset may execute while siblings are
-  // recorded as errors (partial execution is its contract), but the whole
-  // response is always validated before the first tool runs.
-  dispatch?: 'single' | 'each';
 }

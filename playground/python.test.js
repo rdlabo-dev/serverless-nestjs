@@ -21,8 +21,8 @@ def quote(guests: int):
 def change(guests: int, *, expected_version):
     raise AssertionError("A quote cannot write")
 
-agent = Agent(None, actions=[change], contract_version="1")
-json.dumps(await agent._operations.read("preview_change", {"guests": 3}, None))
+agent = Agent(None, tools=[change], contract_version="1")
+json.dumps(await agent._operations.read("quote", {"guests": 3}, None))
 `);
   assert.deepEqual(JSON.parse(result), { summary: 'Change seats', changes: { guests: { after: 3 } } });
   await assert.rejects(py.runPythonAsync(`Turn.public_preview("{}")`), /invalid preview/);
@@ -54,12 +54,13 @@ from agent_inside import Agent, read
 def report() -> str:
     return "report"
 
+@read(enabled=False)
 def private() -> str:
     return "private"
 
 sys.modules["paged"] = types.SimpleNamespace(tools=[report, private])
 session = Session("paged")
-session.thread = Agent(session, tools=[report, private], enabled=lambda name, _: name == "report").start_thread()
+session.thread = Agent(session, tools=[report, private]).start_thread()
 await session.definitions()
 `),
   );

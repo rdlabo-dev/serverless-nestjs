@@ -1,11 +1,11 @@
 import { defineTerminalTool } from '../dist/tools/terminal.js';
-import { conversationContext } from '../dist/request/plan.js';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { createAgent, memoryBudgetStore, tool, ToolKind } from '@agent-inside/core';
-import { createStructuredAgent } from '../dist/agent/response.js';
-import { reservedResponseTokens, ReplyTool } from '@agent-inside/core/structured';
+import { createAgent, memoryBudgetStore, memoryThreadStore, tool, ToolKind } from '@agent-inside/core';
+import { reservedTokens } from '@agent-inside/core';
+import { ReplyTool } from '@agent-inside/core/structured';
 import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
@@ -31,28 +31,11 @@ function provider(constraint) {
   };
 }
 
-test('one classification can return a static constraint, but ambiguous matches proceed normally', async () => {
-  for (const [label, confidence, blocked] of [
-    ['offline', 1, true],
-    ['offline', 0.89, false],
-    ['__proto__', 1, false],
-    ['other', 1, false],
-  ]) {
-    const agent = createStructuredAgent({
-      provider: provider(choice(label, confidence)),
-      models,
-      constraints: {
-        offline: { description: 'Restore an interrupted operation', reply: { message: 'Check first' } },
-      },
-    });
-    const result = await agent.run('status');
-    assert.equal(result.reply.message, blocked ? 'Check first' : 'ok');
-    assert.equal(result.usage.totalTokens, blocked ? 1 : 7);
-    assert.equal(
-      result.trace.some(row => row.stage === 'constraint'),
-      blocked,
-    );
-  }
+test('a classifier label cannot bypass generation or review', async () => {
+  const agent = createAgent({ model: { ...provider(choice('offline')), models }, tools: {} });
+  const result = await agent.run('status');
+  assert.equal(result.text, 'ok');
+  assert.equal(result.usage.totalTokens, 7);
 });
 
 test('validated constraints stop the handler, never run for malformed input and stay off the wire', async () => {
@@ -80,29 +63,12 @@ test('validated constraints stop the handler, never run for malformed input and 
 });
 
 test('shared storage restores threads and review counts separately from server-only traces', async () => {
-  const rows = new Map();
+  const storage = { conversations: memoryThreadStore() };
   const usage = memoryBudgetStore();
-  const storage = {
-    conversations: {
-      async load(id) {
-        return rows.get(id);
-      },
-      async save(id, state) {
-        rows.set(id, state);
-      },
-    },
-    usage,
-  };
-  function make() {
-    return createStructuredAgent({
-      storage,
-      provider: provider(),
-      models,
-      budget: { scope: 'a', limitTokens: 500 },
-    });
-  }
-  const thread = make().startThread();
-  const first = await thread.run('secret');
+  const budget = { store: usage, limitTokens: 500 };
+  const scope = ['a'];
+  const model = { ...provider(), models };
+  const first = await createAgent({ model }).threads(storage).run('secret', { scope, budget });
   assert.deepEqual(
     first.trace.map(row => row.stage),
     ['classify', 'route', 'generate', 'review', 'tool'],
@@ -111,18 +77,20 @@ test('shared storage restores threads and review counts separately from server-o
   assert.equal(first.trace[1].confidence, 1);
   assert.equal(first.trace[2].verdict, 'accept');
   assert.ok(!JSON.stringify(first.trace).includes('secret'));
-  const resumed = make().resumeThread(thread.id);
-  const response = await resumed.handle(
-    new Request('https://app.test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: 'again' }),
-    }),
-  );
+  const response = await createAgent({ model })
+    .threads(storage)
+    .handle(
+      new Request('https://app.test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'again' }),
+      }),
+      { scope, budget, threadId: first.threadId },
+    );
   const wire = await response.json();
   assert.equal(wire.meta.budget.usedTokens, 14);
   assert.ok(!('trace' in wire));
-  const stats = await usage.update(JSON.stringify(['a']), account => account.outcomes);
+  const stats = await usage.update(JSON.stringify([JSON.stringify(scope)]), account => account.outcomes);
   assert.equal(stats[JSON.stringify(['routine', 'small'])].accepted, 2);
 });
 
@@ -134,7 +102,7 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
     [key('large')]: { attempts: 9, accepted: 9, tokens: 50, cost: 0.1 },
   };
   let saved;
-  const budget = reservedResponseTokens({
+  const budget = reservedTokens({
     scope: 'org',
     period: () => 'month',
     limitTokens: 500,
@@ -148,7 +116,7 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
       },
     },
   });
-  const turn = await createStructuredAgent({ budget, provider: provider(), models }).run('hi');
+  const turn = await createAgent({ model: { ...provider(), models } }).run('hi', { budget });
   assert.equal(turn.trace[1].selected, 'routine');
   assert.equal(turn.trace[2].model, 'small');
   assert.equal(turn.budget.usedTokens, 10);
@@ -161,54 +129,12 @@ test('an atomic reservation keeps previous outcomes out of routing and receives 
   ]);
 });
 
-test('isolated context retains recent dialogue but cannot inherit a wider summary', () => {
-  const source = {
-    observations: [{ origin: { id: 'r' } }],
-    memory: { checkpoint: { through: 'old', summary: 'private' } },
-  };
-  const history = [{ role: 'user', content: 'here', internal: 'secret' }];
-  const result = conversationContext({ source, history, context: {}, isolated: true });
-  assert.equal(result.memory, undefined);
-  assert.deepEqual(result.dialogue, [{ role: 'user', content: 'here' }]);
-  assert.deepEqual([...result.visibleTurnIds], ['r']);
-  assert.equal(result.hasPriorContext, false);
-  assert.equal(conversationContext({ source, history, context: {} }).hasPriorContext, true);
-});
-
 function envelope(data, meta = {}) {
   return {
     data,
     meta: { threadId: null, usage: { totalTokens: 1 }, ...meta },
   };
 }
-
-test('SSE progress treats a stage starting with a brace as text and preserves the final reply', async () => {
-  const stages = [];
-  const client = createAgentClient({
-    endpoint: 'https://example.test',
-    replySchema: z.object({ message: z.string() }),
-    fetch: () =>
-      createAgent({
-        model: provider(),
-        models,
-        replies: {},
-        tools: [
-          {
-            name: ReplyTool.Answer,
-            description: 'Answer',
-            parameters: {},
-            async execute(_, { progress }) {
-              await progress('{Searching}');
-              return { message: 'done' };
-            },
-          },
-        ],
-      }).handle(new Request('https://example.test', { method: 'POST' }), { message: 'stock?', stream: true }),
-  });
-  const result = await client.send('stock?', { onProgress: stage => stages.push(stage) });
-  assert.ok(stages.includes('{Searching}'));
-  assert.equal(result.data.message, 'done');
-});
 
 test('a progress event requires a JSON stage and an optional string detail', () => {
   for (const data of ['interpret', '{}', '{"stage":1}', '{"stage":"lookup","detail":false}']) {
@@ -220,7 +146,7 @@ test('a progress event requires a JSON stage and an optional string detail', () 
 test('the fetch client handles UTF-8 fragments, progress, budget and server JSON errors', async () => {
   const events = [];
   const data = new TextEncoder().encode(
-    'event: progress\ndata: {"stage":"interpret"}\n\nevent: reply\ndata: {"data":{"message":"Done ✓"},"meta":{"threadId":null,"usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}}\n\n',
+    'event: progress\ndata: {"stage":"{Searching}"}\n\nevent: reply\ndata: {"data":{"message":"Done ✓"},"meta":{"threadId":null,"usage":{"totalTokens":1},"budget":{"limitTokens":5,"usedTokens":1,"remainingTokens":4}}}\n\n',
   );
   const client = createAgentClient({
     replySchema: z.object({ message: z.string() }),
@@ -242,7 +168,7 @@ test('the fetch client handles UTF-8 fragments, progress, budget and server JSON
   const reply = await client.send('hello', { onProgress: stage => events.push(stage) });
   assert.equal(reply.data.message, 'Done ✓');
   assert.equal(reply.meta.budget.remainingTokens, 4);
-  assert.deepEqual(events, ['interpret']);
+  assert.deepEqual(events, ['{Searching}']);
   const unavailable = createAgentClient({
     endpoint: '/',
     fetch: async () => Response.json({ code: 'budget_busy', message: 'busy' }, { status: 429 }),
@@ -292,13 +218,13 @@ test('cached input affects the estimate while reported charges take precedence',
   const sample = { inputTokens: 4, cachedInputTokens: 3, outputTokens: 1 };
   for (const cost of [undefined, 0, 0.4]) {
     const p = provider();
-    const turn = await createStructuredAgent({
-      provider: {
+    const turn = await createAgent({
+      model: {
         transport: async () => ({ ...sample, ...(await p.transport()), cost }),
         jev: async input => ({ ...(await p.jev(input)), ...sample, tokens: 5, model: 'small', cost }),
+        models,
+        rates: { small: { input: 10, cachedInput: 1, output: 20 } },
       },
-      models,
-      rates: { small: { input: 10, cachedInput: 1, output: 20 } },
     }).run('example');
     assert.deepEqual(
       turn.usage.calls.map(s => s.stage),
@@ -336,9 +262,10 @@ test('cancellation during a guard stops subsequent guards and execution', async 
   assert.deepEqual(calls, ['check']);
 });
 
-test('a numeric budget, including zero, cannot silently disable structured accounting', () => {
+test('a numeric budget, including zero, cannot silently disable structured accounting', async () => {
+  const agent = createAgent({ model: { ...provider(), models } });
   for (const budget of [0, 50000]) {
-    assert.throws(() => createStructuredAgent({ provider: provider(), models, budget }), /limitTokens/);
+    await assert.rejects(agent.run('hello', { budget }), /limitTokens/);
   }
 });
 
@@ -527,14 +454,12 @@ test('structured clients validate controls before application schemas over JSON 
   }
 });
 
-test('reply plans reject request settings on literals and class instances alike', () => {
-  class Settings {
-    get transcript() {
-      return assert.fail;
+test('removed settings are rejected before reading own or inherited accessors', () => {
+  for (const key of ['replies', 'request', 'models', 'reviewer', 'contextBytes', 'recall', 'timeZone']) {
+    const settings = Object.defineProperty({}, key, { enumerable: true, get: () => assert.fail('unexpected getter') });
+    for (const options of [settings, Object.create(settings)]) {
+      assert.throws(() => createAgent(Object.assign(options, { model: provider() })), new RegExp(key));
     }
-  }
-  for (const replies of [{ transcript: assert.fail }, new Settings()]) {
-    assert.throws(() => createAgent({ model: provider(), models, replies }), /Request admission/);
   }
 });
 
@@ -559,9 +484,9 @@ test('read visibility does not change the default generation budget', async () =
         return { status: 'calls', tokens: 1, calls: [{ name: 'unknown', args: {} }] };
       },
     };
-    const agent = createAgent({ model, models, replies: { maxSteps }, tools: { stock } });
-    const result = await agent.run('hello', { context: { visible } });
-    assert.equal(result.reply.status, 422);
+    const agent = createAgent({ model: { ...model, models }, tools: { stock } });
+    const result = await agent.run('hello', { limits: { maxSteps }, context: { visible } });
+    assert.equal(result.finishReason, 'max_steps');
     assert.equal(offers[0].includes('stock'), visible);
     assert.equal(offers.length, expected);
   }

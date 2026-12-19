@@ -21,6 +21,7 @@ class StockModule {}
 function register(inventory: Inventory) {
   const tools = {
     stock: tool({
+      enabled: true,
       kind: ToolKind.Read,
       description: 'Look up stock by SKU',
       inputSchema: z.strictObject({ sku: z.string().min(1).max(40) }),

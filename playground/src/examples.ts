@@ -5,11 +5,11 @@ export function setupExample(file: Exclude<FileName, 'tools'>, language: 'ts' | 
   if (language === 'py') {
     if (file === 'agent')
       return `from agent_inside import Agent
-from tools import tools${demo === 'walkthrough' ? ', actions' : ''}
+from tools import tools
 
 
 def start(model):
-    agent = Agent(model, tools=tools${demo === 'walkthrough' ? ', actions=actions' : ''})
+    agent = Agent(model, tools=tools)
     return agent.start_thread()
 `;
 
@@ -28,16 +28,12 @@ app = create_mcp_server(
   if (file === 'agent')
     return `import { createAgent } from '@agent-inside/core';
 import { type AiSdkConnection } from '@agent-inside/core/ai-sdk';
-import { ${shared ? 'auth, ' : ''}tools } from './tools';
+import { ${shared ? 'context, ' : ''}tools } from './tools';
 
 export function start(model: AiSdkConnection) {
-  const agent = createAgent({
-    model,
-    tools,${shared ? '\n    auth,' : ''}
-    limits: { maxSteps: 5, maxRetries: 0, maxTokens: 12000, maxOutputTokens: 800, timeoutMs: 60000 },
-    onEvent: event => console.log(event),
-  });
-  return agent.startThread(${shared ? "{ principal: 'alice' }" : ''});
+  const agent = createAgent({ model, tools });
+  const thread = agent.startThread(${shared ? "{ scope: ['shop', 'alice'] }" : ''});
+  return (message: string) => thread.run(message${shared ? ', { context }' : ''});
 }
 `;
 

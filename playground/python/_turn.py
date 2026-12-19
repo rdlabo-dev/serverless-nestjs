@@ -2,7 +2,6 @@
 
 import turn_wasm as wasm
 
-visible_tools = wasm.visible_tools
 page_result = wasm.page_result
 
 
@@ -13,7 +12,9 @@ def accepts_arguments(schema, arguments, *, output=False):
 class Turn:
     @staticmethod
     def configured(limits, catalog):
-        return wasm.Turn.configured(limits, catalog)
+        turn = wasm.Turn.configured(limits, catalog)
+        turn.can_classify = turn.canClassify
+        return turn
 
     @staticmethod
     def failure_reason(data):

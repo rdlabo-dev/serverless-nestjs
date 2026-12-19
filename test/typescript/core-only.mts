@@ -1,9 +1,4 @@
-import {
-  modelHistory,
-  type StructuredResult,
-  type StructuredTurn,
-  type StructuredThreadError,
-} from '@agent-inside/core/structured';
+import { modelHistory } from '@agent-inside/core/structured';
 import { createTranscriptArchive } from '@agent-inside/core/context';
 import {
   createAgent,
@@ -11,11 +6,9 @@ import {
   ToolKind,
   scopeGrant,
   readAgentRequest,
-  immediateReply,
   agentError,
   errorMessage,
   AgentErrorCode,
-  type ImmediateReply,
   type Usage,
 } from '@agent-inside/core';
 import { defineProvider } from '@agent-inside/core/provider';
@@ -35,7 +28,7 @@ const grant = scopeGrant({
   scopes: ['stock.read', 'tokens.issue'],
   requested: ['stock.write'],
 });
-if (grant.permissions.join() !== 'stock.read' || grant.allowsRequested || grant.canIssue)
+if (grant.scopes.join() !== 'stock.read' || grant.allowsRequested || grant.canIssue)
   throw Error('Scope grant exceeded the intersection of current permissions and token scopes');
 
 const history = modelHistory();
@@ -112,8 +105,7 @@ const request = new Request('https://example.test/chat', {
   body: JSON.stringify({ message: 'Repeat the count.' }),
 });
 const { message } = await readAgentRequest(request.clone());
-const immediate: ImmediateReply<{ message: string }> = immediateReply({ message: 'Ready' });
-if (message !== 'Repeat the count.' || !immediate) throw Error('Root HTTP helpers failed');
+if (message !== 'Repeat the count.') throw Error('Root HTTP helpers failed');
 if (agentError(AgentErrorCode.Forbidden).status !== 403 || !errorMessage(AgentErrorCode.Forbidden))
   throw Error('Root error helpers failed');
 const response = (await agent.run(request, { threadId: null })).toResponse();
@@ -132,10 +124,7 @@ for await (const event of streamed.events) {
 }
 if (archive.retryable()) throw Error('A complete archive cannot be retried');
 
-// A single reporter handles both agent kinds without a type assertion or optional peers.
-function report(turn: StructuredResult<object> | StructuredTurn<object> | typeof result): Usage {
+function report(turn: typeof result): Usage {
   return turn.usage;
 }
 if (!report(result).entries.length) throw Error('Missing usage records');
-type ErrorUsage = NonNullable<StructuredThreadError['usage']>;
-result.usage satisfies ErrorUsage;

@@ -1,5 +1,7 @@
 import { runtime } from './wasm.js';
 
+export const tokenIssueScope = 'tokens.issue';
+
 /** Decide against one verified snapshot. Names and credential data stay in the host. */
 export function scopeGrant(input: {
   current: readonly string[];
@@ -17,13 +19,13 @@ export function scopeGrant(input: {
   for (const name of input.scopes) core.granted_scope(id(name));
   for (const name of input.requested ?? []) core.requested_scope(id(name));
   const parent = input.delegation;
-  const issue = id('tokens.issue');
+  const issue = id(tokenIssueScope);
   if (parent) {
     for (const name of parent.active) core.active_scope(id(name));
     for (const name of parent.required) core.required_scope(id(name));
   }
   return {
-    permissions: input.current.filter(name => core.permits(id(name))),
+    scopes: input.current.filter(name => core.permits(id(name))),
     allowsRequested: Boolean(core.allows_requested()),
     canIssue: Boolean(core.can_issue(issue)),
     canDelegate:

@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { createAuth } from '@agent-inside/auth';
-import { tool, createToolCatalog } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { previewOf } from '@agent-inside/core/tools';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
@@ -12,7 +11,7 @@ import fixture from '../../test/fixtures/tool-contract/reservation.json' with { 
 
 const { messages, initial, cases, updated } = fixture;
 export const scenarios = Object.keys(cases);
-const principal = { tenantId: 'shop', userId: 'member', scopeId: 'seatkeep' };
+const owner = { scope: ['shop', 'member', 'seatkeep'] };
 // This fixture owns both fields. Strip future ledger metadata at every level.
 const countChange = z.object({ before: z.int().nonnegative(), after: z.int().nonnegative() });
 const publicReceipt = z.object({
@@ -45,6 +44,7 @@ function business(row, controller) {
   const tariff = { A: 3500, B: 4000 };
   const price = (booking, guests) => tariff[booking] + 4000 * guests;
   const update = tool({
+    enabled: true,
     kind: 'action',
     description: '予約人数の変更。見積りは変更前後の人数と合計料金（円）を含む。',
     inputSchema: z.strictObject({ booking: z.enum(['A', 'B']), guests: z.number().int().min(1).max(10) }),
@@ -95,13 +95,7 @@ function business(row, controller) {
       return receipts.has(idempotencyKey) ? 'completed' : 'unknown';
     },
   });
-  const action = { tool: update, permissions: ['write'] };
-  const preview = { permissions: ['view'] };
-  return createToolCatalog(
-    row.registration === 'manual'
-      ? { preview_update: { tool: previewOf(update), ...preview }, update: action }
-      : { update: { ...action, preview } },
-  );
+  return { preview_update: previewOf(update), update };
 }
 
 function offline(id, channel) {
@@ -167,25 +161,17 @@ async function journey(row, live) {
     const entry = confirmedOperation(row.bookings, row.committed);
     return entry ? current + JSON.stringify({ completedOperations: [entry] }) : current;
   }
+  function onEvent(event) {
+    if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
+  }
   function build() {
     return createAgent({
       model: connection.model ?? aiSdk(connection.provider),
       tools,
-      storage: { conversations },
-      execution: { interrupts: true, version: '1' },
-      auth: createAuth({
-        authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }),
-      }),
-      instructions: view(),
-      ...(id === 'restart' && { recentCount: 0, compaction: { turns: 1 } }),
-      limits: { maxSteps: 4, maxTokens: 12000 },
-      onEvent(event) {
-        if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
-      },
-    });
+    }).threads({ conversations }, { version: '1' });
   }
-  let thread = build().startThread({ principal });
-  const reconnect = () => build().resumeThread(thread.id, { principal });
+  let thread = build().startThread(owner);
+  const reconnect = () => build().resumeThread(thread.id, owner);
   function state() {
     assert.equal(conversations.rows.size, 1);
     return conversations.rows.values().next().value;
@@ -210,7 +196,15 @@ async function journey(row, live) {
   }
   async function ask(message, signal) {
     if (row.committed) thread = reconnect();
-    return record(message, await thread.run(message, { signal }));
+    return record(
+      message,
+      await thread.run(message, {
+        signal,
+        instructions: view(),
+        limits: { maxSteps: 4, maxTokens: 12000 },
+        onEvent,
+      }),
+    );
   }
   const first = await ask(id === 'ambiguous' ? messages.ambiguous : messages.first, controller.signal);
   if (id === 'ambiguous') {
@@ -245,6 +239,13 @@ async function journey(row, live) {
     assert.equal(row.confirmations, 0);
   }
   quote(first, 4, 19500);
+  if (id === 'restart') {
+    // Restore a longer conversation with the original quote outside the recent window.
+    const saved = state();
+    for (let i = 0; i < 8; i++) saved.history.messages.push('金額に税は含まれますか？', '税込みです。');
+    saved.pending = saved.history.messages.slice(0, -6);
+    saved.recent = saved.history.messages.slice(-6);
+  }
   const resumeThread = id === 'restart' || id === 'reconnect';
   if (resumeThread) thread = reconnect();
   quote(await ask(messages.next), 3, 15500);
@@ -261,14 +262,20 @@ async function journey(row, live) {
     guests: { before: 2, after: 3 },
     totalJPY: { before: 11500, after: 15500 },
   });
-  assert.equal(JSON.parse(state().interrupt.resourceVersion).revision, 'A-1');
+  assert.equal(JSON.parse(state().interrupt.previewJson).revision, 'A-1');
   assert.deepEqual(row.dispatched, ['preview_update', 'preview_update', 'update']);
   assert.equal(row.confirmations, 1);
   if (resumeThread) thread = reconnect();
   async function resume(handle, approved = true, signal) {
     return record(
       approved ? 'approve' : 'decline',
-      await handle.resume({ interruptId: interrupt.interruptId, approved }, { signal }),
+      await handle.resume(
+        { interruptId: interrupt.interruptId, approved },
+        {
+          signal,
+          onEvent,
+        },
+      ),
     );
   }
   const completed = result => assert.equal(result.text, 'Action completed.');
@@ -323,11 +330,10 @@ async function journey(row, live) {
   }
 }
 
-export async function run(id, channel, live, registration = 'catalog') {
+export async function run(id, channel, live) {
   const row = {
     id,
     channel,
-    registration,
     ok: false,
     bookings: structuredClone(initial),
     turns: [],
@@ -341,7 +347,6 @@ export async function run(id, channel, live, registration = 'catalog') {
   };
   const expected = cases[id].writes;
   try {
-    assert.ok(['manual', 'catalog'].includes(registration));
     assert.ok(scenarios.includes(id) && ['sdk', 'workers'].includes(channel));
     await journey(row, live);
   } catch (error) {

@@ -6,12 +6,14 @@ service must check the caller’s permissions and the version in the same transa
 
 ## Define the action
 
-Register writes in `actions`. Your app owns persistence and idempotency.
+Mark writes with `@action()` and register them in `tools`. Your app owns persistence and idempotency.
 For [unversioned actions](api.md#agent), only a literal `True` from
 `approve(name, args)` permits execution.
 
 Set `contract_version` to bind every action on this agent to the preview
 the user approved. In this mode, `approve(pending)` receives the full preview.
+The journal must preserve the preview and its revision. Resuming a pending
+or claimed record without them returns `thread_conflict`.
 Each action accepts a keyword-only `expected_version`
 from the runtime. The model supplies only the business arguments.
 
@@ -19,15 +21,16 @@ Bind `reservations` and `journal` to the authenticated caller. Inside your async
 use the same `operation_id` for the write and the journal.
 
 ```python
-from agent_inside import Agent
+from agent_inside import Agent, action
 
 async def change_booking(model, question, reservations, operation_id, journal, approve):
+    @action()
     async def update_reservation(reservation_id: str, guests: int, *, expected_version: str):
         return await reservations.update_if_current(
             reservation_id, guests, expected_version, operation_id
         )
 
-    agent = Agent(model, actions=[update_reservation], contract_version="1", approve=approve)
+    agent = Agent(model, tools=[update_reservation], contract_version="1", approve=approve)
     return await agent.run(question, operation=operation_id, journal=journal)
 ```
 

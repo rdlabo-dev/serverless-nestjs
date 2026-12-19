@@ -1,6 +1,9 @@
+import { runtime } from '../wasm.js';
 import { runTurn } from '../loop/turn.js';
 import { describe, expect, it, vi } from 'vitest';
-import { singleCallResult } from './responses.js';
+import { responsesTransport } from './responses.js';
+
+const query = { model: 'test', input: [], tools: [] };
 
 describe('required tool execution', () => {
   const call = (name: string) => ({ type: 'function_call', name, arguments: '{}' });
@@ -10,8 +13,10 @@ describe('required tool execution', () => {
     ['another offered tool instead of the required one', [call('another')]],
   ])('rejects %s before executing any handler', async (_, output) => {
     const execute = vi.fn(async () => 'executed');
-    const usage = vi.fn();
+    const review = vi.fn(async () => true);
     const reply = await runTurn({
+      runtime: runtime(),
+      review,
       maxSteps: 1,
       query: () => ({
         tools: [
@@ -20,20 +25,31 @@ describe('required tool execution', () => {
         ],
       }),
       context: () => undefined,
-      infer: async () => singleCallResult({ status: 'completed', usage: { total_tokens: 7 }, output }, 'lookup'),
-      usage,
+      async infer() {
+        const result = await responsesTransport(async () => ({
+          status: 'completed',
+          usage: { total_tokens: 7 },
+          output,
+        }))({
+          ...query,
+          required: 'lookup',
+        });
+        expect(result.tokens).toBe(7);
+        return result;
+      },
       answer: value => String(value),
+      aborted: () => 'stopped',
       exhausted: () => 'clarify',
       unavailable: () => 'unavailable',
     });
     expect(reply).toBe('clarify');
     expect(execute).not.toHaveBeenCalled();
-    expect(usage.mock.calls).toEqual([[7]]);
+    expect(review).not.toHaveBeenCalled();
   });
 });
 
-it('reads reported costs and cached input from Responses usage', () => {
-  const sample = singleCallResult({
+it('reads reported costs and cached input from Responses usage', async () => {
+  const sample = await responsesTransport(async () => ({
     usage: {
       total_tokens: 5,
       input_tokens: 4,
@@ -41,7 +57,7 @@ it('reads reported costs and cached input from Responses usage', () => {
       output_tokens: 1,
       cost: 0.75,
     },
-  });
+  }))(query);
   expect(sample).toMatchObject({
     tokens: 5,
     inputTokens: 4,
@@ -51,12 +67,12 @@ it('reads reported costs and cached input from Responses usage', () => {
   });
 });
 
-it('keeps metering on a context error instead of treating it as invalid model output', () => {
+it('keeps metering on a context error instead of treating it as invalid model output', async () => {
   expect(
-    singleCallResult({
+    await responsesTransport(async () => ({
       status: 'failed',
       error: { code: 'context_length_exceeded' },
       usage: { total_tokens: 12, cost: 0.03 },
-    }),
+    }))(query),
   ).toMatchObject({ status: 'unavailable', reason: 'context_length_exceeded', tokens: 12, cost: 0.03 });
 });

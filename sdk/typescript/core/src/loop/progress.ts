@@ -1,5 +1,5 @@
 import { Outcome } from './abi.js';
-import { binding, runtime, type Binding } from './runtime.js';
+import { runtime } from '../wasm.js';
 import prompts from './prompts.js';
 import type { Repair } from './repair.js';
 import type { ToolCall } from '../types/tool.js';
@@ -30,7 +30,7 @@ export function turnProgress(restoredReads = false) {
   const repeated = (call: ToolCall) => !!core.repeated(id(signature(call)));
   return {
     core,
-    binding: { [binding]: instance } as Binding,
+    runtime: instance,
     selectRead(name?: string) {
       if (name && name !== 'other' && core.select()) selected = name;
     },

@@ -1,35 +1,29 @@
 import { createWorkersOAuthProvider, workersGrant } from '@agent-inside/auth/cloudflare';
 
 import { createMcpServer } from '@agent-inside/mcp';
-import { createToolCatalog, tool, definePermissions, ToolKind } from '@agent-inside/core';
+import { tool, ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 
-const permissions = definePermissions({
-  Access: 'mcp.access',
-  Read: 'inventory.read',
-  Write: 'inventory.write',
-  Issue: 'tokens.issue',
-});
-const read = tool({
-  kind: ToolKind.Read,
-  description: 'Stock',
-  inputSchema: z.object({}),
-  execute: (_, { context }) => ({ user: context.subject, tenant: context.tenant }),
-});
+function read(enabled) {
+  return tool({
+    enabled,
+    kind: ToolKind.Read,
+    description: 'Stock',
+    inputSchema: z.object({}),
+    execute: (_, { context }) => ({ user: context.subject, tenant: context.tenant }),
+  });
+}
 const mcp = createMcpServer({
   name: 'shop',
   version: '1',
-  tools: createToolCatalog({
-    stock: { tool: read, permissions: ['inventory.read'] },
-    reserve: { tool: read, permissions: ['inventory.write'] },
-  }),
+  tools: { stock: read(ctx => ctx.canRead), reserve: read(ctx => ctx.canWrite) },
 });
 
 // The adapter must reject a second verifier before setting up the Worker.
 const bearer = createMcpServer({
   name: 'shop',
   version: '1',
-  tools: createToolCatalog({ stock: { tool: read, permissions: ['inventory.read'] } }),
+  tools: { stock: read(true) },
   auth: { authenticate: async () => new Response(null, { status: 401 }) },
 });
 let rejected = false;
@@ -41,7 +35,6 @@ try {
 if (!rejected) throw new Error('Workers OAuth must own the grant');
 
 export default createWorkersOAuthProvider({
-  permissions,
   restrictions: { apply: (ctx, value) => (value === 'limited' ? { ...ctx, tenant: 'limited' } : null) },
   resourceMetadata: { resource: 'https://shop.example/mcp' },
   requiredScopes: ['mcp.access'],
@@ -86,8 +79,19 @@ export default createWorkersOAuthProvider({
     return {
       context: { subject: userId, tenant: tenantId },
       accessVersion: (await env.OAUTH_KV.get('membership')) ?? '1',
-      permissions: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
+      scopes: ['mcp.access', 'inventory.read', 'inventory.write', 'tokens.issue'],
     };
   },
-  mcp,
+  mcp: {
+    authorization: 'manual',
+    handle(request, { context, scopes }) {
+      return mcp.handle(request, {
+        context: {
+          ...context,
+          canRead: scopes.includes('inventory.read'),
+          canWrite: scopes.includes('inventory.write'),
+        },
+      });
+    },
+  },
 });

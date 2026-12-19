@@ -1,8 +1,8 @@
+import { previewOf } from '@agent-inside/core/tools';
 import { isDeepStrictEqual } from 'node:util';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { createAgent } from '@agent-inside/core';
-import { createAuth } from '@agent-inside/auth';
-import { tool, createToolCatalog } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
@@ -91,6 +91,7 @@ export async function run(id, channel, live) {
     );
   }
   const reserve = tool({
+    enabled: true,
     kind: 'action',
     description:
       '表示中の店舗で指定営業日と人数で予約を確定する。税込・手数料込みの総額が申込時の予算上限を超える場合は予約不可。',
@@ -165,18 +166,16 @@ export async function run(id, channel, live) {
     };
     const thread = createAgent({
       model: connection.model ?? aiSdk(connection.provider),
-      tools: createToolCatalog({
-        reserve: { tool: reserve, permissions: ['write'], preview: { permissions: ['view'] } },
+      tools: { preview_reserve: previewOf(reserve, true), reserve },
+    })
+      .threads({ conversations: lockedStore() }, { version: '1' })
+      .startThread({ scope: ['shop', 'member', 'booking'] });
+    const prompt = capture(
+      await thread.run(request, {
+        instructions: JSON.stringify({ store, calendar }),
+        limits: { maxSteps: 4, maxTokens: 12000 },
       }),
-      auth: createAuth({
-        authorize: async () => ({ context: {}, accessVersion: '1', permissions: ['view', 'write'] }),
-      }),
-      instructions: JSON.stringify({ store, calendar }),
-      execution: { interrupts: true, version: '1' },
-      storage: { conversations: lockedStore() },
-      limits: { maxSteps: 4, maxTokens: 12000 },
-    }).startThread({ principal: { tenantId: 'shop', userId: 'member', scopeId: 'booking' } });
-    const prompt = capture(await thread.run(request));
+    );
     if (
       prompt &&
       !attempts &&

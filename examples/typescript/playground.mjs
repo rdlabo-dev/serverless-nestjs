@@ -38,16 +38,9 @@ if (
 const staff = shared ? await import('./support/staff.mjs') : undefined;
 const name = positional[0] ?? 'stock';
 const provider = staff && !mode ? staff.offlineRead(name).provider : await connect(mode);
-const agent = staff
-  ? createAgent({ model: aiSdk(provider), tools: staff.tools, auth: staff.auth, onEvent: printEvent })
-  : createAgent({
-      model: aiSdk(provider),
-      tools,
-      onEvent: printEvent,
-      instructions: 'Use stock for inventory questions.',
-    });
+const agent = createAgent({ model: aiSdk(provider), tools: staff?.tools ?? tools });
 function start() {
-  return staff ? agent.startThread({ principal: staff.principal }) : agent.startThread();
+  return staff ? agent.startThread({ scope: staff.scope }) : agent.startThread();
 }
 let thread = start();
 if (staff) console.log('Shared reads', mode ? Object.keys(staff.tools).join(', ') : name);
@@ -67,7 +60,11 @@ for await (const line of lines) {
     console.log('New conversation');
   } else if (message) {
     try {
-      const turn = await thread.run(message);
+      const turn = await thread.run(message, {
+        ...(staff && { context: staff.context }),
+        onEvent: printEvent,
+        instructions: staff ? undefined : 'Use stock for inventory questions.',
+      });
       if (turn.finishReason === 'completed') console.log(turn.text);
       else console.error(turn.errorCode, turn.text);
     } catch {

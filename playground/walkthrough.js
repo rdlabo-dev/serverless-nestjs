@@ -5,6 +5,7 @@ const inputSchema = z.strictObject({ sku: z.string() });
 
 export const tools = {
   stock: tool({
+    enabled: true,
     kind: ToolKind.Read,
     description: 'Check stock',
     inputSchema,
@@ -12,6 +13,7 @@ export const tools = {
     execute: ({ sku }) => ({ count: sku === 'red' ? 12 : 0 }),
   }),
   reserve: tool({
+    enabled: true,
     kind: ToolKind.Action,
     description: 'Reserve a bottle',
     inputSchema,

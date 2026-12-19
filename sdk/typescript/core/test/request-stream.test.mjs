@@ -15,7 +15,7 @@ function post(signal) {
   });
 }
 function options(count) {
-  return { context: { inventory: { count }, secret: 'private-ctx' }, threadId: null };
+  return { context: { canReadStock: true, inventory: { count }, secret: 'private-ctx' }, threadId: null };
 }
 
 test('the client receives progress before the read finishes and the same public reply as JSON', async () => {

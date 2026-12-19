@@ -12,28 +12,12 @@ page may only mention delivery.
 | `state.checkpoint` | A reviewed summary of earlier turns and the last reply it covers.                                                                          |
 | Model input        | Restore the verbatim tail, select recent turns and dated observations, then pack the combined history under 16 KiB.                       |
 
-Set `recentCount` to choose how many messages to keep in `state.recent`.
-It also affects which recent turns the model sees verbatim. With
-`recentCount: 0`, the array is empty, but the model can still receive
-pending messages, summaries and relevant past observations. Start a new
+Start a new
 thread when you need a conversation without prior context.
 
 [Compaction](../../sdk/typescript/core/src/context/compaction.ts) keeps the newest three turns outside the
 summary by default. Compaction starts at six older turns or 4 KiB of
-serialized older text, whichever comes first. To change either threshold,
-set `compaction` on `createAgent` or `replies.compaction` for
-stored conversations and threads.
-
-```ts
-const agent = createAgent({
-  model,
-  tools,
-  compaction: { turns: 12, bytes: 8192 },
-});
-```
-
-Both fields are optional positive integers. Omitted fields retain their
-defaults. For client-owned history, set the same option on `transcriptFormat`
+serialized older text, whichever comes first. For client-owned history, set thresholds on `transcriptFormat`
 or `openTranscript` where the batch is planned. Corrections count with
 their original question. The byte count includes UTF-8 JSON string encoding
 and one delimiter per entry. Changing these thresholds leaves the recent
@@ -50,7 +34,7 @@ readable, but previously discarded text requires the original transcript.
 
 ### Split client and server
 
-For a server that already persists conversation state, configure `storage.conversations` on the agent.
+For a server that already persists conversation state, use `agent.threads({ conversations })`.
 When the client owns the encrypted transcript, import `openTranscript` from
 `@agent-inside/core/context`. This entry loads neither the AI SDK nor Zod at runtime.
 See [required peers by entry point](api.md#compatibility-before-10).
@@ -121,8 +105,7 @@ and `fitMemory` remain available.
 Generation and review receive the summary and any uncompressed turns that
 fell outside the active window as untrusted background. The default managed
 assistant allows three times the dialogue byte budget for those extra turns.
-The restaurant app uses the remaining space in its 64 KiB request after packing screen
-controls, current dialogue and the checkpoint update. When the backlog
+When the backlog
 exceeds that space, the runtime flags incomplete context and keeps the most
 recent complete turns. Only an accepted summary advances the boundary.
 Keep the original transcript for exact quotations. A summary cannot authorize a write or replace a fresh read.
@@ -130,20 +113,8 @@ Keep the original transcript for exact quotations. A summary cannot authorize a 
 History uses the latest complete exchanges in order. By default, changing
 the wording of a question cannot pull an older instruction across a gap.
 An exact identifier such as a parcel number can fall outside that window.
-For a known need, supply an AI SDK `recall` policy with `activeBudget` and
-`searchable`, or set `searchable` or `subjects` on `transcriptFormat`.
-[Keyword matching](../../sdk/typescript/core/src/context/recall.ts) can select an
-unrelated turn with similar phrasing. Project only authorized text.
-[Final packing](../../sdk/typescript/core/src/context/history.ts) keeps that archive group together or drops
-it together. The byte limit applies to the history envelope, excluding
-system instructions, schemas, in-turn feedback and output.
-
-For a fixed conversation on `@agent-inside/core/structured`, bind `encryptedConversation({ scope, key, load, save })`
-as the conversation store. Use an AES-GCM CryptoKey and a unique authorized
-conversation scope. Load ciphertext bytes (or undefined) and save bytes.
-The host manages keys and access. Structured reads retain observations
-separately from recent messages, newest first within the evidence budget.
-Only return facts suitable for storage and future model calls.
+Use application search for known records. Supply authorized fields as
+`ephemeral` and avoid repeating turns already in the conversation.
 
 For an existing client transcript, `transcriptFormat` from
 `@agent-inside/core/context` binds role and event prefixes to the history
@@ -155,7 +126,7 @@ saving the question. Use a model-safe reply and allowlist evidence in `facts`.
 const turn = history.openTurn(rows, question, { date: businessDate, previous, scope });
 const body = turn.request({ controls }, { maxBytes: 65536, trimTail: 'controls' });
 const reply = await send(body);
-const checkpoint = turn.advance(reply.checkpoint);
+if (reply.checkpoint) turn.advance(reply.checkpoint);
 turn.reply(reply.message, { sku: reply.sku });
 ```
 
@@ -170,18 +141,16 @@ how to attach business dates and SKUs.
 
 Managed and structured assistants default to 16 KiB for live tool results per
 model input. When all outputs are cursor pages, the managed default allows
-three 8 KiB pages (24 KiB total). Set `maxToolOutputBytes` to change it
+three 8 KiB pages (24 KiB total). Set `limits.maxToolOutputBytes` to change it
 (minimum 128). The runtime measures UTF-8 JSON bytes and prefers recent
 whole results. Tool arguments, message framing and omission notices are
 outside this budget. Generation and review see
 `{ completed: true, outputOmitted: true, originalBytes }` for an omitted
-success. Error details become `tool_error_details_omitted`. A structured
-`fromEvidence` draft requires all its facts. If they exceed the limit,
-the runtime skips the draft and uses its fallback if supplied.
+success. Error details become `tool_error_details_omitted`.
 Return an aggregate or a page of records when the answer needs those facts.
 The local result and retention policy are unchanged.
 
-For known model sizes, optionally set `modelInputBytes` to a map such as
+For known model sizes, optionally set `model.modelInputBytes` to a map such as
 `{ 'small-model': 32768, 'large-model': 131072 }`. Each generation checks
 the selected model's serialized messages, including system instructions.
 Leave room for tool schemas, provider framing and output when choosing
@@ -203,7 +172,7 @@ failures stop recovery. Cancellation interrupts the wait. Reported usage
 from failed attempts stays in `usage.calls`, with the normalized reason
 in `failure`. An unreported charge remains unknown.
 
-Use `limits.maxTokens` with `createAgent` or `run`. Use `replies.maxTurnTokens` for a custom reply plan.
+Use `limits.maxTokens` with `run` or `runStreamed`.
 At or above the threshold, the runtime stops starting further inference or
 local actions. Zero disables work. A final answer already approved can return.
 Check `turn.finishReason === 'budget_exceeded'` on Agent turns. Structured results expose `usage.budgetStopped`.
@@ -231,11 +200,7 @@ selection and keep their existing summary review. Transcript helpers
 accept byte and turn thresholds only.
 
 The runtime compares the UTF-8 bytes of the escaped history message before
-and after compaction. With a local tokenizer, set
-`compaction.countTokens(message, model)` on a stored conversation agent.
-The callback receives private history. Keep it local and synchronous.
-A valid positive integer count must also decrease. An unavailable counter
-falls back to the byte check. This measures the history portion only.
+and after compaction. This measures the history portion only.
 Inspect `compaction` on the final compact trace entry for a reviewed
 candidate's sizes and acceptance. The runtime meters discarded work,
 tries each batch once per request and keeps the old boundary on rejection.
@@ -266,10 +231,8 @@ Keep the archive separate from scroll pagination.
 
 ### Follow up on a numbered list
 
-For typed requests, set `request.transcript` to `format` on `createAgent`. Core reads the
-validated input once, rejects a blank or missing final user message before
-`prepare(input, question)`, and supplies the message and history automatically.
-Return authorized tool context from `prepare` and omit `message` and `history`.
+Read authorized rows with `format.read(input)`. Pass the latest question as
+`message` and prior messages as `history`, excluding the current question.
 UI events stay in `question.events` and do not change reply indices.
 By default observation fields stay outside the model dialogue. To include
 verified reply evidence, configure `evidence(row)` on `transcriptFormat`.
@@ -287,8 +250,7 @@ out of this array. Use it to match wording, never to establish authorization.
 
 A packed request can attach at most one observation to each message index.
 Combine all fields for that index into one object. Duplicate `turn` values
-are rejected before projection, including on UI events. The built-in
-transcript reader returns HTTP 400 through the request agent for this case.
+are rejected before projection, including on UI events. Return HTTP 400 in the host when input validation fails.
 
 Use `history.replyAt(turn)` on the result of `transcriptFormat(...).inspect(request)`.
 An absent turn number selects the previous reply across UI events. A missing

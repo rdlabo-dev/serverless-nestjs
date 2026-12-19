@@ -3,7 +3,7 @@ import { workersProvider } from '@agent-inside/core/cloudflare';
 import { z } from 'zod';
 
 // Call after authentication. Supply a stock reader scoped to this user.
-export function answerStock(env, request, readStock, delivery) {
+export function answerStock(env, request, readStock) {
   const stock = tool({
     kind: ToolKind.Read,
     description: 'Read stock',
@@ -11,11 +11,8 @@ export function answerStock(env, request, readStock, delivery) {
     outputSchema: z.object({ sku: z.string(), count: z.number().int() }),
     execute: async ({ sku }) => ({ sku, count: await readStock(sku) }),
   });
-  const assistant = createAgent({
-    model: workersProvider(env.AI, env.GATEWAY_ID),
+  const assistant = createAgent({ model: workersProvider(env.AI, env.GATEWAY_ID), tools: { stock } });
+  return assistant.handle(request, {
     instructions: 'Check inventory using the requested SKU. Report the SKU and exact count.',
-    tools: { stock },
-    replies: {},
   });
-  return assistant.handle(request, delivery);
 }

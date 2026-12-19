@@ -2,7 +2,6 @@ import { stepLimit } from '../usage/invocation.js';
 import policy from './policy.js';
 import type { TurnTool, TurnOptions } from '../types/turn.js';
 import { Command, Verdict, Reason } from './abi.js';
-import { binding, runtime } from './runtime.js';
 import { discardedCalls } from '../providers/inference.js';
 import type { Inference } from '../types/provider.js';
 import { hasUndeclaredFields } from '../tools/schema.js';
@@ -31,35 +30,31 @@ export function invalidCallIds(ids: readonly (string | undefined)[]) {
 // record every call, output and answer in items, and repeat until a terminal
 // result, a plain answer, step exhaustion, provider failure, or cancellation.
 // Cancellation is checked between steps, after sampling, before each
-// execution, and after execution, finalize, and answer — work that completes
+// execution, and after execution and answer — work that completes
 // after the signal is recorded in the trajectory but never becomes the reply;
-// `aborted` produces that reply, falling back to `exhausted` when unset. A
-// rejection thrown by infer, execute, finalize, or answer while the signal is
-// set takes the same path; other thrown errors propagate. execute returns the
+// `aborted` produces that reply. Rejections from infer, execute, or answer
+// while the signal is set take the same path. Other errors propagate. execute returns the
 // result, or undefined to reject the call for a retry; a thrown error is the
 // caller's responsibility. Call items carry the emitting step so renderers
 // can reconstruct one inference's calls into a single message.
 /** Run one turn: infer → meter → validate → review → dispatch, until a reply or `maxSteps`. */
-export async function runTurn<Context, Reply, Query extends { tools: readonly TurnTool<Context, Reply>[] }>(
+export async function runTurn<Context, Reply, Query extends { tools: readonly TurnTool<Context>[] }>(
   options: TurnOptions<Context, Reply, Query>,
 ): Promise<Reply> {
-  const shared = (options as { [binding]?: ReturnType<typeof runtime> })[binding];
-  const { core: host, id } = shared ?? runtime();
+  const { core: host, id } = options.runtime;
   host.start(stepLimit(options.maxSteps));
   const items = options.items ?? [];
   const canceled = () => options.signal?.aborted === true;
   const stale = () => options.control?.stale === true;
-  const aborted = () => options.aborted?.() ?? options.exhausted();
   let step = 0;
   let query!: Query;
   let result!: Inference;
   let answer: unknown;
   let calls: ToolCall[] = [];
   let context: { value: Context } | undefined;
-  const resolved = () => (context ??= { value: options.context(query, step) }).value;
+  const resolved = () => (context ??= { value: options.context(query) }).value;
   const offered = (call: ToolCall) => query.tools.find(t => t.name === call.name);
   let value: unknown;
-  let executedTool!: TurnTool<Context, Reply>;
   let reply!: Reply;
 
   function output(call: ToolCall, result?: unknown, error?: string) {
@@ -101,7 +96,6 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       calls.filter(c => c.providerExecuted !== true).length,
       options.maxParallelReads ?? policy.defaultParallelReads,
       reads,
-      options.dispatch === 'each',
     );
     const checked = await Promise.all(
       calls.map(async (call, i) => {
@@ -149,18 +143,17 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
     switch (command) {
       case Command.Infer: {
         if (stale()) await options.control!.apply();
-        if (canceled()) return aborted();
+        if (canceled()) return options.aborted();
         step = host.step();
         context = undefined;
-        query = options.query(step, items);
+        query = options.query(step);
         for (const tool of query.tools) checkBoundTool(tool);
         try {
-          result = await options.infer(query, step);
+          result = await options.infer(query);
         } catch (error) {
-          if (canceled()) return aborted();
+          if (canceled()) return options.aborted();
           throw error;
         }
-        options.usage(result.tokens);
         calls = result.status === 'calls' ? result.calls : [];
         answer = result.status === 'answer' ? result.answer : undefined;
         command = host.sampled(
@@ -174,14 +167,14 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       }
       case Command.RecordAnswer:
         items.push({ kind: 'answer', value: answer });
-        command = host.recorded_answer(canceled(), !!options.review);
+        command = host.recorded_answer(canceled());
         break;
       case Command.ReviewAnswer: {
         let accepted;
         try {
-          accepted = await options.review!({ answer }, query);
+          accepted = await options.review({ answer }, query);
         } catch (error) {
-          if (canceled()) return aborted();
+          if (canceled()) return options.aborted();
           throw error;
         }
         command = host.reviewed_answer(accepted, canceled(), stale());
@@ -197,11 +190,11 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         break;
       case Command.RemoteTerminal:
         options.onRejected?.('unavailable');
-        return canceled() ? aborted() : options.exhausted();
+        return canceled() ? options.aborted() : options.exhausted();
       case Command.Validate: {
         calls = calls.map(call => dispatchCall(call, 'agent', options.calendar));
         const undeclaredOperation = await validate();
-        command = host.validated(canceled(), stale(), !!options.review, undeclaredOperation);
+        command = host.validated(canceled(), stale(), undeclaredOperation);
         if (!canceled() && !stale()) {
           const reasons = {
             [Reason.None]: undefined,
@@ -222,7 +215,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
             : calls.filter((_, i) => host.verdict(i) === Verdict.Execute);
         let accepted = false;
         try {
-          if (!canceled() && !stale()) accepted = await options.review!({ calls: group }, query);
+          if (!canceled() && !stale()) accepted = await options.review({ calls: group }, query);
         } catch (error) {
           if (!canceled()) throw error;
         }
@@ -240,8 +233,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         try {
           await readBatch(calls, step, items, async call => {
             if (canceled() || stale()) return;
-            options.onTool?.(call.name);
-            if (!canceled() && !stale()) return offered(call)!.execute(call, ctx);
+            return offered(call)!.execute(call, ctx);
           });
         } catch (error) {
           if (!canceled()) throw error;
@@ -257,7 +249,6 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       case Command.Execute: {
         const call = calls[host.cursor()];
         const tool = offered(call)!;
-        executedTool = tool;
         items.push({ kind: 'call', ...call, step });
         let started = false;
         value = undefined;
@@ -266,7 +257,6 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
           if (!canceled()) {
             started = true;
             if (!(lookup in tool) && !isRead(tool)) options.control?.seal();
-            options.onTool?.(call.name);
           }
           if (canceled()) output(call, undefined, 'skipped');
           else {
@@ -288,11 +278,10 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
             options.control?.seal();
             reply = await options.answer(answer);
           } else {
-            const tool = executedTool;
-            reply = tool.finalize ? await tool.finalize(value, resolved()) : (value as Reply);
+            reply = value as Reply;
           }
         } catch (error) {
-          if (canceled()) return aborted();
+          if (canceled()) return options.aborted();
           throw error;
         }
         command = host.finished(canceled());
@@ -300,7 +289,7 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       case Command.Done:
         return reply;
       case Command.Aborted:
-        return aborted();
+        return options.aborted();
       case Command.Exhausted:
         return options.exhausted();
       case Command.Unavailable:

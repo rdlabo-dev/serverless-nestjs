@@ -9,7 +9,7 @@ export function outputContract(schema: ModelSchema) {
   let accepted: { text: string; data: unknown } | undefined;
   return {
     instructions:
-      'Return the final answer as JSON matching this schema. No Markdown or extra prose. For answer_question put the JSON string in message. ' +
+      'Return the final answer as JSON matching this schema. No Markdown or extra prose. For answer_question, ask_user and explain_blocker put the JSON string in message. ' +
       shape,
     async validate(candidate: unknown) {
       accepted = undefined;

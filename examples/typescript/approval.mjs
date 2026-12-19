@@ -1,3 +1,4 @@
+import { previewOf } from '@agent-inside/core/tools';
 // One signed-in guest, one booking, no network. The model is scripted.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rmdir, rm } from 'node:fs/promises';
@@ -5,26 +6,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { ToolKind, createToolCatalog, definePermissions, tool } from '@agent-inside/core';
+import { ToolKind, tool, tokenIssueScope } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { workersProvider } from '@agent-inside/core/cloudflare';
+
 import { createAgentClient } from '@agent-inside/core/client';
-import { immediateReply, readAgentRequest } from '@agent-inside/core';
+import { readAgentRequest } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { fileThreads } from './file-threads.mjs';
 import { connect, localAuth, principal } from './support/local-auth.mjs';
 import { offlineProvider } from './support/local-provider.mjs';
 
-const permissions = definePermissions({
-  View: 'booking.view',
-  Change: 'booking.change',
-  Issue: 'tokens.issue',
-});
 function total(guests) {
   return 3500 + 4000 * guests;
 }
 const update = tool({
+  enabled: ctx => ctx.canChange,
   kind: ToolKind.Action,
   description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1).max(6) }),
@@ -45,9 +42,7 @@ const update = tool({
     return context.change(guests, expectedVersion, idempotencyKey);
   },
 });
-const tools = createToolCatalog({
-  update: { tool: update, permissions: ['booking.change'], preview: { permissions: ['booking.view'] } },
-});
+const tools = { quote: previewOf(update, ctx => ctx.canView), update };
 
 const directory = await mkdtemp(join(tmpdir(), 'approval-'));
 const database = join(directory, 'booking.db');
@@ -72,26 +67,36 @@ function change(guests, expectedVersion, key) {
   return { guests };
 }
 
-const auth = localAuth(permissions, async ({ tenantId, userId, scopeId }) => {
-  if (tenantId !== principal.tenantId || userId !== principal.userId || scopeId !== null) return null;
-  return {
-    context: { current, change },
-    permissions: ['booking.view', 'booking.change', 'tokens.issue'],
-    accessVersion: '1',
-  };
-});
+const owner = { scope: [principal.tenantId, principal.userId] };
+const context = { current, change, canChange: true, canView: true };
+const Scope = { View: 'booking.view', Change: 'booking.change' };
+const auth = localAuth(
+  async ({ tenantId, userId, scopeId }) => {
+    if (tenantId !== principal.tenantId || userId !== principal.userId || scopeId !== null) return null;
+    return {
+      context,
+      scopes: [Scope.View, Scope.Change, tokenIssueScope],
+      accessVersion: '1',
+    };
+  },
+  (context, scopes) => ({
+    ...context,
+    canChange: context.canChange && scopes.includes(Scope.Change),
+    canView: context.canView && scopes.includes(Scope.View),
+  }),
+);
 
 // The external assistant only gets a quote, even though the guest can edit in the app.
 async function quote() {
   const mcp = createMcpServer({ name: 'restaurant', version: '1', tools, auth });
-  const client = await connect(mcp, auth, ['booking.view']);
+  const client = await connect(mcp, auth, [Scope.View]);
   try {
-    assert.deepEqual(
-      (await client.listTools()).tools.map(t => t.name),
-      ['preview_update'],
-    );
+    const { tools: visible } = await client.listTools();
+    assert.equal(visible.length, 1);
+    const [quote] = visible;
+    assert.equal(quote.annotations.readOnlyHint, true);
     const args = { guests: 4 };
-    const result = await client.callTool({ name: 'preview_update', arguments: args });
+    const result = await client.callTool({ name: quote.name, arguments: args });
     assert.equal(result.structuredContent.changes.totalJPY.after, 19500);
     await assert.rejects(client.callTool({ name: 'update', arguments: args }), { code: -32602 });
     assert.equal(current().version, 1);
@@ -114,10 +119,6 @@ async function openAgent() {
     }
   };
   return createAgent({
-    tools,
-    auth,
-    storage: { conversations },
-    execution: { interrupts: true, version: 'booking-v1' },
     model: aiSdk(
       offlineProvider('update', () => ({
         type: 'tool-call',
@@ -126,29 +127,27 @@ async function openAgent() {
         input: '{"guests":3}',
       })),
     ),
-  });
+    tools,
+  }).threads({ conversations }, { version: 'booking-v1' });
 }
 
 async function requestChange() {
   const agent = await openAgent();
-  const selection = createAgent({
-    model: workersProvider({ run: async () => assert.fail('Unexpected inference') }, 'offline'),
-    tools: {},
-    request: {
-      reply: message => ({ message }),
-      schema: z.object({ message: z.string() }),
-      prepare: () => immediateReply({ message: 'Select a booking first.' }),
-    },
-  });
   let selected = false;
   const client = createAgentClient({
     endpoint: 'https://example.test/booking',
     replySchema: z.strictObject({ message: z.string() }),
     async fetch(url, init) {
       const request = new Request(url, init);
-      if (!selected) return selection.handle(request);
-      const { message } = await readAgentRequest(request);
-      return (await agent.startThread({ principal }).run(message)).toResponse();
+      const input = await readAgentRequest(request);
+      if (input instanceof Response) return input;
+      const { message } = input;
+      if (!selected)
+        return Response.json(
+          { data: { message: 'Select a booking first.' }, meta: { threadId: null, usage: { totalTokens: 0 } } },
+          { headers: { 'cache-control': 'no-store' } },
+        );
+      return (await agent.startThread(owner).run(message, { context })).toResponse();
     },
   });
   const early = await client.send('Change it to three.');
@@ -174,8 +173,8 @@ try {
     db.close();
     db.open();
     const agent = await openAgent();
-    const thread = agent.resumeThread(meta.threadId, { principal });
-    const confirmed = await thread.resume({ interruptId: interrupt.interruptId, approved: true });
+    const thread = agent.resumeThread(meta.threadId, owner);
+    const confirmed = await thread.resume({ interruptId: interrupt.interruptId, approved: true }, { context });
     assert.equal(confirmed.finishReason, 'completed');
     assert.equal(confirmed.usage.totalTokens, 0);
     assert.equal(current().version, 2);

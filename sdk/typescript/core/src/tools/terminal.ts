@@ -17,20 +17,10 @@ import {
   unexecutedAction,
   unknownAction,
   renderReceipt,
-  deferredStart,
   receiptApprovals,
   receiptKeys,
-  receiptReviews,
 } from './receipt.js';
-import {
-  delegatedProposals,
-  approvalKey,
-  reconcilers,
-  writeBoundary,
-  RenewApproval,
-  Pause,
-  resumable,
-} from './confirmation.js';
+import { approvalKey, reconcilers, writeBoundary, RenewApproval, Pause, resumable } from './confirmation.js';
 import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, toolOutcomes } from './outcomes.js';
 import { snapshotArguments, agentInput, callCalendar } from './arguments.js';
@@ -162,9 +152,6 @@ function executionContext(ctx: unknown, id?: string): ToolContext<unknown> {
   };
 }
 
-// Keep host authorization callbacks off the public invocation object.
-export const readGrants = new WeakMap<ToolContext<unknown>, () => Promise<void>>();
-
 export function defineRead<S extends ToolInput, Name extends string, Facts>(
   name: Name,
   description: string,
@@ -195,10 +182,7 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
     read(call, ctx) {
       const options = executionContext(ctx, call.id);
       const snapshot = io === 'model' && agentInput(call) !== undefined ? call : undefined;
-      const reauthorize = toolOutcomes.get(call)?.reauthorize;
-      if (!reauthorize) return execute(call, { options, snapshot });
-      readGrants.set(options, reauthorize);
-      return execute(call, { options, snapshot }).finally(() => readGrants.delete(options));
+      return execute(call, { options, snapshot });
     },
   };
 }
@@ -279,7 +263,6 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
   const boundary = Symbol();
   const review = Symbol();
   const forceApproval = Symbol();
-  const proposalOnly = Symbol();
   const waiting = new WeakMap<object, ToolPreview>();
   function conflict(result: unknown) {
     return record(result) && Object.keys(result).length === 1 && result.status === 'version_conflict';
@@ -290,9 +273,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     schema,
     async (args, { ctx, id, reauthorize }: { ctx: unknown; id?: string; reauthorize?: () => Promise<void> }) => {
       const request = executionContext(ctx, id);
-      const delegated = (ctx as { [proposalOnly]?: boolean })?.[proposalOnly];
       const receipt = options.consume;
-      if (delegated && (!options.preview || receipt)) return;
       const { requirement, preview } = await inspectAction(options, args, request);
       const reviewPreview = (ctx as { [review]?: import('../types/approval.js').ExecutionConfig['reviewPreview'] })?.[
         review
@@ -310,11 +291,12 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
         request.abortSignal?.throwIfAborted();
         if (!proceed) return { status: 'confirmation_required' as const, proposal: { name, args } };
       }
-      const required =
-        delegated || (ctx as { [forceApproval]?: boolean })?.[forceApproval] || requirement === 'required';
       const consume = (ctx as { [consumeApproval]?: HostApproval })?.[consumeApproval];
+      const required =
+        !!consume || (ctx as { [forceApproval]?: boolean })?.[forceApproval] || requirement === 'required';
       let hostKey: string | undefined;
-      if (required && consume && preview && !receipt && !delegated) {
+      if (required && consume && preview && !receipt) {
+        if (!available(options.enabled, request.context)) throw new Error('Tool disabled');
         if (reauthorize) await reauthorize();
         request.abortSignal?.throwIfAborted();
         hostKey = await consume(name, structuredClone(args), structuredClone(preview));
@@ -324,10 +306,10 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
           if (reauthorize) await reauthorize();
           request.abortSignal?.throwIfAborted();
           const current = await inspectAction(options, args, request);
+          if (current.requirement !== requirement) throw new Error('Operation not permitted');
           if (!current.preview || approvalKey(preview) !== approvalKey(current.preview)) hostKey = undefined;
         }
       }
-      if (receipt && reviewPreview) receiptReviews.set(request, reviewTarget);
       const approved = required
         ? !!hostKey
         : !receipt || (receiptApprovals.has(receipt) && (await receipt(args, request)));
@@ -350,16 +332,12 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       const invocation = receipt ? request : { ...request };
       if (key) Object.assign(invocation, { idempotencyKey: key });
       if (preview) Object.assign(invocation, { expectedVersion: preview.revision });
-      // The scoped executor consumes its receipt before reporting dispatch.
       const businessKey = key ?? receiptKeys.get(request);
       if (!available(options.enabled, request.context)) throw new Error('Tool disabled');
-      const notify = () => (ctx as DispatchObserver | undefined)?.[actionStart]?.(businessKey);
-      const deferred = deferredStart.get(request);
-      if (deferred) deferred.notify = notify;
-      else notify();
+      (ctx as DispatchObserver | undefined)?.[actionStart]?.(businessKey);
       request.abortSignal?.throwIfAborted();
       const result = await options.execute(preview ? structuredClone(args) : args, invocation);
-      if ((preview || deferred) && conflict(result)) {
+      if (preview && conflict(result)) {
         await journal?.release();
         const outcome = { status: 'confirmation_required' as const, proposal: { name, args } };
         if (!receipt && !consume) {
@@ -404,7 +382,6 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
               started = true;
               (ctx as DispatchObserver | undefined)?.[actionStart]?.(key);
             },
-            [proposalOnly]: delegatedProposals.has(call),
             [forceApproval]: observer.requireApproval,
             [review]: observer.reviewPreview,
             [boundary]: journal,

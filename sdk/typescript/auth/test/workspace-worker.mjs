@@ -1,33 +1,24 @@
 import { createWorkspaceHandler, WorkspaceScope } from '@agent-inside/auth/workspace';
 
 import { createMcpServer } from '@agent-inside/mcp';
-import { createToolCatalog, tool } from '@agent-inside/core';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 
 const writes = [];
-const catalog = createToolCatalog(
-  {
-    reserve: {
-      permissions: ['member'],
-      scopes: [WorkspaceScope.Write, 'catalog.detail'],
-      tool: tool({
-        kind: 'action',
-        approval: 'not_required',
-        description: 'Reserve stock',
-        inputSchema: z.strictObject({ sku: z.string(), qty: z.int().positive() }),
-        execute(input) {
-          writes.push(input);
-        },
-      }),
-    },
+const reserve = tool({
+  enabled: ctx => ctx.restriction === 'inventory' && ctx.canReserve,
+  kind: 'action',
+  approval: 'required',
+  description: 'Reserve stock',
+  inputSchema: z.strictObject({ sku: z.string(), qty: z.int().positive() }),
+  preview: ({ qty }) => ({ revision: '1', summary: 'Reserve stock', changes: { qty: { after: qty } } }),
+  execute(input) {
+    writes.push(input);
   },
-  {
-    grantedScopes: context => context.grants,
-    visible: (_, context) => context.restriction === 'inventory',
-    async authorize() {},
-  },
-);
-const mcp = createMcpServer({ name: 'shop', version: '1', catalog });
+});
+const details = tool({ kind: 'read', enabled: false, description: 'Details', execute: () => null });
+const list = tool({ kind: 'read', enabled: false, description: 'List', execute: () => null });
+const mcp = createMcpServer({ name: 'shop', version: '1', tools: { reserve } });
 const records = new Map();
 let membership = '1';
 const principal = { userId: 'alice', tenantId: 'shop', scopeId: null };
@@ -37,12 +28,16 @@ const options = {
   managementPath: '/user/mcp',
   consentPage: 'https://app.example/connect',
   mcp: {
-    authorization: 'catalog',
-    async handle(request, context, approve, challenge) {
-      if (request.headers.has('test-catalog')) return mcp.handle(request, context, approve, challenge);
+    authorization: 'manual',
+    async handle(request, access, challenge) {
+      const { context, consumeApproval: approve } = access;
+      if (request.headers.has('test-catalog')) return mcp.handle(request, access, challenge);
       if (request.headers.has('test-writes')) return Response.json(writes);
       if (request.headers.has('test-step-up')) {
-        return (await challenge?.(request.headers.get('test-step-up'))) ?? new Response(null, { status: 404 });
+        return (
+          (await challenge?.(new Map(Object.entries({ details, list })).get(request.headers.get('test-step-up')))) ??
+          new Response(null, { status: 404 })
+        );
       }
       if (request.headers.has('test-operation')) {
         const started = Date.now();
@@ -51,7 +46,7 @@ const options = {
       }
       if (request.method === 'GET') return Response.json(context);
       return Response.json({
-        approved: !!(await approve?.('reserve', await request.json(), 'Reserve stock')),
+        approved: !!(await approve?.('reserve', await request.json(), { summary: 'Reserve stock' })),
       });
     },
   },
@@ -59,16 +54,24 @@ const options = {
 const workspace = createWorkspaceHandler(options);
 const restricted = createWorkspaceHandler({
   ...options,
-  stepUp(context, name) {
-    if (name === 'details') return ['catalog.detail'];
-    if (name === 'list') return ['catalog.read'];
-    const decision = catalog.inspect(context, true).find(entry => entry.rule.name === name);
-    if (decision?.visible) return decision.rule.scopes;
+  stepUp(context, operation) {
+    if (operation === details) return ['catalog.detail'];
+    if (operation === list) return ['catalog.read'];
+    if (operation === reserve && context.restriction === 'inventory' && !context.canReserve)
+      return [WorkspaceScope.Write, 'catalog.detail'];
   },
   restrictions: {
     scopes: ['catalog.read', 'catalog.detail'],
     choices: () => ['inventory'],
-    apply: (context, restriction, grants) => (restriction === 'inventory' ? { ...context, restriction, grants } : null),
+    apply: (context, restriction, grants) =>
+      restriction === 'inventory'
+        ? {
+            ...context,
+            restriction,
+            grants,
+            canReserve: grants.includes('catalog.detail') && grants.includes(WorkspaceScope.Write),
+          }
+        : null,
   },
 });
 const shortLived = createWorkspaceHandler({
@@ -116,13 +119,13 @@ const runtime = {
     },
   },
   async authorize({ userId, scopeId }) {
-    const permissions =
+    const scopes =
       scopeId === 'viewer'
         ? [WorkspaceScope.Read]
         : scopeId === 'reader'
           ? [WorkspaceScope.Read, WorkspaceScope.Issue]
           : [...Object.values(WorkspaceScope), 'catalog.read', 'catalog.detail'];
-    return userId === 'alice' ? { context: { userId }, credentialVersion: membership, permissions } : null;
+    return userId === 'alice' ? { context: { userId }, credentialVersion: membership, scopes } : null;
   },
 };
 export default {

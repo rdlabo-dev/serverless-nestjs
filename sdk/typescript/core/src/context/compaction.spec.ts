@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { planCompaction, fitMemory, memoryReserveBytes } from './index.js';
+import { Observation } from '../conversation/observation.js';
 import { decisions } from '../loop/decisions.js';
 import { measureHandoff } from './compaction.js';
 
@@ -58,6 +59,17 @@ it.each([0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])('rejects inval
     expect(() => planCompaction([], undefined, { compaction: { [key]: value } })).toThrow('compaction.' + key);
 });
 
+it('rejects an unsupported tokenizer without reading it or suggesting an agent setting', () => {
+  const compaction = Object.create({
+    get countTokens() {
+      throw new Error('unexpected getter');
+    },
+  });
+  expect(() => planCompaction([], undefined, { compaction })).toThrow(
+    'Unsupported compaction.countTokens. Use turns or bytes.',
+  );
+});
+
 it('never bypasses a caller veto when switching to named options', () => {
   const turns = [{ id: 'a', text: 'older' }];
   expect(planCompaction(turns, undefined, { recentTurns: 0, compaction: { turns: 1 } }, false).batch).toBeUndefined();
@@ -76,9 +88,13 @@ it('sizes a short handoff against the actual escaped history before generation',
   };
   const { beforeBytes, afterBytes } = measureHandoff(memory, { ...previous, through: '3', summary: '' });
   const available = beforeBytes - afterBytes - 1;
-  const driver = decisions('next', {
-    jev: async () => ({ answers: { review: { type: 'choice', choice: 'accept' } }, tokens: 1 }),
-  });
+  const driver = decisions(
+    'next',
+    {
+      jev: async () => ({ answers: { review: { type: 'choice', choice: 'accept' } }, tokens: 1 }),
+    },
+    new Observation(),
+  );
   const result = await driver.checkpoint(memory, undefined, async system => {
     expect(system).toContain(available + ' UTF-8 bytes');
     return '4名見積り19,500円';
@@ -90,7 +106,7 @@ it('sizes a short handoff against the actual escaped history before generation',
 });
 
 it('keeps the transcript without buying a handoff when even its envelope cannot shrink', async () => {
-  const driver = decisions('next', { jev: async () => undefined });
+  const driver = decisions('next', { jev: async () => undefined }, new Observation());
   const memory = { batch: { through: '1', turns: ['x'] } };
   const result = await driver.checkpoint(memory, undefined, async () => {
     throw Error('impossible to shrink');

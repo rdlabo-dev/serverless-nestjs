@@ -11,12 +11,9 @@ if you use it.
 
 Use the root `createAgent` for all model connections. If you imported it
 from `@agent-inside/core/ai-sdk`, keep only the connection there and pass
-`model: aiSdk(languageModel)`. Replace `createAgentHandler` with the
-[request option](screen.md). Replace `createStructuredAgent({ provider, models, tools })`
-from `/structured` with `createAgent({ model: provider, models, tools, replies: {} })`.
-Move [reply settings](structured.md) into `replies`. Use `typeof agent` in
-place of `StructuredAgent`. Replace `assistant.ask(question, signal)` with
-`agent.run(question, { signal })` on the agent configured with `replies`.
+`model: aiSdk(languageModel)`. Replace `createAgentHandler` and `createStructuredAgent`
+with `createAgent({ model, tools })`. Use `typeof agent` for the result.
+Replace `assistant.ask(question, signal)` with `agent.run(question, { signal })`.
 
 Import `ToolKind` and `tool` from `@agent-inside/core`. Replace the TypeScript
 literals `'read'`, `'action'` and `'proposal'` with `ToolKind.Read`,
@@ -28,14 +25,13 @@ Remove `handleAgent` and its callback. In your authenticated HTTP route, return
 context and thread ownership in server-supplied options. See [HTTP](http.md)
 for session updates and error handling.
 
-The default [model review](api.md#model-review) remains `all`. Choosing
-`writes` or `off` leaves required human approvals in place. Check nested
+Core applies [model review](api.md#model-review) and keeps required human approvals in place. Check nested
 tool inputs for extra keys that Zod previously discarded. Declare accepted
 fields explicitly and keep app-owned identifiers in context.
 
 ## Breaking changes from 0.1.0
 
-Chat, structured plans and MCP now share one [tool contract](../tool-contract.md).
+Chat, typed replies and MCP now share one [tool contract](../tool-contract.md).
 Choose an explicit approval policy for each action.
 
 For direct registration, change `createAgent({ provider, tools })` to
@@ -49,14 +45,14 @@ deprecation period, compatibility adapter or intermediate package release.
 
 ## Core imports
 
-Import `tool`, `ToolKind`, `createToolCatalog`, permissions and shared types
-from `@agent-inside/core`. Keep `bindTools`, `guardReads` and `previewOf` in
+Import `tool`, `ToolKind` and shared types
+from `@agent-inside/core`. Keep `bindTools` and `previewOf` in
 `@agent-inside/core/tools`. Import `createAgent` and the shared budget, event, thread and usage types from the root. Handle `null` when the provider omits token counts.
 
 Move `scopeGrant` from `@agent-inside/core/access` to `@agent-inside/core`.
-Upgrade Auth and Core together. Auth uses the same Rust permission checks.
+Upgrade Auth and Core together. Auth uses the same Rust scope checks.
 
-The root also exports `readAgentRequest`, `immediateReply`, `ImmediateReply`,
+The root also exports `readAgentRequest`,
 `AgentErrorCode`, `agentError` and `errorMessage`. Remove imports from
 `/http` and `/errors`.
 
@@ -95,7 +91,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
    and permissions. Keep old clients on the old route or disable approvals
    for them until they can show all material effects.
 2. Update storage readers before new writers. They must understand
-   `previewVersion: 1` and the budget scope of pending operations and claims.
+   the full preview in `previewJson` and the budget scope of pending operations and claims.
    Follow [the cutover](#cut-over-persisted-operations) before changing tools.
 3. Upgrade the npm packages together. Auth now needs the matching Core peer.
    OpenTelemetry keeps its existing API. Check any custom
@@ -104,30 +100,78 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
    See [Auth](../../sdk/typescript/auth/README.md) for consent and OAuth step-up.
 4. Check every MCP key against `^[A-Za-z0-9._-]{1,128}$`. Names are
    case-sensitive. Rename invalid keys in client calls, tool annotations
-   and allowlists together. Include the eight characters of `preview_` in
-   the limit. Keep old names on workers draining older operations.
+   and allowlists together. Keep old names on workers draining older operations.
    Reuse the MCP server across requests. Review the default limit of 100
    calls per second and [wire behavior](../../sdk/typescript/mcp/README.md#wire-behavior).
-5. Verify where routing data may go. An independent reviewer now handles
-   review only. Classification uses the primary connection. Move explicit
-   classification to `defineProvider({ ...options, decide })` if a wrapper
-   previously forced it. See [reviewer routing](providers/chat-completions.md#migrating-independent-reviewers).
+5. Verify where routing data may go. Keep model tiers and review
+   routing on the [connection](providers/chat-completions.md#migrating-independent-reviewers).
 
 ## Replace the old APIs
 
 | Previous API or pattern | Migration |
 | --- | --- |
 | AI SDK `tool()`, `@agent-inside/core/ai-sdk`'s `tool()`, raw SDK tools and `fromAiSdkTool()` | Define the handler again with `tool` from `@agent-inside/core`. Do not spread an SDK object into the definition. |
+| Handwritten `ReadTool` objects passed to direct models | Register `tool({ kind: ToolKind.Read, description, inputSchema, execute })` from `@agent-inside/core`. Use the map key for the name. Move validation into `inputSchema`. The handler receives parsed arguments directly. |
 | `defineTool()`, `defineTerminalTool()` | Pass a named map of Core tools to `createAgent`. Move the name to the map key. Keep presentation and structured reply controls in the host. |
 | `approvedAction(...).approve` | Spread the helper into a Core action. The helper consumes a trusted, single-use host receipt. Its low-level method is now named `consume`. |
 | Implicit kind or handler-free write | Use `ToolKind.Read`, `ToolKind.Action` or `ToolKind.Proposal` from `@agent-inside/core`. Proposals have no handler and never execute. |
 | `ServerTool`, SDK `ToolExecutionOptions` | Infer the registered tool type. Use `ToolContext<Services>` for reads, policy and preview, and `ActionContext<Services>` for writes. |
-| `toolContext(options)`, `experimental_context`, `toolProgress(options)` | Use `options.context` and `await options.progress?.(stage, detail)`. Forward `options.abortSignal`. Use `options.toolCallId` for tracing. |
+| `toolContext(options)`, `experimental_context`, `toolProgress(options)` | Use `options.context`, forward `options.abortSignal` and trace `options.toolCallId`. Use `runStreamed()` for stage and tool events. Only a custom `bindTools()` caller can supply `options.progress`. |
 | SDK `messages` | Pass only the trusted facts the operation needs through application context. |
 | `toAiSdkTools()` | Give the map directly to the agent. For a custom protocol adapter use `bindTools` from the tools subpath. |
 | `needsApproval`, `approve()`, `Confirmation` | Choose an explicit `approval` policy and implement `preview` returning `ToolPreview`. Collect the person's decision in the host. |
-| `definePermissions(...).tool()`, `PermissionedTool`, `RegisterTool`, catalog `register` callback | Use `createToolCatalog(entries)`. Keep `definePermissions` for validating permission names. Use `ToolRegistration`, inferred catalog types or `ScopedCatalog` for the owner-bound API. |
-| `defineReads()`, `RegisterReads`, `ReadCatalog` | Share a map of reads. Apply `guardReads` for shared input checks. Put `formatReply`, `draftReply`, `policies` and `formatToolError` on the screen side. |
+| Tool permission maps | Define `enabled` on each tool. Return trusted context from the host. |
+| `defineReads()`, `RegisterReads`, `ReadCatalog` | Share the same read map between the screen and MCP. |
+
+Remove `request`, `prepare`, `replies` and `agent.plan()`. Validate custom
+bodies and handle immediate responses in the host. Use the [tool catalog](tools.md)
+for direct reads. Pass private services as `context` and public turn data
+as `ephemeral`. Use [run output](structured.md) for typed replies and
+[screen proposals](screen.md). Replace `RequestAgent` with `typeof agent`.
+
+Keep only `model` and `tools` on `createAgent`. Old keys are rejected even when undefined.
+
+| Former option | Where it goes |
+| --- | --- |
+| `auth` | Pass [scope and context](http.md#per-user-tool-permissions) on the server. Keep bearer authentication on MCP. |
+| `storage`, `execution` | Use the handle returned by `agent.threads({ conversations, artifacts }, execution)`. |
+| `budget`, `limits` | Pass [per-user allowances](usage.md#per-user-allowances) on every invocation. Move `storage.usage` to `budget.store`. |
+| `instructions`, `onEvent` | Pass them on each invocation, including continuations. |
+| `rates`, `modelInputBytes` | Set them alongside `modelHistory` on the model connection. |
+| `maxToolOutputBytes` | Set `limits.maxToolOutputBytes` per run. |
+
+Before switching ownership keys, settle pending writes with the original handlers.
+Start new threads under the new scope. Migrate an unnamed balance to a stable
+named account with the settled `usedTokens` for its period before accepting new runs.
+Versioned threads infer interrupts from portable actions. Remove the interrupts flag.
+Enable checkpoints explicitly to retain intermediate results.
+
+Pass `calendar.timeZone` per run. Move `models` and `reviewer` to the connection.
+Remove `contextBytes` and `recall`. Use application search for selected facts.
+Core handles review, history packing and retries.
+
+Remove imports of `guardReads`, `draftReply`, `formatReply`, `formatToolError`,
+`ChatRead`, `DraftRead` and `FormattedRead`. Pass the application read directly.
+
+Prefer `typeof stock` for a registered read. If you annotate `PortableRead`
+directly, the second type argument is the complete result before paging.
+Remove the fourth type argument. Let `tool()` infer the result.
+Remove `screenReply`, `replyTools` and `fromEvidence`. Return public data
+from reads and select the reply schema on the run. Use `RunResult` for
+the outcome and `agent.startThread()` for a conversation.
+Replace `ScreenReply` with the inferred output of your screen schema.
+
+Authenticate callers and reject missing shop access in the host before
+calling the agent. Omitting `context` does not disable every read. Check
+availability with `enabled` and enforce record access in the service.
+
+Read results can reach the model even without an `outputSchema`. Return
+only public evidence. Check fields previously hidden by a formatter and
+keep private UI data in the application.
+
+Keep the previous version if the application depends on a shared guard,
+a renderer outside the authorized catalog, separate evidence per topic,
+or restricted fallback sources. Do not drop those checks during migration.
 
 Keep the AI SDK model connection through `@agent-inside/core/ai-sdk`. Its provider-hosted tools cannot require SDK approval. Use a local action for operations that need runtime enforcement. Core tool definitions work without installing `ai`.
 
@@ -137,11 +181,13 @@ The inventory service below is bound to the authenticated tenant. Its write meth
 
 ```ts
 import {
-  ToolKind, createToolCatalog, tool, type ActionContext, type ToolContext,
+  ToolKind, tool, type ActionContext, type ToolContext,
 } from '@agent-inside/core';
+import { previewOf } from '@agent-inside/core/tools';
 import { z } from 'zod';
 
 type Services = {
+  canRead: boolean; canWrite: boolean;
   inventory: {
     get(sku: string): Promise<{ quantity: number; version: string }>;
     updateOnce(sku: string, quantity: number, version: string, key: string):
@@ -152,6 +198,7 @@ type Services = {
 const item = z.strictObject({ sku: z.string().trim().min(1) });
 const getStock = tool({
   kind: ToolKind.Read,
+  enabled: (ctx: Services) => ctx.canRead,
   description: 'Look up current stock.',
   inputSchema: item,
   outputSchema: z.object({ quantity: z.number().int() }),
@@ -163,6 +210,7 @@ const getStock = tool({
 
 const updateStock = tool({
   kind: ToolKind.Action,
+  enabled: (ctx: Services) => ctx.canWrite,
   description: 'Set stock for one item.',
   inputSchema: item.extend({ quantity: z.number().int().nonnegative() }),
   outputSchema: z.union([
@@ -187,33 +235,22 @@ const updateStock = tool({
     : { status: result.status },
 });
 
-export const tools = createToolCatalog({
-  getStock: { tool: getStock, permissions: ['inventory:read'] },
-  updateStock: {
-    tool: updateStock,
-    permissions: ['inventory:read', 'inventory:write'],
-    preview: { permissions: ['inventory:read'] },
-  },
-});
+export const tools = {
+  getStock,
+  updateStock,
+  quote: previewOf(updateStock, ctx => ctx.canRead),
+};
 ```
 
-Use `{ getStock, updateStock }` directly only when catalog permissions are unnecessary. Every catalog entry requires a nonempty permission list. All listed permissions must be granted. Use the protected map with [agent authentication](../../sdk/typescript/auth/README.md) or [MCP authentication](../../sdk/typescript/mcp/README.md). Check target ownership in the service on every call.
+Omit `quote` to keep
+the preview private to confirmation. The action keeps its own access check.
+Keep existing MCP names as map keys if clients already depend on them.
 
-For an owner-bound catalog use `createToolCatalog(entries, { visible, authorize })`. Update callbacks to read `rule.permissions`. Keep `.access()`, `.tools` and `.read(originalRead, input, services)`. A scoped host receipt cannot satisfy an action's own `'required'` policy. Standalone and MCP calls cannot resume an agent interrupt. Route those decisions through the authenticated agent. For a host-managed MCP decision, supply `consumeApproval` on the authenticated request grant. See [host approval](../../sdk/typescript/mcp/README.md#host-approval).
-
-### Choose who may explore a change
-
-This example shares a forecast with inventory readers through
-`preview_updateStock`. Remove the registration's `preview` grant if they
-must not see the entire display. Keep the action's preview callback for approval.
-Keep the write grants separate. Check ownership for both operations.
-The framework supplements the descriptions when both are available.
-No extra instruction or call to the preview is required before a change.
-
-For a standalone read, a custom name or a read passed to `catalog.read`,
-use `quote: previewOf(updateStock)` from `@agent-inside/core/tools` before
-registration. Choose one approach per operation. A preview callback alone
-keeps the forecast inside the approval flow.
+Pass `tools` directly to chat and MCP. Replace catalog access with
+[request context and owner scope](tools.md#share-tools-across-requests).
+Move target checks to the service, including before a preview and at dispatch.
+Resolve delegated credentials in [Auth](../../sdk/typescript/auth/README.md).
+A host-managed MCP decision uses [consumeApproval](../../sdk/typescript/mcp/README.md#host-approval).
 
 Keep `paginate` on reads. For streamed results the final yield becomes the result, and an empty stream produces `undefined`. Validate the final read value with `outputSchema`. For actions, use `toModelOutput` to project public fields before output validation and `reply` for a public chat receipt.
 
@@ -229,7 +266,7 @@ Keep `paginate` on reads. For streamed results the final yield becomes the resul
 
 1. Stop accepting new writes on the old deployment. Finish, decline or expire pending confirmations there. Reconcile claimed or uncertain writes against the business ledger with their original keys before retiring the old handlers. Preserve receipts and opaque storage records. Keep the original principal, tenant, budget account and business key. If a legacy claim key differs from the business key, reconcile manually.
 2. Drain old workers. Change `execution.version` for this incompatible deployment. Never upgrade a pending record by inventing a preview or reusing its decision. If an old approval remains, request a fresh operation and decision after establishing that no write occurred.
-3. Enable `execution: { interrupts: true, version: 'inventory-v2' }` with durable `storage.conversations` and a shared `withLock` across workers. Bind each request to the authenticated principal or trusted tenant and user scope. Refresh grants and services on resume.
+3. Use `agent.threads({ conversations }, { version: 'inventory-v2' })` with durable `storage.conversations` and a shared `withLock` across workers. Bind each request to the trusted tenant and user scope. Refresh grants and services on resume.
 4. Display the current summary, changes, warnings and expiry. Forward only `{ interruptId, approved }` from an explicit human decision. A changed preview can return another interruption with a new ID and the original expiry. Display it again. A model response cannot approve the operation.
 5. Treat a disconnect after dispatch as an uncertain outcome. Check the ledger with `reconcile` and return `'completed'`, `'not_executed'` or `'unknown'`. Keep uncertain claims blocked. Never repeat a write to repair a missing receipt or output formatting failure.
 

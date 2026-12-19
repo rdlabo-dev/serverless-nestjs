@@ -52,5 +52,3 @@ type Result<Success> = TurnDetails &
       } & PublicResponse)
   );
 export type RunResult<T = never> = Result<Completed<T>>;
-// A request handler already has a configured public reply projection.
-export type RequestTurn<T> = Result<{ output: T } & PublicResponse>;

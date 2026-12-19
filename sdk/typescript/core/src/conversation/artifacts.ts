@@ -1,4 +1,4 @@
-import { start } from '../agent/input.js';
+import { start } from '../utils/input.js';
 import type { MediaInput } from '../types/input.js';
 
 import type { AttachmentRef } from './thread-state.js';

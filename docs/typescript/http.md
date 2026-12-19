@@ -44,9 +44,7 @@ Serialize requests for the same chat before reading the session’s thread ID,
 including the first request. Keep the thread store and usage ledger durable
 when multiple workers serve the same user.
 
-At startup, register the tools, model provider, instructions, compaction
-settings and storage adapters. Create one instance per server or worker
-with a common configuration. At request time, authenticate the user and
+Register the model and tools once per worker and bind the conversation store. At request time, authenticate the user and
 resolve their permissions before passing a private context to `run`.
 
 ```ts
@@ -56,8 +54,9 @@ import { tool, ToolKind, type ToolContext, type AgentStorage } from '@agent-insi
 import { openRouter } from '@agent-inside/core/openrouter';
 import { z } from 'zod';
 
-type Services = { inventory: { count(sku: string): Promise<number> } };
+type Services = { canReadStock: boolean; inventory: { count(sku: string): Promise<number> } };
 const stock = tool({
+  enabled: (ctx: Services) => ctx.canReadStock,
   kind: ToolKind.Read,
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
@@ -67,14 +66,14 @@ const stock = tool({
 
 // Server startup
 declare const key: string, storage: AgentStorage;
-const agent = createAgent({ model: aiSdk(openRouter(key)), tools: { stock }, storage });
+const agent = createAgent({ model: aiSdk(openRouter(key)), tools: { stock } }).threads(storage);
 
 // Called for each authenticated POST
 type Session = { canReadStock: boolean; tenantId: string; userId: string; threadId?: string };
 export async function handle(
   request: Request,
   session: Session,
-  context: Services,
+  context: Pick<Services, "inventory">,
   limitTokens: number,
   usedTokens: number,
 ) {
@@ -82,8 +81,7 @@ export async function handle(
   const turn = await agent.run(request, {
     scope: [tenantId, userId],
     threadId,
-    allowedTools: canReadStock ? ['stock'] : [],
-    context,
+    context: { ...context, canReadStock },
     budget: { limitTokens, usedTokens },
   });
   if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
@@ -115,41 +113,31 @@ return `X-Thread-Id`. An approval prompt carries `data.text` and `meta.interrupt
 
 ## Per-user tool permissions
 
-For the [shared authorization policy](../../sdk/typescript/auth/README.md), supply a verified
-`principal` instead of manual context, scope or tool names. The server resolves
-permissions after acquiring the thread lock. It partitions stored history by
-principal, access version, permissions and available tools. Use a new access
-version after revoking and restoring membership. The lock key is stable across
-versions. A per-run budget defaults to the same tenant and user across scopes.
+Derive `scope` from the authenticated session on every request, including
+approval and recovery. Include tenant, user, selected resource and a membership
+revision that changes on revocation or reissue. Bind a new handle for each request.
 
-With your own `AgentAuth`, use a stable owner key such as
-`scope: [user.id]`. This also identifies the default billing account. Supply
-`billingScope` only when a different account should pay. Return the current
-`accessVersion` and `credentialVersion` from `authorize` on every request.
-Change the credential version when the identity is revoked and reissued,
-even if the permissions are identical.
+Pass a private object for a snapshot or a function for changing access.
+Core calls the function after acquiring the lock, then rechecks availability
+before dispatch. Return `null` to deny the turn, including when the same tools
+would now operate on different records. The original services stay bound for
+the turn.
 
-The following examples use manual authorization.
+```ts
+const { tenantId, userId, shopId, revision } = session;
+const scope = [tenantId, userId, shopId, revision];
+const context = async () => {
+  const member = await membership(tenantId, userId, shopId);
+  return member?.revision === revision ? member.services : null;
+};
+return agent.handle(request, { scope, context });
+```
 
+Set `enabled: (ctx: Shop) => ctx.canReadStock` on the stock tool. A disabled
+tool is excluded from discovery and direct execution. Enforce record ownership
+and recheck changing access in the service before committing a write.
 
-Pass `allowedTools` from server-side authorization. TypeScript infers the
-names from the tools map. Define lists once per role if useful. The runtime
-takes a snapshot before awaiting I/O and reuses the registered handlers.
-
-| Request option            | Available operations                                               |
-| ------------------------- | ------------------------------------------------------------------ |
-| Omitted                   | All registered tools. Use only for a catalog everyone can access.  |
-| `allowedTools: ['stock']` | Only the stock tool                                                |
-| `allowedTools: []`        | No application tools. The model can still answer or ask questions. |
-
-Unknown names and explicitly passing `undefined` throw before inference.
-Never spread request JSON into these options. Keep the same authorization
-checks on the underlying service, including record access and approval for
-writes. Revoking access mid-turn requires the service to enforce that change.
-
-An explicit list partitions history by the set of names, ignoring duplicates
-and order. Omission and an explicit list use separate partitions. Changing
-the set prevents access to earlier messages, observations and summaries.
+The agent partitions history by the effective tool names, independent of order.
 Start a fresh chat after a permission change. To invalidate history when
 the same tools expose different records, include a permission version in
 `scope` and set a stable `budget.accountId` to keep the same billing account.
@@ -166,8 +154,9 @@ replay a possible write automatically. Keep the same billing account.
 import { ToolKind, tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
-type Services = { inventory: { count(sku: string): Promise<number> } };
+type Services = { canReadStock: boolean; inventory: { count(sku: string): Promise<number> } };
 const stock = tool({
+  enabled: (ctx: Services) => ctx.canReadStock,
   kind: ToolKind.Read,
   description: 'Read the current bottle count for a SKU.',
   inputSchema: z.strictObject({ sku: z.string() }),
@@ -253,36 +242,12 @@ already provide authentication, use `createReplyDecoder` with the existing HTTP 
 ## Return an HTTP response
 
 For a standard conversation, `agent.handle(request, { context })` negotiates
-JSON or SSE. Supply the same trusted scope or principal as for `run`. Use
+JSON or SSE. Supply the same trusted scope as for `run`. Use
 `run` and an explicit output projection for typed data.
 
-For custom reply choices and delivery hooks, use a direct model and `replies`.
-
-```ts
-import { createAgent } from '@agent-inside/core';
-
-const assistant = createAgent({ model: provider, models, tools, instructions, replies: {} });
-return assistant.handle(request, {
-  stream: true,
-  defer: (work) => ctx.waitUntil(work),
-});
-```
-
-The default POST body is `{ message }`. When a host already parsed and
-validated a custom request, pass `{ message: validatedText }` to `handle`.
-The request signal propagates through the whole turn. For programmatic
-calls, `assistant.run(question, { signal })` returns `{ reply, checkpoint, usage }`.
-The reply may be a Response for a denial or a failure.
-
-`assistant.handle` selects SSE when the request explicitly prefers
-`text/event-stream`. Otherwise it returns JSON. An explicit `stream`
-option overrides negotiation. The stream emits `progress`
-followed by `reply` or `error`. Each `progress` event carries a JSON object with
-a string `stage` and an optional string `detail`, for example
-`{"stage":"interpret"}`. Custom SSE clients should decode JSON even when
-there is no detail. Upgrade the server first. The new client requires JSON
-and rejects plain-text progress from older servers. A refusal before progress
-keeps its HTTP status and JSON body.
+For custom bodies, validate input in your handler and pass the message to
+`agent.run`. Use [typed output](structured.md) for custom replies or
+`agent.handle(request, { context })` for the standard JSON endpoint.
 
 ### Translate assistant errors
 

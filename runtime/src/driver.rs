@@ -3,7 +3,7 @@
 use crate::engine::{self, *};
 use crate::limits::{self, count};
 use crate::signals::SIGNALS;
-use crate::{Command, Draft, Outcome, Reason, Reservation, Restriction, Verdict};
+use crate::{Command, Outcome, Reason, Reservation, Restriction, Verdict};
 
 pub struct State {
     replaced: Vec<u32>,
@@ -15,7 +15,6 @@ pub struct State {
     route: crate::tiers::Route,
     steps: u64,
     limit: u64,
-    composing: bool,
     cursor: usize,
     parallel: bool,
     single_violation: bool,
@@ -93,9 +92,6 @@ impl State {
     pub fn permits(&self, id: u32) -> bool {
         self.grant.allows(&id)
     }
-    pub fn in_scope(&self, id: u32) -> bool {
-        self.grant.scopes.contains(&id)
-    }
     pub fn allows_requested(&self) -> bool {
         self.grant.allows_all(&self.requested)
     }
@@ -113,20 +109,6 @@ impl State {
             parent as u64,
         )
     }
-    pub fn approval_unavailable(&self, action: bool, can_approve: bool) -> bool {
-        crate::grant::approval_unavailable(action, can_approve)
-    }
-    pub fn catalog_access(
-        &self,
-        visible: bool,
-        unavailable: bool,
-        restricted: bool,
-        declared: bool,
-        missing: bool,
-    ) -> bool {
-        crate::grant::catalog_access(visible, unavailable, restricted, declared, missing)
-    }
-
     pub fn new() -> Self {
         Self {
             replaced: vec![],
@@ -141,7 +123,6 @@ impl State {
             route: Default::default(),
             steps: 0,
             limit: 0,
-            composing: false,
             cursor: 0,
             parallel: false,
             single_violation: false,
@@ -223,19 +204,6 @@ impl State {
     pub fn budget(&mut self, limit: f64, retries: f64) {
         self.flow = Flow::new(limit as u64, retries as u64);
     }
-    pub fn compose(&mut self) {
-        self.composing = true;
-        self.flow.scope = Access::Answer;
-    }
-    pub fn composing(&mut self) -> bool {
-        self.composing
-    }
-    pub fn raw_attempt(&mut self, success: bool) -> u32 {
-        if self.steps > 1 && !success {
-            self.promotions += 1;
-        }
-        self.promotions
-    }
     pub fn answer_scope(&mut self, accepted: bool, evidence: bool) {
         if !accepted && evidence && self.flow.scope == Access::All {
             self.flow.scope = Access::Answer;
@@ -268,13 +236,11 @@ impl State {
             Command::Validate
         }
     }
-    pub fn recorded_answer(&mut self, aborted: bool, review: bool) -> Command {
+    pub fn recorded_answer(&mut self, aborted: bool) -> Command {
         if aborted {
             Command::Aborted
-        } else if review {
-            Command::ReviewAnswer
         } else {
-            Command::Answer
+            Command::ReviewAnswer
         }
     }
     pub fn reviewed_answer(&mut self, accepted: bool, aborted: bool, stale: bool) -> Command {
@@ -288,14 +254,14 @@ impl State {
             Command::Answer
         }
     }
-    pub fn begin(&mut self, count: usize, local: usize, limit: f64, reads: bool, each: bool) {
+    pub fn begin(&mut self, count: usize, local: usize, limit: f64, reads: bool) {
         self.parallel = count > 1
             && batch(
                 count as u64,
                 limits::count(limit).unwrap_or(limits::DEFAULT_PARALLEL_READS),
                 || reads,
             ) == Batch::Parallel;
-        self.single_violation = !self.parallel && !each && local != 1;
+        self.single_violation = !self.parallel && local != 1;
         self.cursor = 0;
         self.missing = false;
         self.reason = Reason::None;
@@ -354,13 +320,7 @@ impl State {
             Verdict::Invalid
         };
     }
-    pub fn validated(
-        &mut self,
-        aborted: bool,
-        stale: bool,
-        review: bool,
-        undeclared_operation: bool,
-    ) -> Command {
+    pub fn validated(&mut self, aborted: bool, stale: bool, undeclared_operation: bool) -> Command {
         if aborted {
             return Command::SkipBatch;
         }
@@ -393,7 +353,7 @@ impl State {
             && (rejected.is_some() || self.verdicts.iter().any(|v| *v != Verdict::Execute))
         {
             Command::SkipBatch
-        } else if review && self.verdicts.contains(&Verdict::Execute) {
+        } else if self.verdicts.contains(&Verdict::Execute) {
             if self.parallel {
                 Command::ReviewOne
             } else {
@@ -587,46 +547,6 @@ impl State {
     pub fn observed(&mut self, key: u32) {
         self.flow.observe([key]);
     }
-    pub fn draft(&mut self, left: f64, aborted: bool) -> Draft {
-        if !aborted && self.can_generate(left, true, false) {
-            Draft::Generate
-        } else {
-            Draft::Stop
-        }
-    }
-    pub fn drafted(
-        &mut self,
-        aborted: bool,
-        unavailable: bool,
-        count: usize,
-        valid: bool,
-    ) -> Draft {
-        if aborted || unavailable {
-            Draft::Stop
-        } else if count == 1 && valid {
-            Draft::Parse
-        } else {
-            Draft::Generate
-        }
-    }
-    pub fn parsed(&mut self, aborted: bool, valid: bool) -> Draft {
-        if aborted {
-            Draft::Stop
-        } else if valid {
-            Draft::Review
-        } else {
-            Draft::Generate
-        }
-    }
-    pub fn assessed(&mut self, aborted: bool, accepted: bool) -> Draft {
-        if aborted {
-            Draft::Stop
-        } else if accepted {
-            Draft::Accept
-        } else {
-            Draft::Generate
-        }
-    }
 }
 
 #[cfg(test)]
@@ -653,12 +573,9 @@ mod tests {
     #[test]
     fn undeclared_operation_requires_new_input_before_another_write() {
         let mut turn = State::new();
-        turn.begin(1, 1, 1., false, false);
+        turn.begin(1, 1, 1., false);
         turn.checked(0, false, 0);
-        assert_eq!(
-            turn.validated(false, false, false, true),
-            Command::SkipBatch
-        );
+        assert_eq!(turn.validated(false, false, true), Command::SkipBatch);
         assert_eq!(turn.reason(), Reason::Invalid);
         assert_eq!(turn.outcome(), Outcome::Clarify);
         assert!(turn.offers_replies());
@@ -668,18 +585,29 @@ mod tests {
     }
 
     #[test]
-    fn partial_dispatch_reviews_only_executable_calls_as_one_group() {
+    fn answers_and_local_operations_require_review() {
+        let mut turn = State::new();
+        assert_eq!(turn.recorded_answer(false), Command::ReviewAnswer);
+        assert_eq!(turn.recorded_answer(true), Command::Aborted);
+        turn.begin(2, 1, 1., false);
+        assert!(!turn.check(0, false, true, false, false));
+        assert!(turn.check(1, false, false, false, true));
+        assert_eq!(turn.validated(false, false, false), Command::Review);
+        assert_eq!(turn.reviewed(false, false, false), Command::RejectBatch);
+    }
+
+    #[test]
+    fn multiple_local_operations_cannot_partially_execute() {
         let mut turn = State::new();
         turn.start(1.);
         assert_eq!(turn.next(false), Command::Infer);
-        turn.begin(3, 2, 1., false, true);
+        turn.begin(3, 2, 1., false);
         assert!(!turn.check(0, false, true, false, false));
-        assert!(turn.check(1, false, false, false, true));
+        assert!(!turn.check(1, false, false, false, true));
         assert!(!turn.check(2, false, false, false, false));
-        assert_eq!(turn.validated(false, false, true, false), Command::Review);
-        assert_eq!(turn.reviewed(true, false, false), Command::Record);
-        assert_eq!(turn.executed(false, false), Command::Execute);
-        assert_eq!(turn.cursor(), 1);
+        assert_eq!(turn.validated(false, false, false), Command::Record);
+        assert_eq!(turn.reason(), Reason::Multiple);
+        assert_eq!(turn.executed(false, false), Command::Record);
         assert_eq!(turn.executed(false, false), Command::Record);
         assert_eq!(turn.executed(false, false), Command::Exhausted);
     }

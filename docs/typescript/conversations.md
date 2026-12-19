@@ -19,10 +19,10 @@ if (first.finishReason === 'completed') {
 }
 ```
 
-When configuring `storage.conversations`, supply an authenticated principal or a trusted scope.
+When configuring `storage.conversations`, supply a trusted scope.
 On a shared server pass `{ scope: [tenantId, userId] }` to both handle
 factories or directly to `agent.run`. Keep handles private. Bind the current
-`context`, `allowedTools`, `budget` and `signal` on each run. An unknown
+`context`, `budget` and `signal` on each run. An unknown
 ID or mismatched scope returns `thread_not_found` before inference.
 [HTTP example](http.md#share-one-agent)
 
@@ -30,7 +30,7 @@ ID or mismatched scope returns `thread_not_found` before inference.
 
 By default the agent keeps the 100 most recently saved chats in memory.
 To change the capacity, import `memoryThreadStore` from the root package
-and set `storage: { conversations: memoryThreadStore(500) }`. This limits
+and call `agent.threads({ conversations: memoryThreadStore(500) })`. This limits
 chat count, not bytes or billing accounts. A restart clears local history.
 An evicted ID returns `thread_not_found` before inference.
 
@@ -87,7 +87,7 @@ import { localProvider as provider } from './examples/typescript/support/local-p
 
 const dir = await mkdtemp(join(tmpdir(), 'stock-'));
 async function connect() {
-  return createAgent({ model: aiSdk(provider), tools, storage: { conversations: await fileThreads(dir) } });
+  return createAgent({ model: aiSdk(provider), tools }).threads({ conversations: await fileThreads(dir) });
 }
 try {
   const first = await (await connect()).run('red', { scope: ['local'] });
@@ -152,7 +152,7 @@ data for this text. No model call follows the Action.
 The example above returns `Confirmation required. No action taken.`
 until you [enable interrupts with a locking store](confirmation.md).
 On approval the runtime checks the preview again before executing the write.
-Use [structured terminal tools](structured.md) for typed application replies.
+Use [typed output](structured.md) for typed application replies.
 
 Define application tools with `tool` from `@agent-inside/core`. The adapter
 rejects local SDK handlers and provider tools that require SDK approval.

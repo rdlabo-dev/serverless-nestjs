@@ -6,9 +6,28 @@
 
 - [Try TypeScript or Python in the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/).
   Inspect the model request, review and MCP tool definitions without an API key.
-- Register a model and tools once with TypeScript's `createAgent`. Add
-  `request` for screen requests or `replies` for controlled responses.
-  Share access rules and request context with MCP.
+- **Breaking TypeScript change.** Register only `createAgent({ model, tools })`.
+  Supply trusted context, scope and per-user allowances from your app. Use `createAuth` for MCP.
+  Attach durable conversations with `agent.threads`. Pass instructions,
+  limits, observers and budgets per invocation.
+  Pass a plain tool map to chat and MCP. Publish forecasts with `previewOf`.
+  Resolve effective OAuth grants into the caller's context before MCP dispatch.
+  Replace handwritten `ReadTool` objects with `tool()` for direct models.
+  Use `reservedTokens` from `@agent-inside/core` for both fixed and estimated
+  reservations. It replaces `reservedResponseTokens` from `/structured`.
+  Choose one of `maxTurnTokens` and `maxOutputTokens` for a reservation.
+  Monthly budgets use a fixed hold. Set generation limits on the run.
+  Use `PortableTools` for the shared tool map.
+  Agent delegation and parent/root run IDs have been removed. Resolve pending
+  delegated actions before upgrading. Snapshots containing delegated commands are rejected.
+  Workspace `stepUp` receives the registered tool object. Compare it by identity.
+  Old catalog configurations and unprocessed scope arrays are rejected.
+  [Migrate existing settings](docs/typescript/tool-migration.md)
+- **Breaking Python change.** Register every function in `tools`. Published previews now use the preview function name. A public preview must pass both read and preview access checks and cannot use automatic pagination. Mark writes
+  with `@action()` and drafts with `@proposal()` before moving them out of
+  `actions` and `proposals`. Undecorated functions are reads.
+  Implement `review` and optional `classify(question)` on the model provider.
+  The Python agent no longer accepts `reviewer` or a per-run `routing` argument.
 - Python can resume conversations from snapshots or scoped storage, return
   typed answers through `result.output` and draft edits as proposals.
 - Both SDKs use the Rust runtime to page large tool results.
@@ -19,11 +38,18 @@
   `(await agent.run(request, options)).toResponse()` for JSON or
   `agent.runStreamed(request, options).toResponse()` for SSE. Keep authorization
   and session updates in your route. [HTTP migration](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/http.md)
-- TypeScript agents now support `review: 'all'` (default), `'writes'` and
-  `'off'`. Skipping model review can reduce calls and let incorrect replies
-  through. Required human approval still applies.
 - Test custom thread and budget stores with `@agent-inside/core/testing`.
   The examples cover approval and storage, with smoke checks for Bun and Deno.
+
+- **Breaking tool access change.** Replace permission lists and visibility
+  callbacks with `enabled` on each tool. For shared chat, include the current
+  membership revision in the conversation scope.
+  Pass trusted context to chat and MCP. Set `enabled` explicitly on every MCP
+  tool. Move screen availability checks to the tool. OAuth scopes still
+  restrict delegated access. In Python use `@read`, `@action` or `@proposal`
+  with `enabled` instead of filtering by name on the agent.
+  Settle pending writes before upgrading. Start new conversations after the
+  storage key and snapshot changes.
 
 ### Tool inputs and runtime fixes
 
@@ -46,9 +72,8 @@
 
 - **Breaking TypeScript registration changes.** Import `createAgent` from
   `@agent-inside/core`. For AI SDK models, pass `model: aiSdk(languageModel)`
-  using `aiSdk` from `@agent-inside/core/ai-sdk`. Replace `createAgentHandler`
-  with the root factory's `request` option and `createStructuredAgent` with
-  its `replies` option. Use `ToolKind.Read`,
+  using `aiSdk` from `@agent-inside/core/ai-sdk`. Use `agent.handle` for HTTP
+  and `agent.run(message, { output })` for structured results. Use `ToolKind.Read`,
   `ToolKind.Action` or `ToolKind.Proposal` in typed definitions.
 
 - **Breaking TypeScript imports.** Import shared tools, HTTP helpers, errors,
@@ -61,7 +86,7 @@
   providers. See the [NestJS migration guide](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/typescript/tool-migration.md#nestjs).
 
 - Python can now serve typed reads over MCP Streamable HTTP with the optional
-  `mcp` extra. Use `authorized_tools` to share permission requirements with chat.
+  `mcp` extra. Select the tools for each request and share them with chat.
   For writes, expose [versioned actions](https://github.com/rdlabo-dev/agent-inside/blob/v0.3.0/docs/python/mcp.md#offer-a-change)
   with a host-issued operation ID and journal. Keep approval in the app.
 

@@ -10,8 +10,6 @@ export class RenewApproval extends Error {
   }
 }
 
-export const delegatedProposals = new WeakSet<object>();
-export const delegatedActions = new WeakSet<object>();
 export const writeBoundary = new WeakMap<
   object,
   {

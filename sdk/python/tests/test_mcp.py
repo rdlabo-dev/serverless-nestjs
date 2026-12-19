@@ -7,7 +7,7 @@ from typing import TypedDict
 from unittest.mock import patch
 
 import httpx2 as httpx
-from agent_inside import Agent, authorized_tools
+from agent_inside import Agent
 from agent_inside.mcp import create_mcp_server
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
@@ -30,7 +30,8 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 """Private staff notes"""
                 raise AssertionError("private")
 
-            return authorized_tools({tables: ["read"], notes: ["read", "staff"]}, current=self.grants, scopes=scopes)
+            granted = set(self.grants).intersection(scopes)
+            return [tables, notes] if {"read", "staff"} <= granted else [tables] if "read" in granted else []
 
         self.tools_for = tools_for
 
@@ -111,6 +112,55 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await fetch("prompts/list"))["prompts"][0]["name"], "count")
             self.assertEqual((await fetch("prompts/get", name="count"))["messages"][0]["content"]["text"], "count")
 
+    async def test_mixed_catalog_keeps_drafts_inert_and_hides_unversioned_writes(self):
+        from agent_inside import action, proposal
+
+        @action()
+        def reserve():
+            self.fail("unversioned write")
+
+        @proposal()
+        def edit(guests: int):
+            self.fail("executed draft")
+
+        def tables():
+            return "available"
+
+        agent = Agent(None, tools=[tables, edit, reserve])
+        app = create_mcp_server("restaurant", tools=agent, allowed_hosts=["test"])
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test") as client,
+            Client(streamable_http_client("https://test/mcp", http_client=client)) as mcp,
+        ):
+            self.assertEqual([t.name for t in (await mcp.list_tools()).tools], ["tables", "edit"])
+            result = await mcp.call_tool("edit", {"guests": 4})
+            self.assertEqual(result.structured_content, {"proposal": {"name": "edit", "args": {"guests": 4}}})
+            with self.assertRaises(MCPError):
+                await mcp.call_tool("reserve", {})
+
+    async def test_request_catalog_can_reuse_the_versioned_agents_functions(self):
+        from agent_inside import action
+
+        def tables():
+            return "available"
+
+        @action(preview=tables)
+        def reserve(*, expected_version):
+            self.fail("writes require the host journal")
+
+        tools = [tables, reserve]
+        Agent(None, tools=tools, contract_version="v1")
+        app = create_mcp_server("restaurant", tools=lambda request: tools, allowed_hosts=["test"])
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test") as client,
+            Client(streamable_http_client("https://test/mcp", http_client=client)) as mcp,
+        ):
+            self.assertEqual([t.name for t in (await mcp.list_tools()).tools], ["tables"])
+            with self.assertRaises(MCPError):
+                await mcp.call_tool("reserve", {})
+
     async def test_chat_and_official_client(self):
         async with self.app.router.lifespan_context(self.app):
 
@@ -148,7 +198,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.calls, [("North", 4, None)] * 2)
 
     async def test_versioned_action_requires_host_approval_and_recovers_after_disconnect(self):
-        from agent_inside import action
+        from agent_inside import action, read
 
         state = {"revision": "internal", "allowed": True, "approved": False}
         writes = []
@@ -180,6 +230,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
 
         journal = Journal()
 
+        @read(enabled=lambda ctx: ctx.get("view", True))
         def preview(guests: int, note, *, context):
             self.assertIsNone(note)
             return {
@@ -188,7 +239,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 "revision": context["revision"],
             }
 
-        @action(preview=preview, preview_enabled=True)
+        @action(enabled=lambda ctx: ctx["allowed"], preview=preview, preview_enabled=True)
         def update(guests: int, note: str | None = None, *, context, expected_version):
             """Update seats."""
             self.assertIs(context, state)
@@ -203,10 +254,9 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
 
         agent = Agent(
             None,
-            actions=[update],
+            tools=[update],
             approve=approve,
             contract_version="1",
-            enabled=lambda name, ctx: name == "preview_update" or ctx["allowed"],
         )
         app = create_mcp_server(
             "test",
@@ -225,9 +275,13 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             offered = (await self.send("tools/list", {})).json()["result"]["tools"]
             self.assertEqual(
                 {t["name"]: t["annotations"]["readOnlyHint"] for t in offered},
-                {"update": False, "preview_update": True},
+                {"update": False, "preview": True},
             )
-            quote = await self.call("preview_update", args)
+            state["view"] = False
+            denied = await self.send("tools/call", {"name": "preview", "arguments": args})
+            self.assertEqual(denied.json()["error"], {"code": -32602, "message": "Unknown tool"})
+            state["view"] = True
+            quote = await self.call("preview", args)
             self.assertEqual(quote["structuredContent"]["summary"], "Change")
             self.assertNotIn("internal", str(quote))
             self.assertIsNone(journal.saved)
@@ -346,12 +400,9 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.json()["error"], {"code": -32603, "message": "Tool catalog unavailable"})
 
     async def test_fail_closed_catalog(self):
-        def stock():
-            return 12
-
-        self.assertEqual(authorized_tools({stock: []}, current=[], scopes=[]), [])
-        self.assertEqual(authorized_tools({stock: ["read"]}, current=["read"], scopes=[]), [])
-        self.assertEqual(authorized_tools({stock: ["read"]}, current=[], scopes=["read"]), [])
+        self.assertEqual(self.tools_for("North", []), [])
+        self.grants.clear()
+        self.assertEqual(self.tools_for("North", ["read"]), [])
 
     async def test_private_failures_and_shared_rate_limit(self):
         def lookup(key: str):

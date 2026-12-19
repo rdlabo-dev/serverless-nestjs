@@ -1,3 +1,4 @@
+import { tokenIssueScope } from '@agent-inside/core';
 import { resourceRoutes } from './resource-routes.js';
 import OAuthProvider, {
   ExternalTokenError,
@@ -27,11 +28,11 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
     readonly authorization: 'manual';
     handle: (
       request: Request,
-      access: { context: C; permissions: readonly string[]; identity: Identity },
+      access: { context: C; scopes: readonly string[]; identity: Identity },
     ) => Promise<Response>;
   };
   restrictions?: Policy<C, P>['restrictions'];
-  permissions?: Policy<C, P>['permissions'];
+
   authorize(principal: Principal, env: Env): Promise<Access<NoInfer<C>, NoInfer<P>> | null>;
   storage?(env: Env): TokenStore;
 };
@@ -59,7 +60,7 @@ export function workersGrant(principal: Principal, credentialVersion: string, re
 export function createWorkersOAuthProvider<Env, C extends object, P extends string = string>(
   options: WorkersAuthOptions<Env, C, P>,
 ) {
-  const { mcp, authorize, restrictions, permissions, storage: configure, ...provider } = options;
+  const { mcp, authorize, restrictions, storage: configure, ...provider } = options;
   if (mcp.authorization !== 'manual') throw new TypeError('Workers OAuth requires an MCP server without auth');
   const resource = new URL(provider.resourceMetadata.resource);
   const routes = resourceRoutes(resource);
@@ -67,11 +68,10 @@ export function createWorkersOAuthProvider<Env, C extends object, P extends stri
     throw new TypeError('Use scopesSupported for available scopes and requiredScopes for mandatory scopes');
   const challenge = 'Bearer resource_metadata="' + new URL(routes.resourceMetadata, resource).href + '"';
   const required = provider.requiredScopes ?? [];
-  if (configure && required.includes('tokens.issue'))
-    throw new TypeError('Personal tokens cannot require tokens.issue');
+  if (configure && required.includes(tokenIssueScope))
+    throw new TypeError('Personal tokens cannot require ' + tokenIssueScope);
   function policy(env: Env) {
     return {
-      permissions,
       restrictions,
       authorize: (p: Principal) => authorize(p, env),
     };

@@ -42,7 +42,9 @@ function checkToolContract(cwd, sdk) {
   const checks = entries
     .map((entry, index) => {
       const path = '@agent-inside/core' + entry;
-      const names = entry === '/ai-sdk' ? [...removed, 'tool', 'createAgent'] : removed;
+      const names = [...removed];
+      if (entry === '/ai-sdk') names.push('tool');
+      if (entry === '/ai-sdk' || entry === '/structured') names.push('createAgent');
       return [
         `import * as entry${index} from '${path}';`,
         ...names.map(
@@ -69,10 +71,7 @@ function checkToolContract(cwd, sdk) {
   `
     : `
     let writes = 0;
-    export const catalog = createToolCatalog({
-      reserve: {
-        permissions: ['write'],
-        tool: tool({
+    export const catalog = {reserve: tool({
           kind: ToolKind.Action, description: 'Reserve', inputSchema,
           approval: 'not_required',
           preview: ({ sku }) => ({ revision: 'v1', summary: 'Reserve ' + sku, changes: { sku: { after: sku } } }),
@@ -80,17 +79,15 @@ function checkToolContract(cwd, sdk) {
             if (expectedVersion !== 'v1' || sku !== 'red') throw Error('Wrong version or input');
             writes++;
           },
-        }),
-      },
-    });
-    await bindTools(catalog)[0].execute({ sku: 'red' }, { context: {}, permissions: ['write'] });
+        })};
+    await bindTools(catalog)[0].execute({ sku: 'red' }, { context: {} });
     if (writes !== 1) throw Error('Expected one write');
   `;
   writeFileSync(
     join(cwd, 'contract.mts'),
     checks +
       `
-    import { ToolKind, tool, createToolCatalog } from '@agent-inside/core';
+    import { ToolKind, tool } from '@agent-inside/core';
     import { bindTools } from '@agent-inside/core/tools';
     import { z } from 'zod';
     const inputSchema = z.object({ sku: z.string() });
@@ -337,10 +334,7 @@ try {
       `,
       );
       const screen = toolExample('Restrict a screen to the current shop');
-      writeFileSync(
-        join(cwd, 'screen.mts'),
-        screen + "\nexport { tool, stock }; export const draft = draftReply(stock, { instructions: 'Count' });",
-      );
+      writeFileSync(join(cwd, 'screen.mts'), screen + '\nexport { tool, stock };');
       copyFileSync('sdk/typescript/core/test/assistant-types.mts', join(cwd, 'assistant-types.mts'));
       const coreGuide = readFileSync(join(cwd, 'node_modules/@agent-inside/core/README.md'), 'utf8');
       const lookup = coreGuide.match(/^```js\r?\n([\s\S]*?)^```/m)?.[1];
@@ -421,7 +415,7 @@ try {
       import {inventoryAgent,handleInventory} from './server.mjs';
       import {inventory} from './support/inventory.mjs';
       import {localProvider} from './support/local-provider.mjs';
-      const response=await handleInventory(inventoryAgent(localProvider),new Request('https://example.test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:'red'})}),{tenantId:'shop',userId:'alice',inventory,allowedTools:['stock']},{});
+      const response=await handleInventory(inventoryAgent(localProvider),new Request('https://example.test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:'red'})}),{tenantId:'shop',userId:'alice',inventory,canReadStock:true},{});
       assert.equal((await response.json()).data.text,'red: 12 bottles');
     `,
         ],
@@ -429,9 +423,9 @@ try {
       );
     const answer = execFileSync(process.execPath, [example], { cwd, encoding: 'utf8' });
     assert.match(answer, /\b12\b/);
-    // Standalone examples must run without Auth. The type fixtures also cover protected tools.
+    // Only the MCP fixture needs Auth for its bearer configuration.
     assert.ok(!existsSync(join(cwd, 'node_modules/@agent-inside/auth')));
-    install(tarball('auth'), ...(name === 'agent' ? [pinned('@cloudflare/workers-types')] : []));
+    install(name === 'agent' ? pinned('@cloudflare/workers-types') : tarball('auth'));
     copyFileSync('test/typescript/' + name + '.mts', join(cwd, 'consumer.mts'));
     // AI SDK 6 fails its own declaration checks with exact optional properties.
     // Check all declarations in strict mode, then the consumer in exact mode as well.

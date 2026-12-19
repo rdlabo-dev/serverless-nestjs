@@ -39,7 +39,6 @@ export class InventoryController {
     const turn = await this.inside.agent.run(sku, {
       context,
       scope: [context.shop],
-      allowedTools: ['stock'],
     });
     await send(turn.toResponse(), res);
   }
@@ -57,7 +56,7 @@ export class InventoryController {
       headers,
       body: req.method === 'POST' ? JSON.stringify(body) : undefined,
     });
-    await send(await this.inside.mcp.handle(request, { context, allowedTools: ['stock'] }), res);
+    await send(await this.inside.mcp.handle(request, { context }), res);
   }
 }
 

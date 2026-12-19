@@ -174,6 +174,15 @@ test('a budgeted run stops on unknown usage and never reports a free completion'
   assert.equal(result.finishReason, 'budget_exceeded');
 });
 
+function withReview(primary, reviewer) {
+  const connection = typeof primary === 'function' ? primary(primary.models) : primary;
+  const judge = reviewer(reviewer.models);
+  return {
+    ...connection,
+    models: primary.models,
+    jev: input => (input.questions.review ? judge.jev(input) : connection.jev(input)),
+  };
+}
 test('an independent reviewer receives only decision requests and streams no drafts', async t => {
   const { createAgent } = await import('@agent-inside/core');
   const model = openAICompatible({ baseURL: 'https://one.example', apiKey: 'one', model: 'gen' });
@@ -185,7 +194,7 @@ test('an independent reviewer receives only decision requests and streams no dra
       ? response('answer_question', '{"message":"reviewed reply"}')
       : response('decide', '{"review":{"choice":"accept"}}');
   });
-  const run = createAgent({ model, reviewer }).runStreamed('Stock?');
+  const run = createAgent({ model: withReview(model, reviewer) }).runStreamed('Stock?');
   const events = [];
   for await (const event of run.events) events.push(event);
   assert.deepEqual(sent, [
@@ -236,7 +245,7 @@ test('wrapping built-in decisions preserves routing and keeps classification on 
     inputSchema: z.object({}),
     execute: () => 1,
   });
-  await createAgent({ model, reviewer, tools: { stock } }).run('Hello');
+  await createAgent({ model: withReview(model, reviewer), tools: { stock } }).run('Hello');
   assert.deepEqual(sent, [['one.example', 'Bearer one', 'router', ['difficulty', 'read']], gen, review]);
 });
 
@@ -294,7 +303,9 @@ test('an independent reviewer preserves the generation preset output limit capab
     },
   };
   const send = t.mock.method(globalThis, 'fetch', async () => response('decide', '{"review":{"choice":"accept"}}'));
-  const result = await createAgent({ model, reviewer }).run('Stock?', { limits: { maxOutputTokens: 50 } });
+  const result = await createAgent({ model: withReview(model, reviewer) }).run('Stock?', {
+    limits: { maxOutputTokens: 50 },
+  });
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(
     result.usage.calls.map(c => c.stage),
@@ -306,11 +317,11 @@ test('an independent reviewer preserves the generation preset output limit capab
 
 test('estimated external reservations stop on unknown usage and settle the full hold', async t => {
   const { createAgent } = await import('@agent-inside/core');
-  const { reservedResponseTokens } = await import('@agent-inside/core/structured');
+  const { reservedTokens } = await import('@agent-inside/core');
   const model = openAICompatible({ baseURL: 'https://example.org', apiKey: 'test', model: 'gen' });
   let reserved;
   const settled = [];
-  const budget = reservedResponseTokens({
+  const budget = reservedTokens({
     scope: 'team',
     period: () => 'month',
     limitTokens: 1000000,
@@ -328,7 +339,7 @@ test('estimated external reservations stop on unknown usage and settle the full 
     const { choices } = await response('answer_question', '{"message":"draft"}').json();
     return Response.json({ choices, usage: { prompt_tokens: 7 } });
   });
-  const result = await createAgent({ model, budget }).run('Stock?');
+  const result = await createAgent({ model }).run('Stock?', { budget });
   assert.equal(send.mock.callCount(), 1);
   assert.equal(result.finishReason, 'budget_exceeded');
   assert.equal(result.usage.totalTokens, null);
@@ -364,12 +375,7 @@ test('a compatible reviewer cannot approve a portable write or reuse a changed p
     preview: () => ({ revision: 'private-r1', summary: 'Reserve red', changes: { fee: { after: fee } } }),
     execute: ({ sku }, { expectedVersion, idempotencyKey }) => writes.push({ sku, expectedVersion, idempotencyKey }),
   });
-  const agent = createAgent({
-    model,
-    tools: { reserve },
-    execution: { interrupts: true, version: '1' },
-    storage: { conversations: lockedStore() },
-  });
+  const agent = createAgent({ model, tools: { reserve } }).threads({ conversations: lockedStore() }, { version: '1' });
   const thread = agent.startThread({ scope: ['shop', 'alice'] });
   const first = await thread.run('Reserve red');
   assert.equal(first.finishReason, 'interrupted');

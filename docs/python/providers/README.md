@@ -31,7 +31,7 @@ See [result fields and usage](../api.md#result) for token counts and cost.
 
 ## Progress and independent review
 
-For separate endpoints, pass two providers to `Agent(model=primary, reviewer=judge)`.
+For separate endpoints, bind generation and review to their respective providers.
 Only send conversation and evidence to an authorized reviewer. To reuse HTTP
 connections, pass `client=` with an application-owned `httpx.AsyncClient` to
 `openai_compatible`. Close that client in the application after all runs finish.
@@ -41,7 +41,11 @@ Without a client the adapter creates and closes one per request.
 from agent_inside import Agent
 
 async def ask(model, reviewer, question):
-    agent = Agent(model=model, reviewer=reviewer)
+    class Provider:
+        generate = model.generate
+        review = reviewer.review
+
+    agent = Agent(Provider())
     async for event in agent.stream(question):
         if event["type"] == "run.completed":
             result = event["result"]
@@ -77,7 +81,11 @@ model and converts its response into Python values.
   `outputSchema`. Return `"accept"` or a correction verdict such as `"retry"`. Reserve
   `"arguments"` for calls. A live adapter needs an independent review.
 
-For a token limit, wrap each generation and review in
+For tier selection, a provider can implement `classify(question)`. The runtime
+skips classification during recovery and when the turn has no remaining budget.
+Set static tier prices on `provider.rates`.
+
+For a token limit, wrap each classification, generation and review in
 `Metered(value, tokens)` from `agent_inside`. Without complete counts,
 the total token count is unknown. See the [binding reference](../../../runtime/README.md#use-the-installed-python-wheel)
 for input types, verdicts, pricing, provider failures and prior turns.

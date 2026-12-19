@@ -44,10 +44,6 @@ export class Meter {
     this.append({ source: name, metric: 'tool.dispatch', quantity: 1, unit: 'call', status: 'reported' });
   }
 
-  include(record: UsageRecord) {
-    this.records.push(record);
-  }
-
   snapshot() {
     return Object.freeze(this.records.slice());
   }

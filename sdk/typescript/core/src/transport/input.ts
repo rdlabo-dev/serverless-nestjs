@@ -1,6 +1,6 @@
 import { record } from '../utils/json.js';
 import { withSignal } from './abort.js';
-import { maxAttachmentBytes, maxInputParts, start } from '../agent/input.js';
+import { maxAttachmentBytes, maxInputParts, start } from '../utils/input.js';
 import type { AgentInput, InputPart, MediaInput } from '../types/input.js';
 
 export function requestFormat(request: Request) {

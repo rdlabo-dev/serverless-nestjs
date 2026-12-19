@@ -160,14 +160,16 @@ export async function journey(model, index, filter) {
 export async function compareStart(provider, index, variant) {
   const calls = [];
   const raw = fixture(calls, index === 4, variant === 'C' || variant === 'D');
-  const tools = Object.fromEntries(Object.entries(raw).reverse());
   const scoped = variant === 'A' || variant === 'D';
-  const allowedTools = scoped ? ['listGroups', 'listStores', 'listBottles', 'getBottle'] : undefined;
-  const agent = createAgent({ model: aiSdk(provider), tools, limits: { maxSteps: 6 } });
+  const { listGroups, listStores, listBottles, getBottle } = raw;
+  const tools = Object.fromEntries(
+    Object.entries(scoped ? { listGroups, listStores, listBottles, getBottle } : raw).reverse(),
+  );
+  const agent = createAgent({ model: aiSdk(provider), tools });
   const start = performance.now();
   const result = await agent.run('お店の「月丘」の年と値段を教えて。店舗が複数ならどの店か聞いて。', {
+    limits: { maxSteps: 6 },
     ephemeral: starts[index],
-    ...(scoped && { allowedTools }),
   });
   return { index, variant, calls, text: result.text, ms: Math.round(performance.now() - start) };
 }

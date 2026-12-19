@@ -1,8 +1,8 @@
 // One inventory screen per warehouse. A clerk can access every warehouse,
 // but the app knows which one is open before it sees the question.
 import { createAgent } from '@agent-inside/core';
-import { createAuth } from '@agent-inside/auth';
-import { createToolCatalog, tool } from '@agent-inside/core';
+import { previewOf } from '@agent-inside/core/tools';
+import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { observe } from './observe.mjs';
@@ -34,12 +34,10 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
   const locations = new Set();
   function register(name, location, definition) {
     locations.add(location);
-    const permissions = ['staff', 'site:' + location];
-    entries[name + '_' + location] = {
-      tool: tool(definition),
-      permissions,
-      ...(name === 'order' && { preview: { permissions } }),
-    };
+    const enabled = ctx => ctx.sites.includes(location);
+    const operation = tool({ ...definition, enabled });
+    if (name === 'order') entries['preview_order_' + location] = previewOf(operation);
+    entries[name + '_' + location] = operation;
   }
   for (let i = 1; i <= actions; i++) {
     const location = 'W' + String(i).padStart(3, '0');
@@ -88,10 +86,10 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
     },
     channel === 'workers',
   );
-  const tools = createToolCatalog(reverse ? Object.fromEntries(Object.entries(entries).reverse()) : entries);
+  const tools = reverse ? Object.fromEntries(Object.entries(entries).reverse()) : entries;
   // Narrow existing membership to the active site. A screen cannot grant access.
   const sites = [...locations].filter(site => scope === 'all' || site === warehouse);
-  const permissions = ['staff', ...sites.map(site => 'site:' + site)];
+
   const visible = new Set(
     scope === 'all' ? Object.keys(tools) : ['stock_', 'preview_order_', 'order_'].map(prefix => prefix + warehouse),
   );
@@ -118,18 +116,15 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
       );
     }),
     tools,
-    auth: createAuth({ authorize: async () => ({ context: {}, accessVersion: '1', permissions }) }),
+  }).threads({ conversations: lockedStore() }, { version: '1' });
+  const result = await agent.startThread({ scope: ['warehouse', 'clerk', warehouse] }).run(question, {
+    context: { sites },
     instructions: '現在の倉庫は ' + warehouse + '。金額は円、数量は本。日本語で答えてください。',
     limits: { maxSteps: 4 },
-    execution: { interrupts: true, version: '1' },
-    storage: { conversations: lockedStore() },
     onEvent(e) {
       if (e.type === 'tool.started' && Object.hasOwn(tools, e.name)) calls.push(e.name);
     },
   });
-  const result = await agent
-    .startThread({ principal: { tenantId: 'warehouse', userId: 'clerk', scopeId: warehouse } })
-    .run(question);
   const approvedTarget = result.interrupt?.changes;
   const exact =
     goal === 'stop'

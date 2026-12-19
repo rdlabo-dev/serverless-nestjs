@@ -1,7 +1,6 @@
 import { policy } from '../wasm.js';
 import { amount, price } from './decimal.js';
-import { Observation } from '../conversation/observation.js';
-import type { TraceEntry } from '../types/events.js';
+import type { Observation } from '../conversation/observation.js';
 import { usageSummary, reportedCost, tokenCount } from './cost.js';
 import type { Tier } from '../types/provider.js';
 import type { Sample, Rates, TurnUsage } from '../types/usage.js';
@@ -24,7 +23,7 @@ export class InvalidUsage extends RangeError {}
 
 // Rates are per million tokens. Provider-reported cost takes precedence.
 // Unknown costs must not turn into a misleading zero or partial total.
-export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation = new Observation()) {
+export function usageLedger(observation: Observation, rates?: Rates, maxTurnTokens?: number) {
   if (maxTurnTokens !== undefined && (!Number.isSafeInteger(maxTurnTokens) || maxTurnTokens < 0))
     throw new RangeError('maxTurnTokens must be a nonnegative integer');
   let tokens = 0;
@@ -33,7 +32,6 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   // Admission only. Always account for the complete response that crossed
   // the threshold, including work completed during cancellation.
   function canStart() {
-    if (observation.owner && !observation.owner.canSpend()) observation.budgetStopped = true;
     if (reserved || maxTurnTokens !== undefined) {
       const { totalTokens } = usageSummary({ totalTokens: tokens, calls: samples });
       if (policy().token_stop(totalTokens ?? NaN, maxTurnTokens ?? NaN, reserved)) observation.budgetStopped = true;
@@ -42,16 +40,6 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
   }
   let difficulty: Tier | undefined;
   const samples: Sample[] = [];
-  observation.canSpend = canStart;
-  observation.chargeChild = sample => {
-    const next = policy().token_sum(tokens, tokenCount(sample.tokens) ?? NaN);
-    if (Number.isNaN(next)) throw new InvalidUsage('Invalid child token count');
-    tokens = next;
-    observation.tokens += sample.tokens;
-    const { difficulty: _childTier, ...charge } = sample;
-    samples.push(charge);
-  };
-  const trace = observation.entries;
   function add(sample: Sample, status?: 'failed' | 'cancelled') {
     // Normalize provider metadata before pricing, tracing or publishing it.
     sample = { ...sample };
@@ -75,7 +63,6 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
       };
       samples.push(invalid);
       observation.meter.model(invalid);
-      observation.owner?.chargeChild?.(invalid);
       observation.record(invalid, 'failed');
       throw new InvalidUsage('Invalid token count');
     }
@@ -87,7 +74,6 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     const costStatus = cost === undefined ? 'unknown' : billed === undefined ? 'estimated' : 'reported';
     samples.push({ ...sample, usageStatus, costStatus, cost });
     observation.meter.model(samples.at(-1)!, exact);
-    observation.owner?.chargeChild?.(samples.at(-1)!);
     observation.record(samples.at(-1)!, status);
   }
   function total(): TurnUsage {
@@ -117,16 +103,9 @@ export function usageLedger(rates?: Rates, maxTurnTokens?: number, observation =
     },
     total,
     canStart,
-    trace: (): TraceEntry[] => observation.trace(),
-    constraint(name: string) {
-      trace.push({ ...observation.instant(), stage: 'constraint', name });
-    },
     route(tier: Tier, selected: Tier = tier, confidence?: number) {
       observation.route(tier, selected, confidence);
       difficulty = tier;
-    },
-    reviewed(verdict?: Sample['verdict']) {
-      observation.reviewed(verdict);
     },
   };
 }

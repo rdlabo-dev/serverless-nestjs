@@ -40,7 +40,6 @@ function setup(reviewMedia) {
   const agent = createAgent({
     model: aiSdk(provider),
     tools: { reserve },
-    onEvent: event => events.push(event),
   });
   return { agent, actions, log, events };
 }
@@ -58,7 +57,7 @@ test('only the selected reviewer sees a copy before the operation', async () => 
     },
   });
   const thread = agent.startThread();
-  const result = await thread.run({ content });
+  const result = await thread.run({ content }, { onEvent: event => events.push(event) });
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(actions, ['approve', 'write']);
   assert.deepEqual(

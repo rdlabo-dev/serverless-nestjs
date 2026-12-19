@@ -102,8 +102,6 @@ function factFields<Facts extends object>(
 
 export function transcriptFormat<Facts extends object, Metadata extends object = object>(options: {
   tags: Format;
-  /** Explicitly share tagged UI events with model reads, including scoped lookups. */
-  shareEvents?: boolean;
   maxTextLength: number;
   historyBytes?: number;
   compaction?: TranscriptThresholds;
@@ -116,6 +114,7 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
   archiveLabel?(row: FactFields<Facts>): string | undefined;
   searchable?(row: Facts & TranscriptMessage): string;
 }) {
+  if ('shareEvents' in options) throw new TypeError('Project public events into data instead of shareEvents');
   type Row = Facts & TranscriptMessage;
   type Projection = Partial<FactFields<Facts>>;
   type Observation = Projection & { origin?: Origin & Metadata };
@@ -299,7 +298,7 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
   }
   return {
     ...format,
-    shareEvents: options.shareEvents === true,
+
     memory,
     restore,
     pack,

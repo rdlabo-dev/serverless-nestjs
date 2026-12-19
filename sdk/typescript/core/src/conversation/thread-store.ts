@@ -3,15 +3,22 @@ import { threadSnapshot } from '../context/snapshot.js';
 import type { ThreadState } from './thread-state.js';
 
 /** Preserve the complete opaque key. A thread ID alone never authorizes access. */
-interface Store<T> {
+interface Store<T, K = string> {
   /** Hold a shared, exclusive lock for the entire read, execution and commit. Run work exactly once. */
   withLock?<T>(key: string, work: () => Promise<T>): Promise<T>;
   load(key: string): Promise<T | undefined>;
-  save(key: string, snapshot: T): Promise<void>;
+  save(key: K, snapshot: T): Promise<void>;
 }
 
 export type ThreadStore = Store<string>;
-export type StateStore = Store<ThreadState>;
+// Durable checkpoints must remain addressable by the owner for cancellation.
+// Store their history binding atomically with the snapshot, never in a second index.
+export type StateKey = string | { owner: string; access: string };
+export type StateStore = Store<ThreadState, StateKey>;
+
+export function historyKey(lock: string, tools: readonly string[]) {
+  return JSON.stringify({ lock, tools });
+}
 
 // Reuse the same queue across agents sharing one storage connection.
 const adapters = new WeakMap<ThreadStore, StateStore>();
@@ -24,7 +31,8 @@ export function stateStore(storage: ThreadStore): StateStore {
       return data === undefined ? undefined : threadSnapshot.decode(data);
     },
     async save(key, state) {
-      await storage.save(key, threadSnapshot.encode(state));
+      if (typeof key === 'string') await storage.save(key, threadSnapshot.encode(state));
+      else await storage.save(key.owner, threadSnapshot.encode({ ...state, access: key.access }));
     },
     ...(storage.withLock && { withLock: storage.withLock.bind(storage) }),
   };
@@ -92,15 +100,9 @@ export function enqueue<T>(
 export function validThreadId(id: unknown): id is string {
   return typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 }
-export function threadKey(id: string, scope?: readonly string[], allowedTools?: readonly string[]) {
+export function threadKey(id: string, scope?: readonly string[]) {
   if (!validThreadId(id)) throw new TypeError('Invalid thread id');
   // A scoped key can never be parsed as a public UUID. Encode components
   // separately so delimiters in account IDs cannot alias another partition.
-  // The nested list cannot collide with an ordinary string-only scope.
-  // A changed policy must never restore old observations or a compacted summary.
-  return !scope && allowedTools
-    ? JSON.stringify([null, allowedTools, id])
-    : scope
-      ? JSON.stringify(allowedTools ? [scope, allowedTools, id] : [...scope, id])
-      : id;
+  return scope ? JSON.stringify([...scope, id]) : id;
 }

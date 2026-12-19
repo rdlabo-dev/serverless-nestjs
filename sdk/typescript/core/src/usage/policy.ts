@@ -2,7 +2,6 @@ import { amount, within } from './decimal.js';
 import { budgetExceeded } from './budget.js';
 import { settledUSD, usageSummary } from './cost.js';
 import type { TurnUsage } from '../types/usage.js';
-import { defaultMaxOutputTokens } from './limits.js';
 
 export interface ApprovalBudget {
   readonly scope: string;
@@ -139,7 +138,6 @@ export function createBudget(options: {
   }
   const budget = {
     maxTurnTokens,
-    maxOutputTokens: defaultMaxOutputTokens,
     async reserve(requested: number) {
       if (!Number.isSafeInteger(requested) || requested <= 0) throw new RangeError('Invalid reservation');
       const tokens = Math.min(maxTurnTokens, requested);

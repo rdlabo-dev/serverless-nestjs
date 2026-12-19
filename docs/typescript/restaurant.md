@@ -7,27 +7,24 @@ lookup and let the [screen](screen.md) decide how to display it.
 ## Try the integration locally
 
 Run `npm ci` and `npm run example:shared` in this repository.
-The [chat and MCP example](../../examples/typescript/shared.mjs) uses one [permissioned inventory tool](../../examples/typescript/support/staff-tools.mjs)
+The [chat and MCP example](../../examples/typescript/shared.mjs) uses one [inventory tool](../../examples/typescript/support/staff-tools.mjs)
 for both entry points. Both clients return the count for the same SKU.
 
 For a custom screen, [inventoryScreen](../../examples/typescript/screen.mjs) uses the same lookup.
-`draftReply` supplies drafting instructions without changing the data returned to MCP.
-Use a structured provider such as [Workers AI](providers/cloudflare.md).
-The offline chat fixture uses AI SDK models and cannot run this screen handler.
+The screen drafts its answer from the same validated fields that MCP returns.
+The example uses [Workers AI](providers/cloudflare.md).
 
 ```js
 import { workersProvider } from '@agent-inside/core/cloudflare';
 import { inventoryScreen } from './examples/typescript/screen.mjs';
-import { Permission } from './examples/typescript/support/staff-tools.mjs';
 
 // Called after authentication. Bind inventory to the authorized tenant.
 export function handleScreen(request, env, session) {
   const provider = workersProvider(env.AI, env.GATEWAY_ID);
-  const screen = inventoryScreen(provider, () => ({
-    context: { inventory: session.inventory },
-    permissions: session.canReadStock ? [Permission.Read] : [],
-  }));
-  return screen.handle(request);
+  const screen = inventoryScreen(provider);
+  return screen.handle(request, {
+    context: { inventory: session.inventory, canReadInventory: session.canReadStock },
+  });
 }
 ```
 
@@ -57,10 +54,7 @@ count as orders.
    answers, records usage and handles JSON or streaming delivery. The restaurant app
    owns encrypted transcript storage, the billing period and final UI.
 
-The restaurant app uses [custom requests](screen.md#custom-requests)
-because a selected booking and an action card carry application-specific
-meaning. For a chat that needs only text and conversation history, start
-with the [inventory server](../../examples/typescript/server.mjs).
+For a selected booking, see [screen proposals](screen.md#custom-requests).
 
 This example describes the code paths. The [Playground walkthrough](examples.md#inspect-a-correction)
 shows a scripted correction and cannot predict live review accuracy.

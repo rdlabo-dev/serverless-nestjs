@@ -54,6 +54,19 @@ operation may be available through its UI, an in-app agent or MCP.
   Explain the concrete gap before adding a custom protocol or public abstraction.
   Keep transport details in adapters and approval evidence with the host.
 
+## Simplify before extending
+
+Ask **How do we preserve quality after removing this setting?** Start with
+the operation the application already runs. Reuse its implementation and
+schemas. Prefer `enabled`, `inputSchema` and `outputSchema` for availability
+and data boundaries. Keep authorization and business rules in the app.
+
+Remove duplicated configuration first. Do not shift the work into renamed
+options, prompts or AI-specific copies of application logic. Compare real
+user outcomes and forbidden effects before and after removal. Fix regressions
+in the framework before shipping. Preserve access, disclosure boundaries,
+approval and evidence quality even when a model makes a wrong decision.
+
 ## Engineering guidelines
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commands, checks and

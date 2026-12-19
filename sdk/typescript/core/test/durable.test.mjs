@@ -1,3 +1,4 @@
+import { historyKey, threadKey } from '../dist/conversation/thread-store.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -41,31 +42,32 @@ test('portable snapshots preserve checkpoints, reject missing pairs, nonfinite n
 });
 
 import { memoryBudgetStore, ToolKind, tool } from '@agent-inside/core';
-import { createAgent } from './runtime-fixture.mjs';
+import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { actionSdk, lockedStore } from './action-fixture.mjs';
 import { z } from 'zod';
 for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'save failed'])
   test('observe durable interrupt ' + resolution, async () => {
     const events = [];
-    const { thread, store } = setup({
+    const { thread, store } = setup();
+    const options = {
       onEvent(e) {
         if (e.type.startsWith('interrupt.')) {
           events.push(e);
           throw Error('audit offline');
         }
       },
-    });
-    const first = await thread.run('reserve');
+    };
+    const first = await thread.run('reserve', options);
     const state = [...store.rows.values()][0];
     if (resolution === 'expired') state.interrupt.expiresAt = 0;
-    if (resolution === 'invalidated') state.interrupt.resourceVersion = 'changed';
+    if (resolution === 'invalidated') state.interrupt.previewJson = 'changed';
     if (resolution === 'save failed')
       store.save = async () => {
         throw Error('offline');
       };
     const decision = { interruptId: first.interrupt.interruptId, approved: resolution !== 'declined' };
-    const result = await thread.resume(decision);
-    await thread.resume(decision);
+    const result = await thread.resume(decision, options);
+    await thread.resume(decision, options);
     assert.deepEqual(
       events.map(e => e.resolution),
       resolution === 'save failed' ? [undefined] : [undefined, resolution],
@@ -76,8 +78,8 @@ for (const resolution of ['approved', 'declined', 'expired', 'invalidated', 'sav
   });
 test('display the same action title during execution and approval without changing its identity', async () => {
   const events = [];
-  const { thread, store } = setup({ title: 'Wine reservation', onEvent: event => events.push(event) });
-  const { interrupt } = await thread.run('reserve');
+  const { thread, store } = setup({ title: 'Wine reservation' });
+  const { interrupt } = await thread.run('reserve', { onEvent: e => events.push(e) });
   assert.equal(interrupt.title, 'Wine reservation');
   assert.equal(interrupt.summary, 'Reserve red');
   assert.equal([...store.rows.values()][0].interrupt.name, 'reserve');
@@ -89,7 +91,7 @@ test('display the same action title during execution and approval without changi
 });
 
 const scope = ['tenant', 'member'];
-function setup({ title, recentCount, checkpoints = false, approval = true, onEvent, reconcile, execute } = {}) {
+function setup({ title, checkpoints = false, approval = true, reconcile, execute } = {}) {
   const store = lockedStore(),
     log = [];
   const reserve = tool({
@@ -105,10 +107,8 @@ function setup({ title, recentCount, checkpoints = false, approval = true, onEve
   const agent = createAgent({
     tools: { reserve },
     provider: actionSdk(log),
-    recentCount,
-    execution: { interrupts: true, version: 'v1', checkpoints },
+    execution: { version: 'v1', checkpoints },
     storage: { conversations: store },
-    onEvent,
   });
   const thread = agent.startThread({ scope });
   return { store, log, thread, agent };
@@ -125,7 +125,7 @@ for (const [approval, checkpoints] of [
       let status = 'unknown';
       const { agent, thread, store, log } = setup({
         approval,
-        recentCount: 0,
+
         checkpoints,
         execute(_, ctx) {
           keys.push(ctx.idempotencyKey);
@@ -163,7 +163,11 @@ for (const [approval, checkpoints] of [
       const [turn] = await Promise.all([retry(), retry()]);
       assert.match(turn.text, outcome === 'completed' ? /completed/ : /not executed/);
       assert.equal(log.length, count);
-      assert.deepEqual([...store.rows.values()][0].recent, []);
+      assert.deepEqual([...store.rows.values()][0].recent, [
+        'reserve',
+        ...(approval && !checkpoints ? ['Awaiting confirmation. No action taken.', 'Confirmed.'] : []),
+        turn.text,
+      ]);
       assert.equal(keys.length, 1);
       assert.ok(keys[0]);
       assert.deepEqual(lookups, Array(4).fill(keys[0]));
@@ -179,7 +183,7 @@ test('old approval cannot resolve a newer request and duplicate submissions do n
   const again = createAgent({
     provider: actionSdk(log),
     storage: { conversations: store },
-    execution: { interrupts: true, version: 'v1' },
+    execution: { version: 'v1' },
     tools: {
       reserve: tool({
         kind: ToolKind.Action,
@@ -205,12 +209,15 @@ test('abandoning progress and a failing observer cannot discard a completed tool
   const { thread, store } = setup({
     checkpoints: true,
     approval: false,
+
+    execute: () => ++writes,
+  });
+  const run = thread.runStreamed('reserve', {
     onEvent(e) {
       if (e.type === 'tool.completed') throw Error('observer offline');
     },
-    execute: () => ++writes,
+    budget: { limitTokens: 10000 },
   });
-  const run = thread.runStreamed('reserve', { budget: { limitTokens: 10000 } });
   for await (const e of run.events) if (e.type === 'tool.started') break;
   const turn = await run.result;
   assert.equal(turn.finishReason, 'completed');
@@ -233,12 +240,13 @@ for (const route of ['sdk', 'workers'])
   test(route + ' keeps user corrections through two compactions and a restart', async () => {
     const store = lockedStore(),
       threadId = crypto.randomUUID();
+    const { compact } = await import('../dist/context/conversation.js');
     const messages = [
       'France only',
-      'Initial '.repeat(60),
+      'Initial '.repeat(600),
       'Correction: Italy only',
       'Corrected '.repeat(60),
-      'later',
+      'later'.repeat(900),
       'reply',
       'other',
       'answer',
@@ -246,14 +254,14 @@ for (const route of ['sdk', 'workers'])
       'value',
     ];
     await store.save(
-      JSON.stringify(['local', threadId]),
+      historyKey(threadKey(threadId, ['local']), []),
       codec.encode({
-        history: { messages, observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
+        history: { messages: messages.map(compact), observations: [{ turn: 1, references: [{ id: 'internal-7' }] }] },
+        pending: messages.slice(0, -6),
         recent: messages.slice(-6),
       }),
     );
-    const seen = [],
-      models = [];
+    const seen = [];
     const choice = choice => ({ type: 'choice', choice, confidence: 1 });
     function decide({ questions }) {
       return {
@@ -309,24 +317,18 @@ for (const route of ['sdk', 'workers'])
     for (let i = 0; i < 2; i++) {
       const agent = createAgent({
         provider: route === 'sdk' ? sdk : workers,
-        compaction: {
-          turns: 1,
-          countTokens(s, m) {
-            models.push(m);
-            return s.length;
-          },
-        },
+
         storage: { conversations: store },
       });
       const turn = await agent.run('continue ' + i, { scope: ['local'], threadId });
       assert.equal(turn.finishReason, 'completed');
       const entry = turn.trace.find(t => t.stage === 'compact');
       assert.equal(entry.compaction.accepted, true);
-      assert.ok(entry.compaction.beforeTokens > entry.compaction.afterTokens);
+      assert.ok(entry.compaction.beforeBytes > entry.compaction.afterBytes);
       assert.doesNotMatch(JSON.stringify(turn.trace), /Italy|internal-7/);
     }
-    assert.equal(models.length, 4);
-    const state = codec.decode(await store.load(JSON.stringify(['local', threadId])));
+
+    const state = codec.decode(await store.load(historyKey(threadKey(threadId, ['local']), [])));
     assert.deepEqual(state.checkpoint.constraints.slice(0, 2), ['France only', 'Correction: Italy only']);
     assert.deepEqual(state.history.observations.find(r => r.turn === 1).references, [{ id: 'internal-7' }]);
     assert.match(JSON.stringify(seen.at(-1)), /Italy only/);
@@ -345,18 +347,17 @@ test('transcript projections reject a tokenizer with no model binding', async ()
   assert.throws(() => openTranscript([], { project: () => '', compaction: { countTokens: () => 1 } }), /countTokens/);
 });
 
-for (const recentCount of [0, 2, undefined])
-  for (const approved of [true, false]) {
-    test('display window survives confirmation ' + JSON.stringify({ recentCount, approved }), async () => {
-      const { thread, store } = setup({ recentCount });
-      const first = await thread.run('reserve');
-      const recent = () => [...store.rows.values()][0].recent;
-      assert.equal(recent().length, Math.min(2, recentCount ?? 6));
-      await thread.resume({ interruptId: first.interrupt.interruptId, approved });
-      assert.equal(recent().length, Math.min(4, recentCount ?? 6));
-      assert.equal([...store.rows.values()][0].history.messages.length, 4);
-    });
-  }
+for (const approved of [true, false]) {
+  test('display window survives confirmation ' + JSON.stringify({ approved }), async () => {
+    const { thread, store } = setup();
+    const first = await thread.run('reserve');
+    const recent = () => [...store.rows.values()][0].recent;
+    assert.equal(recent().length, 2);
+    await thread.resume({ interruptId: first.interrupt.interruptId, approved });
+    assert.equal(recent().length, 4);
+    assert.equal([...store.rows.values()][0].history.messages.length, 4);
+  });
+}
 
 test('recover looks up the business receipt after a committed action loses its response', async () => {
   const { approvedAction } = await import('@agent-inside/core/tools');
@@ -380,16 +381,15 @@ test('recover looks up the business receipt after a committed action loses its r
   });
   const store = lockedStore();
   const budget = { accountId: 'shop', limitTokens: 50000, store: memoryBudgetStore() };
-  function connect(startup) {
+  function connect() {
     return createAgent({
       provider: actionSdk([]),
       tools: { reserve },
       execution: { version: '1', checkpoints: true },
       storage: { conversations: store },
-      budget: startup,
     });
   }
-  const first = await connect(budget).run('reserve', { scope });
+  const first = await connect().run('reserve', { scope, budget });
   const thread = connect().resumeThread(first.threadId, { scope });
   for (const other of [
     undefined,
@@ -421,7 +421,7 @@ test('a v1 pending action survives a change in schema field order', async () => 
     return createAgent({
       provider: actionSdk([]),
       tools: { reserve },
-      execution: { version: '1', interrupts: true },
+      execution: { version: '1' },
       storage: { conversations: store },
     });
   }
@@ -435,24 +435,23 @@ test('a v1 pending action survives a change in schema field order', async () => 
   assert.deepEqual(writes, [{ sku: 'red', qty: 2 }]);
 });
 
-test('reject misplaced transcripts, misspelled settings and unrecoverable reservations at registration', () => {
+test('reject misplaced transcripts, misspelled settings and unrecoverable reservations', async () => {
   const provider = actionSdk([]);
   const tools = {
     stock: tool({ kind: ToolKind.Read, description: 'stock', inputSchema: z.object({}), execute: () => 1 }),
   };
   const execution = { version: 'v1', checkpoints: true };
   const options = { provider, tools, execution, storage: { conversations: lockedStore() } };
-  assert.throws(() => createAgent({ provider, transcript: {} }), /request schema/);
-  assert.throws(() => createAgent({ provider, limits: { maxTokens: 100, maxStep: 1 } }), /maxStep/);
+  assert.throws(() => createAgent({ provider, transcript: {} }), /transcript/);
+  await assert.rejects(createAgent({ provider }).run('hi', { limits: { maxTokens: 100, maxStep: 1 } }), /maxStep/);
   assert.throws(() => createAgent({ ...options, execution: { ...execution, ttl: 1 } }), /ttl/);
   const budget = {
     maxTurnTokens: 100,
-    maxOutputTokens: 30,
     async reserve() {
       throw Error('unused');
     },
   };
-  assert.throws(() => createAgent({ ...options, budget }), /identifiable token allowance/);
+  await assert.rejects(createAgent(options).run('hi', { scope, budget }), /identifiable token allowance/);
 });
 
 test('an omitted projection drops the whole exchange while retaining host references', async () => {
@@ -577,7 +576,7 @@ test('a cheaper quote needs fresh consent and cannot replace the original spendi
   const agent = createAgent({
     provider: actionSdk([]),
     tools: { reserve },
-    execution: { interrupts: true, version: 'v1' },
+    execution: { version: 'v1' },
     storage: { conversations: lockedStore() },
   });
   const thread = agent.startThread({ scope });

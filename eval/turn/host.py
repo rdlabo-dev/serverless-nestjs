@@ -4,7 +4,7 @@ import asyncio
 import json
 import sys
 
-from agent_inside import Agent, Metered
+from agent_inside import Agent, Metered, action
 
 
 async def replay(case):
@@ -17,11 +17,15 @@ async def replay(case):
         calls.append("stock:" + sku)
         return 12 if sku == "red" else 4
 
+    @action()
     async def reserve(sku: str) -> str:
         calls.append("reserve:" + sku)
         return f"Reserved {sku}."
 
     class Provider:
+        def classify(self, question):
+            return Metered(None, **next(charges))
+
         def generate(self, question, *, history, tier, tools, system):
             prompts.append(system)
             if history and "results" in history[-1]:
@@ -41,12 +45,11 @@ async def replay(case):
         approvals.append({"name": name, "args": args})
         return case.get("approved")
 
-    agent = Agent(Provider(), tools=[stock], actions=[reserve], approve=approve)
+    agent = Agent(Provider(), tools=[stock, reserve], approve=approve)
     result = await agent.run(
         case["question"],
         max_parallel_reads=2,
         max_steps=case.get("maxSteps"),
-        routing=Metered(None, **next(charges)),
         max_tokens=case.get("maxTokens"),
     )
     if result.finish_reason == "max_steps":

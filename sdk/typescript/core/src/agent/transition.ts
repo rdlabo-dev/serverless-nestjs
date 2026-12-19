@@ -17,7 +17,7 @@ import { finishTurn } from './turn.js';
 import type { RunResult } from '../types/result.js';
 
 export type RunCommand =
-  | ReturnType<typeof import('./input.js').start>
+  | ReturnType<typeof import('../utils/input.js').start>
   | { kind: 'resume'; decision: InterruptDecision }
   | { kind: 'recover'; runId: string };
 interface ReadyTurn {
@@ -40,14 +40,14 @@ export async function prepareTurn(
     if (command.kind !== 'start' || execution) throw new TypeError('Durable execution requires a thread');
     return { message: command.input, state: undefined, restored: false };
   }
-  const { key, context, allowedTools, signal, budgetScope } = session;
+  const { key, context, activeNames, signal, budgetScope } = session;
   let { state } = session;
   const policy = execution?.checkpoints;
   if (command.kind === 'resume' && !execution?.interrupts)
     return finishTurn(id, undefined, { errorCode: 'invalid_request' });
   if (command.kind !== 'start' && state && execution && needsReconciliation(state)) {
     const target = command.kind === 'resume' ? command.decision : { runId: command.runId };
-    return execution.reconcile(id, key, state, target, allowedTools, context, observation, signal, budgetScope);
+    return execution.reconcile(id, key, state, target, activeNames, context, observation, signal, budgetScope);
   }
   if (command.kind === 'recover') {
     const row = state?.execution;
@@ -67,7 +67,7 @@ export async function prepareTurn(
       if (
         recovery(row.write.state) !== 'acknowledge' ||
         !policy?.writes.has(row.write.name) ||
-        (allowedTools && !allowedTools.includes(row.write.name))
+        (activeNames && !activeNames.includes(row.write.name))
       )
         return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
       observation.receipt = completedAction;
@@ -83,7 +83,7 @@ export async function prepareTurn(
       key,
       state,
       command.decision,
-      allowedTools,
+      activeNames,
       context,
       signal,
       observation,

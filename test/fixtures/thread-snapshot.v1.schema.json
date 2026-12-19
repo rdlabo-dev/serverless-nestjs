@@ -106,6 +106,9 @@
             "type": "string"
           }
         },
+        "access": {
+          "type": "string"
+        },
         "pending": {
           "type": "array",
           "items": {
@@ -144,10 +147,6 @@
             {
               "type": "object",
               "properties": {
-                "delegated": {
-                  "type": "boolean",
-                  "const": true
-                },
                 "interruptId": {
                   "type": "string",
                   "minLength": 1
@@ -181,11 +180,7 @@
                   "type": "string",
                   "minLength": 1
                 },
-                "previewVersion": {
-                  "type": "number",
-                  "const": 1
-                },
-                "resourceVersion": {
+                "previewJson": {
                   "type": "string",
                   "minLength": 1
                 },
@@ -205,7 +200,7 @@
                 "state",
                 "summary",
                 "expiresAt",
-                "resourceVersion",
+                "previewJson",
                 "input",
                 "args"
               ],
@@ -214,10 +209,6 @@
             {
               "type": "object",
               "properties": {
-                "delegated": {
-                  "type": "boolean",
-                  "const": true
-                },
                 "interruptId": {
                   "type": "string",
                   "minLength": 1

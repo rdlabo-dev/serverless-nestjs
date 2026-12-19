@@ -10,12 +10,12 @@ from ._contracts import ProviderFailure as ProviderFailure
 from ._contracts import Result as Result
 from ._contracts import Usage as Usage
 from ._schema import _matches, _portable, _schema
-from ._thread import Thread, _cancel_record
+from ._thread import Thread, _cancel_record, _History
 from ._thread import approval_id as _approval_id
 from ._thread import budget_scope as _budget_scope
 from ._tools import Operations as _Operations
 from ._tools import action as action
-from ._tools import authorized_tools as authorized_tools
+from ._tools import proposal as proposal
 from ._tools import read as read
 from ._turn import Turn
 from ._utils import _invoke, _optional_keyword, _wire
@@ -77,7 +77,7 @@ def _visible(history, plan):
 
 
 class Agent:
-    """Register typed reads in tools and writes in actions. Each run owns its turn."""
+    """Register reads, actions and proposals in tools. Each run owns its turn."""
 
     from ._http import handle
 
@@ -85,25 +85,17 @@ class Agent:
         self,
         model,
         *,
-        reviewer=None,
         tools=(),
-        actions=(),
-        proposals=(),
         approve=None,
         contract_version=None,
-        enabled=None,
         storage=None,
     ):
         self._storage = storage
         self._model = model
-        self._reviewer = model if reviewer is None else reviewer
         self._operations = _Operations(
             tools,
-            actions=actions,
-            proposals=proposals,
             approve=approve,
             contract_version=contract_version,
-            enabled=enabled,
         )
 
     async def cancel_pending(self, record, *, journal, operation, context=None):
@@ -156,7 +148,6 @@ class Agent:
         context=None,
         output=None,
         max_steps=None,
-        routing=None,
         max_tokens=None,
         journal=None,
         prior=(),
@@ -180,6 +171,8 @@ class Agent:
             if ("contractVersion" not in entry or (journal is not None and operation is not None))
             and await self._operations.allowed(entry["name"], context)
         ]
+        if isinstance(prior, _History):
+            prior = await prior.open(catalog)
         turn = Turn.configured(_wire(limits), _wire(catalog))
         trace = []
         turn.watch()
@@ -204,8 +197,6 @@ class Agent:
                 # A synchronous observer can also cancel the current task.
                 await asyncio.sleep(0)
 
-        if callable(routing) and not turn.can_classify():
-            routing = None
         budget_scope = _budget_scope(budget) if self._operations.versioned else None
         saved = await _invoke(journal.load) if journal is not None else None
         grant = None
@@ -229,7 +220,6 @@ class Agent:
                 publish,
                 trace,
                 question,
-                routing,
                 journal,
                 saved,
                 prior,
@@ -265,7 +255,6 @@ class Agent:
         publish,
         trace,
         question,
-        routing,
         journal,
         saved,
         prior,
@@ -323,14 +312,18 @@ class Agent:
 
         answer = accepted_text = None
         offered = {}
-        classify = callable(routing)
-        if classify:
-            active["pending"] = {}
-            routing = await _invoke(routing) if saved is None else None
-        response, usage = _unpack(routing)
+        response, usage = None, {}
+        if saved is None and turn.can_classify():
+            classify = getattr(self._model, "classify", None)
+            if classify is not None:
+                active["pending"] = {}
+                response, usage = _unpack(await _invoke(classify, question))
+                if grant and not usage:
+                    raise ValueError("A budgeted classifier must report usage")
+            rates = getattr(self._model, "rates", None)
+            if rates is not None:
+                response = {**(response or {}), "rates": rates}
         if grant:
-            if classify and not usage:
-                raise ValueError("A budgeted classifier must report usage")
             active["pending"] = usage.copy() if usage else None
             usage["grant"] = grant
         if prior:
@@ -407,7 +400,7 @@ class Agent:
                 proposal = request["review"]
                 accepted_text = proposal.get("text") if schema else None
                 response, usage = await infer(
-                    self._reviewer.review,
+                    self._model.review,
                     deepcopy(request["review"]),
                     rubric=json.loads(request["rubric"]),
                     tools=deepcopy(offered),
@@ -424,8 +417,7 @@ class Agent:
                 for result in response:
                     if isinstance(result, BaseException):
                         raise result
-                if request.get("steerable"):
-                    usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
+                usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
             elif any(key in request for key in ("preview", "approve", "claim", "reconcile", "execute")):
                 response = await self._operations.action_step(request, journal, operation, question, context)
             elif "proposal" in request:

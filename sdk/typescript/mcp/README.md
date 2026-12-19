@@ -21,16 +21,12 @@ import { createMcpServer } from '@agent-inside/mcp';
 
 const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 app.all('/mcp', requireMcpAuth, (c) => {
-  const principal = c.get('principal');
-  return mcp.handle(c.req.raw, {
-    context: {},
-    allowedTools: principal.canViewTables ? ['tables'] : [],
-  });
+  return mcp.handle(c.req.raw, { context: c.get('principal') });
 });
 ```
 
 Your middleware authenticates the request and supplies the principal.
-An empty list blocks both discovery and direct calls. The MCP client
+Set `enabled` explicitly on every MCP tool. Use `true` for public reads. The MCP client
 can ask about availability without a separate chat agent on your server.
 
 ## Supply a service per request
@@ -43,10 +39,11 @@ import { tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
-type Services = { inventory: { count(wine: string): Promise<number> } };
+type Services = { canReadStock: boolean; inventory: { count(wine: string): Promise<number> } };
 const tools = {
   inventory: tool({
     kind: ToolKind.Read,
+    enabled: (ctx: Services) => ctx.canReadStock,
     title: 'Check stock',
     description: 'Count bottles by wine name.',
     inputSchema: z.strictObject({ wine: z.string().trim().min(1) }),
@@ -61,32 +58,24 @@ const mcp = createMcpServer({ name: 'inventory', version: '1.0.0', tools });
 ```
 
 For built-in authentication, use [Agent Inside Auth](https://github.com/rdlabo-dev/agent-inside/blob/main/sdk/typescript/auth/README.md).
-Use `createToolCatalog({ inventory: { tool: tools.inventory, permissions: ['inventory.read'] } })`
-to declare the permissions required for the authenticated inventory lookup.
-With `createMcpServer({ name, version, tools, auth })`, pass only the raw Request
-to `mcp.handle(request)`. The authenticator supplies the context and effective business permissions.
-Every permission declared by a tool must be present. A trusted adapter can also
-supply `{ context, permissions }` directly to a server configured without auth.
-Use `McpServerOptions<typeof tools>` for manual grants or
-`AuthenticatedMcpServerOptions<typeof tools>` for bearer authentication.
-In a mixed catalog, `allowedTools` selects only unmarked names and
-`permissions` selects only protected tools. A request uses one grant mode.
+Set `enabled` on each tool. A bearer server calls `auth.authenticate(request)`
+to obtain `{ context, accessVersion }` or an HTTP denial. Apply effective OAuth
+grants before returning context. The server checks the current context and
+version again before execution. Raw scope lists are rejected.
 
-For the manual example above with no permission declarations, authenticate each request and derive the grant list and services
+For the manual example above without OAuth scopes, authenticate each request and derive the context
 from the verified identity. The names below refer to application middleware and services.
 
 ```ts
 app.all('/mcp', requireMcpAuth, (c) => {
   const principal = c.get('principal');
   return mcp.handle(c.req.raw, {
-    context: { inventory: inventoryFor(principal) },
-    allowedTools: principal.canReadStock ? ['inventory'] : [],
+    context: { inventory: inventoryFor(principal), canReadStock: principal.canReadStock },
   });
 });
 ```
 
-- Reuse the server. Each `handle` call captures its own context and snapshots the required
-  `allowedTools` list. An empty list exposes nothing. Both discovery and execution check
+- Reuse the server. Each `handle` call receives its own context. Both discovery and execution check
   [current permissions](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
   A hidden name and an unknown name produce the same protocol error.
 - Authenticate before handing over the unread request. Enforce trusted hosts in your web
@@ -115,9 +104,8 @@ The client is a development dependency used for examples and tests.
 ## Share a read with a screen
 
 Return only fields the external client may see, for example `{ stock: 12 }`.
-Register the original read with MCP. Use [`draftReply`](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tools.md) in
-the screen configuration to draft a reply from those fields. Returning
-`fromEvidence(...)` through MCP produces a tool error and exposes no draft data.
+Use the same read with an `outputSchema` on a screen. The screen drafts
+an answer from the validated fields. MCP returns those fields directly.
 
 ## Display the server and its tools
 
@@ -168,9 +156,9 @@ import { McpServer, completable } from '@modelcontextprotocol/server';
 
 const endpoint = createMcpServer({
   name: 'inventory', version: '1.0.0', tools,
-  sdk(info, { context, allowedTools }) {
+  sdk(info, { context }) {
     const server = new McpServer(info, { instructions: 'Check current stock before ordering.' });
-    if (allowedTools.includes('inventory')) {
+    if (context.canReadStock) {
       server.registerResource('stock', 'inventory://stock/red', { mimeType: 'text/plain' },
         async uri => ({ contents: [{ uri: uri.href, text: String(await context.inventory.count('red')) }] }));
       server.registerPrompt('check', {
@@ -184,8 +172,7 @@ const endpoint = createMcpServer({
 });
 ```
 
-The factory receives the authorized context, effective permissions when
-available and visible tool names. The example shares a public lookup with
+The factory receives the authorized context. The example shares a public lookup with
 one access policy. Define separate permissions for resources and prompts
 when their audiences differ. The SDK supports URI templates, binary
 resources, prompt arguments, completion, logging and multi-round input
@@ -240,13 +227,12 @@ adapter's projection. Never copy private handler output into response metadata.
 
 If your host already collects human decisions, attach `consumeApproval` to the
 trusted access grant for this request. For bearer authentication return it from
-`auth.authenticate(request)` alongside `context` and `permissions`. For manual
+`auth.authenticate(request)` alongside `context` and `accessVersion`. For manual
 authorization pass it to `handle` with the grant derived from the signed-in session.
 
 ```ts
 return mcp.handle(request, {
   context,
-  permissions,
   async consumeApproval(name, input, preview) {
     return approvals.consumeOnce({
       tenantId: principal.tenantId,
@@ -256,6 +242,10 @@ return mcp.handle(request, {
   },
 });
 ```
+
+Omit `consumeApproval` to follow each action's approval requirement. Pass `null`
+for read-only access. A callback requires a matching approval for every action,
+even one marked `not_required`. An action without a preview cannot run in this mode.
 
 The host receives the tool name, normalized arguments and full validated preview.
 Without a decision, save the target for the trusted approval UI and return
@@ -368,28 +358,8 @@ trying again.” Never infer non-execution from an absent or delayed receipt.
 For a personal app, keep using the ordinary catalog and `tools/list`. No resource
 model or extra discovery tool is required.
 
-If a connection can delegate only part of a user's access, set
-`grantedScopes: context => context.grants` on `createToolCatalog`. Return the
-current list of effective scopes, or explicitly return `null` for a trusted
-session without delegation limits. An empty list is a restricted connection.
-On each scoped catalog entry alongside `tool` and `permissions`, define `scopes: ['projects.read', 'expenses.submit']` to require
-both. Use `scopes: []` for an operation shared with every restricted connection.
-Omitting the field keeps the tool out of restricted sessions. Existing visibility,
-target authorization and approval checks still apply.
-
-For a host-provided read such as `getAccess`, use
-`catalog.inspect(context, canApprove)` with the current membership and approval
-availability. Each decision includes the rule, host visibility, missing scopes
-(null for an undelegated operation), approval availability and final discovery
-decision. Return only the information the caller may see. Never return raw
-inspection results or treat them as authorization to perform a write.
-For example, check an expense limit in `authorize` even if the submit tool is
-visible. This check runs again after approval.
-
-For standard Workspace delegation, opt into
-`defaultScopes: { read: ['workspace.read'], action: ['workspace.write'] }`
-alongside `grantedScopes`. This also delegates future tools by kind. Explicit
-tool scopes replace the default. Leave defaults unset for a closed catalog.
+For a delegated connection, narrow the user's services to the credential's
+effective access before calling the server. Check the target in the service.
 
 The Workspace OAuth handler can challenge a denied tool call when the host
 opts into step-up. Mixed tool batches retain their individual results. Hidden operations otherwise return the same unknown-tool
@@ -403,10 +373,8 @@ See the [breaking changes and migration guide](https://github.com/rdlabo-dev/age
 
 ### Explore a change
 
-For a shared catalog, add `preview: { permissions: ['booking.view'] }`
-to the `update` registration to expose `preview_update` separately.
-For a custom name or a standalone read, derive `quote: previewOf(update)`
-from the same action using `@agent-inside/core/tools`.
+Use `{ update, quote: previewOf(update, ctx => ctx.canView) }` to publish a
+separate read. Import `previewOf` from `@agent-inside/core/tools`.
 Give a viewer access only to the read.
 It is a normal read with input and output schemas and a text fallback.
 A client needs no custom mode or extension. The app must authorize access

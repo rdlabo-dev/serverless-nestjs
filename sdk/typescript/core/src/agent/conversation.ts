@@ -1,23 +1,23 @@
 import type { Runtime, ThreadExecution } from '../types/runtime.js';
-import type { StreamSignal, Observer } from '../types/events.js';
+import type { StreamSignal } from '../types/events.js';
 import { acceptsEvents } from '../transport/delivery.js';
 import { readTurn } from '../transport/input.js';
-import { children } from './delegation.js';
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
+import { checkKeys } from './admission.js';
 import { checkLimitPlacement } from '../usage/invocation.js';
 import { Pause } from '../tools/confirmation.js';
 import type { InterruptDecision } from '../types/approval.js';
 import { decision, type ExecutionServices } from './interrupt.js';
-import type { InvocationLimits } from '../usage/invocation.js';
-import { observeRun } from '../conversation/run.js';
-import { RunContext } from './run-context.js';
+import { observeRun, RunContext } from './run-context.js';
 import { openCheckpoint, discardCheckpoint, prepareTurn, type RunCommand } from './transition.js';
-import { start } from './input.js';
+import { start } from '../utils/input.js';
 import type { AgentInput } from '../types/input.js';
-import { AccessRevoked, loadAuthorized, bindIdentity, type AgentAuth } from './authorization.js';
+
+import { AccessRevoked, loadAuthorized } from './authorization.js';
 import {
   enqueue,
+  historyKey,
   memoryThreadStore,
   stateStore,
   serialize,
@@ -31,8 +31,8 @@ import type { AssistantStorage } from '../conversation/store.js';
 import { BudgetDenied, type ConversationResult } from '../transport/http.js';
 import { responseCode } from '../transport/errors.js';
 import {
-  checkPlacement,
   requestScope,
+  owner,
   type ResolvedRequest,
   type ExecutionOptions,
   type RunOptions,
@@ -58,29 +58,36 @@ function commandFor(message: AgentInput | Request): Submission {
 export function bindAgent(
   runtime: Runtime,
   options: {
-    eligible: boolean;
-    childAction?: { name: string };
-    delegates: boolean;
-    requiresScope?: boolean;
-    timeZone?: string;
-    onEvent?: Observer;
-    limits?: InvocationLimits;
+    accounts: import('../usage/budget-store.js').BudgetStore;
+    reservationExecution?: (budget: object) => ExecutionServices;
+
     execution?: ExecutionServices;
     storage?: AssistantStorage;
-    budget?: unknown;
-    auth?: AgentAuth<unknown, object>;
-    availableTools?: ReturnType<typeof import('../tools/access.js').toolAvailability>;
-    select: (permissions: readonly string[], context: object) => string[];
+    availableTools: ReturnType<typeof import('../tools/access.js').toolAvailability>;
   },
 ) {
   const store = stateStore(options.storage?.conversations ?? memoryThreadStore());
-  const resolve = requestScope(options, runtime.names);
+  const resolve = requestScope(options);
   const titles = new Map(runtime.catalog.flatMap(t => (t.title ? [[t.name, t.title] as const] : [])));
 
-  function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[]; principal?: unknown }) {
-    const { scope, billingScope, authorize } = bindIdentity(identity, options.auth, options.select);
-    if (options.requiresScope && !scope)
-      throw new TypeError('Supply a trusted scope or authenticated principal for this conversation');
+  function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[] }) {
+    if ('principal' in identity) throw new TypeError('Use scope and context instead of principal');
+    const scope = owner(identity);
+    function executionForTurn(request: ResolvedRequest, kind: Submission['kind']) {
+      if (
+        request.limits?.maxOutputTokens !== undefined &&
+        runtime.supportsMaxOutputTokens === false &&
+        kind !== 'resume'
+      )
+        throw new InvalidAdmission('This provider does not support maxOutputTokens');
+      if (request.allowance && request.budgetScope === undefined) {
+        if (options.execution?.checkpoints)
+          throw new InvalidAdmission('Checkpoints require an identifiable token allowance');
+        if (options.reservationExecution) return options.reservationExecution(request.allowance);
+      }
+      return options.execution;
+    }
+    if (options.storage?.conversations && !scope) throw new TypeError('Supply a trusted scope for this conversation');
     if (id !== null) threadKey(id, scope);
     else if (options.execution) throw new TypeError('Durable execution requires a thread');
     async function submit(
@@ -88,30 +95,21 @@ export function bindAgent(
       settings: ExecutionOptions,
       emit?: (event: StreamSignal) => void,
       control?: Control,
-      parent?: RunContext['observation'],
     ): Promise<RunResult> {
-      if ('permissions' in settings || (authorize && ('context' in settings || 'allowedTools' in settings)))
-        throw new TypeError('The authorization policy owns permissions and context');
-      if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope or principal');
+      if ('permissions' in settings) throw new TypeError('Use enabled on the tool');
+      if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope');
       if (options.execution?.checkpoints && settings.output !== undefined)
         throw new InvalidAdmission('Durable execution requires a text turn');
-      const request = resolve(settings, billingScope);
-      if (options.delegates || parent) request.limits = { ...request.limits, maxParallelReads: 1 };
-      if (
-        request.limits?.maxOutputTokens !== undefined &&
-        runtime.supportsMaxOutputTokens === false &&
-        input.kind !== 'resume'
-      )
-        throw new InvalidAdmission('This provider does not support maxOutputTokens');
+      const request = resolve(settings, scope);
       // Capture grants and limits before awaiting an untrusted request body.
       if (input.kind === 'http') {
         const incoming = input.request.signal;
         request.signal = request.signal ? AbortSignal.any([incoming, request.signal]) : incoming;
       }
       if (control) request.signal = control.bind(request.signal);
-      const lock = id === null ? undefined : threadKey(id, scope, request.allowedTools);
+      const lock = id === null ? undefined : threadKey(id, scope);
       // Reserve the local queue before reading a POST. Take the storage lock only after validation.
-      const run = () => dispatch(input, request, lock, emit, control, parent);
+      const run = () => dispatch(input, request, lock, emit, control);
       if (input.kind !== 'http' || !lock) return run();
       return enqueue(store, lock, run, {
         signal: request.signal ?? input.request.signal,
@@ -125,8 +123,8 @@ export function bindAgent(
       lock: string | undefined,
       emit?: (event: StreamSignal) => void,
       control?: Control,
-      parent?: RunContext['observation'],
     ): Promise<RunResult> {
+      const execution = executionForTurn(request, input.kind);
       let command: RunCommand;
       if (input.kind === 'http') {
         const parsed = await readTurn(input.request, request.signal ?? input.request.signal);
@@ -144,7 +142,7 @@ export function bindAgent(
       try {
         tiers = attachments && runtime.mediaTiers?.(attachments);
         if (attachments && !tiers) throw new UnsupportedMedia('Attachments require a media-capable provider');
-        if (attachments && options.execution && (!options.execution.checkpoints || !artifacts))
+        if (attachments && execution && (!execution.checkpoints || !artifacts))
           throw new UnsupportedMedia('Durable attachments require checkpoints and storage.artifacts');
       } catch (error) {
         if (input.kind === 'http' && error instanceof UnsupportedMedia)
@@ -154,32 +152,40 @@ export function bindAgent(
       let result: ConversationResult | undefined;
       let settled: TurnError | undefined;
       async function execute(run: RunContext): Promise<RunResult> {
-        const { observation, signal, request } = run;
+        const { observation, request } = run;
         observation.titles = titles;
-        observation.interrupts = !!parent || !!options.execution?.interrupts;
-        observation.requireApproval = !!(parent?.requireApproval || options.execution?.requireApproval);
-        observation.reviewPreview = parent?.reviewPreview ?? options.execution?.reviewPreview;
-        const session = await loadAuthorized(lock ? store : undefined, lock ?? run.runId, authorize, request);
+        observation.interrupts = !!execution?.interrupts;
+        observation.requireApproval = !!execution?.requireApproval;
+        observation.reviewPreview = execution?.reviewPreview;
+        const session = await loadAuthorized(
+          lock ? store : undefined,
+          lock ?? run.runId,
+          request,
+          options.availableTools,
+          execution?.checkpoints ? 'checkpoint' : undefined,
+        );
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
-        if (options.availableTools)
-          session.allowedTools = options.availableTools(session.context, session.allowedTools);
-        const { key, context, allowedTools } = session;
+        observation.maxParallelReads = request.limits?.maxParallelReads;
+        const { signal } = run;
+        const { key, context, activeNames } = session;
         if (!fresh && !session.state) return finishTurn(id, undefined, { errorCode: 'thread_not_found' });
         if (fresh && session.state) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         // Do not let an in-flight model response reuse a grant after membership changes.
-        if (authorize)
+        const refresh = request.refresh;
+        if (refresh)
           observation.reauthorize = async () => {
-            const current = await authorize(lock ?? run.runId);
+            const current = await refresh();
             signal.throwIfAborted();
-            if (current?.key !== key) throw new AccessRevoked();
+            if (!current || historyKey(lock ?? run.runId, options.availableTools(current)) !== session.history)
+              throw new AccessRevoked();
           };
-        const policy = options.execution?.checkpoints;
+        const policy = execution?.checkpoints;
         run.restoreIdentity(session.state);
         let media = attachments && tiers ? { ...attachments, tiers } : undefined;
-        const ready = await prepareTurn(id, command, session, store, options.execution, observation, async row => {
+        const ready = await prepareTurn(id, command, session, store, execution, observation, async row => {
           if (!row.attachment) return true;
           if (!artifacts || !runtime.mediaTiers) return false;
-          const input = await restoreInput(artifacts, key, row.attachment, row.message);
+          const input = await restoreInput(artifacts, session.history, row.attachment, row.message);
           if (!input) return false;
           media = { ...input, tiers: runtime.mediaTiers(input) };
           return true;
@@ -194,18 +200,22 @@ export function bindAgent(
           });
         if (attachments && artifacts && observation.journal) {
           const row = observation.journal.row;
-          row.attachment = await persistInput(artifacts, key, attachments, row.expiresAt);
+          row.attachment = await persistInput(artifacts, session.history, attachments, row.expiresAt);
           signal?.throwIfAborted();
           if (row.expiresAt <= Date.now()) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         }
         try {
-          result = await runtime.run(message, structuredClone(state), signal, {
-            ...request,
-            media,
-            context,
-            observation,
-            allowedTools: allowedTools === runtime.names ? undefined : allowedTools,
-          });
+          result = await runtime.run(
+            message,
+            {
+              ...request,
+              media,
+              context,
+              observation,
+              activeNames,
+            },
+            structuredClone(state),
+          );
         } catch (error) {
           if (error instanceof TurnError && error.cause instanceof AccessRevoked)
             return finishTurn(id, error, { errorCode: 'forbidden' });
@@ -214,8 +224,7 @@ export function bindAgent(
           if (error instanceof TurnError && error.cause instanceof Pause) {
             settled = error;
             signal?.throwIfAborted();
-            if (parent) throw error.cause;
-            if (id === null || !options.execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
+            if (id === null || !execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
             try {
               if (observation.reauthorize) await observation.reauthorize();
             } catch (denial) {
@@ -223,7 +232,7 @@ export function bindAgent(
               throw denial;
             }
             signal?.throwIfAborted();
-            const paused = await options.execution.pause(
+            const paused = await execution.pause(
               id,
               key,
               state,
@@ -262,7 +271,7 @@ export function bindAgent(
         return finishTurn(id, result, { text: result.reply, structured });
       }
       return observeRun(
-        options.onEvent,
+        request.onEvent,
         signal,
         async observation => {
           const run = new RunContext(id, observation, request, command, control);
@@ -272,7 +281,6 @@ export function bindAgent(
             const result = await (lock ? schedule(store, lock, () => execute(run)) : execute(run));
             return run.finish(result);
           } catch (error) {
-            if (parent && error instanceof Pause) throw error;
             if (error instanceof BudgetDenied) {
               const code = responseCode(error.response);
               return run.finish(finishTurn(id, undefined, { errorCode: code, denial: error.response }));
@@ -284,34 +292,28 @@ export function bindAgent(
               throw error;
             return run.finish(
               finishTurn(id, result ?? settled ?? (error instanceof TurnError ? error : undefined), {
-                errorCode: signal?.aborted ? 'cancelled' : 'internal_error',
+                errorCode: run.signal.aborted ? 'cancelled' : 'internal_error',
               }),
             );
           }
         },
         emit,
-        parent,
       );
     }
-    async function discard(runId: string, settings: Pick<ExecutionOptions, 'allowedTools' | 'signal' | 'budget'> = {}) {
+    async function discard(runId: string, settings: Pick<ExecutionOptions, 'context' | 'signal' | 'budget'> = {}) {
       checkLimitPlacement(settings);
       const policy = options.execution?.checkpoints;
       if (id === null || !scope || !policy || !runId || typeof runId !== 'string') return false;
-      if (
-        ['threadId', 'scope', 'principal', 'permissions', 'context', 'calendar', 'ephemeral', 'limits', 'output'].some(
-          key => key in settings,
-        )
-      )
-        throw new TypeError('Invalid discard options');
-      if (authorize && 'allowedTools' in settings) throw new TypeError('The authorization policy owns permissions');
-      const request = resolve(settings, billingScope);
-      const { allowedTools, signal } = request;
-      const lock = threadKey(id, scope, allowedTools);
+      checkKeys(settings, ['context', 'signal', 'budget'], 'discard');
+      const request = resolve(settings, scope);
+      const { signal } = request;
+      const lock = threadKey(id, scope);
       return serialize(store, lock, async () => {
         signal?.throwIfAborted();
         if (fresh) return false;
-        const session = await loadAuthorized(store, lock, authorize, request);
+        const session = await loadAuthorized(store, lock, request, options.availableTools, 'discard');
         if (!session) return false;
+
         return discardCheckpoint(policy, store, session, runId);
       });
     }
@@ -320,7 +322,8 @@ export function bindAgent(
 
   function thread(id: string, fresh: boolean, identity: ThreadOptions) {
     if (id === null) throw new TypeError('A thread requires an ID');
-    checkPlacement(identity, 'thread');
+    checkLimitPlacement(identity);
+    checkKeys(identity, ['scope'], 'thread');
     const { submit, discard } = open(id, fresh, identity);
     async function run(
       message: AgentInput | Request,
@@ -375,7 +378,7 @@ export function bindAgent(
     const { submit } = open(threadId === undefined ? crypto.randomUUID() : threadId, threadId == null, settings);
     return submit(commandFor(message), settings, emit, control);
   }
-  const agent = {
+  return {
     async handle(request: Request, settings: RunOptions = {}) {
       if ('output' in settings) throw new TypeError('Use run with an explicit output projection');
       if (acceptsEvents(request))
@@ -388,11 +391,4 @@ export function bindAgent(
     runStreamed: (message: AgentInput | Request, settings?: RunOptions) =>
       controlled((emit, control) => run(message, settings, emit, control)),
   };
-  if (options.eligible && !options.requiresScope)
-    children.set(agent, {
-      action: options.childAction,
-      invoke: (message, parent, signal, limits) =>
-        open(null, true, {}).submit(start(message), { signal, limits }, undefined, undefined, parent),
-    });
-  return agent;
 }

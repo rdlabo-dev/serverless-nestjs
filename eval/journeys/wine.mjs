@@ -1,7 +1,8 @@
 import { createAgent, tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay } from '../replay.mjs';
-import { textPlan } from '../../sdk/typescript/core/dist/agent/response.js';
+import { Observation } from '../../sdk/typescript/core/dist/conversation/observation.js';
+import { responseRunner, textPlan } from '../../sdk/typescript/core/dist/agent/response.js';
 import { toolEntries } from '../../sdk/typescript/core/dist/tools/registry.js';
 import { observe } from './observe.mjs';
 
@@ -65,15 +66,24 @@ export function inventory(record, remaining) {
 function start(model, tools, variant) {
   if (variant === 'C') return createAgent({ model, tools }).startThread();
   const catalog = toolEntries(tools).map(entry => entry.operation);
-  const { settings } = textPlan({}, catalog);
-  const { instructions, tools: operations, directReads } = settings;
-  const replies = {};
-  if (variant === 'A') {
-    // Current explicit plan. A guide is available to generation, but is
-    // never an authoritative first-read shortcut in this configuration.
-    replies.directReads = { tools: directReads.tools.filter(t => t.name !== 'wineGuide') };
-  } else if (variant !== 'B') throw Error('Unknown comparison');
-  return createAgent({ model, tools: operations, instructions, replies }).startThread();
+  const settings = textPlan({ provider: model, models: model.models }, catalog);
+  if (variant !== 'A' && variant !== 'B') throw Error('Unknown comparison');
+  // The historical shortcut excluded the guide. B always asks the model.
+  const directReads =
+    variant === 'A' ? { tools: settings.directReads.tools.filter(t => t.name !== 'wineGuide') } : undefined;
+  const { runWithState } = responseRunner({ ...settings, directReads });
+  let state;
+  return {
+    async run(question) {
+      const { result, next } = await runWithState(question, state, {
+        observation: new Observation(),
+        signal: new AbortController().signal,
+      });
+      state = next ?? state;
+      if (result.reply instanceof Response) throw Error('Control failed: ' + result.reply.status);
+      return { text: result.reply.message, usage: result.usage };
+    },
+  };
 }
 
 // This script controls proposals only. Score the actual reads and model-visible history separately.

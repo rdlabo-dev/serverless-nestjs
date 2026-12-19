@@ -70,19 +70,19 @@ async function journey(redCount, expected) {
     return result;
   };
   let accepted;
-  const agent = createAgent({
-    model: aiSdk(provider),
-    tools: { stock: tool(lookup), order },
-    storage: { conversations },
-    execution: { interrupts: true, version: 'dinner-v1' },
+  const agent = createAgent({ model: aiSdk(provider), tools: { stock: tool(lookup), order } }).threads(
+    { conversations },
+    { version: 'dinner-v1' },
+  );
+  const thread = agent.startThread({ scope: ['restaurant', 'manager'] });
+  const context = { inventory: { count: sku => (sku === 'white' ? 20 : redCount) } };
+  const run = thread.runStreamed(question, {
+    context,
     onEvent(event) {
       if (event.type === 'tool.started' && event.name === 'stock' && accepted === undefined)
         accepted = run.steer(includeWhite);
     },
   });
-  const thread = agent.startThread({ scope: ['restaurant', 'manager'] });
-  const context = { inventory: { count: sku => (sku === 'white' ? 20 : redCount) } };
-  const run = thread.runStreamed(question, { context });
   const proposal = await run.result;
   assert.equal(accepted, true);
   assert.equal(proposal.finishReason, 'completed');

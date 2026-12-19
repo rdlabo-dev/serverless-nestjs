@@ -7,7 +7,7 @@ import { tools } from './support/inventory.mjs';
 const mcp = createMcpServer({ name: 'inventory', title: 'Wine inventory', version: '1.0.0', tools });
 const client = new Client({ name: 'offline-example', version: '1.0.0' });
 const transport = new StreamableHTTPClientTransport(new URL('https://example.com/mcp'), {
-  fetch: (url, init) => mcp.handle(new Request(url, init), { context: {}, allowedTools: ['stock'] }),
+  fetch: (url, init) => mcp.handle(new Request(url, init), { context: {} }),
 });
 
 try {

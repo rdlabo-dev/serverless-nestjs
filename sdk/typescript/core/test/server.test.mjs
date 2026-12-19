@@ -3,7 +3,7 @@ import { handleAgent, handleInventory, inventoryAgent } from '../../../../exampl
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
-import { ToolKind, memoryBudgetStore } from '@agent-inside/core';
+import { ToolKind } from '@agent-inside/core';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
@@ -25,17 +25,18 @@ function session(user, count, usedTokens = 0) {
   };
 }
 function server(options = {}) {
-  const stock = tool(lookup);
+  const stock = tool({ ...lookup, enabled: ctx => ctx.canReadStock !== false });
   return createAgent({ model: aiSdk(localProvider), tools: { stock }, ...options });
 }
 
 test('the HTTP adapter rejects invalid and cancelled requests before dispatch', async () => {
   const endpoint = 'https://example.test/chat';
   const events = [];
-  const agent = server({ onEvent: event => events.push(event) });
+  const agent = server();
+  const observe = { onEvent: event => events.push(event) };
   for (const send of [
-    async request => (await agent.run(request)).toResponse(),
-    request => agent.runStreamed(request).toResponse(),
+    async request => (await agent.run(request, observe)).toResponse(),
+    request => agent.runStreamed(request, observe).toResponse(),
   ]) {
     const method = await send(new Request(endpoint));
     assert.equal(method.status, 405);
@@ -58,7 +59,7 @@ test('parallel requests isolate tools, storage and spending even when callbacks 
       rows.set(key, state);
     },
   };
-  const assistant = server({ storage: { conversations, usage: memoryBudgetStore() } });
+  const assistant = server().threads({ conversations });
   let release;
   const pending = new Promise(resolve => {
     release = resolve;
@@ -117,7 +118,7 @@ test('request data is host-only and cannot override fixed settings or use an uns
   await assert.rejects(handleAgent(assistant, post(), { scope: ['a'], context: null }), /context/);
   await assert.rejects(handleAgent(assistant, post(), { ...trusted, state: {} }), /conversation/);
   assert.throws(() => server({ context: {} }), /context/);
-  await assert.rejects(handleAgent(server({ budget: { limitTokens: 1 } }), post(), trusted), /budget/);
+  assert.throws(() => server({ budget: { limitTokens: 1 } }), /budget/);
 });
 
 test('one shared account holds a pending turn across separate conversations', async () => {
@@ -154,19 +155,27 @@ test('one shared account holds a pending turn across separate conversations', as
 test('a permission snapshot partitions history without splitting the billing account', async () => {
   const assistant = server();
   const user = session('alice', 12);
-  const allowedTools = ['stock'];
-  const first = handleAgent(assistant, post(), { ...user, allowedTools });
-  allowedTools.length = 0;
+  const first = handleAgent(assistant, post(), user);
   const response = await first;
   assert.equal(response.status, 200);
   const threadId = response.headers.get('X-Thread-Id');
-  const same = await handleAgent(assistant, post(), { ...user, threadId, allowedTools: ['stock', 'stock'] });
+  const same = await handleAgent(assistant, post(), { ...user, threadId });
   assert.equal(same.status, 200);
-  const denied = await handleAgent(assistant, post(), { ...user, threadId, allowedTools: [] });
+  const denied = await handleAgent(assistant, post(), {
+    ...user,
+    threadId,
+    context: { ...user.context, canReadStock: false },
+  });
   assert.equal(denied.status, 404);
-  assert.equal((await handleAgent(assistant, post(), { ...user, threadId })).status, 404);
+  assert.equal((await handleAgent(assistant, post(), { ...user, threadId })).status, 200);
   assert.equal(
-    (await handleAgent(assistant, post(), { ...user, allowedTools: [], budget: { limitTokens: 34 } })).status,
+    (
+      await handleAgent(assistant, post(), {
+        ...user,
+        context: { ...user.context, canReadStock: false },
+        budget: { limitTokens: 34 },
+      })
+    ).status,
     429,
   );
   for (const invalid of [['typo'], null, 'stock', undefined, ['__proto__'], Array(1)]) {
@@ -174,9 +183,8 @@ test('a permission snapshot partitions history without splitting the billing acc
   }
   assert.equal(
     (
-      await handleAgent(assistant, post({ message: 'red', allowedTools: ['stock'] }), {
+      await handleAgent(assistant, post({ message: 'red', canReadStock: true }), {
         ...user,
-        allowedTools: [],
       })
     ).status,
     400,
@@ -211,9 +219,10 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
   const assistant = createAgent({
     model: aiSdk(provider),
     tools: {
-      secretRead: tool({ ...options, kind: ToolKind.Read }),
+      secretRead: tool({ ...options, enabled: false, kind: ToolKind.Read }),
       secretAction: tool({
         ...options,
+        enabled: false,
         kind: ToolKind.Action,
         approval: 'required',
         preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
@@ -221,7 +230,7 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
       stock: tool({ ...options, kind: ToolKind.Read, description: 'Available stock' }),
     },
   });
-  const response = await handleAgent(assistant, post(), { ...session('a', 12), allowedTools: ['stock'] });
+  const response = await handleAgent(assistant, post(), { ...session('a', 12) });
   assert.ok(!response.ok);
   assert.ok(emitted.length >= 1);
   assert.deepEqual(emitted[0], ['stock']);
@@ -231,7 +240,7 @@ test('denied reads and raw SDK tools stay out of routing, generation and dispatc
 
 test('the shipped HTTP example uses the shared lookup and isolates changed grants', async () => {
   const agent = inventoryAgent(localProvider);
-  const user = { tenantId: 'shop', userId: 'alice', inventory: { count: () => 12 }, allowedTools: ['stock'] };
+  const user = { tenantId: 'shop', userId: 'alice', inventory: { count: () => 12 }, canReadStock: true };
   const session = {};
   for (const count of [12, 10]) {
     user.inventory.count = () => count;
@@ -242,7 +251,7 @@ test('the shipped HTTP example uses the shared lookup and isolates changed grant
     assert.ok(session.threadId);
     if (previous) assert.equal(session.threadId, previous);
   }
-  const denied = await handleInventory(agent, post(), { ...user, allowedTools: [] }, session);
+  const denied = await handleInventory(agent, post(), { ...user, canReadStock: false }, session);
   assert.equal(denied.status, 404);
   assert.equal(session.threadId, undefined);
 });
@@ -261,7 +270,7 @@ test('the HTTP example enforces per-request limits and clears an invalid stored 
     tenantId: 'shop',
     userId: 'alice',
     inventory: { count: () => 12 },
-    allowedTools: ['stock'],
+    canReadStock: true,
     limits: { maxTokens: 0 },
   };
   assert.equal((await handleInventory(agent, post(), user, session)).status, 404);
@@ -281,7 +290,7 @@ test('the HTTP example enforces per-request limits and clears an invalid stored 
 
 test('the first concurrent turns of a session share one thread and a failed request releases the queue', async () => {
   const agent = inventoryAgent(localProvider);
-  const user = { tenantId: 'shop', userId: 'alice', inventory: { count: () => 12 }, allowedTools: ['stock'] };
+  const user = { tenantId: 'shop', userId: 'alice', inventory: { count: () => 12 }, canReadStock: true };
   const chat = {};
   const failed = handleInventory(agent, post(), { ...user, limits: [] }, chat);
   const first = handleInventory(agent, post(), user, chat);
@@ -296,12 +305,12 @@ test('the first concurrent turns of a session share one thread and a failed requ
 });
 test('preflight failures complete the iterator without starting a metered run', async () => {
   const observed = [];
-  const agent = server({ onEvent: event => observed.push(event) });
+  const agent = server();
   for (const [message, options] of [
     [' ', {}],
     ['red', { threadId: 'invalid' }],
   ]) {
-    const { events, result } = agent.runStreamed(message, options);
+    const { events, result } = agent.runStreamed(message, { ...options, onEvent: event => observed.push(event) });
     const emitted = [];
     for await (const event of events) emitted.push(event.type);
     assert.deepEqual(emitted, ['run.completed']);
@@ -324,7 +333,7 @@ test('malformed thread ids do not enter storage or inference', async () => {
 
 test('queued turns capture the ceiling at admission', async () => {
   const agent = inventoryAgent(localProvider);
-  const user = { tenantId: 'shop', userId: 'alice', inventory: { count: () => 12 }, allowedTools: ['stock'] };
+  const user = { tenantId: 'shop', userId: 'alice', inventory: { count: () => 12 }, canReadStock: true };
   const chat = {};
   const first = handleInventory(agent, post(), user, chat);
   const limits = { maxTokens: 0 };

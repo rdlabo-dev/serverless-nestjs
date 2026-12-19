@@ -1,38 +1,21 @@
-import {
-  createAgent,
-  type Provider,
-  type Tools,
-  tool,
-  createToolCatalog,
-  definePermissions,
-  ToolKind,
-  type ToolContext,
-} from '@agent-inside/core';
+import { createAgent, type Provider, type Tools, tool, ToolKind, type ToolContext } from '@agent-inside/core';
 import { createMcpServer } from '@agent-inside/mcp';
 import { z } from 'zod';
 
 type Services = { inventory: { count(wine: string): number } };
 const inputSchema = z.strictObject({ wine: z.string() });
 const Permission = { InventoryRead: 'inventory.read' } as const;
-const permissions = definePermissions(Permission);
-const draft = tool({ kind: ToolKind.Proposal, description: 'Draft', inputSchema });
-createToolCatalog({
-  // @ts-expect-error Misspelled application permission.
-  draft: { tool: draft, permissions: ['inventory.raed' satisfies typeof Permission.InventoryRead] },
-});
-// @ts-expect-error Protected tools require permissions.
-createToolCatalog({ draft: { tool: draft } });
-// @ts-expect-error Empty permission lists cannot grant access.
-createToolCatalog({ draft: { tool: draft, permissions: [] } });
+
 const stock = tool({
+  enabled: true,
   kind: ToolKind.Read,
   title: 'Stock',
   description: 'Count bottles',
   inputSchema,
   execute: ({ wine }, { context }: ToolContext<Services>) => context.inventory.count(wine),
 });
-const { inventory } = createToolCatalog({ inventory: { tool: stock, permissions: [Permission.InventoryRead] } });
-const propose = tool({ kind: ToolKind.Proposal, description: 'Propose', inputSchema });
+const { inventory } = { inventory: stock };
+const propose = tool({ enabled: true, kind: ToolKind.Proposal, description: 'Propose', inputSchema });
 const mcp = createMcpServer({
   name: 'inventory',
   version: '1',
@@ -48,35 +31,34 @@ const mcp = createMcpServer({
 });
 declare const request: Request;
 declare const context: Services;
-mcp.handle(request, { context, allowedTools: ['propose'] }) satisfies Promise<Response>;
-mcp.handle(request, { context, permissions: [Permission.InventoryRead] });
-// @ts-expect-error A tool name cannot substitute for its permission.
-mcp.handle(request, { context, allowedTools: ['inventory'] });
+mcp.handle(request, { context }) satisfies Promise<Response>;
+// @ts-expect-error OAuth grants must be resolved before calling the server.
+mcp.handle(request, { context, scopes: [Permission.InventoryRead] });
+
 // @ts-expect-error Omit optional metadata instead of sending null.
 createMcpServer({ name: 'shop', version: '1', tools: { inventory }, title: null });
 const inventoryOnly = createMcpServer({ name: 'inventory', version: '1', tools: { inventory } });
-// @ts-expect-error A protected catalog requires grants even when no operations are granted.
-inventoryOnly.handle(request, { context, allowedTools: [] });
-inventoryOnly.handle(request, { context, permissions: [] });
+
+inventoryOnly.handle(request, { context });
+
 inventoryOnly.handle(request, {
   context,
-  permissions: [Permission.InventoryRead],
   async consumeApproval(name, input, preview) {
     [name, input, preview.revision] satisfies [string, unknown, string];
     return undefined;
   },
 });
 // @ts-expect-error Inventory services are required.
-mcp.handle(request, { context: {}, allowedTools: ['propose'] });
-// @ts-expect-error Only registered names can be granted.
-mcp.handle(request, { context, allowedTools: ['delete'] });
-// @ts-expect-error An explicit grant list is mandatory.
-mcp.handle(request, { context });
+mcp.handle(request, { context: {} });
+// @ts-expect-error Even a known name cannot override availability.
+mcp.handle(request, { context, allowedTools: ['propose'] });
+
 // @ts-expect-error Unbound SDK-style handlers are not portable operations.
 createMcpServer({ name: 'inventory', version: '1', tools: { raw: { inputSchema, execute: () => 1 } } });
 
 import { bindTools } from '@agent-inside/core/tools';
 const price = tool({
+  enabled: true,
   kind: ToolKind.Read,
   description: 'Price',
   inputSchema,
@@ -85,31 +67,30 @@ const price = tool({
 const tools = { inventory, price };
 const combined = createMcpServer({ name: 'shop', version: '1', tools });
 const services = { ...context, prices: { red: 2 } };
-combined.handle(request, { context: services, allowedTools: ['price'] });
+combined.handle(request, { context: services });
 // @ts-expect-error The price service is required as well.
-combined.handle(request, { context, allowedTools: ['price'] });
-// @ts-expect-error Names cannot widen to string.
-combined.handle(request, { context: services, allowedTools: ['unknown'] });
+combined.handle(request, { context });
 const [first] = bindTools(tools);
 first.execute({}, { context: services });
 // @ts-expect-error The adapter also needs both services.
 first.execute({}, { context });
 
 import { createAuth } from '@agent-inside/auth';
-const fromDatabase: string[] = ['inventory.read', 'other'];
-fromDatabase.filter(permissions.isPermission) satisfies 'inventory.read'[];
-createAuth({
-  permissions,
-  // @ts-expect-error The application's permission catalog owns the allowed grant names.
-  authorize: async () => ({ context, permissions: ['inventory.raed'], accessVersion: '1' }),
-});
-const auth = createAuth({
-  permissions,
+
+const resource = createAuth({
   resource: 'https://app.example/mcp',
   oauth: { issuer: 'https://issuer.example', verify: async () => null },
-  authorize: async () => ({ context, permissions: [Permission.InventoryRead], accessVersion: '1' }),
+  authorize: async () => ({ context, scopes: [Permission.InventoryRead], accessVersion: '1' }),
 });
 import type { AuthenticatedMcpServerOptions } from '@agent-inside/mcp';
+const auth = {
+  async authenticate(request: Request) {
+    const grant = await resource.authenticate(request);
+    if (grant instanceof Response) return grant;
+    if (!grant.scopes.includes('inventory.read')) return new Response(null, { status: 403 });
+    return { context: grant.context, accessVersion: grant.accessVersion };
+  },
+};
 const protectedTools = { inventory };
 const configured = {
   name: 'shop',
@@ -118,20 +99,18 @@ const configured = {
   auth,
 } satisfies AuthenticatedMcpServerOptions<typeof protectedTools>;
 const protectedServer = createMcpServer(configured);
-const local = createAuth({ authorize: async () => ({ context, permissions: [], accessVersion: '1' }) });
-// @ts-expect-error Only credential-verifying auth may handle external requests.
-createMcpServer({ ...configured, auth: local });
-// @ts-expect-error All tools must declare requirements for authenticated MCP.
-createMcpServer({ ...configured, tools: { propose } });
+// @ts-expect-error Authentication requires a credential verifier.
+createAuth({ authorize: async () => ({ context, scopes: [], accessVersion: '1' }) });
+
 protectedServer.handle(request);
 // @ts-expect-error Bearer approval callbacks must come from the authenticated grant.
 protectedServer.handle(request, { consumeApproval: async () => 'key' });
 // @ts-expect-error The authenticator owns the service context and grants.
-protectedServer.handle(request, { context, allowedTools: ['inventory'] });
+protectedServer.handle(request, { context });
 const missing = createAuth({
   resource: 'https://app.example/mcp',
   oauth: { issuer: 'https://issuer.example', verify: async () => null },
-  authorize: async () => ({ context: {}, permissions: [], accessVersion: '1' }),
+  authorize: async () => ({ context: {}, scopes: [], accessVersion: '1' }),
 });
 // @ts-expect-error Required services cannot be omitted.
 createMcpServer({ name: 'shop', version: '1', tools: { inventory }, auth: missing });
@@ -140,21 +119,12 @@ declare const storage: import('@agent-inside/auth').TokenStore;
 const personal = createAuth({
   resource: 'https://app.example/mcp',
   storage,
-  authorize: async () => ({ context, permissions: [Permission.InventoryRead], accessVersion: '1' }),
+  authorize: async () => ({ context, scopes: [Permission.InventoryRead], accessVersion: '1' }),
 });
 personal.tokens.list({ userId: 'alice', tenantId: 'org', scopeId: 'shop' });
 
-const entries = { lookup: { tool: stock, permissions: ['read'] } } as const;
-const catalog = createToolCatalog<typeof entries, Services>(entries, {
-  visible: () => true,
-  async authorize() {},
-});
-const catalogMcp = createMcpServer({ name: 'shop', version: '1', catalog });
-catalogMcp.handle(request, context);
-// @ts-expect-error Catalog requires trusted business services.
-catalogMcp.handle(request, {});
-// @ts-expect-error The catalog computes the permitted names.
-catalogMcp.handle(request, context, ['lookup']);
+// @ts-expect-error The server accepts the original tools directly.
+createMcpServer({ name: 'shop', version: '1', catalog: {} });
 
 // One context for chat and MCP, preserving the map keys and transformed input.
 type Staff = { member: { canRead: boolean }; shop: string };
@@ -171,14 +141,14 @@ declare const model: Provider;
 declare const staff: Staff;
 const agent = createAgent({ model, tools: shared });
 const server = createMcpServer({ name: 'shop', version: '1', tools: shared });
-agent.run('stock', { context: staff, allowedTools: ['wines'] });
-server.handle(request, { context: staff, allowedTools: ['wines'] });
+agent.run('stock', { context: staff });
+server.handle(request, { context: staff });
 // @ts-expect-error The model and MCP use the same host context.
 agent.run('stock', { context });
 // @ts-expect-error The server needs the same staff context.
-server.handle(request, { context, allowedTools: ['wines'] });
-// @ts-expect-error Tool names remain literal.
-agent.run('stock', { context: staff, allowedTools: ['wine'] });
+server.handle(request, { context });
+// @ts-expect-error Chat rejects legacy grant lists too.
+agent.run('stock', { context: staff, allowedTools: ['wines'] });
 // @ts-expect-error Server annotations retain exact tool names.
 createMcpServer({ name: 'shop', version: '1', tools: shared, annotations: { wine: {} } });
 // @ts-expect-error A different host cannot supply this tool's required services.

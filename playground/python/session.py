@@ -12,7 +12,7 @@ class Session:
         self.source = source
         self.infer = infer
         module = importlib.import_module(source)
-        agent = Agent(self, tools=module.tools, actions=getattr(module, "actions", []))
+        agent = Agent(self, tools=module.tools)
         self.thread = agent.start_thread()
 
     async def definitions(self):
@@ -70,11 +70,13 @@ class Session:
         self.trace["reviews"].append(dict(state=state, decision=verdict.value, rubric=rubric))
         return verdict
 
+    def classify(self, question):
+        return {"needsReasoning": True} if self.call.get("reasoning") else None
+
     async def ask(self, question, call="{}"):
         self.call = json.loads(call)
         self.args, self.name = self.call.get("args"), self.call.get("name")
         self.trace = dict(model=[], reviews=[], events=[])
-        routing = {"needsReasoning": True} if self.call.get("reasoning") else None
         started = {}
 
         def observe(event):
@@ -88,7 +90,6 @@ class Session:
 
         reply = await self.thread.run(
             question,
-            routing=routing,
             max_steps=5,
             max_tokens=0 if self.call.get("exhausted") else 12000,
             on_event=observe,

@@ -39,8 +39,8 @@ for both endpoints. Pass it as `fetch` to the controller.
   [server session](http.md) and return `runStreamed(...).toResponse()`.
 - `/resume` accepts exactly `{ threadId, interruptId, approved }`. Validate
   the body, match the thread against that session and resolve the current
-  principal on the server. Call `agent.resumeThread(threadId, { principal })`,
-  then return `(await thread.resume({ interruptId, approved })).toResponse()`
+  scope and context on the server. Call `agent.resumeThread(threadId, { scope })`,
+  then return `(await thread.resume({ interruptId, approved }, { context })).toResponse()`
   as JSON. Send no model text or tool arguments as approval.
 
 ## Subscribe in your UI

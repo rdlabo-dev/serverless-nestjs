@@ -1,19 +1,6 @@
 // Structured replies and terminal operations without the AI SDK.
-export type { StructuredResult, RequestPlan } from './agent/response.js';
-export type { StructuredProvider, StructuredPreset } from './agent/structured.js';
-export type { ToolDefinition, ToolDeclaration, ReadTool, ToolCall } from './types/tool.js';
-export { screenReply, localizedConstraints } from './tools/controls.js';
-export { ReplyTool, replyTools, type TextReply } from './tools/replies.js';
-export { fromEvidence, type Evidence } from './tools/evidence.js';
-export { reservedResponseTokens } from './usage/budget.js';
+export type { ToolDefinition, ToolDeclaration, ToolCall } from './types/tool.js';
+export { ReplyTool } from './tools/replies.js';
 export type { TokenReport } from './types/wire.js';
-export { encryptedConversation } from './conversation/encrypted-store.js';
-export {
-  StructuredThreadError,
-  type StructuredThread,
-  type StructuredThreadOptions,
-  type StructuredTurn,
-  type StructuredTurnEvent,
-} from './conversation/thread.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';

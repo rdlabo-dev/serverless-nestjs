@@ -78,6 +78,25 @@ class _ThreadSteering:
         await _invoke(self._source.ack, text)
 
 
+class _History:
+    """Bind the exact catalog selected for generation before consuming any prior answer."""
+
+    def __init__(self, thread, row, recovering):
+        self.recovering = recovering
+        self.thread = thread
+        self.row = row
+
+    async def open(self, catalog):
+        thread = self.thread
+        names = sorted(entry["name"] for entry in catalog)
+        if thread._tools != names and (thread._prior or self.recovering):
+            raise PermissionError("Thread unavailable")
+        thread._tools = names
+        if not self.recovering:
+            await thread._save(self.row)
+        return thread._prior
+
+
 class Thread:
     def __init__(self, agent, snapshot=None, *, scope=None):
         if (scope is not None or agent._storage is not None) and (not isinstance(scope, str) or not scope.strip()):
@@ -86,6 +105,7 @@ class Thread:
         self._agent = agent
         self._lock = asyncio.Lock()
         self._prior = []
+        self._tools = None
         self._checkpoint = None
         self._new = snapshot is None
         self.id = str(uuid.uuid4()) if self._new else snapshot if isinstance(snapshot, str) else snapshot["id"]
@@ -109,11 +129,14 @@ class Thread:
             if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(isinstance(s, str) for s in pair):
                 raise ValueError("Invalid thread history")
             prior.append(tuple(pair))
+        self._tools = snapshot.get("tools")
         self._prior = prior
         self._checkpoint = snapshot.get("checkpoint")
 
     def snapshot(self):
         data = {"id": self.id, "scope": self._scope, "prior": list(self._prior)}
+        if self._tools is not None:
+            data["tools"] = list(self._tools)
         if self._checkpoint:
             data["checkpoint"] = self._checkpoint.copy()
         return data
@@ -126,7 +149,10 @@ class Thread:
                 return
             async with self._agent._storage(self._scope, self.id) as row:
                 saved = await row.load()
-                if not self._new or saved is not None:
+                if self._new and saved is None:
+                    # An earlier attempt can fail before the initial checkpoint reaches storage.
+                    self._checkpoint = None
+                else:
                     self._restore(saved)
                 yield row
 
@@ -171,7 +197,6 @@ class Thread:
                         operation=options.get("operation"),
                         budget_scope=budget_scope(options.get("budget")),
                     )
-                    await self._save(row)
                 if options.get("journal") is not None:
                     options["journal"] = _RecoveryJournal(options["journal"], self._checkpoint, lambda: self._save(row))
             messages = [question]
@@ -203,7 +228,7 @@ class Thread:
 
     async def _run(self, question, options, recover=None):
         async with self._turn(question, options, recover) as (row, messages):
-            result = await self._agent.run(messages[0], prior=self._prior, **options)
+            result = await self._agent.run(messages[0], prior=_History(self, row, recover is not None), **options)
             await self._finish(row, messages, result)
             return result
 
@@ -255,7 +280,7 @@ class Thread:
 
     async def stream(self, question, **options):
         async with self._turn(question, options) as (row, messages):
-            async with aclosing(self._agent.stream(question, prior=self._prior, **options)) as stream:
+            async with aclosing(self._agent.stream(question, prior=_History(self, row, False), **options)) as stream:
                 async for event in stream:
                     if "result" in event:
                         await self._finish(row, messages, event["result"])

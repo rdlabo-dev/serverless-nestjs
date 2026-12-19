@@ -226,8 +226,8 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   This budget excludes tool traffic and provider framing. Both generation
   and review see the pairs as `{"user": ..., "assistant": ...}` at the start
   of history. They confer no approval and do not count as current tool results.
-- By default no classifier is called. The Python binding accepts
-  `run(question, routing=...)` with optional facts from the host. Omit
+- By default no classifier is called. A Python provider may implement
+  `classify(question)` to select a tier after budget admission. Omit
   `classification` when no classifier ran and pass `None` for an inconclusive
   result. A classification can supply `choice` and `confidence`. Rust applies
   `minConfidence`, `needsReasoning`, the `eligible` list and `rates` keyed by
@@ -290,10 +290,8 @@ in one response. Missing charges block later reservations until the host
 reconciles them. An interrupted process can leave an open hold. Reconcile
 it before releasing capacity. A saved write receipt requires no new inference.
 
-Use a `routing` callback for paid classification so admission precedes
-the request. Return a Python `Metered` or Workers `{ value, tokens, cost }`
-where value is the routing policy including the classification. Static
-routing facts require no callback. If no cost is reported, pass input,
+Use `provider.classify(question)` in Python or a `routing` callback in Workers for paid classification. Return a Python `Metered` or Workers `{ value, tokens, cost }`
+where value is the routing policy including the classification. In Python, set static prices on `provider.rates` without a classifier. If no cost is reported, pass input,
 cached input and output counts with per-million rates keyed by the selected
 generation tier, `classify` or `review`. Use the actual billed model's rates.
 
@@ -378,7 +376,7 @@ terminal tools, checked against the corresponding Core definitions.
 The comparison checks approval inputs and the tool outcome. Core renders
 a denied write as a completed explanation. The private hosts surface
 `confirmation_required` with no text. Returned evidence is checked separately. The Node probe also compares complete
-retry sequences directly with Core's `routeModel`.
+retry sequences directly with Core's `routeForTurn`.
 The Rust hosts replay the SDK's individual synthetic usage reports and compare
 token totals and USD cost with Core. The probe receives raw token counts,
 reported costs and rates, with estimates withheld. Workers has its own fixed reference
@@ -459,18 +457,11 @@ a remote commit. Resume an interrupted write with its original journal and ID.
 ## Protected operations without a model
 
 [access.test.mjs](../eval/turn/access.test.mjs) uses the existing MCP server and an
-in-process client. It compares listings and direct calls with the same Rust
-selection available in the Python wheel. No turn or model is needed.
-
-For each request the host serializes a protected catalog of names and
-required permissions, verified token scopes and current application grants.
-Rust keeps operations whose every requirement is present in both sets.
-A prior listing grants nothing. Recompute the selection for calls. The
-host still verifies credentials, tenant, expiry and current membership,
-checks inputs and owns final dispatch. An optional `required` list checks endpoint
-scopes on the credential. For manual grants, provide `allowedTools` and
-a catalog of unprotected names only. Never combine manual grants with
-permissions or pass client-supplied JSON as a grant.
+in-process client. It checks that listings and direct calls agree as membership changes.
+The host verifies credentials and resolves the application context. Rust
+intersects token scopes with current membership. The SDK offers only tools
+enabled for that context within the credential's scope and rechecks access
+before dispatch. A prior listing grants nothing.
 
 The private `can_delegate` check compares requested scopes with the verified
 token, current membership and active parent grant, including the issuance
@@ -519,17 +510,16 @@ node eval/turn/pack-baseline.mjs "$out" &&
 ## Versioned tools in the Rust replay
 
 The private step protocol accepts a name, optional description, kind and
-closed input schema (`parameters` or legacy scalar `fields`). A read can
+closed input schema (`parameters`). A read can
 run after review. A proposal ends with `stop: "proposal"` and the reviewed
 call for display. It never dispatches a handler. Only actions require
-approval. If supplied, `capabilities.approval` must agree with the kind.
-Only an action can enable `capabilities.preview`.
+approval. Only actions accept `contractVersion`. Setting it requires a
+preview and a revision check for both approval and claim. Pending and
+claimed records without a valid preview return `thread_conflict`.
 
-Supply `contractVersion` for previews or a host transform. A tool with
-`normalizedParameters` receives one `normalize` request per proposed call.
-The host returns its transformed arguments, including defaults. Rust checks
-that output schema before comparing duplicates or requesting review. Keep
-unsupported schemas on a compatible path selected before starting the turn.
+Apply defaults and transforms in
+the host before proposing a call. Rust checks the resulting arguments
+against `parameters` before comparing duplicates or requesting review.
 Increment the version whenever the meaning of a saved call changes.
 
 A versioned action requires an operation ID and trusted journal. Return a
@@ -543,7 +533,7 @@ approval. On resume, recompute the preview from current business data. A
 changed preview stops with `confirmation_required` and a new pending record.
 Only object key order is ignored. Return the exact pending record under
 `approved`, with `authorized` and `valid` set from current permission and
-consent expiry checks, and the current revision for a preview. Repeat those
+consent expiry checks, and the current revision. Repeat those
 checks when claiming and return the atomically acquired claim under
 `claimed` with the same facts.
 
@@ -564,5 +554,5 @@ Use the same nonempty `budget.scope` on every invocation with a budget.
 Recovery bypasses inference and reservation. A claim stays claimed until
 the application reconciles the business key through the action’s
 `reconcile` callback. Keep journal records and approval callbacks private.
-Use the public Workers provider for owner-scoped catalogs, transformed
+Use the public Workers provider for transformed
 action inputs or active steering during writes.
