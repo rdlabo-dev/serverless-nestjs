@@ -1,23 +1,58 @@
 # Agent Inside
 
-**Define your tools once. Agent Inside runs the agent loop in your app.**
+**Let users ask what would change, then decide whether to go ahead.**
 
-Your app owns the business logic and permissions. In TypeScript and Python,
-Agent Inside reviews proposed tool calls and answers, feeds results back to
-the model, and pauses for human approval when required. You can also serve
-the same reads over MCP.
+Agent Inside is a TypeScript and Python library for adding AI chat to existing
+apps. Define a tool once. The harness reviews calls and answers, runs the
+tool loop and pauses for approval when required. You can share the same
+lookups with external assistants over MCP.
 
-[Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/) with TypeScript or Python. No API key required.
+[Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/) ·
+[TypeScript quickstart](docs/typescript/README.md) · [Python quickstart](docs/python/README.md)
 
-## How the harness works
+Choose **Walkthrough** → **Preview** → **Reserve**. The preview shows how
+reserving a bottle would change stock from 12 to 11. Reserve asks for
+confirmation and stops before writing. No API key required.
 
-“What would four cost?” and “Change my booking to four” can use the same
-tool. The first request needs a quote. The second needs the guest's approval
-before the booking changes.
+## From questions to actions
 
-In chat, the model proposes a step and the reviewer checks it. The
-[shared Rust runtime](runtime/BOUNDARIES.md) decides whether to execute,
-retry, pause or stop. Your app controls access and performs the actual work.
+A guest has a booking for two at ¥11,500. Your service can already quote a
+new price and save a change. In TypeScript, register both functions as one
+action and attach a conversation store with locking for approval.
+
+```ts
+const update = tool({
+  kind: ToolKind.Action,
+  description: 'Change the party size of the selected booking',
+  inputSchema: z.strictObject({ guests: z.int().min(1) }),
+  preview: quoteBooking,
+  execute: changeBooking,
+});
+
+const agent = createAgent({ model, tools: { update } })
+  .threads({ conversations }, { version: 'booking-v1' });
+```
+
+In the guest’s thread, call `thread.run()`. When it pauses, show the
+preview in your app and pass the guest’s decision to `thread.resume()`.
+See the full approval flow in [TypeScript](docs/typescript/confirmation.md)
+or [Python](docs/python/confirmation.md).
+
+| Guest request | What happens in the app |
+| --- | --- |
+| “What would four cost?” | Chat uses the preview to quote ¥19,500. The booking stays at two. |
+| “Change my booking to three.” | The guest sees two → three guests and ¥11,500 → ¥15,500, then chooses whether to confirm. |
+| Confirm | The harness rechecks the preview. A new price requires fresh approval. Otherwise the service checks the version and saves the change. |
+
+The preview returns the proposed changes and a revision without writing.
+Your service rechecks access and saves the change and receipt together
+under a unique operation ID so a retry cannot apply it twice.
+
+## How the harness runs a turn
+
+The model proposes a step. The reviewer checks the call against the request
+or the answer against the results. The [shared Rust runtime](runtime/BOUNDARIES.md)
+decides whether to execute, retry, pause or stop.
 
 ```mermaid
 flowchart TD
@@ -36,42 +71,18 @@ flowchart TD
     Check -->|Yes| Save[App saves the change and issues a receipt]
 ```
 
-- **Routing.** When the TypeScript provider offers multiple model tiers,
-  the harness can classify the request to choose one. With a single model
-  and no read to select, automatic routing skips that call.
-- **Tool review.** Input and output schemas help the reviewer see why
-  fetching a booking ID is useful for a quote. Looking up the staff roster
-  could pass the same access checks and still be irrelevant.
-- **Execution.** Independent reads can run in parallel. A quote that needs
-  the booking ID waits for the lookup. Retries consume the turn's remaining
-  steps and token budget.
-- **Approval and recovery.** If the price changes, the guest decides again.
-  If the service saves the booking but the response is lost, the harness
-  can use the app's receipt to recover the outcome without writing twice.
+- **Tool review.** Input and output schemas help the reviewer see why a
+  booking ID is needed for a quote. A staff lookup might pass the same
+  access checks and still be irrelevant.
+- **Execution.** Independent reads can run in parallel. The quote waits for
+  the booking ID. Retries use the remaining steps and token budget.
+- **Recovery.** If a response is lost after saving, the harness can use
+  your service’s receipt to recover the outcome without repeating the write.
 
-## From questions to actions
+## Define your first lookup
 
-A guest has a booking for two. Their external assistant has read-only access.
-The guest requests and confirms changes in the app.
-
-| Guest request | What happens |
-| --- | --- |
-| “What’s my current total?” | The booking service reports ¥11,500 for two. |
-| “What would four cost?” | The external assistant quotes ¥19,500. The booking stays at two. |
-| “Put three on the form.” | The app drafts a change to three guests. Nothing is saved. |
-| “Change my booking to three.” | The app shows the change for approval. Two guests → three, ¥11,500 → ¥15,500. |
-| Confirm | The agent rechecks the preview. If the terms changed, the app asks again. Otherwise the booking service checks the version and saves the change. |
-
-One action with a preview can quote a change in chat and request approval
-when the guest wants to proceed. See the booking example in
-[TypeScript](docs/typescript/tools.md#ask-what-would-change) or [Python](docs/python/tools.md#preview-a-change).
-
-To prevent duplicate writes on retry, your service must enforce a unique
-operation ID and save the receipt in the same transaction as the booking change.
-
-## Share your first tool
-
-Use your own `model` and a `venue` the caller can access. Live model calls may incur charges.
+Use your own `model` and a `venue` the caller can access. The quickstarts
+above include model setup. Live generation and review calls may incur charges.
 
 ### TypeScript
 
@@ -103,16 +114,7 @@ console.log(result.text);
 ### Python
 
 Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64.
-
-If you plan to serve this tool over MCP too, install both extras in one step
-and skip the individual installs below.
-
-```sh
-# From the repository root with Rust installed
-python -m pip install './sdk/python[chat,mcp]'
-```
-
-For chat alone:
+For both chat and MCP, use `[chat,mcp]` in place of `[chat]`.
 
 ```sh
 # From the repository root with Rust installed
@@ -136,15 +138,12 @@ if result.finish_reason != "completed":
 print(result.text)
 ```
 
-Try “And tomorrow?” with the same tool. It only covers tonight. A useful
-answer explains that tomorrow’s availability is unknown. “No tables left”
-would require a lookup for tomorrow. A completed turn can be a question or
-an explanation, and a booking still needs a receipt from your service.
+## Share the lookup over MCP
 
-### Serve the same tool over MCP
-
-The external assistant supplies the model. Use the same lookup and authorize
-each request for the caller’s restaurant.
+The external assistant runs its own model loop. Authorize each request
+before exposing the venue’s tools. MCP exposes the tools you register.
+To offer a quote over MCP, register a read that reuses the pricing logic.
+The automatic preview above is available only in chat.
 
 **TypeScript**
 
@@ -160,11 +159,6 @@ const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
 
 **Python**
 
-```sh
-# From the repository root with Rust installed
-python -m pip install './sdk/python[mcp]'
-```
-
 Use the `tables` function above for a single venue behind authentication middleware.
 
 ```python
@@ -178,27 +172,15 @@ app = create_mcp_server(
 
 ## Why Agent Inside?
 
-| Built-in TypeScript features | [AI SDK 6](https://vercel.com/blog/ai-sdk-6) | [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) | Agent Inside |
-| --- | :---: | :---: | :---: |
-| Agent execution loop | ✅ |  | ✅ |
-| Stream answer text as it’s generated | ✅ |  |  |
-| MCP client | ✅ | ✅ |  |
-| MCP server |  | ✅ | ✅ |
-| Human approval in chat | ✅ |  | ✅ |
-| Model review before tool execution in chat |  |  | ✅ |
-| Shared tools and access rules for chat and MCP servers |  |  | ✅ |
-| Separate access to previews and actions |  |  | ✅ |
-| Fresh approval when a preview changes |  |  | ✅ |
+| What you need | What the harness handles | What your app provides |
+| --- | --- | --- |
+| Answer from live data | Tool selection, retries and answer review | Authorized lookups and their results |
+| Let users explore a change | A chat preview derived from the action | A side-effect-free quote |
+| Confirm the exact change | Pause, recheck and ask again if terms change | Confirmation UI and a versioned write |
+| Serve chat and MCP | Reuse the lookup definition across both | Caller identity and access rules |
 
-In an authenticated TypeScript route, `return agent.runStreamed(request).toResponse()`
-streams progress over SSE. The answer arrives after review.
-In Python, use [`agent.handle`](docs/python/api.md#agenthandle) to serve a validated
-stock card over JSON and SSE. Both SDKs support [approved changes over MCP](docs/sdk-differences.md).
-
-Agent Inside follows the MCP specifications for [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
-and [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
-We adopt ideas from [proposals](https://modelcontextprotocol.io/community/sep-guidelines)
-early when they improve the experience and work with existing clients.
+Chat streams progress and releases the answer after review. If you only
+need an MCP server, you can use the tools directly without a model.
 
 ## Documentation
 
