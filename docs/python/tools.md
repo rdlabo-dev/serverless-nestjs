@@ -34,7 +34,7 @@ from agent_inside import Agent, action
 def quote(guests, *, context):
     return context.booking.preview(guests)
 
-@action(enabled=lambda ctx: ctx.can_edit, preview=quote, preview_enabled=lambda ctx: ctx.can_view)
+@action(enabled=lambda ctx: ctx.can_edit, preview=quote)
 def update(guests: int, *, context, expected_version):
     """Change the number of guests."""
     return context.booking.commit(guests, expected_version, context.operation_id)
@@ -44,12 +44,18 @@ def build_agent(model, approve):
 ```
 
 For “What would four cost?”, call `await agent.run(question, context=ctx)`.
-The read uses the preview function’s name, `quote`. It returns summary, changes and
-optional warnings. It cannot consume approval. The preview function must
-be side-effect free and return only public fields plus a private revision.
-Omit `preview_enabled` to keep the entire preview private. If the preview
-function also has `@read(enabled=...)`, both checks must allow the public
-read. A public preview returns a single change summary, so omit `paginate=True`.
+Chat offers `preview_update` under the action’s access check. It returns
+summary, changes and optional warnings. The revision stays private. A quote
+creates no pending approval. Keep the preview side-effect free and unpaged.
+
+**Upgrading from a private preview?** Set `preview_enabled=False` before
+upgrading to keep it for confirmation only. Omission now shares the display
+with chat. Check every nested field. For independent access or MCP, set
+`preview_enabled=lambda ctx: ctx.can_view` on the action. This replaces the
+automatic read with the function’s own name, `quote`. An additional
+`@read(enabled=...)` check on the function must also allow either read.
+Chat limits automatic names to 64 characters and rejects collisions.
+
 Permission to apply the change is separate. Use `@read(enabled=...)`,
 `@action(enabled=...)` or `@proposal(enabled=...)` for application checks.
 Pass a boolean or a synchronous or asynchronous predicate receiving the private context.

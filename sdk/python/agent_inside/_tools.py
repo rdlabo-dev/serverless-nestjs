@@ -112,14 +112,17 @@ def _page(value, cursor):
     return json.loads(page_result(source, version, cursor))
 
 
-def action(*, enabled=True, preview=None, preview_enabled=False, to_model_output=None):
-    """Share a private approval preview. Explicitly permit a public preview read."""
+_AUTO = object()
+
+
+def action(*, enabled=True, preview=None, preview_enabled=_AUTO, to_model_output=None):
+    """Share the preview in chat by default. False keeps it private, True or a predicate publishes a separate read."""
 
     def decorate(fn):
-        if preview is None and preview_enabled is not False:
+        if preview is None and preview_enabled is not _AUTO and preview_enabled is not False:
             raise TypeError("Exposing a preview requires a preview function")
         if (preview is not None and not callable(preview)) or not (
-            callable(preview_enabled) or type(preview_enabled) is bool
+            preview_enabled is _AUTO or callable(preview_enabled) or type(preview_enabled) is bool
         ):
             raise TypeError("Invalid preview policy")
         if to_model_output is not None and not callable(to_model_output):
@@ -141,6 +144,7 @@ class Operations:
         self._enabled = {}
         self._previews = {}
         self._preview_reads = set()
+        self._chat_previews = {}
         self._handlers = {}
         self.specs = {}
         catalog = []
@@ -149,7 +153,8 @@ class Operations:
             name = fn.__name__
             if name in self._handlers:
                 raise ValueError(f"Duplicate tool: {name}")
-            self._enabled[name] = (_availability(fn),)
+            enabled = _availability(fn)
+            self._enabled[name] = (enabled,)
             versioned = kind == "action" and self.versioned
             bound = _bind_read(fn) if kind == "read" else _Handler(fn, getattr(fn, "__agent_projection__", None))
             tool = _describe(bound, kind, versioned)
@@ -165,7 +170,12 @@ class Operations:
                 inspect.signature(handler).bind(**tool["parameters"]["properties"], **_context_args(handler, None))
                 self._previews[name] = handler
                 if visible is not False:
-                    key = handler.__name__
+                    if visible is _AUTO:
+                        key = ("preview_" + name)[:64]
+                        visible = enabled
+                        self._chat_previews[key] = name
+                    else:
+                        key = handler.__name__
                     if key == name or key in self._handlers:
                         raise ValueError(f"Duplicate tool: {key}")
                     self._preview_reads.add(key)
@@ -188,6 +198,19 @@ class Operations:
             catalog.append(entry)
         self.has_actions = any(item["kind"] == "action" for item in catalog)
         self.catalog = {item["name"]: item for item in catalog}
+
+    def mcp_specs(self):
+        return ((key, spec) for key, spec in self.specs.items() if key not in self._chat_previews)
+
+    def chat_specs(self, names):
+        offered = {name: self.specs[name].copy() for name in names}
+        for key, action in self._chat_previews.items():
+            if key in offered and action in offered:
+                offered[key]["description"] += f" For explicit change requests, call {action} directly."
+                offered[action]["description"] += (
+                    " Includes preview and required confirmation. No prior preview call is needed."
+                )
+        return offered
 
     def paginated(self, name):
         return self._handlers[name].paginate

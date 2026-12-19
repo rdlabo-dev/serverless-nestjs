@@ -9,7 +9,7 @@ a write. Choose the binding that fits your application and its storage.
 | Review related reads | Core can derive [field summaries](typescript/tools.md#reviewing-related-reads) from the offered reads | The built-in Chat Completions reviewer uses the same summaries from [typed functions](python/tools.md#validate-a-read-result). |
 | Limit access | Set `enabled` on the tool using trusted context. | Pass `enabled` to the agent or select functions per request. |
 | Write over MCP | Consume host approval for protected actions | Expose [versioned actions](python/mcp.md#offer-a-change) with a host operation and journal. |
-| Explore a change | Supply `preview` alone for chat or register `previewOf(action)` for MCP | Expose [a derived preview](python/tools.md#preview-a-change) with an independent authorization check. |
+| Explore a change | Supply `preview` alone for chat or register `previewOf(action)` for MCP | Supply [`preview`](python/tools.md#preview-a-change) alone for chat or set `preview_enabled` for MCP. |
 | Approve and recover | Use versioned execution, a locked store and business receipts | Use `contract_version`, a stable operation ID and the original journal |
 | Continue a conversation | Use a thread | [Start or resume a thread](python/conversations.md) from a snapshot or a scoped store. |
 | Render an answer | Pass an output schema | Pass a [return type](python/api.md#structured-answers) and use `result.output`. |

@@ -9,12 +9,13 @@ const walkthroughSteps = {
   'Check red': checkStock,
   'Use six': { needsStock: true, response: 'Six bottles would remain.' },
   Cases: { reasoning: true, response: 'Two cases of six cover the order.' },
+  Preview: { name: 'preview_reserve' },
   Reserve: { name: 'reserve' },
   Budget: { exhausted: true },
 };
 
 export function demoSession(demo, provider, run) {
-  if (provider && demo.source === 'walkthrough') throw Error('Scripted walkthrough only');
+  if (provider && demo === demos.walkthrough) throw Error('Scripted walkthrough only');
   let stockAnswer;
   return {
     /** @returns {Promise<import('./src/trace').Trace | null>} */
@@ -95,7 +96,7 @@ export const demos = {
     question: 'How many red bottles are in stock?',
     placeholder: 'Choose a step above…',
     prompt: 'Start with Check red to see the Reviewer correct a wrong SKU.',
-    hint: 'Start with Check red, then choose Use six, Cases, Reserve or Budget.',
+    hint: 'Start with Check red, then choose Use six, Cases, Preview, Reserve or Budget.',
     suggestions: Object.keys(walkthroughSteps),
     icon: 'wine',
     parse(text) {
@@ -104,24 +105,9 @@ export const demos = {
       return step ? { name: 'stock', args: { sku: 'red' }, ...step } : null;
     },
     answer(_, result) {
+      if (result.changes)
+        return 'Reserving one would leave ' + result.changes.available.after + ' bottles. Nothing was saved.';
       return result.count + ' red bottles in stock.';
     },
   },
 };
-
-export function demoFor(id, language) {
-  const demo = demos[id];
-  if (id !== 'walkthrough' || language !== 'ts') return demo;
-  return {
-    ...demo,
-    suggestions: demo.suggestions.flatMap(step => (step === 'Reserve' ? ['Preview', step] : [step])),
-    parse(text) {
-      return text === 'Preview' ? { name: 'preview_reserve', args: { sku: 'red' } } : demo.parse(text);
-    },
-    answer(args, result) {
-      return result.changes
-        ? 'Reserving one would leave ' + result.changes.available.after + ' bottles. Nothing was saved.'
-        : demo.answer(args, result);
-    },
-  };
-}

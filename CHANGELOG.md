@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-- TypeScript chat can answer what would change and request approval from
-  a single action with `preview`. Explicit approval policies, MCP registration
-  and Python visibility keep their existing behavior.
+- TypeScript and Python chat can quote a change and request approval from
+  a single action with `preview`. MCP registration stays explicit.
+- **Breaking Python change.** An omitted `preview_enabled` now shares the
+  preview display with chat under the action's access check. Before upgrading,
+  set `preview_enabled=False` on confirmation-only previews. Explicit Python
+  visibility and TypeScript approval policies keep their existing behavior.
 
 ## 0.3.0
 

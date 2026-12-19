@@ -7,12 +7,23 @@ from agent_inside import Agent, Metered
 from agent_inside._mcp_tools import tool_fields
 
 
+class WalkthroughJournal:
+    """Each scripted turn stops at confirmation. No approval or commit is available."""
+
+    def load(self):
+        return None
+
+    def pending(self, record):
+        self.record = record
+        return True
+
+
 class Session:
     def __init__(self, source, infer=None):
         self.source = source
         self.infer = infer
         module = importlib.import_module(source)
-        agent = Agent(self, tools=module.tools)
+        agent = Agent(self, tools=module.tools, contract_version="1" if source == "walkthrough" else None)
         self.thread = agent.start_thread()
 
     async def definitions(self):
@@ -20,7 +31,7 @@ class Session:
         return json.dumps(
             [
                 dict(**tool_fields(operations, name), annotations={"readOnlyHint": True})
-                for name, spec in operations.specs.items()
+                for name, spec in operations.mcp_specs()
                 if spec["kind"] == "read" and await operations.allowed(name, None)
             ]
         )
@@ -52,6 +63,9 @@ class Session:
             return Metered({"calls": [{"name": self.name, "args": args}]}, 7)
         elif self.source == "tables":
             text = " or ".join(results[0]) if results[0] else "No tables available tonight."
+        elif self.name == "preview_reserve":
+            after = results[0]["changes"]["available"]["after"]
+            text = f"Reserving one would leave {after} bottles. Nothing was saved."
         elif self.name == "shortage":
             text = f"{results[0]['sku']}: {results[0]['missing']} more needed."
         else:
@@ -93,6 +107,7 @@ class Session:
             max_steps=5,
             max_tokens=0 if self.call.get("exhausted") else 12000,
             on_event=observe,
+            **(dict(journal=WalkthroughJournal(), operation="demo") if self.source == "walkthrough" else {}),
         )
         for event in self.trace["events"]:
             if event["type"] == "run.completed":

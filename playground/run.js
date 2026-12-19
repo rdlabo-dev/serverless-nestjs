@@ -1,6 +1,6 @@
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { demoSession, demoFor } from './demos.js';
+import { demoSession, demos } from './demos.js';
 
 export async function connect(kind, key) {
   if (!key.trim()) throw Error('Missing key');
@@ -123,7 +123,7 @@ function observe(provider, current) {
 export const limits = { maxSteps: 5, maxRetries: 0, maxTokens: 12000, maxOutputTokens: 800, timeoutMs: 60000 };
 
 export function createSession(id, provider) {
-  const demo = demoFor(id, 'ts');
+  const demo = demos[id];
   let turn;
   const current = () => turn;
   const model = aiSdk(observe(provider ?? scripted(demo, current), current));

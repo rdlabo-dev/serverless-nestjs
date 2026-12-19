@@ -161,6 +161,27 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(MCPError):
                 await mcp.call_tool("reserve", {})
 
+    async def test_chat_preview_is_not_an_mcp_read(self):
+        from agent_inside import action
+
+        def quote():
+            self.fail("A chat-only preview must not run through MCP")
+
+        @action(preview=quote)
+        def reserve(*, expected_version):
+            self.fail("No write")
+
+        agent = Agent(None, tools=[reserve], contract_version="v1")
+        app = create_mcp_server("restaurant", tools=agent, allowed_hosts=["test"])
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test") as client,
+            Client(streamable_http_client("https://test/mcp", http_client=client)) as mcp,
+        ):
+            self.assertFalse((await mcp.list_tools()).tools)
+            with self.assertRaises(MCPError):
+                await mcp.call_tool("preview_reserve", {})
+
     async def test_chat_and_official_client(self):
         async with self.app.router.lifespan_context(self.app):
 

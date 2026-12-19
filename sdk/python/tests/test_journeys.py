@@ -222,7 +222,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                 },
             )
 
-        @action(preview=preview, preview_enabled=True)
+        @action(preview=preview)
         def change(booking: str, guests: int, *, expected_version):
             current = bookings[booking]
             self.assertEqual(expected_version, f"{booking}-{current['version']}")
@@ -258,9 +258,9 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             return {"calls": [{"name": name, "args": {"booking": "A", "guests": guests}}]}
 
         model = Model(
-            call("preview", 4),
+            call("preview_change", 4),
             {"text": "19,500円"},
-            call("preview", 3),
+            call("preview_change", 3),
             {"text": "15,500円"},
             call("change", 3),
         )
@@ -285,6 +285,10 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                 if case in ("restart", "reconnect"):
                     thread = agent.resume_thread(thread.id, scope="shop")
             self.assertEqual(previews, [("A", 4), ("A", 3)])
+            self.assertFalse(confirmations)
+            self.assertFalse(writes)
+            self.assertNotIn("A-1", str(model.requests))
+            self.assertIn("call change directly", model.requests[0]["tools"]["preview_change"]["description"])
             pending = await thread.run(messages["confirm"], **options)
             prior = [
                 {"user": messages["first"], "assistant": "19,500円"},
@@ -575,6 +579,66 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             agent = Agent(model, tools=[change], contract_version="1")
             await agent.run("What if four?", context={"member": joined, "view": view})
             self.assertEqual(list(model.requests[0]["tools"]), ["price"] if joined and view else [])
+
+    async def test_automatic_preview_inherits_access_and_requires_no_journal_to_quote(self):
+        @action(enabled=lambda ctx: ctx["edit"], preview=quote)
+        def change(guests: int, *, expected_version):
+            self.fail("A quote must not write")
+
+        model = Model(
+            {"text": "Unavailable"}, {"calls": [{"name": "preview_change", "args": {"guests": 4}}]}, {"text": "4"}
+        )
+        agent = Agent(model, tools=[change], contract_version="1")
+        await agent.run("What if four?", context=dict(edit=False))
+        self.assertFalse(model.requests[0]["tools"])
+        await agent.run("What if four?", context=dict(edit=True, revision="private"))
+        self.assertEqual(list(model.requests[1]["tools"]), ["preview_change"])
+        self.assertNotIn("call change directly", str(model.requests))
+        self.assertNotIn("private", str(model.requests))
+
+        def preview_change():
+            self.fail("Duplicate registration")
+
+        for tools in ([change, preview_change], [preview_change, change]):
+            with self.assertRaisesRegex(ValueError, "Duplicate tool"):
+                Agent(None, tools=tools, contract_version="1")
+
+        change.__name__ = "x" * 64
+        agent = Agent(None, tools=[change], contract_version="1")
+        self.assertIn("preview_" + "x" * 56, agent._operations.specs)
+
+        @action(preview=quote)
+        def another(guests: int, *, expected_version):
+            self.fail("Duplicate registration")
+
+        another.__name__ = "x" * 56 + "y"
+        with self.assertRaisesRegex(ValueError, "Duplicate tool"):
+            Agent(None, tools=[change, another], contract_version="1")
+
+    async def test_automatic_preview_respects_the_read_predicate(self):
+        @read(enabled=lambda ctx: ctx["view"])
+        def price(guests: int):
+            self.fail("Listing must not run a preview")
+
+        @action(enabled=lambda ctx: ctx["edit"], preview=price)
+        def change(guests: int, *, expected_version):
+            self.fail("Listing must not write")
+
+        for edit, view in ((False, True), (True, False), (True, True)):
+            model = Model({"text": "No changes"})
+            agent = Agent(model, tools=[change], contract_version="1")
+            await agent.run("What if four?", context=dict(edit=edit, view=view))
+            self.assertEqual(list(model.requests[0]["tools"]), ["preview_change"] if edit and view else [])
+
+    def test_explicit_false_keeps_confirmation_private(self):
+        @action(preview=quote, preview_enabled=False)
+        def change(guests: int, *, expected_version):
+            self.fail("Registration must not execute")
+
+        agent = Agent(None, tools=[change], contract_version="1")
+        self.assertEqual(list(agent._operations.specs), ["change"])
+        with self.assertRaises(TypeError):
+            action(preview=quote, preview_enabled=None)(change)
 
     async def test_preview_only(self):
         model = Model({"calls": [{"name": "quote", "args": {"guests": 4}}]}, {"text": "4 seats"})

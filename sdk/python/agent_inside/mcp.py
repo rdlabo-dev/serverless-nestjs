@@ -160,7 +160,7 @@ def create_mcp_server(
                 if isinstance(source, Agent)
                 else Operations(fn for fn in source if tool_kind(fn) != "action")
             )
-            for key, spec in operations.specs.items():
+            for key, spec in operations.mcp_specs():
                 if selected is not None and key != selected:
                     continue
                 if spec["kind"] == "action" and (operation is None or not operations.versioned):

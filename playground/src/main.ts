@@ -16,7 +16,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatButton } from '@angular/material/button';
 import { MatCard } from '@angular/material/card';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
-import { demoFor, demos } from '../demos.js';
+import { demos } from '../demos.js';
 import { createSession } from '../run.js';
 import { Toolbar, type Connection, type Demo, type Language } from './toolbar';
 import { pythonSession } from '../python-session.js';
@@ -49,7 +49,7 @@ class Playground {
   private readonly log = viewChild.required<ElementRef<HTMLElement>>('log');
   readonly language = signal<Language>('ts');
   readonly demoId = signal<Demo>('restaurant');
-  readonly demo = computed(() => demoFor(this.demoId(), this.language()));
+  readonly demo = computed(() => demos[this.demoId()]);
   readonly connection = signal('Mock model');
   readonly active = computed(() => (this.demoId() === 'walkthrough' ? 'Mock model' : this.connection()));
   private provider?: Connection['provider'];

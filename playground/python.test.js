@@ -125,6 +125,10 @@ test('Python walkthrough keeps history, rejects blue and stops before writing or
     }
     assert.match((await ask('Use six')).answer, /Six bottles/);
     assert.match((await ask('Cases')).answer, /Two cases/);
+    const preview = await ask('Preview');
+    assert.match(preview.answer, /11 bottles/);
+    assert.equal('revision' in preview.result, false);
+    assert.doesNotMatch(await session.definitions(), /preview_reserve/);
     const reserve = await ask('Reserve');
     assert.equal(reserve.finishReason, 'confirmation_required');
     assert.ok(!reserve.events.some(e => e.type === 'tool.completed'));

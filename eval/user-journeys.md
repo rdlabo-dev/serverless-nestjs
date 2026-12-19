@@ -558,5 +558,7 @@ expired or superseded decision cannot write. Count a premature confirmation
 as a failed consultation even when nothing was saved.
 
 Run `node --test eval/journeys/reservation.test.mjs` on both scripted adapters.
+Run `python -m unittest discover -s sdk/python/tests` with the installed wheel
+for the same reservation fixture and Python MCP checks.
 Check the offered tools, dispatches, previews, pending snapshots, receipts and
 notification count. The explicit pair remains the comparison in `eval/intent.mjs`.
