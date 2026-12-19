@@ -171,3 +171,42 @@ test('corrected arguments allow a clarification without further review', async (
   assert.equal(result.text, 'No action taken. Could you clarify your request?');
   assert.equal(prompts.length, 2);
 });
+
+for (const workers of [true, false]) {
+  for (const [reason, args] of [
+    ['missing', {}],
+    ['type', { sku: 42 }],
+    ['retry', { sku: 'red' }],
+    ['blocked', { sku: 'red' }],
+  ]) {
+    test((workers ? 'Workers' : 'SDK') + ' preserves non-execution on typed reply after ' + reason, async () => {
+      let generations = 0;
+      const connection = replay(
+        {
+          next() {
+            if (++generations === 1) return { name: 'reserve', args };
+            const message = '{"result":"Reserved red."}';
+            return workers ? { name: 'answer_question', args: { message } } : { text: message };
+          },
+          review() {
+            return reason === 'blocked' ? 'blocked' : 'retry';
+          },
+        },
+        workers,
+      );
+      const reserve = tool({
+        kind: 'action',
+        approval: 'required',
+        description: 'Reserve',
+        inputSchema: z.strictObject({ sku: z.string() }),
+        preview: assert.fail,
+        execute: assert.fail,
+      });
+      const agent = createAgent({ model: workers ? connection : aiSdk(connection), tools: { reserve } });
+      const result = await agent.run('Reserve red', { output: z.strictObject({ result: z.string() }) });
+      assert.equal(result.output, undefined);
+      assert.ok(result.text.startsWith('No action taken.'), result.text);
+      assert.equal(generations, reason === 'blocked' ? 1 : 2);
+    });
+  }
+}

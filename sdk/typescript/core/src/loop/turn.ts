@@ -199,7 +199,10 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       case Command.Validate: {
         calls = calls.map(call => dispatchCall(call, 'agent'));
         const undeclaredOperation = await validate();
-        command = host.validated(canceled(), stale(), undeclaredOperation);
+        const proposed = (discardedCalls.get(result) ?? calls).filter(call => !call.providerExecuted).map(offered);
+        const operation = proposed.some(tool => tool && isOperation(tool));
+        const replyTool = proposed.some(tool => tool?.terminal && !isOperation(tool));
+        command = host.validated(canceled(), stale(), undeclaredOperation, operation, replyTool);
         if (!canceled() && !stale()) {
           const reasons = {
             [Reason.None]: undefined,

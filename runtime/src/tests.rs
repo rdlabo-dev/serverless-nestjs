@@ -45,6 +45,22 @@ fn undeclared_write_target_blocks_the_batch_but_scalar_errors_can_retry() {
 }
 
 #[test]
+fn failed_write_cannot_be_replaced_by_a_generated_receipt() {
+    for args in [json!({}), json!({"sku":42}), json!({"sku":"blue"})] {
+        let mut turn = inventory();
+        turn.advance(Value::Null).unwrap();
+        let request = turn
+            .advance(json!({"calls":[{"name":"reserve","args":args}]}))
+            .unwrap();
+        if request.get("review").is_some() {
+            turn.advance(json!("retry")).unwrap();
+        }
+        let reply = turn.advance(json!({"text":"Reserved blue."})).unwrap();
+        assert_eq!(reply["complete"], PROMPTS.declined_operation["clarify"]);
+    }
+}
+
+#[test]
 fn reject_writes_even_if_the_model_ignores_the_repair() {
     for verdict in ["clarify", "blocked", "lookup"] {
         let mut turn = inventory();

@@ -120,8 +120,9 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         )
         ctx = dict(revision="v1", view=False, writes=[])
         result = await Agent(model, tools=[update], contract_version="1").run(
-            "Change B", context=ctx, operation="B", journal=PendingJournal()
+            "Change B", context=ctx, operation="B", journal=PendingJournal(), output=Stock
         )
+        self.assertIsNone(result.output)
         self.assertEqual(result.text, "No action taken. Could you clarify your request?")
         self.assertEqual(len(model.requests), 1)
         self.assertFalse(ctx["writes"])

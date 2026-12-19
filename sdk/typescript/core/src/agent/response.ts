@@ -109,7 +109,10 @@ export function responseRunner(plan: BoundPlan) {
       ...active,
       ...history,
       context: { [observations]: facts, context },
-      declined: message => ({ message }),
+      declined(message) {
+        observation.receipt = message;
+        return { message };
+      },
       aborted: () => agentError('cancelled'),
       exhausted: reason => (reason === 'budget' ? budgetExceeded() : agentError('exhausted')),
       unavailable: () => agentError('unavailable'),

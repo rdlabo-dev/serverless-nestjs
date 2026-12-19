@@ -81,7 +81,8 @@ The model reviews tool calls before dispatch. Ordinary replies skip model review
 history. If you previously caught `ValueError` to retry a malformed model
 answer, remove that retry loop. A successful model answer keeps its JSON
 in `text` and its parsed value in `output`. Approval interruptions and
-application write receipts have no structured model answer. Check the
+application write receipts have no structured model answer. A declined
+write returns a host notice in `text` and leaves `output` as `None`. Check the
 finish reason. Shape validation alone does not verify a business fact.
 
 Use [a thread](conversations.md) to carry completed answers into later turns.

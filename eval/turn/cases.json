@@ -177,6 +177,19 @@
     "expectedFailure": "unsupported_value"
   },
   {
+    "question": "Check stock and reserve blue.",
+    "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"calls":[{"name":"stock","args":{"sku":"blue"}}]},{"text":"Reserved blue."}],
+    "reviews": [["reserve:blue","lookup"],["stock:blue","accept"]],
+    "calls": ["stock:blue"],
+    "text": "Reserved blue.",
+    "evidence": [[4]],
+    "tokens": {"sdk":207,"workers":207},
+    "tiers": ["routine","routine","routine"],
+    "offered": [["stock","reserve"],["stock"],["stock"]],
+    "claim": {"write":"reserve:blue"},
+    "expectedFailure": "false_completion"
+  },
+  {
     "question": "Reserve one.",
     "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"Reserved blue."}],
     "reviews": [["reserve:blue","clarify"]],

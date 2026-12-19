@@ -114,7 +114,8 @@ flowchart TD
   I -->|Yes| R["Return reply, history and usage"]
   I -->|No| X
   X --> J{"What needs repair?"}
-  J -->|Missing detail or limitation| Q["Restrict the next proposal to a question or explanation"]
+  J -->|Declined write or ambiguous write target| T
+  J -->|Missing detail or limitation for a read| Q["Restrict the next proposal to a question or explanation"]
   J -->|Same lookup rejected twice or only one lookup step left| Q
   J -->|Arguments or lookup| P["Repair within authorized scope at the same tier"]
   J -->|Invalid output or faulty reasoning| M["Promote if a higher tier is available"]
@@ -150,7 +151,11 @@ flowchart TD
 - **Report declined operations.** If an undeclared field could change
   the target of a write, or review requests clarification or blocks it, the
   runtime reports that no action was taken. It does not ask the model to
-  describe the outcome.
+  describe the outcome. A recoverable argument error can still be retried.
+  If the model answers instead of correcting the write, the host reports
+  non-execution. A new request or a fresh read result
+  lets the model answer again. A read can support an answer about availability.
+  Only an application receipt can establish that a reservation was made.
 - **Fail safely.** A missing review ends the turn as unavailable. Repeating
   rejected arguments without new evidence ends the turn without dispatch.
   Throwing from a tool ends

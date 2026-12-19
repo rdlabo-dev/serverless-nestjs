@@ -283,6 +283,9 @@ impl Turn {
             Proposal::Answer { .. } if matches!(self.flow.scope, Access::Lookup) => {
                 return Ok(self.regenerate());
             }
+            Proposal::Answer { .. } if self.flow.unexecuted_operation => {
+                return Ok(json!({"complete":PROMPTS.declined_operation["clarify"]}));
+            }
             Proposal::Answer { text, .. } if !has_text(&text) => {
                 return Ok(self.reject("empty_generation"));
             }
@@ -300,6 +303,11 @@ impl Turn {
             }
             Proposal::Calls { calls } => calls,
         };
+        self.flow.unexecuted_operation |= calls.iter().any(|call| {
+            self.catalog
+                .iter()
+                .any(|tool| tool.name == call.name && tool.kind != Kind::Read)
+        });
         if calls.iter().any(|call| {
             self.flow
                 .scope
