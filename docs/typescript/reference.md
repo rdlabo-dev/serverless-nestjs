@@ -287,6 +287,18 @@ Generated from source comments by `npm run api:update`.
 - `scopeGrant` Intersect current access with credential scopes and check requested grants and delegation limits.
 - `tokenIssueScope` Scope required to issue a personal token through delegation.
 
+## @agent-inside/core/portable
+
+### Values
+
+- `tokenIssueScope` Scope required to issue a personal token through delegation.
+
+### Types
+
+- `PortableTools` A map of reusable tool definitions whose handlers may require different application services.
+- `ToolPreview` A read-only account of the effects the host can commit at this revision.
+- `ToolServices` The combined application context required by every tool in a map.
+
 ## @agent-inside/core/provider
 
 ### Values

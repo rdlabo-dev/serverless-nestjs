@@ -4,16 +4,6 @@
 
 # @agent-inside/core/access
 
-## Variables
-
-### tokenIssueScope
-
-```ts
-const tokenIssueScope: 'tokens.issue' = 'tokens.issue';
-```
-
-Scope required to issue a personal token through delegation.
-
 ## Functions
 
 ### scopeGrant()
@@ -65,3 +55,9 @@ canIssue: boolean;
 ```ts
 scopes: string[];
 ```
+
+## References
+
+### tokenIssueScope
+
+Re-exports [tokenIssueScope](@agent-inside.core.portable.md#tokenissuescope)

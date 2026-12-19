@@ -23,13 +23,13 @@ export { createMcpServer } from './server.js';
 export { type McpServer, type McpAuth, type AuthenticatedMcpServer, type AuthenticatedMcpServerOptions, type McpServerOptions, type McpRequestOptions, } from './types/server.js';
 
 // server.d.ts
-import type { PortableTools } from '@agent-inside/core';
+import type { PortableTools } from '@agent-inside/core/portable';
 import type { AuthenticatedMcpServer, AuthenticatedMcpServerOptions, McpServer, McpServerOptions } from './types/server.js';
 export declare function createMcpServer<T extends PortableTools>(options: AuthenticatedMcpServerOptions<T>): AuthenticatedMcpServer;
 export declare function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
 
 // types/server.d.ts
-import type { PortableTools, ToolPreview, ToolServices } from '@agent-inside/core';
+import type { PortableTools, ToolPreview, ToolServices } from '@agent-inside/core/portable';
 type Icon = {
     src: string;
     mimeType?: string;

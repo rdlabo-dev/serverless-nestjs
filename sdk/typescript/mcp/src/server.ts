@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PortableTools, ToolServices } from '@agent-inside/core';
+import type { PortableTools, ToolServices } from '@agent-inside/core/portable';
 import { bindTools, ToolKind } from '@agent-inside/core/tools';
 import type {
   AuthenticatedMcpServer,

@@ -735,7 +735,7 @@ Names the standard workspace scopes for reading, writing and issuing tokens.
 ##### Issue
 
 ```ts
-readonly Issue: "tokens.issue";
+readonly Issue: "tokens.issue" = tokenIssueScope;
 ```
 
 ##### Read

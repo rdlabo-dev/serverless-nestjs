@@ -1,4 +1,4 @@
-import type { PortableTools } from '@agent-inside/core';
+import type { PortableTools, ToolPreview } from '@agent-inside/core/portable';
 import { scopeGrant } from '@agent-inside/core/access';
 import { authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createWorkersOAuthProvider, workersGrant } from './workers-oauth.js';
@@ -47,13 +47,7 @@ export interface WorkspaceOptions<C extends object> {
       request: Request,
       access: {
         context: C;
-        consumeApproval:
-          | null
-          | ((
-              name: string,
-              input: unknown,
-              preview: import('@agent-inside/core').ToolPreview,
-            ) => Promise<string | undefined>);
+        consumeApproval: null | ((name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>);
       },
       challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>,
     ) => Promise<Response>;

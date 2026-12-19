@@ -61,6 +61,15 @@ Public
 - scopeGrant
 - tokenIssueScope
 
+## @agent-inside/core/portable
+
+Public
+
+- PortableTools
+- ToolPreview
+- ToolServices
+- tokenIssueScope
+
 ## @agent-inside/core/provider
 
 Public
@@ -188,7 +197,7 @@ Public
 ```ts
 
 // access.d.ts
-export declare const tokenIssueScope = "tokens.issue";
+export { tokenIssueScope };
 export declare function scopeGrant(input: {
     current: readonly string[];
     scopes: readonly string[];
@@ -830,6 +839,11 @@ export { createBudget, type BudgetPolicyStore } from './usage/policy.js';
 
 // loop/repair.d.ts
 export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
+
+// portable.d.ts
+export type { PortableTools, ToolServices } from './tools/registry.js';
+export type { ToolPreview } from './tools/preview.js';
+export declare const tokenIssueScope = "tokens.issue";
 
 // provider.d.ts
 import type { DecisionProvider, StructuredTransport, Tier } from './types/provider.js';
