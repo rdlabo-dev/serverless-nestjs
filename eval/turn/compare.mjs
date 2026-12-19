@@ -30,8 +30,10 @@ console.log({
   memoryBytes: runtime.memory.buffer.byteLength,
 });
 
-function withTurn(steps, tools, check) {
-  const turn = new Turn(steps, JSON.stringify(tools));
+function withTurn(steps, tools, check, replayAnswerReview = false) {
+  const turn = !replayAnswerReview
+    ? new Turn(steps, JSON.stringify(tools))
+    : Turn.configured(JSON.stringify({ maxSteps: steps, replayAnswerReview }), JSON.stringify(tools));
   try {
     check((value, metadata) => JSON.parse(turn.step(JSON.stringify({ value, ...metadata }))));
   } finally {
@@ -70,14 +72,19 @@ for (const policy of [
 ]) {
   const classify = 'classification' in policy ? async () => policy.classification : undefined;
   const route = await routeForTurn(turnRuntime().core, { models, classify, ...policy }, 'stock', policy);
-  withTurn(4, [], step => {
-    let request = step(policy);
-    for (let i = 0; i < 4; i++) {
-      assert.equal(request.generate.tier, route.modelForAttempt(i), JSON.stringify(policy));
-      step({ text: '12' });
-      request = step('retry');
-    }
-  });
+  withTurn(
+    4,
+    [],
+    step => {
+      let request = step(policy);
+      for (let i = 0; i < 4; i++) {
+        assert.equal(request.generate.tier, route.modelForAttempt(i), JSON.stringify(policy));
+        step({ text: '12' });
+        request = step('retry');
+      }
+    },
+    true,
+  );
 }
 
 // Pack completed text pairs plus the current question, never half a pair.
@@ -91,12 +98,17 @@ for (const n of [1, room, room + 1, 16384]) {
     maxTextLength: Number.MAX_SAFE_INTEGER,
     startsTurn: text => questions.has(text),
   });
-  withTurn(2, [], step => {
-    const { generate } = step(null, { dialogue: { prior, question } });
-    assert.deepEqual([...generate.prior.flat(), question], packed.messages);
-    step({ text: '8本です' });
-    assert.ok(!('prior' in step('retry').generate));
-  });
+  withTurn(
+    2,
+    [],
+    step => {
+      const { generate } = step(null, { dialogue: { prior, question } });
+      assert.deepEqual([...generate.prior.flat(), question], packed.messages);
+      step({ text: '8本です' });
+      assert.ok(!('prior' in step('retry').generate));
+    },
+    true,
+  );
 }
 
 const { core: evidenceCore } = turnRuntime();

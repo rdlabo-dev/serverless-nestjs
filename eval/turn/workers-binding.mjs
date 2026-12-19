@@ -160,7 +160,10 @@ export async function direct({
   });
   let turn;
   try {
-    turn = Turn.configured(JSON.stringify({ maxSteps, maxTokens, maxParallelReads }), JSON.stringify(catalog));
+    turn = Turn.configured(
+      JSON.stringify({ replayAnswerReview: true, maxSteps, maxTokens, maxParallelReads }),
+      JSON.stringify(catalog),
+    );
   } catch (error) {
     if (error === 'invalid_limit') invalid(error);
     throw error;

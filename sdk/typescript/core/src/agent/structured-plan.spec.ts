@@ -190,7 +190,7 @@ it('derives read choices and replans a rejected lookup on a stronger model witho
     tools: [fallback, reply(ReplyTool.Answer), ...reads.map(asRead)],
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
-  const result = await assistant.ask('sales?', new Observation());
+  const result = await assistant.ask('sales?', Object.assign(new Observation(), { reviewAnswers: true }));
   expect(result.reply).toEqual({ message: 'right' });
   expect(result.usage.totalTokens).toBe(10);
   expect(decide.mock.calls[0]?.[0].questions.read?.criteria).toEqual({
@@ -257,7 +257,9 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
     tools: [fallback, ask, asRead(stock)],
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
-  expect((await assistant.ask('stock?', new Observation())).reply).toBe('exhausted');
+  expect((await assistant.ask('stock?', Object.assign(new Observation(), { reviewAnswers: true }))).reply).toBe(
+    'exhausted',
+  );
   expect(read).not.toHaveBeenCalled();
   expect(transport.mock.calls.map(([q]) => q.tools.map(t => t.name))).toEqual([['stock'], ['ask_user']]);
   expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('arguments');
@@ -405,7 +407,7 @@ it('keeps a revision of a clarification inside the reply path', async () => {
     tools: [ask, asRead(stock)],
     invocationLimits: { maxSteps: 3 },
     connection: prepareStructured({ models, provider: { jev: decide, transport } }),
-  }).ask('stock?', new Observation());
+  }).ask('stock?', Object.assign(new Observation(), { reviewAnswers: true }));
   expect(result.reply).toMatchObject({ message: 'Which day?' });
   expect(transport.mock.calls.map(([q]) => q.required)).toEqual(['stock', 'ask_user', 'ask_user']);
   expect(read).not.toHaveBeenCalled();
@@ -447,7 +449,7 @@ it.each(Object.values(ReplyTool))('returns an approved %s at the exact token lim
       models,
       provider: { jev, transport: async () => call(tool.name, { message: 'approved' }) },
     }),
-  }).ask('stock?', new Observation());
+  }).ask('stock?', Object.assign(new Observation(), { reviewAnswers: true }));
   expect(result.reply).toMatchObject({ message: 'approved' });
   expect(result.usage.totalTokens).toBe(4);
   expect(result.usage.budgetStopped).toBeUndefined();

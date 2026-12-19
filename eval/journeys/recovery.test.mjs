@@ -1,3 +1,4 @@
+import { reviewedModel } from '../reviewed-model.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgent, tool } from '@agent-inside/core';
@@ -26,9 +27,12 @@ for (const maxSteps of [5, 2]) {
       inputSchema: z.strictObject({ name: z.string() }),
       execute: () => assert.fail('Rejected lookup executed'),
     });
-    const result = await createAgent({ model, tools: { central } }).run('月丘の今の店頭在庫は？', {
-      limits: { maxSteps },
-    });
+    const result = await createAgent({ model: reviewedModel(model), tools: { central } }).run(
+      '月丘の今の店頭在庫は？',
+      {
+        limits: { maxSteps },
+      },
+    );
     assert.deepEqual(reviewed, maxSteps === 5 ? ['central', 'central', 'answer'] : ['central', 'answer']);
     assert.equal(result.text, text);
   });
@@ -54,7 +58,9 @@ test('a missed lookup cannot consume the last chance to explain the limitation',
     inputSchema: z.strictObject({}),
     execute: () => assert.fail(),
   });
-  const result = await createAgent({ model, tools: { central } }).run('店頭在庫は？', { limits: { maxSteps: 3 } });
+  const result = await createAgent({ model: reviewedModel(model), tools: { central } }).run('店頭在庫は？', {
+    limits: { maxSteps: 3 },
+  });
   assert.deepEqual(offers, [true, true, false]);
   assert.equal(result.text, text);
 });

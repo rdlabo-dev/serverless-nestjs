@@ -1,3 +1,5 @@
+import { managedRuntime } from './managed.js';
+import { Observation } from '../../conversation/observation.js';
 import { APICallError } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { expect, it, vi } from 'vitest';
@@ -158,10 +160,13 @@ it('keeps rejected drafts out of later generations and reviews', async () => {
       answers: { review: { type: 'choice', choice: reviews.length === 3 ? 'accept' : 'retry', confidence: 1 } },
     };
   };
-  const result = await createAgent({
-    model: aiSdk({ models: { routine: model, reasoning: model, advanced: model }, jev }),
-  }).run('Wait');
-  expect(result.text).toBe(drafts[2]);
+  const result = await managedRuntime({
+    provider: { models: { routine: model, reasoning: model, advanced: model }, jev },
+  }).run('Wait', {
+    observation: Object.assign(new Observation(), { reviewAnswers: true }),
+    signal: new AbortController().signal,
+  });
+  expect(result.reply).toBe(drafts[2]);
   expect(result.trace.flatMap(row => (row.stage === 'generate' ? [row.verdict] : []))).toEqual([
     'retry',
     'retry',

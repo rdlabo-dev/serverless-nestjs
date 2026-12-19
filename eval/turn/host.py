@@ -46,6 +46,7 @@ async def replay(case):
         return case.get("approved")
 
     agent = Agent(Provider(), tools=[stock, reserve], approve=approve)
+    agent._replay_answer_review = True
     result = await agent.run(
         case["question"],
         max_parallel_reads=2,

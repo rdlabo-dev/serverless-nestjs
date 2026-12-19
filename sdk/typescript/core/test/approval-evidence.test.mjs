@@ -69,22 +69,21 @@ for (const workers of [false, true])
         ephemeral: { selected: 'visible-item' },
       });
       assert.equal(turn.text, 'Noted.');
-      for (const inputs of [generations, reviews]) {
-        assert.equal(inputs.length, 1);
-        const [input] = inputs;
-        const evidence = {
-          previousApproval: { status: approved ? 'completed' : 'declined', pending: false },
-        };
-        assert.ok(input.includes(JSON.stringify(JSON.stringify(evidence)).slice(1, -1)));
-        assert.ok(input.includes('visible-item'));
-        // Resolve the prior approval and apply app guidance before untrusted screen data.
-        assert.ok(input.indexOf('Use the current shop.') >= 0);
-        assert.ok(input.includes('Update it'));
-        assert.ok(input.indexOf('Use the current shop.') < input.indexOf('Update it'));
-        assert.ok(input.indexOf('Use the current shop.') < input.indexOf('visible-item'));
-        for (const secret of [interruptId, 'private-sku', 'private-version', 'private-title'])
-          assert.equal(input.includes(secret), false);
-      }
+      assert.equal(reviews.length, 0);
+      assert.equal(generations.length, 1);
+      const [input] = generations;
+      const evidence = {
+        previousApproval: { status: approved ? 'completed' : 'declined', pending: false },
+      };
+      assert.ok(input.includes(JSON.stringify(JSON.stringify(evidence)).slice(1, -1)));
+      assert.ok(input.includes('visible-item'));
+      // Resolve the prior approval and apply app guidance before untrusted screen data.
+      assert.ok(input.indexOf('Use the current shop.') >= 0);
+      assert.ok(input.includes('Update it'));
+      assert.ok(input.indexOf('Use the current shop.') < input.indexOf('Update it'));
+      assert.ok(input.indexOf('Use the current shop.') < input.indexOf('visible-item'));
+      for (const secret of [interruptId, 'private-sku', 'private-version', 'private-title'])
+        assert.equal(input.includes(secret), false);
       assert.equal(JSON.stringify([...store.rows.values()]).includes('previousApproval'), false);
       generations.length = reviews.length = 0;
       await thread.run('Another question');

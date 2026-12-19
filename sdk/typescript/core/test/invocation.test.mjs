@@ -137,7 +137,7 @@ for (const kind of ['workers', 'sdk']) {
     const agent = createAgent({ provider });
     for (const maxTokens of [12, 3, 0]) await agent.run('hi', { budget, limits: { maxTokens } });
     assert.deepEqual(reservations, [12, 3]);
-    assert.deepEqual(charges, [9, 7]);
+    assert.deepEqual(charges, [7, 7]);
   });
 
   test(kind + ' charges generation recoveries to both retry and step ceilings', async () => {
@@ -187,7 +187,7 @@ test('a custom direct provider must opt in before accepting an output cap', asyn
 });
 
 for (const kind of ['sdk', 'workers']) {
-  test(kind + ' validates and repairs output before accepting and saving exactly one reviewed turn', async () => {
+  test(kind + ' validates and repairs output before accepting and saving exactly one validated turn', async () => {
     const { provider, requests } = setup(kind, { answers: ['{"count":"invalid"}', '{"count":12}'] });
     const events = [];
     const thread = createAgent({ provider }).startThread();
@@ -202,8 +202,8 @@ for (const kind of ['sdk', 'workers']) {
     assert.deepEqual(result.output, { remaining: 12 });
     assert.equal(parsed, 1);
     assert.equal(requests.length, 2);
-    assert.equal(result.usage.totalTokens, 14);
-    assert.equal(events.filter(e => e.type === 'review.completed').length, 1);
+    assert.equal(result.usage.totalTokens, 12);
+    assert.equal(events.filter(e => e.type === 'review.completed').length, 0);
     assert.throws(() => result.toResponse(), /serialize/);
     assert.throws(() => result.toResponse({ serialize: () => runInNewContext('Promise.reject(1)') }), /synchronously/);
     assert.throws(() => result.toResponse({ serialize: async () => ({ ok: true }) }), /synchronously/);
@@ -247,7 +247,7 @@ for (const kind of ['sdk', 'workers']) {
     const wire = result.toResponse({ serialize: ({ remaining }) => ({ available: remaining > 0 }) });
     assert.deepEqual(await wire.json(), {
       data: { available: true },
-      meta: { threadId: result.threadId, usage: { totalTokens: 14 } },
+      meta: { threadId: result.threadId, usage: { totalTokens: 12 } },
     });
     assert.equal(wire.headers.get('cache-control'), 'no-store');
     assert.equal(wire.headers.get('x-thread-id'), result.threadId);
@@ -332,9 +332,9 @@ test('a failed generation and retry settle once even after unsubscribe and obser
   }
   const turn = await result;
   assert.equal(turn.finishReason, 'completed');
-  assert.equal(turn.usage.totalTokens, 30);
-  assert.deepEqual(totals, [30]);
-  assert.equal(turn.budget.usedTokens, 30);
+  assert.equal(turn.usage.totalTokens, 28);
+  assert.deepEqual(totals, [28]);
+  assert.equal(turn.budget.usedTokens, 28);
 });
 
 test('reservation factories retain supported caps and reject misplaced ceilings', async () => {
@@ -411,7 +411,7 @@ for (const kind of ['workers', 'sdk']) {
     const result = await stream.result;
     assert.equal(result.finishReason, 'completed');
     assert.equal(result.threadId, null);
-    assert.equal(result.usage.totalTokens, 9);
+    assert.equal(result.usage.totalTokens, 7);
     assert.throws(() => agent.resumeThread(null, { scope: ['shop'] }), TypeError);
     assert.equal(result.toResponse().headers.has('x-thread-id'), false);
     assert.equal((await result.toResponse().json()).meta.threadId, null);

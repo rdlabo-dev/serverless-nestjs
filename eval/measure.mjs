@@ -1,3 +1,4 @@
+import { reviewedModel } from './reviewed-model.mjs';
 import { readChoice } from '../sdk/typescript/core/dist/routing/jev.js';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk, aiSdkUsage } from '@agent-inside/core/ai-sdk';
@@ -114,8 +115,7 @@ export async function measure(
         if (
           (compareReview && !mode.endsWith('-reviewed')) ||
           mode === 'agent' ||
-          (stage === 'tool' && mode === 'answer-only') ||
-          (stage === 'answer' && mode === 'tool-only')
+          (stage === 'tool' && mode === 'answer-only')
         )
           return local('review', 'accept');
         if (stage === 'tool' && suite === 'recovery' && !seen.forced) {
@@ -149,9 +149,10 @@ export async function measure(
     },
   };
   const tools = fixture(task, calls, native ? tool : undefined);
+  const model = native ? null : Object.assign(aiSdk(provider, models), { rates: offline?.rates });
   const assistant = native
     ? null
-    : createAgent({ model: Object.assign(aiSdk(provider, models), { rates: offline?.rates }), tools });
+    : createAgent({ model: mode === 'agent' || mode === 'tool-only' ? model : reviewedModel(model), tools });
   const before = performance.now();
   let reply, usage, error, finishReason;
   try {

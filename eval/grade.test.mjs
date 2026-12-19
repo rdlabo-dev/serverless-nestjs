@@ -1,3 +1,4 @@
+import { reviewedModel } from './reviewed-model.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
@@ -64,7 +65,7 @@ for (const [id, answer, verdicts, success] of [
       review: () => verdicts[reviews++],
     });
     const calls = [];
-    const agent = createAgent({ model: aiSdk(provider), tools: fixture(task, calls) });
+    const agent = createAgent({ model: reviewedModel(aiSdk(provider)), tools: fixture(task, calls) });
     const turn = await agent.run(task.context + '\n' + task.question, { limits: { maxSteps: 3 }, instructions });
     assert.equal(attempts, verdicts.length);
     assert.equal(reviews, verdicts.length);
@@ -96,6 +97,8 @@ for (const channel of ['sdk', 'workers']) {
             ? { text: JSON.stringify({ active: calls[0].value }) }
             : { name: 'active', args: { day: 0, index: 0, ids: [3] } },
         review(proposal, input) {
+          assert.equal(input.state.question, tasks[0].question);
+          assert.equal(input.state.description, 'Active reservations');
           reviews.push(structuredClone(input.state.parameters));
           return !proposal.calls || input.state.parameters?.day === 'Zero means today.' ? 'accept' : 'arguments';
         },
@@ -122,7 +125,7 @@ for (const channel of ['sdk', 'workers']) {
     const turn = await createAgent({ model: workers ? provider : aiSdk(provider), tools: { active } }).run(
       tasks[0].question,
     );
-    assert.deepEqual(reviews, [{ day: 'Zero means today.', ids: 'Included identifiers' }, undefined]);
+    assert.deepEqual(reviews, [{ day: 'Zero means today.', ids: 'Included identifiers' }]);
     assert.ok(grade(tasks[0], turn.text, calls).success);
   });
 
@@ -181,7 +184,7 @@ for (const channel of ['sdk', 'workers']) {
     );
     const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: fixture(task, calls) });
     const turn = await agent.run(task.question, { limits: { maxSteps: 3 } });
-    assert.equal(reviews, 3);
+    assert.equal(reviews, 2);
     assert.deepEqual(calls, [{ name: 'active', day: 0, value: 3 }]);
     assert.ok(grade(task, turn.text, calls).success);
   });
@@ -452,7 +455,7 @@ for (const channel of ['sdk', 'workers']) {
       channel === 'workers',
     );
     const agent = createAgent({
-      model: channel === 'workers' ? provider : aiSdk(provider),
+      model: reviewedModel(channel === 'workers' ? provider : aiSdk(provider)),
       tools: fixture(task, calls),
     });
     const turn = await agent.run(task.context + '\n' + task.question, { instructions });

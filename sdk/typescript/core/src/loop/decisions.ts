@@ -163,6 +163,11 @@ export function decisions(
               : undefined;
         if (!(await output.validate(candidate))) return progress.record('retry', call);
       }
+      // A local reply still passes output, cancellation, steering and budget gates.
+      if (kind !== 'operation' && !options.mediaReview && !observation.reviewAnswers) {
+        if (!ledger.canStart() || turnSignal?.aborted || observation.control?.stale) return false;
+        return progress.record('accept', call);
+      }
       const review = reviewQuestion(kind, !!read);
       if (options.mediaReview) {
         review.instructions +=

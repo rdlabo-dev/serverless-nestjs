@@ -1,3 +1,4 @@
+import { reviewedModel } from '../reviewed-model.mjs';
 import { runInNewContext } from 'node:vm';
 import { createAgent, tool } from '@agent-inside/core';
 import assert from 'node:assert/strict';
@@ -491,7 +492,7 @@ for (const engine of ['core', 'rust'])
       };
       function run() {
         return engine === 'core'
-          ? createAgent({ model: provider, tools: options.tools }).run('Total?', {
+          ? createAgent({ model: reviewedModel(provider), tools: options.tools }).run('Total?', {
               limits: options.limits,
               instructions: options.instructions,
             })
@@ -550,7 +551,7 @@ for (const engine of ['core', 'rust'])
       };
       const result =
         engine === 'core'
-          ? await createAgent({ model: provider, tools: options.tools }).run('Total?', {
+          ? await createAgent({ model: reviewedModel(provider), tools: options.tools }).run('Total?', {
               limits: options.limits,
               instructions: options.instructions,
             })
@@ -621,7 +622,7 @@ test('retry preserves the reviewed question or blocker and its review criteria',
       };
       const result =
         engine === 'core'
-          ? await createAgent({ model: provider, tools: options.tools }).run('Total?', {
+          ? await createAgent({ model: reviewedModel(provider), tools: options.tools }).run('Total?', {
               limits: options.limits,
               instructions: options.instructions,
             })
@@ -722,7 +723,7 @@ test('agent evidence preserves the public JSON projection of native arguments', 
     const options = { tools: { stock }, instructions: 'Count.', limits: { maxSteps: 2 } };
     const result =
       engine === 'core'
-        ? await createAgent({ model: provider, tools: options.tools }).run('Total?', {
+        ? await createAgent({ model: reviewedModel(provider), tools: options.tools }).run('Total?', {
             limits: options.limits,
             instructions: options.instructions,
           })
@@ -755,7 +756,7 @@ test('Workers and Rust use the same system messages without app instructions', a
     );
     const options = { tools: { stock }, limits: { maxSteps: 1 } };
     if (engine === 'core')
-      await createAgent({ model: provider, tools: options.tools }).run('Total?', {
+      await createAgent({ model: reviewedModel(provider), tools: options.tools }).run('Total?', {
         limits: options.limits,
         instructions: options.instructions,
       });
@@ -782,7 +783,7 @@ test('a reply without reads uses the same proposal and instructions on both engi
     );
     const options = { tools: {}, instructions: 'Reply briefly.', limits: { maxSteps: 1 } };
     if (engine === 'core')
-      await createAgent({ model: provider, tools: options.tools }).run('Ready?', {
+      await createAgent({ model: reviewedModel(provider), tools: options.tools }).run('Ready?', {
         limits: options.limits,
         instructions: options.instructions,
       });
@@ -831,7 +832,7 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
       const options = { tools, instructions: 'Be brief.', limits: { maxSteps: 2 } };
       const result =
         engine === 'core'
-          ? await createAgent({ model: provider, tools: options.tools }).run('Ready?', {
+          ? await createAgent({ model: reviewedModel(provider), tools: options.tools }).run('Ready?', {
               limits: options.limits,
               instructions: options.instructions,
             })
@@ -1079,7 +1080,7 @@ test('a rejected parallel buffer never reaches checkpoints or recovery evidence'
     },
     true,
   );
-  const agent = createAgent({ model: provider, tools: { stock } }).threads(
+  const agent = createAgent({ model: reviewedModel(provider), tools: { stock } }).threads(
     { conversations },
     { version: '1', checkpoints: true },
   );

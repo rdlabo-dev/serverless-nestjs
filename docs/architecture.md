@@ -87,7 +87,7 @@ An independent `reviewer` checks proposals when configured. Otherwise the
 main connection also handles review. With one effective model, no explicit
 classifier and no extra routing questions, the
 [built-in direct connection](typescript/providers/chat-completions.md#choose-a-reviewer)
-can skip difficulty classification. It still reviews the proposed answer.
+can skip difficulty classification. Proposed operations still require review. Ordinary replies go through local validation. Explicit media review also checks replies.
 Model-based checks consume tokens without using generation steps.
 
 The [Rust driver](../runtime/src/driver.rs) directs the turn. The
@@ -110,7 +110,7 @@ flowchart TD
   G -->|Rejected| X
   G -->|Reads including previews| H["Feed back results in proposal order"]
   G -->|Action or proposal| T["Return the host reply, status or confirmation request"]
-  D -->|Answer| I{"Does the answer pass review?"}
+  D -->|Answer| I{"Does the reply meet output requirements?"}
   I -->|Yes| R["Return reply, history and usage"]
   I -->|No| X
   X --> J{"What needs repair?"}

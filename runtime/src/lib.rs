@@ -62,6 +62,7 @@ enum Phase {
 pub struct Turn {
     catalog: Vec<Tool>,
     phase: Phase,
+    review_answers: bool,
     events: Option<events::Events>,
     interrupted_stage: Option<&'static str>,
     flow: Flow<Call>,
@@ -102,6 +103,9 @@ impl Turn {
             max_steps: Option<u32>,
             max_tokens: Option<u64>,
             max_parallel_reads: Option<u64>,
+            // The frozen cross-language replay predates operation-only review.
+            #[serde(default)]
+            replay_answer_review: bool,
         }
         let limits: Limits = serde_json::from_str(limits).map_err(|_| "invalid_limit")?;
         let mut turn = start(
@@ -117,6 +121,7 @@ impl Turn {
             ),
         )
         .map_err(|_| "invalid_limit")?;
+        turn.review_answers = limits.replay_answer_review;
         Ok(turn)
     }
 
@@ -302,6 +307,9 @@ impl Turn {
                     if required != kind {
                         return Ok(self.reject("unavailable"));
                     }
+                }
+                if !self.review_answers {
+                    return Ok(json!({"complete":text}));
                 }
                 let kind = reply.unwrap_or(Reply::Answer).kind();
                 let request = json!({"review":{"text":text}, "rubric":PROMPTS.rubric(kind, false),
@@ -709,6 +717,7 @@ pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
     Ok(Turn {
         catalog,
         phase: Phase::Start,
+        review_answers: false,
         events: None,
         interrupted_stage: None,
         flow: Flow::new(remaining.into(), 1),

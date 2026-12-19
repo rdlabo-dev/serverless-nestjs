@@ -1,6 +1,7 @@
 import { readChoice } from '../sdk/typescript/core/dist/routing/jev.js';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
+import { reviewedModel } from './reviewed-model.mjs';
 import { createAgent } from '@agent-inside/core';
 import { workersJev } from '@agent-inside/core/cloudflare';
 import { tasks, fixture, grade, instructions } from './cases.mjs';
@@ -21,7 +22,7 @@ async function capture(task) {
     },
     true,
   );
-  const agent = createAgent({ model: provider, tools: fixture(task, calls) });
+  const agent = createAgent({ model: reviewedModel(provider), tools: fixture(task, calls) });
   const turn = await agent.run(task.context + '\n' + task.question, { instructions, limits: { maxSteps: 5 } });
   assert.ok(grade(task, turn.text, calls).success, task.id);
   assert.equal(request.state.proposal.answer, turn.text);

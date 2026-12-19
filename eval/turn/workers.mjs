@@ -1,3 +1,4 @@
+import { reviewedModel } from '../reviewed-model.mjs';
 import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -105,7 +106,7 @@ function fixed(base, model, events, wire) {
 
 const engines = {
   core: ({ question, signal, provider, tools, limits, instructions }, onRejected) =>
-    createAgent({ model: provider, tools }).run(question, {
+    createAgent({ model: reviewedModel(provider), tools }).run(question, {
       signal,
       limits,
       instructions,

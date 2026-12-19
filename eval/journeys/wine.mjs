@@ -1,3 +1,4 @@
+import { reviewedModel } from '../reviewed-model.mjs';
 import { createAgent, tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay } from '../replay.mjs';
@@ -60,7 +61,7 @@ export function inventory(record, remaining) {
 
 // Reproduce the historical controls at the classifier boundary only.
 function start(model, tools, variant) {
-  if (variant === 'C') return createAgent({ model, tools }).startThread();
+  if (variant === 'C') return createAgent({ model: reviewedModel(model), tools }).startThread();
   if (variant !== 'A' && variant !== 'B') throw Error('Unknown comparison');
   const control = Object.assign(models => {
     const provider = model(models);
@@ -76,7 +77,7 @@ function start(model, tools, variant) {
       },
     };
   }, model);
-  return createAgent({ model: control, tools }).startThread();
+  return createAgent({ model: reviewedModel(control), tools }).startThread();
 }
 
 // This script controls proposals only. Score the actual reads and model-visible history separately.

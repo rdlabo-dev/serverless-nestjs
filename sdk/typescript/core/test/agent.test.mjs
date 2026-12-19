@@ -245,7 +245,7 @@ test('a JSON-shaped explicit account cannot consume an owner balance, but named 
   const scope = ['shop'];
   const budget = { store, limitTokens, accountId: JSON.stringify(scope) };
   const owner = await agent.run('red', { scope, budget: { store, limitTokens } });
-  assert.equal(owner.budget.remainingTokens, 0);
+  assert.equal(owner.budget.remainingTokens, 1);
   const named = await agent.run('red', { scope: ['other'], budget });
   assert.equal(named.finishReason, 'completed');
   const fixed = createAgent({ model: aiSdk(provider), tools });
@@ -321,7 +321,7 @@ test('a fixed catalog change also isolates history without any enabled predicate
   assert.equal(turn.usage.totalTokens, 0);
 });
 
-test('a single AI SDK model skips difficulty-only inference and still reviews the answer', async () => {
+test('a single AI SDK model skips difficulty-only inference and returns the answer directly', async () => {
   const { MockLanguageModelV3 } = await import('ai/test');
   const model = new MockLanguageModelV3({
     modelId: 'only',
@@ -342,9 +342,9 @@ test('a single AI SDK model skips difficulty-only inference and still reviews th
   const single = aiSdk(model);
   const wrapped = { ...single, jev: single.jev.bind(single) };
   for (const [connection, stages] of [
-    [single, ['generate', 'review']],
-    [wrapped, ['generate', 'review']],
-    [aiSdk(wrapped), ['classify', 'generate', 'review']],
+    [single, ['generate']],
+    [wrapped, ['generate']],
+    [aiSdk(wrapped), ['classify', 'generate']],
   ]) {
     const result = await createAgent({ model: connection }).run('Hello');
     assert.equal(result.finishReason, 'completed');

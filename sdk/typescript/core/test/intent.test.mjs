@@ -3,7 +3,6 @@ import test from 'node:test';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { repairs, reviewQuestion } from '../dist/loop/repair.js';
 import { replay } from '../../../../eval/replay.mjs';
 import { tool } from '@agent-inside/core';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -85,7 +84,7 @@ for (const [question, mistake, expected, value] of [
     for (const { messages } of reviews) assert.ok(!JSON.stringify(messages).includes(question));
     assert.deepEqual(
       reviews.map(r => r.question),
-      [question, question, question],
+      [question, question],
     );
     assert.deepEqual(
       reviews.slice(0, 2).map(r => r.proposal.calls[0].args.field),
@@ -144,15 +143,15 @@ for (const workers of [true, false]) {
       workers ? {} : { output: z.strictObject({ question: z.string() }), limits: { maxSteps: 5 } },
     );
     assert.deepEqual(effects, []);
-    assert.deepEqual(reviewed, ['reserve', 'reserve', ...(workers ? ['ask_user'] : ['answer', 'answer'])]);
+    assert.deepEqual(reviewed, ['reserve', 'reserve']);
     assert.deepEqual(offered[2], workers ? ['ask_user'] : []);
-    for (const rubric of rubrics.slice(2)) assert.deepEqual(rubric, reviewQuestion('question'));
+    assert.equal(rubrics.length, 2);
     assert.equal(result.finishReason, 'completed');
     assert.equal(workers ? result.text : result.output.question, question);
   });
 }
 
-test('corrected arguments do not turn an ordinary SDK reply retry into another clarification', async () => {
+test('corrected arguments allow a clarification without further review', async () => {
   const prompts = [];
   const steps = [
     { name: 'reserve', args: { sku: 'red' } },
@@ -179,6 +178,6 @@ test('corrected arguments do not turn an ordinary SDK reply retry into another c
     execute: assert.fail,
   });
   const result = await createAgent({ model: aiSdk(provider), tools: { reserve } }).run('Reserve blue');
-  assert.equal(result.text, 'Which size?');
-  assert.ok(prompts[3].includes(repairs.retry));
+  assert.equal(result.text, 'Which?');
+  assert.equal(prompts.length, 3);
 });

@@ -76,8 +76,8 @@ async def inventory_card(agent, shop):
 ```
 
 The model receives JSON instructions. Invalid JSON or a schema mismatch
-uses the remaining step and token allowance to request a correction before
-review. On exhaustion, check `finish_reason`. The invalid answer never enters
+uses the remaining step and token allowance to request a correction.
+The model reviews tool calls before dispatch. Ordinary replies skip model review. On exhaustion, check `finish_reason`. The invalid answer never enters
 history. If you previously caught `ValueError` to retry a malformed model
 answer, remove that retry loop. A successful model answer keeps its JSON
 in `text` and its parsed value in `output`. Approval interruptions and

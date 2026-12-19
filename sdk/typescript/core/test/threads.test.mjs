@@ -81,7 +81,7 @@ test('incomplete usage stays unknown across thread replies, SSE and completion e
   }
 });
 
-test('large read results stay in thread storage but are bounded for generation and review', async () => {
+test('large read results stay in thread storage but are bounded for generation', async () => {
   const conversations = lockedStore();
   const data = 'x'.repeat(256 * 1024);
   const stock = tool({ kind: 'read', description: 'Stock', inputSchema: z.object({}), execute: () => ({ data }) });
@@ -104,10 +104,9 @@ test('large read results stay in thread storage but are bounded for generation a
   };
   const agent = createAgent({ model, tools: { stock } }).threads({ conversations });
   assert.equal((await agent.run('stock?', { scope: ['owner'] })).text, 'Narrow the search');
-  for (const input of [prompts[1], reviews[1]]) {
-    assert.match(input, /outputOmitted/);
-    assert.ok(input.length < 4096);
-  }
+  assert.equal(reviews.length, 1);
+  assert.match(prompts[1], /outputOmitted/);
+  assert.ok(prompts[1].length < 4096);
   assert.ok(JSON.stringify(conversations.rows.values().next().value).includes(data));
 });
 

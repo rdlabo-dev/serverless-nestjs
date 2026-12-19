@@ -82,8 +82,8 @@ test('parallel requests isolate tools, storage and spending even when callbacks 
   const [aBody, bBody] = await Promise.all([a.json(), second.json()]);
   assert.equal(aBody.data.text, 'red: 12 bottles');
   assert.equal(bBody.data.text, 'red: 30 bottles');
-  assert.equal(aBody.meta.budget.usedTokens, 217);
-  assert.equal(bBody.meta.budget.usedTokens, 517);
+  assert.equal(aBody.meta.budget.usedTokens, 216);
+  assert.equal(bBody.meta.budget.usedTokens, 516);
   assert.notEqual(a.headers.get('X-Thread-Id'), second.headers.get('X-Thread-Id'));
   assert.equal(rows.size, 2);
   assert.doesNotMatch(JSON.stringify([...rows.values()]), /do-not-publish|alice|bob/);
@@ -93,7 +93,7 @@ test('parallel requests isolate tools, storage and spending even when callbacks 
   });
   const next = await again.json();
   assert.equal(next.data.text, 'red: 21 bottles');
-  assert.equal(next.meta.budget.usedTokens, 234);
+  assert.equal(next.meta.budget.usedTokens, 232);
 });
 
 test('an explicit organization allowance is shared across users without sharing conversation access', async () => {
@@ -149,7 +149,7 @@ test('one shared account holds a pending turn across separate conversations', as
   }
   assert.equal((await first).status, 200);
   const next = await handleAgent(assistant, post(), { ...session('a', 21), budget: { limitTokens: 100 } });
-  assert.equal((await next.json()).meta.budget.usedTokens, 34);
+  assert.equal((await next.json()).meta.budget.usedTokens, 32);
 });
 
 test('a permission snapshot partitions history without splitting the billing account', async () => {

@@ -787,7 +787,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         events = [e async for e in thread.run_streamed("quantity", output=Stock, max_steps=3)]
         result = events[-1]["result"]
         self.assertEqual(result.output, {"count": 12})
-        self.assertEqual(len(result.usage.calls), 3)
+        self.assertEqual(len(result.usage.calls), 2)
         self.assertEqual(len(model.requests), 2)
         self.assertNotIn("false", str(model.requests[1]["history"]))
         self.assertEqual(result.text, '{"count":12}')

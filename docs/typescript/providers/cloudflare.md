@@ -127,7 +127,7 @@ export function ask(env, question, storage, session, tools) {
 The binding helper calls `typesafe/jev-1.14.0` and normalizes usage.
 It disables gateway logs and caching for these decisions and sets a
 1,800 ms request timeout. An unavailable classification selects reasoning.
-An unavailable review cannot approve an action or answer. The runtime first reads the response cost. If absent, it waits up to 150 ms
+An unavailable operation review blocks dispatch. The runtime first reads the response cost. If absent, it waits up to 150 ms
 for a matching gateway log when the response includes a log ID and the binding
 supports lookup. It never enables logging. If no amount is available, optional
 [rates](../usage.md#usage-and-cost) can supply estimates for Jev and each answer model.

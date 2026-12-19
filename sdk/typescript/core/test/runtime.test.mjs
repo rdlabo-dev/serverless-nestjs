@@ -1,3 +1,4 @@
+import { reviewedModel } from '../../../../eval/reviewed-model.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
@@ -152,7 +153,7 @@ test('metering records rejected attempts and escalations without overriding pric
   const budget = monthlyBudget({ monthlyTokens: 200, maxTurnTokens: 50 });
   for (let i = 0; i < 11; i++) {
     const { provider, queries } = fixture([answer('bad'), answer('ok')], ['retry', 'accept']);
-    const assistant = createAgent({ model: { ...provider, modelHistory: history, rates: prices } });
+    const assistant = createAgent({ model: reviewedModel({ ...provider, modelHistory: history, rates: prices }) });
     await assistant.run('hello', { budget });
     assert.deepEqual(
       queries.map(q => q.model),
@@ -189,7 +190,7 @@ test('a missing fact can trigger a second read without offering actions or repea
   );
   let stockReads = 0;
   const result = await createAgent({
-    model: provider,
+    model: reviewedModel(provider),
     tools: {
       stock: tool({
         kind: 'read',

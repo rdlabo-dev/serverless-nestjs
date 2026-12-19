@@ -1,3 +1,4 @@
+import { reviewedModel } from '../reviewed-model.mjs';
 import assert from 'node:assert/strict';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
@@ -192,7 +193,7 @@ async function run(scenario, workers, direct) {
     };
   }
   const turn = await createAgent({
-    model: Object.assign(workers ? provider : aiSdk(provider), { rates: rates }),
+    model: reviewedModel(Object.assign(workers ? provider : aiSdk(provider), { rates: rates })),
     tools,
   }).run(scenario.question, { scope: ['owner'], limits });
   checkEvidence();

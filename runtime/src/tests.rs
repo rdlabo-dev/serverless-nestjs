@@ -18,6 +18,22 @@ fn inventory() -> Turn {
     .unwrap()
 }
 
+fn historical_inventory() -> Turn {
+    let mut turn = inventory();
+    turn.review_answers = true;
+    turn
+}
+
+#[test]
+fn ordinary_reply_completes_without_a_review_request() {
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    assert_eq!(
+        turn.advance(json!({"text":"Hello"})).unwrap(),
+        json!({"complete":"Hello"})
+    );
+}
+
 #[test]
 fn undeclared_write_target_blocks_the_batch_but_scalar_errors_can_retry() {
     let mut turn = inventory();
@@ -37,7 +53,7 @@ fn undeclared_write_target_blocks_the_batch_but_scalar_errors_can_retry() {
 
 #[test]
 fn undeclared_target_keeps_question_review_on_text_only_transports() {
-    let mut turn = inventory();
+    let mut turn = historical_inventory();
     turn.advance(Value::Null).unwrap();
     turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":"red","store":"B"}}]}))
         .unwrap();
@@ -53,7 +69,7 @@ fn undeclared_target_keeps_question_review_on_text_only_transports() {
 #[test]
 fn reply_only_survives_retries_and_cannot_reopen_tools() {
     for verdict in ["clarify", "blocked"] {
-        let mut turn = inventory();
+        let mut turn = historical_inventory();
         turn.advance(Value::Null).unwrap();
         let answer = json!({"text":"Which wine?"});
         turn.advance(answer.clone()).unwrap();
@@ -84,7 +100,7 @@ fn reply_only_survives_retries_and_cannot_reopen_tools() {
 #[test]
 fn reject_writes_even_if_the_model_ignores_the_repair() {
     for verdict in ["clarify", "blocked", "lookup"] {
-        let mut turn = inventory();
+        let mut turn = historical_inventory();
         turn.advance(Value::Null).unwrap();
         turn.advance(json!({"text":"12"})).unwrap();
         turn.advance(json!(verdict)).unwrap();
@@ -230,7 +246,7 @@ fn rejected_generation_obeys_budget_and_cannot_replace_approval() {
 
 #[test]
 fn retry_rejects_a_different_terminal_kind_before_review() {
-    let mut turn = inventory();
+    let mut turn = historical_inventory();
     turn.advance(Value::Null).unwrap();
     let question = json!({"text":"Which wine?", "reply":"question"});
     turn.advance(question.clone()).unwrap();
@@ -252,7 +268,7 @@ fn retry_rejects_a_different_terminal_kind_before_review() {
 fn typed_retry_cannot_drop_its_review_kind() {
     for reply in ["question", "limitation"] {
         for missing in [json!({"text":"12"}), json!({"text":"12","reply":null})] {
-            let mut turn = inventory();
+            let mut turn = historical_inventory();
             turn.advance(Value::Null).unwrap();
             let first = turn
                 .advance(json!({"text":"More?", "reply":reply}))
@@ -267,7 +283,7 @@ fn typed_retry_cannot_drop_its_review_kind() {
 #[test]
 fn untyped_retries_keep_the_sdk_rubric() {
     for reason in ["clarify", "blocked"] {
-        let mut turn = inventory();
+        let mut turn = historical_inventory();
         turn.advance(Value::Null).unwrap();
         let text = json!({"text":"Which day?"});
         let first = turn.advance(text.clone()).unwrap();
@@ -601,7 +617,7 @@ fn completed_reads_reject_the_entire_batch_until_steering() {
 #[test]
 fn retry_preserves_the_required_read_after_a_lookup() {
     for (partial, verdict) in [(false, "lookup"), (true, "retry")] {
-        let mut turn = inventory();
+        let mut turn = historical_inventory();
         turn.flow.remaining = if partial { 5 } else { 4 };
         turn.advance(Value::Null).unwrap();
         if partial {
@@ -968,7 +984,7 @@ fn preview_contract_checks_shape_and_compact_utf8_size() {
 #[test]
 fn draft_repair_reserves_the_last_step_for_a_reviewed_limitation() {
     for (verdict, steps) in [("retry", 5), ("retry", 6), ("lookup", 5)] {
-        let mut turn = inventory();
+        let mut turn = historical_inventory();
         turn.flow.remaining = steps;
         let red = json!({"name":"stock","args":{"sku":"red"}});
         turn.advance(Value::Null).unwrap();
@@ -1031,7 +1047,7 @@ fn repeated_read_after_a_required_lookup_can_draft_before_any_answer_review() {
 
 #[test]
 fn retrying_the_same_operation_twice_requires_a_reviewed_question() {
-    let mut turn = inventory();
+    let mut turn = historical_inventory();
     turn.advance(Value::Null).unwrap();
     for sku in ["red", "blue", "blue"] {
         let call = json!({"name":"reserve","args":{"sku":sku}});
@@ -1063,7 +1079,7 @@ fn new_evidence_or_steering_allows_a_fresh_review() {
 
 #[test]
 fn latest_clarification_takes_precedence_over_an_older_argument_rejection() {
-    let mut turn = inventory();
+    let mut turn = historical_inventory();
     turn.advance(Value::Null).unwrap();
     for (sku, verdict) in [("red", "arguments"), ("blue", "clarify")] {
         turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":sku}}]}))
@@ -1148,7 +1164,7 @@ fn default_and_explicit_step_caps_close_rejected_turns_identically() {
 
 #[test]
 fn clarification_changes_the_next_text_review() {
-    let mut turn = inventory();
+    let mut turn = historical_inventory();
     turn.advance(Value::Null).unwrap();
     turn.advance(json!({"text":"There are 12."})).unwrap();
     turn.advance(json!("clarify")).unwrap();

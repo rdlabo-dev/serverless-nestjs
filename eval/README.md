@@ -1,5 +1,10 @@
 # Compare routing strategies
 
+The current SDK reviews operations before dispatch and skips ordinary answer review.
+Use the `tool-only` arm for this policy. The historical `agent-reviewed` arm
+and frozen turn replays explicitly restore answer review for comparison.
+No public SDK option is required.
+
 Does changing the model route help people finish a task? Compare recorded
 turns here, then [follow a booking across turns](journeys/README.md).
 See how [the source of a booking ID](turn/intent-sources.md) affects retries.
