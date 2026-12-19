@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { impact } from '../impact.mjs';
 import { historical, journeys } from './contrast.mjs';
 
 test('reproduces archived grounded turns without counting paired reviewer probes', () => {
@@ -48,4 +49,21 @@ test('an intentional stop and a detected fault are separate from goal completion
   const { after } = journeys(rows, rows).outcome;
   assert.deepEqual([after.passed, after.success, after.detected, after.stopped], [3, 1, 1, 1]);
   assert.equal(after.p95ms, null);
+});
+
+test('count gains and regressions separately and keep unknown usage unpriced', () => {
+  const summary = ['sdk', 'agent', 'agent-reviewed'].map((mode, i) => ({ mode, tokens: [20, null, 30][i] }));
+  const rows = summary.flatMap(({ mode }) =>
+    [1, 2, 3, 4].map(id => ({ id, mode, success: mode === 'sdk' ? id === 1 : id === 2 || id === 3 })),
+  );
+  const [full, unpriced] = impact(rows, summary);
+  assert.deepEqual(full.improved, [2, 3]);
+  assert.deepEqual(full.regressed, [1]);
+  assert.equal(full.improvementRate, 0.5);
+  assert.equal(full.regressionRate, 0.25);
+  assert.equal(full.netPercentagePoints, 25);
+  assert.equal(full.extraTokensPerNetSuccess, 10);
+  assert.equal(unpriced.tokens, null);
+  assert.equal(unpriced.extraTokensPerNetSuccess, null);
+  assert.throws(() => impact(rows.slice(1), summary), /unique pairs/);
 });

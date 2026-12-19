@@ -38,17 +38,23 @@ function summarize(rows) {
   };
 }
 
-export function compare(before, after) {
+export function pairs(before, after) {
   const candidates = new Map(after.map(r => [r.key, r]));
   assert.ok(
     before.length && candidates.size === after.length && before.length === after.length,
     'Expected complete, unique pairs',
   );
-  const changes = [];
-  for (const a of before) {
+  return before.map(a => {
     const b = candidates.get(a.key);
     assert.ok(b, 'Unmatched or repeated case ' + a.key);
     candidates.delete(a.key);
+    return [a, b];
+  });
+}
+
+export function compare(before, after) {
+  const changes = [];
+  for (const [a, b] of pairs(before, after)) {
     const first = firstDifference(a.trace, b.trace);
     if (first || a.result !== b.result) changes.push({ key: a.key, before: a.result, after: b.result, first });
   }

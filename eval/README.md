@@ -87,6 +87,90 @@ With 12 turns per path, p95 is the slowest turn. Repeat before drawing conclusio
 This compares two complete read loops. To isolate [the effect of review](#compare-runs-with-and-without-review)
 or [check writes and recovery](journeys/README.md), use the separate suites below.
 
+## Measure harness and review impact
+
+After building the SDK, run the same 12 read tasks in three rotating orders.
+Each task uses the same generation model across all three paths.
+
+```sh
+node eval/compare.mjs --compare-harness > /tmp/harness.json
+node -p "require('/tmp/harness.json').impact"
+```
+
+- `sdk` runs the native AI SDK loop.
+- `agent` keeps classification and initial read selection, locally accepting tool and answer reviews.
+- `agent-reviewed` runs the same agent with model reviews.
+
+Each `impact` entry compares `to` against `from`. Inspect improved and regressed
+IDs separately. Both rates use all paired tasks as the denominator. The net
+change is in percentage points. Calls, tokens and cost are signed differences
+including unsuccessful turns. Unknown costs stay null. Extra tokens per net
+success are defined only for a positive net gain. Only the agent-to-agent
+pair isolates combined review. Check errors before attributing a change to the harness.
+
+For a **paid** run, set `OPENROUTER_API_KEY` and `MODEL_REASONING` and add
+`--live --max-calls 500` to the measurement command (36 synthetic turns). Use a separate file
+per run. Repeat with the same model and fixtures to assess variation. Replay
+token counts are synthetic.
+
+To inspect individual answers side by side in Promptfoo, import the saved
+report locally. No API key or model calls are needed for this step.
+
+```sh
+HARNESS_REPORT=/tmp/harness.json npx --yes promptfoo@0.128.0 eval -c eval/promptfooconfig.mjs --no-cache
+npx --yes promptfoo@0.128.0 view
+```
+
+Promptfoo uses the recorded grade, including tool evidence. Its request
+counts and timings describe the import. Use the JSON report for model calls,
+latency and pricing. Keep reports local if they contain sensitive data.
+
+### Isolate one feature at a time
+
+```sh
+for suite in ledger schema recovery history; do
+  node eval/compare.mjs --suite "$suite" --repeat 2 > "/tmp/$suite.json"
+done
+node eval/report.mjs /tmp/{ledger,schema,recovery,history}.json
+```
+
+Every suite includes the native SDK and the fully reviewed agent. Compare
+each control **to** the reviewed agent to measure the added feature.
+
+| Suite | Control | What changes |
+| --- | --- | --- |
+| ledger | sdk-repeat | A second native sample estimates model variability |
+| ledger | no-classification | Skip the joint difficulty and initial read decision with a fixed generation model |
+| ledger | agent | Skip both reviews |
+| ledger | tool-only | Skip answer review |
+| ledger | answer-only | Skip tool review |
+| schema | no-summary | Remove only the available tool signatures from review inputs on reads with output schemas |
+| recovery | stop-on-rejection | Stop at the first injected read rejection. The reviewed agent may recover |
+| history | verbatim | Return an empty local summary to retain uncompressed history. The reviewed agent can summarize and review the handoff |
+
+The recovery probe forces the first tool verdict on both agent paths.
+Native has no reviewer. This measures recovery under an injected fault,
+not the frequency of false rejections. The history probe asks about a
+choice from nine turns earlier. Synthetic setup is outside the measurement.
+Only the final turn is billed in a live history probe.
+
+Check `summary[].seen` for actual exposure, including forced rejections,
+summary attempts and handoff reviews. A feature may never trigger. Each
+repetition rotates the execution order. `allTrialsPassed` is the fraction
+of questions solved on every trial. Compare against native disagreement
+before attributing small changes to code. Avoid adding up feature deltas
+or combining scripted scores with paid trials. Review safety separately
+with the [journey checks](journeys/README.md).
+
+The **Harness impact** workflow replays all suites on relevant PRs and
+weekly, publishes a job summary and keeps JSON artifacts for 30 days.
+Manual runs on main measure one suite. Providing a model ID opts into
+paid OpenRouter calls using the repository secret `OPENROUTER_API_KEY`.
+Use a key with a provider-side spending limit. `--max-calls` caps generation
+and decision attempts at the provider interface, not HTTP retries or dollars.
+Exceeding it fails the run without scoring partial pairs. Inspect the saved
+JSON with the same Promptfoo command above.
+
 ## Run a live comparison
 
 **Live runs send data to an external service and incur charges.** Set `OPENROUTER_API_KEY`.

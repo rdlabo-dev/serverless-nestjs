@@ -476,3 +476,82 @@ test('SDK comparison grades identical reads and counts decision calls separately
   assert.equal(sdk.generations, agent.generations);
   assert.ok(agent.modelCalls > agent.generations);
 });
+
+test('the harness comparison keeps classification and the fixed model when bypassing reviews', () => {
+  const report = JSON.parse(execFileSync(process.execPath, ['eval/compare.mjs', '--compare-harness']));
+  const [sdk, agent, full] = report.summary;
+  assert.deepEqual(
+    report.summary.map(r => r.mode),
+    ['sdk', 'agent', 'agent-reviewed'],
+  );
+  for (const result of report.summary) {
+    assert.equal(result.n, tasks.length);
+    assert.equal(result.completion, 1);
+    assert.equal(result.tokensPerSuccess, result.tokens / tasks.length);
+    assert.equal(result.generations, sdk.generations);
+  }
+  assert.equal(agent.modelCalls, sdk.modelCalls + tasks.length);
+  assert.equal(full.modelCalls, agent.modelCalls + full.generations);
+  for (const row of report.rows) {
+    assert.equal(row.reviews.length, row.mode === 'agent-reviewed' ? row.models.length : 0);
+    assert.ok(row.models.every(model => model === report.ids.reasoning));
+  }
+  for (const delta of report.impact) {
+    assert.equal(delta.cost, null);
+    assert.equal(delta.extraTokensPerNetSuccess, null);
+    assert.equal(delta.netPercentagePoints, 0);
+  }
+});
+
+test('repeated ledger trials isolate each decision and match by question and trial', () => {
+  const r = JSON.parse(
+    execFileSync(process.execPath, ['eval/compare.mjs', '--suite', 'ledger', '--repeat', '2'], {
+      maxBuffer: 8 * 1024 * 1024,
+    }),
+  );
+  const byMode = Object.fromEntries(r.summary.map(s => [s.mode, s]));
+  assert.equal(
+    r.attempts,
+    r.rows.reduce((n, row) => n + row.modelCalls, 0),
+  );
+  assert.equal(byMode['sdk-repeat'].modelCalls, byMode.sdk.modelCalls);
+  assert.equal(byMode['no-classification'].seen.classify, 0);
+  assert.equal(byMode['tool-only'].seen.answer, 0);
+  assert.equal(byMode['answer-only'].seen.tool, 0);
+  assert.equal(byMode['tool-only'].seen.tool, byMode['agent-reviewed'].seen.tool);
+  assert.equal(byMode['answer-only'].seen.answer, byMode['agent-reviewed'].seen.answer);
+  assert.ok(byMode['tool-only'].seen.tool > 0 && byMode['answer-only'].seen.answer > 0);
+  assert.ok(r.impact.every(d => d.n === tasks.length * 2));
+  assert.ok(r.summary.every(s => s.allTrialsPassed === 1));
+});
+
+test('targeted comparisons exercise the intended intervention', () => {
+  for (const suite of ['schema', 'history', 'recovery']) {
+    const r = JSON.parse(execFileSync(process.execPath, ['eval/compare.mjs', '--suite', suite]));
+    const [native, control, full] = r.summary;
+    assert.equal(native.completion, 1);
+    assert.equal(full.completion, 1);
+    if (suite === 'schema') {
+      assert.equal(control.seen.summaries, 0);
+      assert.ok(full.seen.summaries > 0);
+    } else if (suite === 'history') {
+      assert.equal(control.seen.compact, 0);
+      assert.equal(full.seen.compact, full.n);
+      assert.equal(full.seen.handoffReview, full.n);
+    } else {
+      assert.equal(control.seen.forced, control.n);
+      assert.equal(full.seen.forced, full.n);
+      assert.equal(control.completion, 0);
+      assert.ok(r.rows.filter(row => row.stopped).every(row => !row.calls.length));
+      assert.equal(r.impact.at(-1).improved.length, full.n);
+    }
+  }
+});
+
+test('the call ceiling fails closed without publishing a partial comparison', () => {
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, ['eval/compare.mjs', '--suite', 'ledger', '--max-calls', '1'], { stdio: 'pipe' }),
+    e => e.stdout.length === 0 && e.stderr.includes('Model call limit reached'),
+  );
+});
