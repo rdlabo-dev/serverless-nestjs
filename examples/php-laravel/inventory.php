@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AgentInside\Agent;
+use AgentInside\TurnStopped;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\SQLiteConnection;
 use Illuminate\Foundation\Application;
@@ -39,6 +40,11 @@ $inventory = $app->makeWith(Inventory::class, ['shop' => 2]);
 
 // The offline model asks for the SKU and answers from the runtime's evidence.
 $model = static function (string $question, array $request, array $tools): array|string {
+    foreach ($tools as $tool) {
+        if (array_keys((array) $tool['parameters']['properties']) !== ['sku']) {
+            throw new RuntimeException('The model should supply only the SKU.');
+        }
+    }
     if (isset($request['review'])) {
         return 'accept';
     }
@@ -62,4 +68,34 @@ foreach ([12, 11] as $expected) {
         throw new RuntimeException('Expected one fresh lookup scoped to the authenticated shop.');
     }
     echo $answer, PHP_EOL;
+}
+
+// Revoke access while the proposed lookup is being reviewed.
+$allowed = true;
+$revokeOnReview = static function (string $question, array $request, array $tools) use ($model, &$allowed): array|string {
+    if (!$allowed || $request['evidence']) {
+        throw new RuntimeException('Revoked access must stop before another model call or disclosure.');
+    }
+    $reply = $model($question, $request, $tools);
+    if (isset($request['review'])) {
+        $allowed = false;
+    }
+    return $reply;
+};
+$agent = new Agent(
+    model: $revokeOnReview,
+    tools: [$inventory->stock(...)],
+    authorize: static function (string $name) use (&$allowed): bool {
+        return $name === 'stock' && $allowed;
+    },
+);
+$db->flushQueryLog();
+try {
+    $agent->run('How many red bottles?');
+    throw new RuntimeException('Expected access to be revoked.');
+} catch (TurnStopped $stop) {
+    if ($allowed || $stop->getMessage() !== 'forbidden' || $db->getQueryLog()) {
+        throw new RuntimeException('Expected revocation before any query.', previous: $stop);
+    }
+    echo 'Access revoked before lookup', PHP_EOL;
 }

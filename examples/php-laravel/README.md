@@ -20,7 +20,10 @@ to its absolute path. The test enables FFI for this CLI invocation.
 
 Expect `12 bottles` and then `11 bottles`. The other shop has 99 bottles.
 The test fails if the query uses a different shop or if the second answer
-reuses the old count.
+reuses the old count. A third turn prints `Access revoked before lookup`.
+It simulates permission loss during review. The agent must stop before
+any SQLite query or further model request. Only the SKU appears in the
+tool input schema.
 
 In an existing Laravel app, resolve the shop from the authenticated request
 and pass the bound method `$inventory->stock(...)` to the agent. Only

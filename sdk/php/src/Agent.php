@@ -160,6 +160,18 @@ final readonly class Agent
         return $receipt;
     }
 
+    private function stop(stdClass $request, ?Journal $journal, ?stdClass $savedOperation): never
+    {
+        $pending = $request->pending ?? null;
+        if ($pending !== null) {
+            $this->tool($pending->call->name);
+            if (!$journal?->replace($savedOperation, $pending)) {
+                throw new TurnStopped('thread_conflict');
+            }
+        }
+        throw new TurnStopped($request->stop, $pending);
+    }
+
     /** Supply the exact server-side record selected by an explicit human decision. */
     public function run(string $question, ?Journal $journal = null, ?stdClass $approved = null): string
     {
@@ -214,14 +226,7 @@ final readonly class Agent
                 }
                 return $request->complete;
             } else {
-                $pending = $request->pending ?? null;
-                if ($pending) {
-                    $this->tool($pending->call->name);
-                    if (!$journal->replace($savedOperation, $pending)) {
-                        throw new TurnStopped('thread_conflict');
-                    }
-                }
-                throw new TurnStopped($request->stop, $pending);
+                $this->stop($request, $journal, $savedOperation);
             }
             $receipt = ['value' => $value];
         }

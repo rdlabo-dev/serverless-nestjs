@@ -19,7 +19,8 @@ composer test
 The tests exercise real Rust decisions with scripted replies. Try the
 [Laravel example](../../examples/php-laravel/README.md) to read inventory
 from SQLite. The result changes from 12 bottles to 11 after a sale. The
-other shop's inventory stays private.
+other shop's inventory stays private. A third lookup loses access during review
+and stops before querying SQLite or calling the model again.
 
 For an existing app before the first Packagist release, point Composer
 at a local checkout of this branch. Replace the path with your checkout.
@@ -147,12 +148,20 @@ tools are outside this binding.
 
 ## API coverage
 
-| Operation | PHP | Comparison with TypeScript and Python |
-| --- | --- | --- |
-| Define a lookup | Named callable or `Tool::read` | Scalar inputs only |
-| Review, execute and answer | `Agent(...)->run($question)` | Synchronous text result, no usage envelope |
-| Approval and recovery | `Tool::action`, `Journal`, `TurnStopped` | Explicit host persistence, no thread facade |
-| Raw receipts | `Turn::open($steps, $catalogJson)`, `step($receiptJson)`, `close()` | Same native protocol, distinct from the TypeScript command driver |
+Compare the [TypeScript](../typescript/reference.md) and
+[Python](../python/reference.md) APIs before porting a workflow.
+
+| Operation | Experimental PHP | TypeScript | Python |
+| --- | --- | --- | --- |
+| Run a lookup | `(new Agent(...))->run($question)` returns text | `createAgent(...).run(...)` | `Agent(...).run(...)` |
+| Define inputs | Named callable or `Tool::read` with scalar parameters | Standard Schema | Typed Python parameters |
+| Check access | Agent-level `authorize` receives the tool name | Tool-level `enabled` | Tool-level `enabled` |
+| Restrict results | Return only public fields from the callable | `toModelOutput`, `paginate` | `to_model_output`, `paginate` |
+| Resume a write | Catch `TurnStopped`, store via `Journal`, pass the approved record to `run` | `resume` with an interrupt | `resume` with an interrupt |
+| Stream a turn | Synchronous only | `runStreamed` | `run_streamed` |
+
+PHP also exposes the native protocol through `Turn::open($steps, $catalogJson)`,
+`step($receiptJson)` and `close()`.
 
 A raw turn has one owner. Send the catalog once, then one JSON receipt per step.
 Close it in a finally block. A raw client must enforce authorization, preserve
