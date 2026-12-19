@@ -45,6 +45,11 @@ jobs:
           for suite in ledger schema recovery history; do
             node eval/compare.mjs --suite "$suite" > "reports/$suite.json"
           done
+      - name: Check Promptfoo integration
+        if: github.event_name == 'schedule'
+        env:
+          PROMPTFOO_DISABLE_TELEMETRY: '1'
+        run: npx --yes promptfoo@0.128.0 eval -c eval/promptfooconfig.mjs --no-cache --no-write --no-progress-bar
       - name: Measure selected suite
         if: github.event_name == 'workflow_dispatch'
         env:

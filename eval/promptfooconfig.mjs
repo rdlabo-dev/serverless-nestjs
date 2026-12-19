@@ -1,18 +1,42 @@
-// Display a completed run. Filtering, regrading or opening the UI never calls a model.
 import { readFileSync } from 'node:fs';
 
-if (!process.env.HARNESS_REPORT) throw Error('Set HARNESS_REPORT to the JSON output of --compare-harness');
-const report = JSON.parse(readFileSync(process.env.HARNESS_REPORT, 'utf8'));
-if (!report.impact) throw Error('Expected the JSON output of --compare-harness');
+function saved(path) {
+  const report = JSON.parse(readFileSync(path, 'utf8'));
+  if (!report.impact) throw Error('Expected a harness report');
+  return {
+    description: report.suite + ' • ' + report.source + ' • ' + report.ids.reasoning,
+    modes: report.summary.map(s => s.mode),
+    tasks: report.rows.filter(r => r.mode === 'sdk'),
+    run: (id, mode) => report.rows.find(r => r.mode === mode && r.id === id),
+  };
+}
 
+async function scripted() {
+  const { tasks } = await import('./cases.mjs');
+  const { quickModes, measure } = await import('./measure.mjs');
+  return {
+    description: 'Native and agent read loops • scripted replay',
+    modes: quickModes,
+    tasks,
+    run: (id, mode) =>
+      measure(
+        tasks.find(t => t.id === id),
+        mode,
+      ),
+  };
+}
+
+const { description, modes, tasks, run } = process.env.HARNESS_REPORT
+  ? saved(process.env.HARNESS_REPORT)
+  : await scripted();
 export default {
-  description: report.suite + ' • ' + report.source + ' • ' + report.ids.reasoning,
+  description,
   prompts: ['{{task}}'],
-  providers: report.summary.map(({ mode }) => ({
+  providers: modes.map(mode => ({
     id: () => mode,
-    async callApi(task) {
-      const row = report.rows.find(r => r.mode === mode && r.id === task);
-      if (!row) throw Error('Missing ' + mode + ' for ' + task);
+    async callApi(id) {
+      const row = await run(id, mode);
+      if (!row) throw Error('Missing ' + mode + ' for ' + id);
       return {
         output: row.reply ?? row.error ?? '(empty)',
         metadata: row,
@@ -21,6 +45,6 @@ export default {
       };
     },
   })),
-  tests: report.rows.filter(r => r.mode === 'sdk').map(r => ({ vars: { task: r.id, question: r.question } })),
+  tests: tasks.map(({ id, question }) => ({ vars: { task: id, question } })),
   defaultTest: { assert: [{ type: 'javascript', value: 'context.providerResponse.metadata.success' }] },
 };

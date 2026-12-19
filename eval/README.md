@@ -89,17 +89,30 @@ or [check writes and recovery](journeys/README.md), use the separate suites belo
 
 ## Measure harness and review impact
 
-After building the SDK, run the same 12 read tasks in three rotating orders.
-Each task uses the same generation model across all three paths.
+After building the SDK, run the same 12 read tasks across three paths in Promptfoo.
+This uses scripted replay even when provider credentials are present. No model account is required.
 
 ```sh
-node eval/compare.mjs --compare-harness > /tmp/harness.json
-node -p "require('/tmp/harness.json').impact"
+npx --yes promptfoo@0.128.0 eval -c eval/promptfooconfig.mjs --no-cache
+npx --yes promptfoo@0.128.0 view
 ```
 
 - `sdk` runs the native AI SDK loop.
 - `agent` keeps classification and initial read selection, locally accepting tool and answer reviews.
 - `agent-reviewed` runs the same agent with model reviews.
+
+Each provider runs one turn per question. The shared grader checks the answer and
+the reads that support it. Promptfoo counts provider requests. Inspect response
+metadata for model calls (`modelCalls`), tool evidence (`calls`) and reviews.
+Replay tokens are synthetic.
+
+For paired metrics and rotated execution order, save a report with the CLI.
+It uses the same turn runner and grader.
+
+```sh
+node eval/compare.mjs --compare-harness > /tmp/harness.json
+node eval/report.mjs /tmp/harness.json
+```
 
 Each `impact` entry pairs the same question and trial across modes. Following
 [Reinforced Agent](https://arxiv.org/abs/2604.27233), helpfulness counts
@@ -116,9 +129,8 @@ generations. Inspect the first divergence and provider errors before
 attributing a difference to review.
 
 For a **paid** run, set `OPENROUTER_API_KEY` and `MODEL_REASONING` and add
-`--live --max-calls 500` to the measurement command (36 synthetic turns). Use a separate file
-per run. Repeat with the same model and fixtures to assess variation. Replay
-token counts are synthetic.
+`--live --max-calls 500` to the `node eval/compare.mjs` command (36 turns). Use a separate file
+per run. Repeat with the same model and fixtures to assess variation.
 
 To inspect individual answers side by side in Promptfoo, import the saved
 report locally. No API key or model calls are needed for this step.
@@ -128,8 +140,8 @@ HARNESS_REPORT=/tmp/harness.json npx --yes promptfoo@0.128.0 eval -c eval/prompt
 npx --yes promptfoo@0.128.0 view
 ```
 
-Promptfoo uses the recorded grade, including tool evidence. Its request
-counts and timings describe the import. Use the JSON report for model calls,
+With `HARNESS_REPORT`, Promptfoo skips execution and displays recorded grades.
+Timings describe the import. Use the JSON report for model calls,
 latency and pricing. Keep reports local if they contain sensitive data.
 
 ### Isolate one feature at a time
@@ -173,6 +185,7 @@ with the [journey checks](journeys/README.md).
 
 The **Harness impact** workflow replays all suites on relevant PRs and
 weekly, publishes a job summary and keeps JSON artifacts for 30 days.
+The weekly run also checks the Promptfoo CLI against all 36 scripted turns.
 Manual runs on main measure one suite. Providing a model ID opts into
 paid OpenRouter calls using the repository secret `OPENROUTER_API_KEY`.
 Use a key with a provider-side spending limit. `--max-calls` caps generation
