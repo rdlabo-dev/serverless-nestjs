@@ -5,6 +5,7 @@ on:
       - 'sdk/wasm/**'
       - 'runtime/**'
       - 'test/native/**'
+      - 'test/fixtures/tool-contract/agent-reads.v1.json'
       - '.github/workflows/sdk-wasm.yml'
 permissions:
   contents: read

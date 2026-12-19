@@ -68,4 +68,46 @@ if (process.argv[3] === '--replay') {
   await assert.rejects(invalid.run('Stock?'));
   assert.equal(calls, 3);
   console.log('Standalone Wasm read, fresh lookup, revocation and invalid arguments passed');
+
+  const scenarios = JSON.parse(
+    await readFile(new URL('../../test/fixtures/tool-contract/agent-reads.v1.json', import.meta.url), 'utf8'),
+  );
+  for (const { name, generate, review, reads } of scenarios) {
+    let enabled = true;
+    let generation = 0;
+    let verdict = 0;
+    const history = [];
+    const agent = new Agent({
+      tools: {
+        stock: {
+          parameters,
+          execute({ sku }) {
+            history.push(sku);
+            return sku === 'red' ? 12 : 4;
+          },
+        },
+      },
+      authorize: () => enabled,
+      model(input) {
+        assert.equal('steerable' in input, false);
+        assert.deepEqual(
+          input.evidence,
+          history.map(sku => ({ call: { name: 'stock', args: { sku } }, result: sku === 'red' ? 12 : 4 })),
+        );
+        if (input.review) {
+          if (name === 'revoked') enabled = false;
+          return review[verdict++];
+        }
+        assert.equal('view' in input.generate, false);
+        assert.equal('tier' in input.generate, false);
+        const reply = generate[generation++];
+        return reply.startsWith('@') ? { calls: [{ name: 'stock', args: { sku: reply.slice(1) } }] } : { text: reply };
+      },
+    });
+    if (name === 'revoked') await assert.rejects(agent.run(name), /forbidden/);
+    else assert.equal(await agent.run(name), generate.at(-1));
+    assert.deepEqual(history, reads);
+    assert.equal(generation, generate.length);
+    assert.equal(verdict, review.length);
+  }
 }

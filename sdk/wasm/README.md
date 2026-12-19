@@ -56,3 +56,9 @@ The high-level API does not implement the TypeScript or Python thread,
 streaming, usage reporting or MCP APIs. After preparing the existing
 [turn comparison](../../eval/turn/build.sh), run
 `sh sdk/wasm/check.sh "$PWD/runtime"` for the cross-binding replay.
+
+The agent uses the runtime's default step limit unless you specify
+`maxSteps`. The [scripted reads](../../test/fixtures/tool-contract/agent-reads.v1.json)
+exercise every review verdict, SKU-specific evidence and revoked access
+through `Agent.run`. Only the generation instructions, tool and reply
+constraints, review proposal, rubric and projected evidence go to the model.

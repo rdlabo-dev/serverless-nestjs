@@ -5,13 +5,16 @@ export async function initialize(moduleOrPath = new URL('./turn_probe_bg.wasm', 
   await init({ module_or_path: moduleOrPath });
 }
 
+function checkSteps(steps) {
+  if (!Number.isInteger(steps) || steps < 0 || steps > 0xffffffff) throw new TypeError('Expected a uint32 step limit');
+}
+
 export class Turn {
   #runtime;
 
   static open(steps, catalogJSON) {
-    if (!Number.isInteger(steps) || steps < 0 || steps > 0xffffffff || typeof catalogJSON !== 'string') {
-      throw new TypeError('Expected a uint32 step limit and a JSON catalog');
-    }
+    checkSteps(steps);
+    if (typeof catalogJSON !== 'string') throw new TypeError('Expected a JSON catalog');
     const turn = new Turn();
     turn.#runtime = new Runtime(steps, catalogJSON);
     return turn;
@@ -34,9 +37,10 @@ export class Agent {
   #authorize;
   #steps;
 
-  constructor({ model, tools, authorize = () => true, maxSteps = 5 }) {
+  constructor({ model, tools, authorize = () => true, maxSteps }) {
     this.#model = model;
     this.#authorize = authorize;
+    if (maxSteps !== undefined) checkSteps(maxSteps);
     this.#steps = maxSteps;
     for (const [name, { parameters, execute, description = '' }] of Object.entries(tools)) {
       if (typeof execute !== 'function') throw new TypeError('Expected a read handler');
@@ -49,48 +53,60 @@ export class Agent {
     if (!this.#tools.has(name) || (await this.#authorize(name)) !== true) throw new Error('forbidden');
   }
 
+  async #modelInput(question, request, scope, history) {
+    const { tools, view } = scope;
+    for (const tool of tools) await this.#require(tool.name);
+    const evidence = [];
+    const plan = request.generate ? view.generation : view.review;
+    for (const [index, replacement] of Object.entries(plan)) {
+      const { call, result } = history[index];
+      await this.#require(call.name);
+      evidence.push({ call, result: replacement ?? result });
+    }
+    if (request.review) {
+      return structuredClone({ question, review: request.review, rubric: request.rubric, tools, evidence });
+    }
+    const { system, tools: names, maxParallelReads, replies, required, rejectedArguments } = request.generate;
+    const generate = { system, tools: names, maxParallelReads, replies, required, rejectedArguments };
+    return structuredClone({ question, generate, tools, evidence });
+  }
+
+  async #read(calls, history) {
+    const value = [];
+    const resultBytes = [];
+    for (const call of calls) {
+      await this.#require(call.name);
+      const result = await this.#tools.get(call.name).execute(structuredClone(call.args));
+      const json = JSON.stringify(result);
+      const snapshot = JSON.parse(json);
+      history.push({ call, result: snapshot });
+      value.push(snapshot);
+      resultBytes.push(new TextEncoder().encode(json).length);
+    }
+    return { value, resultBytes };
+  }
+
   async run(question) {
     const catalog = [];
     for (const [name, tool] of this.#tools) {
       if ((await this.#authorize(name)) === true) catalog.push(tool.spec);
     }
-    const turn = Turn.open(this.#steps, JSON.stringify(catalog));
+    const turn = Runtime.configured(JSON.stringify({ maxSteps: this.#steps }), JSON.stringify(catalog));
     const history = [];
     let receipt = { value: null };
-    let offered;
-    let view;
+    let scope;
     try {
       for (;;) {
         const request = JSON.parse(turn.step(JSON.stringify(receipt)));
         if (request.generate || request.review) {
           if (request.generate) {
-            const { tools, view: plans } = request.generate;
-            offered = tools.map(name => this.#tools.get(name).spec);
-            view = plans;
-            delete request.generate.view;
-            delete request.generate.evidence;
+            const { tools, view } = request.generate;
+            scope = { tools: tools.map(name => this.#tools.get(name).spec), view };
           }
-          for (const tool of offered) await this.#require(tool.name);
-          const plan = request.generate ? view.generation : view.review;
-          const evidence = [];
-          for (const [index, replacement] of Object.entries(plan)) {
-            const { call, result } = history[index];
-            await this.#require(call.name);
-            evidence.push({ call, result: replacement ?? result });
-          }
-          const input = structuredClone({ question, ...request, evidence, tools: offered });
+          const input = await this.#modelInput(question, request, scope, history);
           receipt = { value: await this.#model(input) };
         } else if (request.execute) {
-          receipt = { value: [], resultBytes: [] };
-          for (const call of request.execute) {
-            await this.#require(call.name);
-            const result = await this.#tools.get(call.name).execute(structuredClone(call.args));
-            const json = JSON.stringify(result);
-            const snapshot = JSON.parse(json);
-            history.push({ call, result: snapshot });
-            receipt.value.push(snapshot);
-            receipt.resultBytes.push(new TextEncoder().encode(json).length);
-          }
+          receipt = await this.#read(request.execute, history);
         } else if ('complete' in request) {
           for (const { call } of history) await this.#require(call.name);
           return request.complete;
@@ -99,7 +115,7 @@ export class Agent {
         }
       }
     } finally {
-      turn.close();
+      turn.free();
     }
   }
 }
