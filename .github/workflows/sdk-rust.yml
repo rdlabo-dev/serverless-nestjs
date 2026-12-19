@@ -1,0 +1,32 @@
+name: Experimental Rust SDK
+on:
+  pull_request:
+    paths:
+      - 'sdk/rust/**'
+      - 'runtime/**'
+      - 'test/native/**'
+      - 'test/fixtures/tool-contract/agent-reads.v1.json'
+      - 'test/fixtures/tool-contract/argument-correction.v1.json'
+      - 'test/fixtures/tool-contract/approval.v1.json'
+      - '.github/workflows/sdk-rust.yml'
+permissions:
+  contents: read
+jobs:
+  check-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+      - uses: actions/cache@v4
+        id: arc
+        with:
+          path: ~/.cargo/bin/cargo-arc
+          key: cargo-arc-${{ runner.os }}-${{ runner.arch }}-0.6.2-rust-1.100.1
+      - if: steps.arc.outputs.cache-hit != 'true'
+        run: cargo +1.100.1 install cargo-arc --version 0.6.2 --locked --debug
+      - run: sh sdk/rust/check.sh
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
