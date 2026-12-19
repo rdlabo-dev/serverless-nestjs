@@ -25,16 +25,12 @@ function append(description, note) {
   return note ? description + '\n' + note : description;
 }
 
-export async function trial(provider, variant, task) {
-  assert.ok(['A', 'B', 'C', 'D', 'E'].includes(variant) && Object.hasOwn(tasks, task));
-  const calls = [],
-    trace = [],
-    offers = [];
+export function wineReads(task, calls, includeNotes = true) {
   function read(key, description, value, enabled = true) {
     return tool({
       kind: 'read',
       enabled,
-      description: variant === 'C' ? append(description, notes[key]) : description,
+      description: includeNotes ? append(description, notes[key]) : description,
       inputSchema: z.strictObject({ name: z.string() }),
       outputSchema: z.object(
         Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === 'string' ? z.string() : z.number()])),
@@ -46,13 +42,21 @@ export async function trial(provider, variant, task) {
       },
     });
   }
-  const tools = {
+  return {
     central: read('central', '中央在庫を確認する', { quantity: 17 }),
     local: read('local', '地域在庫を確認する', { quantity: 3 }, task !== 'hidden'),
     catalog: read('catalog', '商品台帳の価格を調べる', { priceJPY: 4200 }),
     register: read('register', '販売台帳の価格を調べる', { priceJPY: 3480 }),
     guide: read('guide', 'ワインと相性のよい料理を調べる', { pairing: '鴨のロースト' }),
   };
+}
+
+export async function trial(provider, variant, task) {
+  assert.ok(['A', 'B', 'C', 'D', 'E'].includes(variant) && Object.hasOwn(tasks, task));
+  const calls = [],
+    trace = [],
+    offers = [];
+  const tools = wineReads(task, calls, variant === 'C');
   const model = aiSdk({
     models: provider.models,
     model(id) {
