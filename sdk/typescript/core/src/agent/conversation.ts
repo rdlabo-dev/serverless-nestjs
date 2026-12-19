@@ -186,7 +186,7 @@ export function bindAgent(
         });
         if ('finishReason' in ready) return ready;
         const { state, message } = ready;
-        signal?.throwIfAborted();
+        signal.throwIfAborted();
         if (policy)
           openCheckpoint(policy, store, session, ready, observation, () => {
             fresh = false;
@@ -194,7 +194,7 @@ export function bindAgent(
         if (attachments && artifacts && observation.journal) {
           const row = observation.journal.row;
           row.attachment = await persistInput(artifacts, session.history, attachments, row.expiresAt);
-          signal?.throwIfAborted();
+          signal.throwIfAborted();
           if (row.expiresAt <= Date.now()) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
         }
         try {
@@ -216,7 +216,7 @@ export function bindAgent(
             return finishTurn(id, error, { errorCode: 'thread_conflict' });
           if (error instanceof TurnError && error.cause instanceof Pause) {
             settled = error;
-            signal?.throwIfAborted();
+            signal.throwIfAborted();
             if (id === null || !execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
             try {
               if (observation.reauthorize) await observation.reauthorize();
@@ -224,7 +224,7 @@ export function bindAgent(
               if (denial instanceof AccessRevoked) return finishTurn(id, error, { errorCode: 'forbidden' });
               throw denial;
             }
-            signal?.throwIfAborted();
+            signal.throwIfAborted();
             const paused = await execution.pause(
               id,
               session,
@@ -243,7 +243,7 @@ export function bindAgent(
           }
           throw error;
         }
-        signal?.throwIfAborted();
+        signal.throwIfAborted();
         if (result.errorCode)
           return finishTurn(id, result, {
             errorCode: result.errorCode,
@@ -252,7 +252,7 @@ export function bindAgent(
         const output = request.output;
         if (output && observation.receipt) {
           await output.validate(result.reply);
-          signal?.throwIfAborted();
+          signal.throwIfAborted();
         }
         const structured = output?.result(result.reply);
         if (request.output && !structured) return finishTurn(id, result, { errorCode: 'exhausted' });

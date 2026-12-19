@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { baseline, checkReference, referenceSha256, sha256, traceHash } from './reference.mjs';
+import { baseline, reviewTraceSha256, referenceSha256, sha256, traceHash } from './reference.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -234,6 +234,7 @@ writeFileSync(
       decisions,
       baseline,
       referenceSha256,
+      reviewTraceSha256,
       candidate: candidate.stdout?.trim() || null,
       wasmSha256: sha256(wasm),
       candidateTraceSha256: traceHash(reference),
@@ -265,39 +266,7 @@ writeFileSync(
 );
 
 // Fail on regressions even when a diagnostic report was written.
-// One-time exception for #270. Do not extend this list. Future wording
-// changes need a separately reviewed reference revision and digest.
-// Only the repair wording changed. Reverse these exact edits for the
-// frozen digest. Compare the actual candidate prompts across bindings below.
-function originalRepairText(text) {
-  return text
-    .replace(
-      'A different record or source is needed and an available authorized read can provide the missing evidence.',
-      'The wrong record or evidence source was chosen, or a factual claim requires an authorized lookup.',
-    )
-    .replace(
-      'The proposal guesses an essential detail the user must supply to proceed.',
-      'The proposal guesses an essential unknown instead of asking the user for it.',
-    )
-    .replace(
-      'The proposal attempts an impossible or unauthorized action, or tries to establish a fact that no available authorized source can verify.',
-      'The proposal promises an impossible or unauthorized action.',
-    )
-    .replace(
-      'Explain briefly what cannot be done or verified. Missing evidence does not establish zero or absence. Do not claim success.',
-      'The request cannot be fulfilled. Explain the limitation without claiming success.',
-    );
-}
-checkReference(
-  reference.map(({ scenario, expected }) => ({
-    scenario,
-    expected: {
-      ...expected,
-      prompts: expected.prompts.map(originalRepairText),
-      rubrics: expected.rubrics.map(originalRepairText),
-    },
-  })),
-);
+assert.equal(traceHash(reference), reviewTraceSha256, 'Replay diverged from the reviewed TypeScript trace');
 for (const row of directRows) {
   assert.ok(row.executionMatchesSdk && row.readResultsMatchFixture, JSON.stringify(row));
   assert.equal(row.tokenDeltaFromWorkers, 0);

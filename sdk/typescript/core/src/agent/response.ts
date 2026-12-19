@@ -39,7 +39,7 @@ export function resolveModels(provider: Provider): Record<Tier, string> {
 }
 
 export function textPlan(plan: TextPlan, catalog: readonly ReturnType<typeof bindOperation>[]): BoundPlan {
-  const { tools } = replyTools();
+  const tools = replyTools();
   checkReads(catalog);
   const reads: ReadTool[] = [];
   const operations: BoundPlan['tools'][number][] = [];

@@ -107,7 +107,6 @@ impl<T: PartialEq> Flow<T> {
         if let Some(prior) = self.retrying.take()
             && operation.as_ref() == Some(&prior)
         {
-            self.retry_question = true;
             self.rejected.push(prior);
             return true;
         }
@@ -158,6 +157,7 @@ pub struct Flow<T> {
     retrying: Option<T>,
     declined_lookup: Option<T>,
     pub retry_question: bool,
+    pub unexecuted_read: bool,
 }
 
 pub enum Recovery {
@@ -177,6 +177,7 @@ impl<T> Flow<T> {
             retrying: None,
             declined_lookup: None,
             retry_question: false,
+            unexecuted_read: false,
         }
     }
     // Check at generation time: a malformed or completed call may have
@@ -201,14 +202,14 @@ impl<T> Flow<T> {
         true
     }
     pub fn transition(&mut self, event: Event) -> bool {
+        self.unexecuted_read = matches!(event, Event::Retry(Some(Kind::Read), _))
+            || (matches!(event, Event::Lookup) && self.declined_lookup.is_some());
         if !matches!(event, Event::Lookup) {
             self.declined_lookup = None;
         }
         if !matches!(event, Event::Retry(..)) {
             self.retrying = None;
-            if !matches!(event, Event::Clarify) {
-                self.retry_question = false;
-            }
+            self.retry_question = matches!(event, Event::Clarify);
         }
         self.scope = self.scope.next(event);
         self.scope != Access::Stop

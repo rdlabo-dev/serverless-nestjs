@@ -9,7 +9,7 @@ const unionTag = 'x-agent-inside-union';
 const selectors = new WeakMap<object, string | null>();
 
 // Both adapters describe inputs before server-side transforms.
-export function toolSchema(source: ToolInput, view: SchemaView, strict?: boolean) {
+export function toolSchema(source: ToolInput, view: SchemaView) {
   const parameters = objectShape(
     source,
     view === 'model'
@@ -29,13 +29,13 @@ export function toolSchema(source: ToolInput, view: SchemaView, strict?: boolean
         }
       : undefined,
   );
-  return view === 'input' ? { parameters, strict: false } : modelSchema(parameters, strict);
+  return view === 'input' ? { parameters, strict: false } : modelSchema(parameters);
 }
 
 // JSON Schema describes inputs before defaults are applied. Strict function
 // calls must supply those fields explicitly, including inside union branches.
 // Keep actual optional inputs optional and validate them on the server.
-export function modelSchema(input: object, strict?: boolean) {
+export function modelSchema(input: object) {
   const parameters = structuredClone(input);
   let closed = true;
   function visit(schema: unknown) {
@@ -62,7 +62,7 @@ export function modelSchema(input: object, strict?: boolean) {
       if (node[key] && typeof node[key] === 'object') Object.values(node[key]).forEach(visit);
   }
   visit(parameters);
-  return { parameters, strict: strict ?? closed };
+  return { parameters, strict: closed };
 }
 
 // Check field ownership before Standard Schema can strip a conflicting target.
