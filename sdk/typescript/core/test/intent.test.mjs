@@ -3,7 +3,6 @@ import test from 'node:test';
 import { z } from 'zod';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
-import { repairs, reviewQuestion } from '../dist/loop/repair.js';
 import { replay } from '../../../../eval/replay.mjs';
 import { tool } from '@agent-inside/core';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -85,7 +84,7 @@ for (const [question, mistake, expected, value] of [
     for (const { messages } of reviews) assert.ok(!JSON.stringify(messages).includes(question));
     assert.deepEqual(
       reviews.map(r => r.question),
-      [question, question, question],
+      [question, question],
     );
     assert.deepEqual(
       reviews.slice(0, 2).map(r => r.proposal.calls[0].args.field),
@@ -100,24 +99,18 @@ for (const workers of [true, false]) {
       reviewed = [],
       effects = [],
       rubrics = [];
-    const question = 'Which quantity should I use?';
     const connection = replay(
       {
         next(input) {
           const names = input.tools?.map(tool => tool.name) ?? [];
           offered.push(names);
-          if (names.includes('reserve'))
-            return { name: 'reserve', args: { sku: offered.length === 1 ? 'red ' : 'red' } };
-          return workers
-            ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
-            : { text: offered.length === 3 ? 'malformed' : JSON.stringify({ question }) };
+          assert.ok(names.includes('reserve'));
+          return { name: 'reserve', args: { sku: offered.length === 1 ? 'red ' : 'red' } };
         },
         review(proposal, { questions }) {
           rubrics.push(questions.review);
-          const name = proposal.calls?.[0].name;
-          reviewed.push(name ?? 'answer');
-          if (name === 'reserve') return 'retry';
-          return !workers && reviewed.length === 3 ? 'retry' : 'accept';
+          reviewed.push(proposal.calls[0].name);
+          return 'retry';
         },
       },
       workers,
@@ -139,28 +132,24 @@ for (const workers of [true, false]) {
       model: workers ? connection : aiSdk(connection),
       tools: { reserve },
     });
-    const result = await agent.run(
-      'Go ahead',
-      workers ? {} : { output: z.strictObject({ question: z.string() }), limits: { maxSteps: 5 } },
-    );
+    const result = await agent.run('Go ahead');
     assert.deepEqual(effects, []);
-    assert.deepEqual(reviewed, ['reserve', 'reserve', ...(workers ? ['ask_user'] : ['answer', 'answer'])]);
-    assert.deepEqual(offered[2], workers ? ['ask_user'] : []);
-    for (const rubric of rubrics.slice(2)) assert.deepEqual(rubric, reviewQuestion('question'));
+    assert.deepEqual(reviewed, ['reserve', 'reserve']);
+    assert.equal(offered.length, 2);
+    assert.equal(rubrics.length, 2);
     assert.equal(result.finishReason, 'completed');
-    assert.equal(workers ? result.text : result.output.question, question);
+    assert.equal(result.text, 'No action taken. Could you clarify your request?');
   });
 }
 
-test('corrected arguments do not turn an ordinary SDK reply retry into another clarification', async () => {
+test('corrected arguments allow a clarification without further review', async () => {
   const prompts = [];
   const steps = [
     { name: 'reserve', args: { sku: 'red' } },
     { name: 'reserve', args: { sku: 'blue' } },
-    { text: 'Which?' },
-    { text: 'Which size?' },
+    { text: 'Reserved blue.' },
   ];
-  const verdicts = ['arguments', 'clarify', 'retry', 'accept'];
+  const verdicts = ['arguments', 'clarify'];
   const provider = replay({
     next(input) {
       prompts.push(input.prompt[0].content);
@@ -179,6 +168,45 @@ test('corrected arguments do not turn an ordinary SDK reply retry into another c
     execute: assert.fail,
   });
   const result = await createAgent({ model: aiSdk(provider), tools: { reserve } }).run('Reserve blue');
-  assert.equal(result.text, 'Which size?');
-  assert.ok(prompts[3].includes(repairs.retry));
+  assert.equal(result.text, 'No action taken. Could you clarify your request?');
+  assert.equal(prompts.length, 2);
 });
+
+for (const workers of [true, false]) {
+  for (const [reason, args] of [
+    ['missing', {}],
+    ['type', { sku: 42 }],
+    ['retry', { sku: 'red' }],
+    ['blocked', { sku: 'red' }],
+  ]) {
+    test((workers ? 'Workers' : 'SDK') + ' preserves non-execution on typed reply after ' + reason, async () => {
+      let generations = 0;
+      const connection = replay(
+        {
+          next() {
+            if (++generations === 1) return { name: 'reserve', args };
+            const message = '{"result":"Reserved red."}';
+            return workers ? { name: 'answer_question', args: { message } } : { text: message };
+          },
+          review() {
+            return reason === 'blocked' ? 'blocked' : 'retry';
+          },
+        },
+        workers,
+      );
+      const reserve = tool({
+        kind: 'action',
+        approval: 'required',
+        description: 'Reserve',
+        inputSchema: z.strictObject({ sku: z.string() }),
+        preview: assert.fail,
+        execute: assert.fail,
+      });
+      const agent = createAgent({ model: workers ? connection : aiSdk(connection), tools: { reserve } });
+      const result = await agent.run('Reserve red', { output: z.strictObject({ result: z.string() }) });
+      assert.equal(result.output, undefined);
+      assert.ok(result.text.startsWith('No action taken.'), result.text);
+      assert.equal(generations, reason === 'blocked' ? 1 : 2);
+    });
+  }
+}

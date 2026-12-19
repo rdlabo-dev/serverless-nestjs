@@ -96,10 +96,7 @@ async function measure(workers, size, policy, target, restricted = false) {
   assert.deepEqual(executions, blocked ? [] : [{ name: target, args }]);
   assert.deepEqual(previews, read || policy === 'plain' ? [] : [target]);
   const stages = turn.usage.calls.map(call => call.stage);
-  assert.deepEqual(
-    stages,
-    read ? ['classify', 'generate', 'review', 'generate', 'review'] : ['classify', 'generate', 'review'],
-  );
+  assert.deepEqual(stages, read ? ['classify', 'generate', 'review', 'generate'] : ['classify', 'generate', 'review']);
   return { declarations, calls: stages.length };
 }
 

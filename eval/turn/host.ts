@@ -56,7 +56,7 @@ export async function drive(scenario: Scenario, capture?: (receipt: string, repl
         usage = charges.next().value;
         rubrics.push(request.rubric);
         const p = request.review;
-        reviewed.push(p.text ?? p.name + ':' + p.args.sku);
+        reviewed.push(p.name + ':' + p.args.sku);
         response = scenario.reviews[reviewed.length - 1][1];
       } else if ('approve' in request) {
         approvals.push(request.approve);

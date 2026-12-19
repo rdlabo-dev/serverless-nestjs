@@ -54,6 +54,22 @@ Public
 - tokenIssueScope
 - tool
 
+## @agent-inside/core/access
+
+Public
+
+- scopeGrant
+- tokenIssueScope
+
+## @agent-inside/core/portable
+
+Public
+
+- PortableTools
+- ToolPreview
+- ToolServices
+- tokenIssueScope
+
 ## @agent-inside/core/provider
 
 Public
@@ -131,6 +147,7 @@ Public
 Public
 
 - ActionProjection
+- ToolKind
 - approvedAction
 - bindTools
 - currentSelection
@@ -180,7 +197,7 @@ Public
 ```ts
 
 // access.d.ts
-export declare const tokenIssueScope = "tokens.issue";
+export { tokenIssueScope };
 export declare function scopeGrant(input: {
     current: readonly string[];
     scopes: readonly string[];
@@ -823,6 +840,11 @@ export { createBudget, type BudgetPolicyStore } from './usage/policy.js';
 // loop/repair.d.ts
 export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
 
+// portable.d.ts
+export type { PortableTools, ToolServices } from './tools/registry.js';
+export type { ToolPreview } from './tools/preview.js';
+export declare const tokenIssueScope = "tokens.issue";
+
 // provider.d.ts
 import type { DecisionProvider, StructuredTransport, Tier } from './types/provider.js';
 export type { DecisionProvider, StructuredTransport };
@@ -1069,6 +1091,7 @@ export declare function testBudgetStore(storeOrFactory: BudgetStore | BudgetStor
 
 // tools.d.ts
 import { z } from 'zod';
+export { ToolKind } from './tools/contract.js';
 export { bindTools } from './tools/binding.js';
 export type { ActionProjection } from './types/tool.js';
 export { currentSelection, previousRead } from './tools/builtins.js';

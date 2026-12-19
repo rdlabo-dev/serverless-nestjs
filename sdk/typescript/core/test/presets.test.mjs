@@ -178,16 +178,16 @@ test('Workers Jev and AI SDK models handle Jev, tool feedback, review and server
   assert.equal((await response.json()).data.text, '12 bottles');
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal(calls[0].input.questions.read.criteria.stock, 'Read the current bottle count for a SKU');
-  assert.equal(saved.usage.totalTokens, 20);
+  assert.equal(saved.usage.totalTokens, 18);
   assert.deepEqual(
     saved.usage.calls.map(sample => sample.stage),
-    ['classify', 'generate', 'review', 'generate', 'review'],
+    ['classify', 'generate', 'review', 'generate'],
   );
   assert.ok(calls.filter(c => c.options).every(call => call.options.gateway.id === 'gateway'));
   assert.equal(calls[1].model, 'small');
   assert.match(JSON.stringify(calls[3].input.messages), /"count"|count/);
   await handleAgent(assistant, request({ message: 'why?' }), { threadId: saved.threadId });
-  assert.deepEqual(calls[5].input.state.recent, ['stock red?', '12 bottles']);
+  assert.deepEqual(calls[4].input.state.recent, ['stock red?', '12 bottles']);
 });
 
 test('HTTP rejects client state, malformed questions and unsupported requests before inference', async () => {
@@ -234,9 +234,9 @@ test('real OpenRouter clients use the same key for classification, chat and revi
   });
   const { text: reply, usage } = await assistant.startThread().run('hello');
   assert.equal(reply, 'Hello');
-  assert.deepEqual(models, ['typesafe/jev-1.14', 'openai/gpt-6.2-sol', 'typesafe/jev-1.14']);
-  assert.equal(usage.totalTokens, 7);
-  assert.equal(usage.cost, 0.004);
+  assert.deepEqual(models, ['typesafe/jev-1.14', 'openai/gpt-6.2-sol']);
+  assert.equal(usage.totalTokens, 5);
+  assert.equal(usage.cost, 0.003);
 });
 
 for (const [tier, model] of [
@@ -253,7 +253,7 @@ for (const [tier, model] of [
       calls.filter(({ input }) => !input.questions).map(c => c.model),
       [model, model],
     );
-    assert.equal(result.usage.totalTokens, 20);
+    assert.equal(result.usage.totalTokens, 18);
   });
 }
 
@@ -328,8 +328,8 @@ test('Workers preserves Jev log charges and SDK generation costs with logging di
   const ids = [];
   const { provider, calls } = fixture('routine', { logs: ids, cost: 0.25 });
   const { usage } = await createAgent({ provider, tools }).run('stock red?');
-  assert.deepEqual(ids, ['1', '3', '5']);
-  assert.equal(usage.cost, 0.875);
+  assert.deepEqual(ids, ['1', '3']);
+  assert.equal(usage.cost, 0.75);
   assert.ok(
     calls
       .filter(c => c.options)
@@ -371,11 +371,12 @@ test('AI SDK estimates only reported counts and preserves a total without a brea
         if (event.type === 'run.completed') observed.push(event.totalTokens);
       },
     });
-    assert.equal(usage.totalTokens, counts === undefined ? null : tokens + 4);
+    assert.equal(usage.totalTokens, counts === undefined ? null : tokens + 2);
     assert.equal(
       usage.calls.reduce((sum, call) => sum + call.tokens, 0),
-      tokens + 4,
+      tokens + 2,
     );
+
     assert.equal(usage.cost, cost);
     assert.deepEqual(observed, [usage.totalTokens]);
   }
@@ -602,7 +603,7 @@ test('editing the source map after registration cannot bypass action approval', 
   assert.equal(calls, 0);
 });
 
-test('portable handler mutation cannot rewrite evidence for generation or final review', async () => {
+test('portable handler mutation cannot rewrite evidence for generation', async () => {
   const { provider, calls } = fixture();
   class Filter {
     constructor(sku) {
@@ -625,13 +626,9 @@ test('portable handler mutation cannot rewrite evidence for generation or final 
   });
   const result = await createAgent({ provider, tools: { stock } }).run('Stock?');
   assert.equal(result.text, '12 bottles');
-  const review = calls.at(-1).input.state;
-  assert.equal(review.proposal.answer, result.text);
-  for (const messages of [calls.at(-2).input.messages, review.observations]) {
-    const [request, response] = messages.slice(-2);
-    assert.deepEqual(request.content[0].input, { filter: { sku: 'red' } });
-    assert.equal(response.content[0].output.value, 12);
-  }
+  const [request, response] = calls.at(-1).input.messages.slice(-2);
+  assert.deepEqual(request.content[0].input, { filter: { sku: 'red' } });
+  assert.equal(response.content[0].output.value, 12);
 });
 
 test('an async inventory lookup exposes only its last yield after one normalization', async () => {
@@ -654,10 +651,8 @@ test('an async inventory lookup exposes only its last yield after one normalizat
   });
   await createAgent({ provider, tools: { stock } }).run('Stock?');
   assert.equal(validations, 1);
-  for (const messages of [calls.at(-2).input.messages, calls.at(-1).input.state.observations]) {
-    assert.equal(messages.at(-1).content[0].output.value, 12);
-    assert.doesNotMatch(JSON.stringify(messages), /intermediate inventory/);
-  }
+  assert.equal(calls.at(-1).input.messages.at(-1).content[0].output.value, 12);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).input.messages), /intermediate inventory/);
 });
 
 test('empty and interrupted inventory streams never commit an intermediate value', async () => {

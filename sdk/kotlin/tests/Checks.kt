@@ -15,7 +15,9 @@ private fun inventory() {
         object : Model {
             override fun generate(prompt: Prompt): Proposal {
                 check(prompt.tools == listOf("stock"))
-                return prompt.evidence.singleOrNull()?.let { Answer(it.count.toString()) } ?: Lookup("stock", "赤🍷")
+                val row = prompt.evidence.singleOrNull() ?: return Lookup("stock", "赤🍷")
+                if (revoke) allowed = false
+                return Answer(row.count.toString())
             }
 
             override fun review(
@@ -29,7 +31,6 @@ private fun inventory() {
                         .getAsJsonObject("criteria")
                         .keySet()
                 check(Verdict.entries.map { it.name.lowercase() }.containsAll(choices)) { "Missing runtime verdicts for $choices" }
-                if (revoke && proposal is Answer) allowed = false
                 return Verdict.Accept
             }
         }

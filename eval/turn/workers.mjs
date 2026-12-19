@@ -36,7 +36,7 @@ function reported(sample) {
   };
 }
 
-// Retain bounded terminal messages even when review rejects them. No raw request logs.
+// Retain bounded terminal messages for independent grading. No raw request logs.
 function proposal({ name, args }) {
   const entry = {
     name: typeof name === 'string' ? name.slice(0, 128) : undefined,

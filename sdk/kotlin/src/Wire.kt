@@ -16,7 +16,7 @@ internal sealed interface Request {
 
     data class Review(
         val rubric: String,
-        val proposal: Proposal,
+        val proposal: Lookup,
     ) : Request
 
     data class Execute(
@@ -110,9 +110,7 @@ internal object Wire {
             }
 
             Step.Review -> {
-                val call = value.asJsonObject
-                val proposal = if (call.has("text")) Answer(call["text"].asString) else lookup(call)
-                Request.Review(request["rubric"].asString, proposal)
+                Request.Review(request["rubric"].asString, lookup(value.asJsonObject))
             }
 
             Step.Execute -> {

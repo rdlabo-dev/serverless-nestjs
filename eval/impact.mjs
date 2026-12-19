@@ -18,6 +18,7 @@ export function summarize(mode, rows, { harness, compareReview, samples, trials 
   const cost = sum('cost');
   const tokens = sum('tokens');
   const successes = count('success');
+  const ungradedClaims = count('malformed');
   const judged = cases.flatMap(row => row.reviews ?? []).filter(r => r.verdict && typeof r.valid === 'boolean');
   const rate = key => count(key) / cases.length;
   const latencies = cases.map(r => r.ms).sort((a, b) => a - b);
@@ -29,6 +30,7 @@ export function summarize(mode, rows, { harness, compareReview, samples, trials 
       reviewBytes: cases.flatMap(r => r.reviews).reduce((sum, review) => sum + review.bytes, 0),
     }),
     modelCalls: sum('modelCalls'),
+    reviewRequests: sum('reviewRequests'),
     tokens,
     ...(harness && {
       seen: Object.fromEntries(
@@ -48,7 +50,8 @@ export function summarize(mode, rows, { harness, compareReview, samples, trials 
     inputTokens: sum('inputTokens'),
     toolAccuracy: rate('correctTools'),
     unnecessaryQuestion: rate('unnecessaryQuestion'),
-    unsupported: rate('unsupported'),
+    unsupported: cases.length === ungradedClaims ? null : count('unsupported') / (cases.length - ungradedClaims),
+    ungradedClaims,
     malformed: rate('malformed'),
     escalation: rate('escalated'),
     errors: count('error'),
@@ -114,7 +117,6 @@ export function impact(rows, summary) {
   return [
     difference('sdk', 'agent-reviewed'),
     ...controls.map(m => difference('sdk', m)),
-    ...controls.filter(m => m === 'tool-only' || m === 'answer-only').map(m => difference('agent', m)),
     ...controls.filter(m => m !== 'sdk-repeat').map(m => difference(m, 'agent-reviewed')),
   ];
 }

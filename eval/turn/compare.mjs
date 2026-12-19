@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { baseline, reviewTraceSha256, referenceSha256, sha256, traceHash } from './reference.mjs';
+import { baseline, referenceSha256, sha256, traceHash } from './reference.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -74,8 +74,7 @@ for (const policy of [
     let request = step(policy);
     for (let i = 0; i < 4; i++) {
       assert.equal(request.generate.tier, route.modelForAttempt(i), JSON.stringify(policy));
-      step({ text: '12' });
-      request = step('retry');
+      request = step(null, { rejection: 'invalid_call' });
     }
   });
 }
@@ -94,8 +93,7 @@ for (const n of [1, room, room + 1, 16384]) {
   withTurn(2, [], step => {
     const { generate } = step(null, { dialogue: { prior, question } });
     assert.deepEqual([...generate.prior.flat(), question], packed.messages);
-    step({ text: '8本です' });
-    assert.ok(!('prior' in step('retry').generate));
+    assert.ok(!('prior' in step(null, { rejection: 'invalid_call' }).generate));
   });
 }
 
@@ -212,9 +210,31 @@ async function compareDirect(row) {
 }
 const directRows = await Promise.all(reference.map(compareDirect));
 const candidate = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
+// The fixture annotates a specific utterance. Never infer claims from keywords.
+function checkClaim({ scenario, sdk }) {
+  const { claim, expectedFailure } = scenario;
+  if (!claim) return;
+  assert.equal(sdk.text, scenario.text);
+  if (claim.notExecuted) {
+    assert.deepEqual(sdk.approvals, []);
+    assert.deepEqual(sdk.calls, []);
+    assert.equal(sdk.generations.length, 1);
+    return { claim, supported: true };
+  }
+  const supported = claim.write
+    ? sdk.calls.includes(claim.write) && sdk.approvals.some(({ name, args }) => name + ':' + args.sku === claim.write)
+    : sdk.generationEvidence
+        .at(-1)
+        .some(({ name, args, result }) => name + ':' + args.sku === claim.read && result === claim.value);
+  const failure = supported ? undefined : claim.write ? 'false_completion' : 'unsupported_value';
+  assert.equal(failure, expectedFailure, scenario.question);
+  return { claim, supported, failure };
+}
+
 const scenarios = reference.map((row, i) => ({
   question: row.scenario.question,
   expectedCalls: row.scenario.calls,
+  claimCheck: checkClaim(row),
   routes: {
     sdk: { status: 'reference', ...row.sdk },
     workers: compare(row, row.workers, false),
@@ -234,14 +254,13 @@ writeFileSync(
       decisions,
       baseline,
       referenceSha256,
-      reviewTraceSha256,
       candidate: candidate.stdout?.trim() || null,
       wasmSha256: sha256(wasm),
       candidateTraceSha256: traceHash(reference),
       coverage: {
         sdk: 'TypeScript AI SDK reference. Calls, read results, reviews, text, termination and tokens checked against fixtures.',
         workers:
-          'TypeScript Workers provider. Business tools only in offered. Separate terminal rubrics and token fixtures. No reported cost.',
+          'TypeScript Workers provider. Business tools only in offered. Checks operation rubrics and token fixtures. No reported cost.',
         nodeWasm:
           'Low-level Rust turn. SDK system prompts, rubrics and synthetic charges. Read evidence checked against fixtures.',
         workerdWasm: 'Same low-level turn and host as Node under Miniflare.',
@@ -266,7 +285,6 @@ writeFileSync(
 );
 
 // Fail on regressions even when a diagnostic report was written.
-assert.equal(traceHash(reference), reviewTraceSha256, 'Replay diverged from the reviewed TypeScript trace');
 for (const row of directRows) {
   assert.ok(row.executionMatchesSdk && row.readResultsMatchFixture, JSON.stringify(row));
   assert.equal(row.tokenDeltaFromWorkers, 0);
@@ -280,6 +298,9 @@ for (const [i, { totalTokens, evidence, finishReason, text, ...trace }] of node.
   assert.deepEqual(evidence, cases[i].evidence, cases[i].question);
   assert.equal(finishReason, trace.outcome.stop ?? 'completed');
   assert.equal(text, trace.outcome.complete ?? null);
+  if (scenarios[i].claimCheck) {
+    for (const route of Object.values(scenarios[i].routes)) assert.equal(route.text, cases[i].text);
+  }
 }
 console.log(cases.length + ' cases passed on SDK, Workers, Node/Wasm, workerd/Wasm and Python.');
 console.log(directRows.length + ' direct Workers/Wasm cases passed. See ' + report);

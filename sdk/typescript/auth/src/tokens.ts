@@ -1,4 +1,4 @@
-import { scopeGrant, tokenIssueScope } from '@agent-inside/core';
+import { scopeGrant, tokenIssueScope } from '@agent-inside/core/access';
 import {
   resolveAccess,
   restrict,

@@ -55,6 +55,7 @@ export interface TurnOptions<Context, Reply, Query extends { tools: readonly Tur
   exhausted(): Reply;
   /** Format an accepted inference answer as the turn reply. */
   answer(value: unknown): Reply | Promise<Reply>;
+  declined?(message: string): Reply;
   /** Reply when the signal aborts the turn. */
   aborted(): Reply;
   /** Cancellation for inference and tool execution. */

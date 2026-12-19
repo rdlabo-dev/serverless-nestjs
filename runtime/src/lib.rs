@@ -48,7 +48,6 @@ enum Phase {
     Generate,
     Preview(Call),
     Review(Vec<Call>, usize, Kind),
-    Answer(String, Option<Reply>),
     Read(Vec<Call>),
     Approve(Call),
     Claim(Call),
@@ -195,30 +194,30 @@ impl Turn {
         }
     }
 
-    fn repair(
-        &mut self,
-        verdict: &Value,
-        rejected: Option<(&Call, Kind)>,
-    ) -> Result<Value, &'static str> {
-        let repeated = verdict == "retry"
-            && self.flow.repeated_retry(
-                rejected
-                    .filter(|(_, kind)| *kind != Kind::Read)
-                    .map(|(call, _)| call.clone()),
-            );
-        let verdict = if repeated {
-            Some("clarify")
-        } else if verdict == "lookup"
-            && self.flow.repeated_lookup(
-                rejected
-                    .filter(|(_, kind)| *kind == Kind::Read)
-                    .map(|(call, _)| call.clone()),
-            )
-        {
-            Some("blocked")
-        } else {
-            verdict.as_str()
+    fn repair(&mut self, verdict: &Value, call: &Call, kind: Kind) -> Result<Value, &'static str> {
+        let verdict = match verdict.as_str() {
+            Some("retry")
+                if self
+                    .flow
+                    .repeated_retry((kind != Kind::Read).then(|| call.clone())) =>
+            {
+                Some("clarify")
+            }
+            Some("lookup")
+                if self
+                    .flow
+                    .repeated_lookup((kind == Kind::Read).then(|| call.clone())) =>
+            {
+                Some("blocked")
+            }
+            other => other,
         };
+        // Only reads can ask the model to explain a refusal. The host knows a write was not made.
+        if kind != Kind::Read
+            && let Some(message) = verdict.and_then(|reason| PROMPTS.declined_operation.get(reason))
+        {
+            return Ok(json!({"complete":message}));
+        }
         let event = match verdict {
             Some("clarify") => {
                 self.required_reply = Some(Reply::Question);
@@ -236,16 +235,12 @@ impl Turn {
                 Event::Lookup
             }
             Some("arguments") => {
-                let (call, _) = rejected.ok_or("expected call")?;
                 self.flow.rejected.push(call.clone());
                 Event::Arguments
             }
             Some("retry") => {
                 self.promote();
-                Event::Retry(
-                    rejected.map(|(_, kind)| kind),
-                    !self.flow.completed.is_empty(),
-                )
+                Event::Retry(Some(kind), !self.flow.completed.is_empty())
             }
             _ => return Err("unsupported verdict"),
         };
@@ -288,26 +283,19 @@ impl Turn {
             Proposal::Answer { .. } if matches!(self.flow.scope, Access::Lookup) => {
                 return Ok(self.regenerate());
             }
+            Proposal::Answer { .. } if self.flow.unexecuted_operation => {
+                return Ok(json!({"complete":PROMPTS.declined_operation["clarify"]}));
+            }
             Proposal::Answer { text, .. } if !has_text(&text) => {
                 return Ok(self.reject("empty_generation"));
             }
             Proposal::Answer { text, reply } if !matches!(self.flow.scope, Access::Required) => {
-                // Forced clarification remains a question on text-only transports.
-                let reply = match self.correction.as_deref() {
-                    Some("clarify") if self.flow.retry_question => reply.or(self.required_reply),
-                    Some("retry") => reply.or(self.required_reply),
-                    _ => reply,
-                };
-                if let (Some(required), Some(kind)) = (self.required_reply, reply) {
-                    if required != kind {
-                        return Ok(self.reject("unavailable"));
-                    }
+                if let (Some(required), Some(kind)) = (self.required_reply, reply)
+                    && required != kind
+                {
+                    return Ok(self.reject("unavailable"));
                 }
-                let kind = reply.unwrap_or(Reply::Answer).kind();
-                let request = json!({"review":{"text":text}, "rubric":PROMPTS.rubric(kind, false),
-                    "reviewAsAnswer":kind == "answer" && !self.catalog.is_empty()});
-                self.phase = Phase::Answer(text, reply);
-                return Ok(request);
+                return Ok(json!({"complete":text}));
             }
             Proposal::Answer { .. } => return Err("expected corrected arguments"),
             Proposal::Calls { .. } if self.required_reply.is_some() => {
@@ -315,13 +303,18 @@ impl Turn {
             }
             Proposal::Calls { calls } => calls,
         };
+        self.flow.unexecuted_operation |= calls.iter().any(|call| {
+            self.catalog
+                .iter()
+                .any(|tool| tool.name == call.name && tool.kind != Kind::Read)
+        });
         if calls.iter().any(|call| {
             self.flow
                 .scope
                 .offered(&self.catalog, self.selected())
                 .any(|tool| tool.name == call.name && tool.needs_clarification(&call.args))
         }) {
-            return self.repair(&json!("clarify"), None);
+            return Ok(json!({"complete":PROMPTS.declined_operation["clarify"]}));
         }
         if calls.len() > 1 {
             match engine::batch(calls.len() as u64, self.read_limit(), || {
@@ -430,7 +423,7 @@ impl Turn {
                         self.phase = Phase::Read(calls);
                         request
                     }
-                    Reviewed::Repair => self.repair(&input, Some((&calls[index], kind)))?,
+                    Reviewed::Repair => self.repair(&input, &calls[index], kind)?,
                 }
             }
             Phase::Read(calls)
@@ -484,13 +477,6 @@ impl Turn {
             {
                 action_receipt(&input[0])
             }
-            Phase::Answer(text, _) if input == "accept" => json!({"complete":text}),
-            Phase::Answer(_, reply) => {
-                if input == "retry" {
-                    self.required_reply = reply.filter(|kind| *kind != Reply::Answer);
-                }
-                self.repair(&input, None)?
-            }
             _ => return Err("unexpected response or closed turn"),
         })
     }
@@ -522,11 +508,7 @@ impl Turn {
     fn steerable(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Generate
-                | Phase::Review(..)
-                | Phase::Answer(..)
-                | Phase::Read(_)
-                | Phase::Preview(_)
+            Phase::Generate | Phase::Review(..) | Phase::Read(_) | Phase::Preview(_)
         )
     }
 
@@ -616,10 +598,7 @@ impl Turn {
             self.terminal_instructions = Some(instructions);
         }
         self.set_limits(None, receipt.max_parallel_reads)?;
-        let provider = matches!(
-            self.phase,
-            Phase::Generate | Phase::Review(..) | Phase::Answer(..)
-        );
+        let provider = matches!(self.phase, Phase::Generate | Phase::Review(..));
         if receipt.rejection.is_some()
             && (!matches!(self.phase, Phase::Generate)
                 || !receipt.value.is_null()
@@ -665,12 +644,8 @@ impl Turn {
             }
         }
 
-        // Charge the full response, then gate further work. An approved
-        // final answer needs no more work, even when its review hit the cap.
-        let finished = receipt.steer.is_none()
-            && matches!(self.phase, Phase::Answer(..))
-            && receipt.value == "accept";
-        if !finished && !matches!(self.phase, Phase::Reconcile) && self.usage.exhausted() {
+        // Account for the full response before accepting a proposal.
+        if !matches!(self.phase, Phase::Reconcile) && self.usage.exhausted() {
             self.phase = Phase::End;
             return Ok(json!({"stop":"budget_exceeded"}));
         }

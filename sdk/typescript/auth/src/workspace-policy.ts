@@ -1,4 +1,4 @@
-import { tokenIssueScope } from '@agent-inside/core';
+import { tokenIssueScope } from '@agent-inside/core/portable';
 import { resourceRoutes } from './resource-routes.js';
 
 /** Names the standard workspace scopes for reading, writing and issuing tokens. */

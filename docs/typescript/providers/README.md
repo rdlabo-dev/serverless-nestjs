@@ -23,7 +23,7 @@ Keep the root factory and the same application tools.
 No Cloudflare runtime or OpenRouter client is required by the core.
 
 With a single model, automatic routing skips classification when there
-is no read to select. Generation and review still run. An explicit
+is no read to select. Generation still runs. Proposed operations are reviewed before dispatch. An explicit
 classifier still receives the request. The AI SDK preset needs a model
 that can produce structured decisions. A custom `defineProvider` only needs `generate` and model capabilities.
 The default decision adapter requests a single function named `decide`.

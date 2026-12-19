@@ -44,7 +44,7 @@ fun ask(model: Model, canRead: () -> Boolean): String {
 }
 ```
 
-Implement [Model](src/Contracts.kt) to propose a `Lookup` or `Answer` and review it using the supplied instructions. Return one of the verdicts offered by that review's rubric. The Kotlin
+Implement [Model](src/Contracts.kt) to propose a `Lookup` or `Answer`. Only lookups go to review. The runtime checks ordinary replies locally. Return one of the verdicts offered by that review's rubric. The Kotlin
 `Verdict` values are `Accept`, `Retry`, `Arguments`, `Lookup`, `Clarify` and
 `Blocked`. The shared Rust runtime owns the default step budget and decides
 which requests follow a verdict. Each visible `Evidence` pairs its original
