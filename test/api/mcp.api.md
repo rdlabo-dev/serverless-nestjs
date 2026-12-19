@@ -29,7 +29,7 @@ export declare function createMcpServer<T extends PortableTools>(options: Authen
 export declare function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
 
 // types/server.d.ts
-import type { CalendarOptions, PortableTools, ToolPreview, ToolServices } from '@agent-inside/core';
+import type { PortableTools, ToolPreview, ToolServices } from '@agent-inside/core';
 type Icon = {
     src: string;
     mimeType?: string;
@@ -55,7 +55,6 @@ export interface ServerOptions<T extends PortableTools> extends ServerInfo {
         context: ToolServices<NoInfer<T>>;
     }): SdkServer;
     pageSize?: number;
-    timeZone?: string;
     maxResultBytes?: number;
     maxCallsPerSecond?: number;
     tools: T;
@@ -73,7 +72,6 @@ export type McpServerOptions<T extends PortableTools> = ServerOptions<T> & {
     auth?: never;
 };
 interface RequestAccess<C> {
-    calendar?: CalendarOptions;
     context: C;
     consumeApproval?: null | ((name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>);
 }

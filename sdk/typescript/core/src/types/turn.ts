@@ -37,7 +37,6 @@ export interface TurnOptions<Context, Reply, Query extends { tools: readonly Tur
   /** The turn-local trajectory the runtime appends to. */
   items?: Item[];
   onRejected?: (reason: import('./events.js').Rejection) => void;
-  calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   maxParallelReads?: number;
   control?: { readonly stale: boolean; apply(): Promise<void>; seal(): void };
   /** Maximum infer→dispatch iterations. */

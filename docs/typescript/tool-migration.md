@@ -148,7 +148,9 @@ named account with the settled `usedTokens` for its period before accepting new 
 Versioned threads infer interrupts from portable actions. Remove the interrupts flag.
 Enable checkpoints explicitly to retain intermediate results.
 
-Pass `calendar.timeZone` per run. Move `models` and `reviewer` to the connection.
+Replace `calendar` and MCP `timeZone` with concrete ISO date inputs. Supply the venue's business date in run instructions. Finish pending operations on the previous version before upgrading and bump the execution version for stored threads.
+
+Move `models` and `reviewer` to the connection.
 Remove `contextBytes` and `recall`. Use application search for selected facts.
 Core handles review, history packing and retries.
 

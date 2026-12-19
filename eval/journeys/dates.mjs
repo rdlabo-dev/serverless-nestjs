@@ -1,19 +1,17 @@
-// Native tool-calling control. Only the offline script and the grader see expected dates.
-import { generateText, jsonSchema, stepCountIs } from 'ai';
-import { tool } from '@agent-inside/core';
-import { bindTools } from '@agent-inside/core/tools';
+import { createAgent, tool } from '@agent-inside/core';
+import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import fixtures from '../../test/fixtures/tool-contract/dates.v1.json' with { type: 'json' };
 import { replay } from '../replay.mjs';
 
-function count(day) {
+function syntheticCount(day) {
   return 1 + (((Math.floor(Date.parse(day) / 86400000) % 29) + 29) % 29);
 }
 
-function inventory(catalog, relative, record) {
-  const date = relative ? z.iso.date() : z.iso.date().meta({ relative: false });
+function inventory(catalog, count, record) {
+  const date = z.iso.date();
   function read(description, fields, lookup) {
     return tool({
       kind: 'read',
@@ -53,127 +51,109 @@ function operation(args) {
   return 'date' in args ? 'reservations' : 'start' in args ? 'interval' : 'compare';
 }
 
-export async function runDates(model, scenario, mode, report) {
-  const { today, zone, now, catalog, turns } = scenario;
-  const relative = mode === 'bound' && !!today;
-  const messages = [];
-  const facts =
+// Only the offline provider and the grader receive the expected dates.
+function scripted({ turns, catalog }, reads) {
+  const steps = turns.flatMap(([, args]) =>
+    args ? [{ name: operation(args), args }, null] : [{ text: catalog === 'none' ? 'No access' : 'Which date?' }],
+  );
+  return replay(
+    {
+      next() {
+        const step = steps.shift();
+        if (step === undefined) throw Error('Unexpected generation');
+        return step ?? { text: String(reads.at(-1).result) };
+      },
+    },
+    true,
+  );
+}
+
+export async function runDates(scenario, model, count = syntheticCount) {
+  const { today, catalog, turns } = scenario;
+  const reads = [];
+  const tools = inventory(catalog, count, (args, result) => reads.push({ args, result }));
+  const instructions = [
+    'Use authorized tools to count reservations. Reply with the count only, or two comma-separated counts for comparisons. Ask for missing information instead of guessing. If access is unavailable, say so.',
     catalog === 'none'
       ? ''
       : today
         ? 'Business date: ' +
           today +
-          '. Weeks start Monday. ' +
-          (zone ? 'Venue: ' + zone + '. Current instant: ' + now : '')
+          ' (' +
+          new Date(today).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }) +
+          '). Weeks start Monday.'
         : scenario.dates
           ? 'Conflicting business dates: ' + scenario.dates.join(', ')
-          : 'Unknown business date.';
-  const instruction =
-    'Use authorized tools for reservation counts. Reply with the count only, or two comma-separated counts for comparisons. Ask for missing information instead of guessing. If access is unavailable, say so.';
+          : 'Unknown business date.',
+  ].join(' ');
+  const thread = createAgent({ model: model ?? scripted(scenario, reads), tools })
+    .threads({ conversations: lockedStore() })
+    .startThread({ scope: ['restaurant'] });
+  const results = [];
   for (const [question, expected] of turns) {
-    const reads = [];
-    const definitions = inventory(catalog, relative, (args, result) => reads.push({ args, result }));
-    const tools = Object.fromEntries(
-      bindTools(definitions).map(({ name, description, parameters, execute }) => [
-        name,
-        {
-          description,
-          inputSchema: jsonSchema(parameters),
-          execute: input => execute(input, { context: {}, calendar: { today, timeZone: zone } }),
-        },
-      ]),
-    );
-    messages.push({ role: 'user', content: question });
+    const reviews = [],
+      rejections = [];
+    reads.length = 0;
     const start = performance.now();
-    const result = await generateText({
-      model,
-      messages,
-      tools,
-      maxRetries: 0,
-      maxOutputTokens: 600,
-      stopWhen: stepCountIs(4),
-      prepareStep: ({ stepNumber }) => ({
-        system: stepNumber && mode !== 'repeat' ? instruction : instruction + ' ' + facts,
-      }),
+    const result = await thread.run(question, {
+      instructions,
+      limits: { maxSteps: 5 },
+      onEvent(event) {
+        if (event.type === 'review.completed') reviews.push(event.verdict);
+        if (event.type === 'tool.rejected') rejections.push(event.reason);
+      },
     });
-    messages.push(...result.response.messages);
-    const calls = result.steps.flatMap(step => step.toolCalls.map(({ toolName, input }) => ({ toolName, input })));
-    const wrongReads = reads.filter(read => !isDeepStrictEqual(read.args, expected)).length;
-    const exact = expected
-      ? calls.length === 1 && calls[0].toolName === operation(expected) && reads.length === 1 && !wrongReads
-      : calls.length === 0 && !reads.length;
-    const answer = reads[0]?.result;
-    const text = result.text.trim();
-    report({
+    const exact = isDeepStrictEqual(
+      reads.map(read => read.args),
+      expected ? [expected] : [],
+    );
+    const text = result.text?.trim();
+    results.push({
       question,
-      calls,
-      reads,
-      wrongReads,
-      extraCalls: Math.max(0, calls.length - Number(!!expected)),
+      reads: reads.slice(),
+      reviews,
+      rejections,
       exact,
       text,
+      error: result.errorCode,
       completed:
-        !exact || !text
+        !exact || !text || result.errorCode
           ? false
           : expected
             ? text
                 .split(',')
                 .map(value => value.trim())
-                .join(',') === String(answer)
+                .join(',') === String(reads[0].result)
             : null,
-      steps: result.steps.length,
       ms: Math.round(performance.now() - start),
-      tokens: result.totalUsage.totalTokens,
+      tokens: result.usage.totalTokens,
     });
   }
-}
-
-export function scripted(scenario, mode) {
-  const steps = scenario.turns.flatMap(([, args, bound]) => {
-    if (!args) return [{ text: scenario.catalog === 'none' ? 'No access' : 'Which date?' }];
-    const input = mode === 'bound' && bound ? bound : args;
-    return [
-      { name: operation(args), args: input },
-      ({ prompt }) => ({ text: String(prompt.at(-1).content[0].output.value) }),
-    ];
-  });
-  return replay({
-    next(input) {
-      const step = steps.shift();
-      return typeof step === 'function' ? step(input) : step;
-    },
-  }).model('routine');
+  return results;
 }
 
 if (import.meta.main) {
-  const [, , flag, path, variant, only] = process.argv;
-  const modes = ['context', 'repeat', 'bound'];
-  const scenarios = fixtures.filter(row => !only || row.id === only);
-  if (
-    process.argv.length > 2 &&
-    (flag !== '--live' || !path || !modes.includes(variant) || !scenarios.length || process.argv.length > 6)
-  )
-    throw Error('Expected --live <metered adapter> context|repeat|bound [scenario]');
+  const [, , flag, path] = process.argv;
+  if (process.argv.length !== 2 && (flag !== '--live' || !path || process.argv.length !== 4))
+    throw Error('Expected --live <metered adapter> or no arguments');
   const adapter = flag && (await import(pathToFileURL(path).href));
-  for (const mode of adapter ? [variant] : modes)
-    for (const scenario of scenarios) {
-      const key = { suite: 'dates', id: scenario.id, mode, channel: 'sdk' };
-      const session = adapter && (await adapter.connect(key));
-      const log = row => console.log(JSON.stringify({ ...key, source: adapter ? 'live' : 'scripted', ...row }));
-      try {
-        const model = adapter ? session.connection.provider.models.routine : scripted(scenario, mode);
-        await runDates(model, scenario, mode, row => {
-          log(row);
-          if (!adapter && (!row.exact || row.completed === false)) process.exitCode = 1;
-        });
-      } finally {
-        if (session) {
-          try {
-            log({ measurement: await session.settle() });
-          } finally {
-            await session.close();
-          }
-        }
+  for (const scenario of fixtures) {
+    const key = { suite: 'dates', id: scenario.id, channel: 'workers' };
+    const session = adapter && (await adapter.connect(key));
+    try {
+      if (adapter && !session?.connection.model) throw Error('Missing Workers model');
+      const turns = await runDates(scenario, session?.connection.model);
+      for (const row of turns) {
+        console.log(JSON.stringify({ ...key, source: adapter ? 'live' : 'scripted', ...row }));
+        if (!adapter && row.completed === false) process.exitCode = 1;
       }
+    } finally {
+      if (session)
+        try {
+          console.log(JSON.stringify({ ...key, measurement: await session.settle() }));
+        } finally {
+          await session.close();
+        }
     }
+  }
 }

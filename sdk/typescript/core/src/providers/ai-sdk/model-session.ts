@@ -67,7 +67,6 @@ export async function runModelTurn(text: string, state: PackedTurns<Observation>
     maxSteps: options.maxSteps,
     control: observation.control,
     onRejected: observation.rejected,
-    calendar: observation.calendar,
     maxParallelReads: observation.maxParallelReads,
     ...(signal !== undefined && { signal }),
     query() {

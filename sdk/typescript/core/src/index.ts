@@ -36,6 +36,5 @@ export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js'
 export { readAgentRequest } from './transport/input.js';
 
 export type { ThreadStorage as AgentStorage } from './agent/create.js';
-export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
 export { createBudget, type BudgetPolicyStore } from './usage/policy.js';

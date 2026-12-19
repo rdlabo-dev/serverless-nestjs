@@ -921,61 +921,44 @@ at generation time. Both passes together cost USD .049099.
 
 ## Relative dates
 
-Can a manager ask for tomorrow's count and correct it without another
-lookup definition? Run from the repository root after `npm ci`.
+Ask for tomorrow's reservation count, narrow a week to Friday, or correct a
+previous request. The venue supplies its business date and weekday in the
+turn instructions. Each lookup accepts ISO dates. The same thread carries
+the actual responses and tool results into follow-ups.
+
+After `npm ci`, run these checks from the repository root.
 
 ```sh
-node --test eval/journeys/dates.test.mjs sdk/typescript/core/test/calendar.test.mjs
+node --test eval/journeys/dates.test.mjs sdk/typescript/core/test/date.test.mjs
 node eval/journeys/dates.mjs
 ```
 
-To check the ISO handoff through the installed Python wheel and Rust turn,
-use the [turn build](../turn/build.sh) prerequisites and run the following.
+The [fixtures](../../test/fixtures/tool-contract/dates.v1.json) contain
+12 conversations and 17 turns. Each pair supplies a question and expected
+arguments. A null target means no lookup. The business date is authoritative
+across midnight and daylight saving changes. The app owns the rollover rule.
+The scripted provider receives expected calls. Live providers see only the
+instructions, authorized tools and conversation.
+
+To check the same concrete arguments through the installed Python wheel
+and Rust turn, use the [turn build](../turn/build.sh) prerequisites.
 
 ```sh
 sh eval/turn/build.sh
 node eval/journeys/dates.mjs | eval/turn/.venv/bin/python -I eval/journeys/dates.py
 ```
 
-The [fixtures](../../test/fixtures/tool-contract/dates.v1.json) contain
-12 conversations and 17 turns. Each tuple contains a question, expected
-lookup arguments (null means no read), and optionally a proposal for the
-scripted bound control. A venue supplies its business date, even after
-midnight. Weeks start Monday. The DST cases supply a known business day
-and instant. They do not infer a venue's rollover policy from a time zone.
+Python receives ISO strings and replays the observed responses. This tests
+dispatch. It does not measure a Python model's interpretation of the request.
 
-| Mode | Date schema | When the model receives venue facts |
-| --- | --- | --- |
-| context | ISO only | First step of each turn |
-| repeat | ISO only | Every step |
-| bound | Existing TypeScript relative inputs or ISO | First step of each turn |
-
-All three use native tool calling without a classifier. The bound mode
-resolves fields on the selected tool before the read. Missing or conflicting
-dates disable relative fields. A catalog without access to the reservation
-tools receives no venue dates. Each conversation keeps its actual messages
-and tool results. No prior answer is injected for follow-ups.
-
-**Offline result per mode** — 13 exact lookups and counts, four controls
-without reads, zero wrong reads. Python accepted all 51 scripted turns
-across the three modes using the concrete arguments observed at lookup.
-Python receives ISO strings and a scripted response. This checks dispatch,
-not independent natural-language interpretation or Python date arithmetic.
-The existing calendar test checks approval across midnight separately.
-
-For an authorized live comparison use the same metered adapter as
-`native-wine.mjs`. Start with one lookup, then run all conversations
-by omitting the last argument. Repeat for each mode with the same model.
+For an authorized live run, use the metered Workers adapter described above.
 
 ```sh
-node eval/journeys/dates.mjs --live /absolute/path/to/adapter.mjs context tomorrow
+node eval/journeys/dates.mjs --live /absolute/path/to/adapter.mjs
 ```
 
-Read the JSON lines in order. Compare proposed calls with actual reads,
-extra calls, elapsed milliseconds, token usage and settled conversation cost.
-An incorrect read fails even if a later answer is correct. A count must
-match the lookup in the requested numeric format. For controls, inspect
-`completed: null` manually for a useful clarification or an access refusal.
-Missing costs stay unknown. Scripted proposals come from the fixtures,
-so these results cannot justify removing calendar configuration or predict
-model accuracy. No SDK behavior changes in this experiment.
+Inspect the review verdicts, rejected proposals, actual reads, final text,
+latency, tokens and settled cost together. A wrong read fails even if the
+model later corrects its answer. The strict count check expects numbers
+separated by commas. Manually assess units, equivalent calls and whether
+a clarification or access refusal was useful (`completed: null`).
