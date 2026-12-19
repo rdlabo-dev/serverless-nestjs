@@ -16,7 +16,6 @@ import { contextBytes } from '../context/conversation.js';
 import { resumeMemory, fitPending } from '../context/compaction.js';
 import type { Memory } from '../context/compaction.js';
 import { decisions } from '../loop/decisions.js';
-import { createJevClassifier } from '../routing/jev.js';
 import type { JevDecision, Tier, StructuredTransport } from '../types/provider.js';
 import { routeForTurn } from '../routing/route-model.js';
 import { runTurn } from '../loop/turn.js';
@@ -24,7 +23,7 @@ import { reserve, type ReservedBudget, type TokenGrant } from '../usage/budget.j
 import type { Rates } from '../types/usage.js';
 
 import { structuredInference } from '../loop/structured-inference.js';
-import { turnQuestions } from '../routing/questions.js';
+import { turnQuestions, turnClassifier } from '../routing/questions.js';
 
 export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Context> &
   (Record<never, never> extends Context ? { context?: Context } : { context: Context }) & {
@@ -106,7 +105,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
       const plan = preparePlan(config, question);
       const review: typeof inspect = (proposal, messages, ...args) =>
         inspect(proposal, reviewHistory(messages, plan.currentQuestion, observation.control), ...args);
-      const classification = turnQuestions(plan, config.dialogue);
+      const classification = turnQuestions(plan.readQuestion, config.dialogue);
       let grant: TokenGrant | undefined;
       if (maxSteps && config.budget && !signal?.aborted && ledger.canStart()) {
         const admission = await reserve(config.budget, maxTurnTokens, invocation, plan.estimates, config.memory);
@@ -144,16 +143,13 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
         checkpoint = await advance(config.memory, signal, inference.summarize);
         if (signal?.aborted) return config.aborted();
         if (!ledger.canStart()) return exhausted();
-        // Skip only a built-in difficulty prediction with no observable routing choice.
-        const singleModel = new Set(Object.values(models)).size === 1;
-        const skipClassification = automatic && singleModel && !Object.keys(classification.options.questions).length;
         const route = await routeForTurn(
           progress.core,
           {
             models,
             rates: config.rates,
             onRoute: ledger.route,
-            classify: skipClassification ? undefined : createJevClassifier(classify, classification.options),
+            classify: turnClassifier(classify, models, automatic, classification.options),
           },
           question,
           {

@@ -487,8 +487,6 @@ test('output schemas require a supported execution path', async () => {
     execute: () => ({ secret: true }),
   };
   assert.throws(() => bindOperation({ ...options, name: 'stock' }), /outputSchema/);
-  const { kind, ...terminal } = options;
-  assert.throws(() => defineTerminalTool({ ...terminal, name: 'stock' }), /outputSchema/);
   assert.throws(() => tool({ ...options, kind: 'action', approval: 'not_required' }), /outputSchema/);
   assert.throws(() => tool({ ...options, kind: 'proposal' }), /outputSchema/);
 });

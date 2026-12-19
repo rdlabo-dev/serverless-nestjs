@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Callable, NamedTuple, get_args, get_type_hints
 
 from ._schema import _matches, _object, _schema
-from ._turn import Turn
+from ._turn import Turn, chat_previews
 from ._utils import _invoke, _optional_keyword, _wire
 
 
@@ -21,7 +21,7 @@ def _bind_read(fn):
     return _Handler(fn, *getattr(fn, "__agent_read__", ()))
 
 
-def _describe(handler, kind, versioned):
+def _describe(handler, kind, versioned, description):
     fn, project, paginate = handler
     hints = get_type_hints(fn)
     fields, required = {}, []
@@ -41,7 +41,7 @@ def _describe(handler, kind, versioned):
         elif param.default is not None or type(None) not in get_args(hint):
             raise TypeError(f"{fn.__name__}.{name} only supports a nullable None default")
         fields[name] = _schema(hint)
-    spec = {"kind": kind, "description": inspect.getdoc(fn) or "", "parameters": _object(fields, required)}
+    spec = {"kind": kind, "description": description, "parameters": _object(fields, required)}
     if kind == "read":
         if project is not None:
             hints = get_type_hints(project)
@@ -134,7 +134,15 @@ class Operations:
         self._handlers = {}
         self.specs = {}
         catalog = []
-        for fn in tools:
+        entries = [(fn, getattr(fn, "__agent_preview__", None), inspect.getdoc(fn) or "") for fn in tools]
+        pairs = {}
+        if any(preview is not None for _, preview, _ in entries):
+            facts = [[fn.__name__, text if preview is not None else None] for fn, preview, text in entries]
+            generated = json.loads(chat_previews(_wire(facts)))
+            if isinstance(generated, str):
+                raise ValueError(f"Duplicate tool: {generated}")
+            pairs = {pair["action"]: pair for pair in generated}
+        for fn, preview, description in entries:
             kind = tool_kind(fn)
             name = fn.__name__
             if name in self._handlers:
@@ -143,8 +151,7 @@ class Operations:
             self._enabled[name] = (enabled,)
             versioned = kind == "action" and self.versioned
             bound = _bind_read(fn) if kind == "read" else _Handler(fn, getattr(fn, "__agent_projection__", None))
-            tool = _describe(bound, kind, versioned)
-            preview = getattr(fn, "__agent_preview__", None)
+            tool = _describe(bound, kind, versioned, description)
             if preview is not None:
                 if tool_kind(preview) != "read":
                     raise TypeError("A preview must be a read")
@@ -154,10 +161,9 @@ class Operations:
                 # to accept those same arguments, including explicit defaults.
                 inspect.signature(preview).bind(**tool["parameters"]["properties"], **_context_args(preview, None))
                 self._previews[name] = preview
-                key = ("preview_" + name)[:64]
-                self._chat_previews[key] = name
-                if key == name or key in self._handlers:
-                    raise ValueError(f"Duplicate tool: {key}")
+                pair = pairs[name]
+                key = pair["read"]
+                self._chat_previews[key] = pair
                 self._enabled[key] = (enabled, _availability(preview))
                 bound_preview = _bind_read(preview)
                 if bound_preview.paginate:
@@ -168,7 +174,7 @@ class Operations:
                 self.specs[key] = {
                     "kind": "read",
                     "parameters": tool["parameters"],
-                    "description": f"Preview without applying changes. {tool['description']}",
+                    "description": pair["description"],
                 }
                 catalog.append({"name": key, "kind": "read", "parameters": tool["parameters"]})
             self.specs[name] = tool
@@ -185,12 +191,11 @@ class Operations:
 
     def chat_specs(self, names):
         offered = {name: self.specs[name].copy() for name in names}
-        for key, action in self._chat_previews.items():
+        for key, pair in self._chat_previews.items():
+            action = pair["action"]
             if key in offered and action in offered:
-                offered[key]["description"] += f" For explicit change requests, call {action} directly."
-                offered[action]["description"] += (
-                    " Includes preview and required confirmation. No prior preview call is needed."
-                )
+                offered[key]["description"] = pair["pairedRead"]
+                offered[action]["description"] = pair["pairedAction"]
         return offered
 
     def paginated(self, name):

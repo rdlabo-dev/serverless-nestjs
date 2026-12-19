@@ -1,4 +1,3 @@
-import { defineTerminalTool } from '../dist/tools/terminal.js';
 import { bindOperation } from '../dist/tools/define.js';
 
 import test from 'node:test';
@@ -151,7 +150,7 @@ test('low-level builders never discard permission declarations', () => {
     execute: () => 5,
   };
   assert.throws(() => bindOperation({ ...restricted, kind: ToolKind.Read }), /enabled/);
-  assert.throws(() => defineTerminalTool(restricted), /enabled/);
+  assert.throws(() => tool({ ...restricted, kind: ToolKind.Read }), /enabled/);
   const action = { ...restricted, approval: 'not_required' };
   assert.throws(() => defineAction('stock', 'Stock', restricted.inputSchema, action), /enabled/);
 });
@@ -206,7 +205,7 @@ test('structured definitions reject unsupported paging on registration', () => {
     paginate: true,
     execute: () => 1,
   };
-  for (const register of [bindOperation, defineTerminalTool]) assert.throws(() => register(options), /pagination/);
+  assert.throws(() => bindOperation(options), /pagination/);
 });
 
 test('spreading a protected operation into a new definition cannot strip permissions', () => {

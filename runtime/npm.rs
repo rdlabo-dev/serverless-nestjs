@@ -3,6 +3,9 @@
 #[cfg(target_arch = "wasm32")]
 #[path = "src/billing.rs"]
 mod billing;
+#[cfg(target_arch = "wasm32")]
+#[path = "src/chat_previews.rs"]
+mod chat_previews;
 #[path = "src/engine.rs"]
 mod engine;
 #[path = "src/grant.rs"]
@@ -47,6 +50,7 @@ macro_rules! binding {
             println!("export interface Runtime {{");
             println!("  readonly memory: WebAssembly.Memory;");
             println!("  buffer(size: number): number;");
+            println!("  chat_previews(): number;");
             println!("  read_summaries(): number;");
             println!("  measure(): number;");
             println!("  valid_preview(withRevision: boolean): 0 | 1;");

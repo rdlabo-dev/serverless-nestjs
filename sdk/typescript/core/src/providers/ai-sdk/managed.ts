@@ -11,7 +11,7 @@ import { stepLimit } from '../../usage/invocation.js';
 import { repairs } from '../../loop/repair.js';
 import { languageInstructions } from '../../tools/replies.js';
 import { isRead, evidenceInstructions } from '../../tools/reads.js';
-import { lookupQuestion, routingConfidence } from '../../routing/questions.js';
+import { lookupQuestion, readOptions, turnClassifier, initialRead } from '../../routing/questions.js';
 import { registerTools, type AssistantTools } from './registry.js';
 import { BudgetDenied } from '../../transport/http.js';
 import type { ConversationResult } from '../../transport/http.js';
@@ -20,7 +20,7 @@ import type { Conversation } from '../../context/conversation.js';
 export type { Conversation } from '../../context/conversation.js';
 import type { LanguageModel } from 'ai';
 import { runModelTurn } from './model-session.js';
-import { createJevClassifier, jevMessage } from '../../routing/jev.js';
+import { jevMessage } from '../../routing/jev.js';
 import type { JevDecision, Tier } from '../../types/provider.js';
 import { optionalPrice } from '../../usage/cost.js';
 import { decisions } from '../../loop/decisions.js';
@@ -89,6 +89,7 @@ function managedAssistant(
   prices?: () => Promise<Rates>,
   media?: MediaSupport,
   reviewer?: MediaReviewer,
+  automatic = false,
 ): Runtime {
   const decide = reviewer?.decide.bind(reviewer);
   const { routine, reasoning, advanced } = options.models;
@@ -182,11 +183,8 @@ function managedAssistant(
         }
         let checkpoint = memory.checkpoint;
         const selection = managedTools(active, progress, review, invocation?.maxParallelReads);
-        const decide = createJevClassifier(classify, {
-          ...(readQuestion && {
-            questions: { read: readQuestion },
-            minimumConfidence: { read: routingConfidence.read },
-          }),
+        const decide = turnClassifier(classify, models, automatic, {
+          ...readOptions(readQuestion),
           context: state?.recent.length
             ? {
                 recent: state.recent.slice(-recentWindow).map(jevMessage),
@@ -237,13 +235,13 @@ function managedAssistant(
             rates,
             onRoute: ledger.route,
 
-            async classify(question, prior) {
-              const result = await decide(question, prior);
-              const { control, journal } = observation;
-              if (!thread.media && !journal?.restored.length && !control?.instructions.length)
-                progress.selectRead(result?.metadata.read);
-              return result;
-            },
+            classify:
+              decide &&
+              (async (question, prior) => {
+                const result = await decide(question, prior);
+                if (!thread.media) progress.selectRead(initialRead(observation, result?.metadata.read));
+                return result;
+              }),
           },
           maxSteps,
           // The SDK sends system guidance separately from the message history.
@@ -291,7 +289,7 @@ function managedAssistant(
   return { catalog, names, run, mediaTiers: mediaRouter(models, media, reviewer) };
 }
 
-export function managedRuntime(options: ConnectedOptions): Runtime {
+export function managedRuntime(options: ConnectedOptions, automatic = false): Runtime {
   if ('model' in options || 'routing' in options || 'infer' in options)
     throw new TypeError('Use the agent model connection aiSdk(model) with createAgent({ model }).');
   if (
@@ -318,6 +316,7 @@ export function managedRuntime(options: ConnectedOptions): Runtime {
       undefined,
       provider.media,
       provider.reviewMedia,
+      automatic,
     );
   }
   const models = { ...('models' in provider ? provider.models : {}), ...overrides };

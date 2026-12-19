@@ -55,7 +55,8 @@ function checkToolOptions(options: object) {
   if ('outputSchema' in options) throw new TypeError('Use a portable tool for outputSchema');
   if ('paginate' in options) throw new TypeError('Use a portable read for pagination');
   if ('needsApproval' in options) throw new TypeError('Use kind "action" with approval for application writes');
-  if ('constraints' in options) throw new TypeError('Use structured reply controls for constraints');
+  if ('constraints' in options)
+    throw new TypeError('Use inputSchema to validate tool arguments instead of constraints');
 }
 
 // Only reads may be selected directly by the classifier. Proposals never

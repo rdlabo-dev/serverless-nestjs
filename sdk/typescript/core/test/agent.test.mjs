@@ -320,3 +320,56 @@ test('a fixed catalog change also isolates history without any enabled predicate
   assert.equal(turn.errorCode, 'thread_not_found');
   assert.equal(turn.usage.totalTokens, 0);
 });
+
+test('a single AI SDK model skips difficulty-only inference and still reviews the answer', async () => {
+  const { MockLanguageModelV3 } = await import('ai/test');
+  const model = new MockLanguageModelV3({
+    modelId: 'only',
+    async doGenerate({ responseFormat }) {
+      const text = responseFormat?.schema?.properties?.difficulty
+        ? '{"difficulty":{"choice":"routine","confidence":1}}'
+        : responseFormat?.schema
+          ? '{"review":"accept"}'
+          : 'Hello';
+      return {
+        content: [{ type: 'text', text }],
+        finishReason: { unified: 'stop' },
+        usage: { inputTokens: { total: 2 }, outputTokens: { total: 1 } },
+        warnings: [],
+      };
+    },
+  });
+  const result = await createAgent({ model: aiSdk(model) }).run('Hello');
+  assert.equal(result.finishReason, 'completed');
+  assert.deepEqual(
+    result.usage.calls.map(call => call.stage),
+    ['generate', 'review'],
+  );
+});
+
+test('a portable read can be named other', () => {
+  const other = tool({ kind: ToolKind.Read, description: 'Other items', execute: () => 1 });
+  createAgent({ model: aiSdk(provider), tools: { other } });
+});
+
+test('locked threads expose resume only for catalogs with actions', async () => {
+  const { lockedStore } = await import('./action-fixture.mjs');
+  const storage = { conversations: lockedStore() };
+  const owner = { scope: ['owner'] };
+  const model = aiSdk(provider);
+  const reserve = tool({
+    kind: ToolKind.Action,
+    description: 'Book',
+    preview: () => ({ revision: '1', summary: 'Reserve', changes: {} }),
+    execute: assert.fail,
+  });
+  const agent = createAgent({ model, tools: { reserve } });
+  for (const settings of [{ version: 'v1' }, { version: 'v1', checkpoints: true }])
+    assert.equal(typeof agent.threads(storage, settings).startThread(owner).resume, 'function');
+  const read = createAgent({
+    model,
+    tools: { stock: tool({ kind: ToolKind.Read, description: 'Stock', execute: () => 1 }) },
+  });
+  assert.equal(read.threads(storage, { version: 'v1', checkpoints: true }).startThread(owner).resume, undefined);
+  assert.throws(() => read.threads(storage, { version: 'v1' }), /checkpoints/);
+});

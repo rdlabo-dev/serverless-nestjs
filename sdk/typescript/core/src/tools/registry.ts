@@ -12,6 +12,7 @@ import { displaySchema, inspectAction } from './preview.js';
 import { pageToolResult, pagedInput } from './result-page.js';
 import type { SchemaView } from './schema.js';
 import type { ToolContext } from '../types/tool.js';
+import { policy, policyText } from '../wasm.js';
 import { availability } from './access.js';
 import { available, type Availability, pairedDescription, checkBoundTool, checkNoPermissions } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
@@ -19,7 +20,7 @@ import { bindOperation, previewRead, ToolKind, type Operation } from './define.j
 // Only actions that opt into chat consultation have a derived read.
 const consultations = new WeakMap<object, Explicit<ToolInput, unknown>>();
 const chatPairs = new WeakMap<object, Map<string, PreviewPair>>();
-type PreviewPair = { read: string; action: string };
+type PreviewPair = { read: string; action: string; description: string; pairedRead: string; pairedAction: string };
 
 export const publicOutput = Symbol('public output schema');
 export const bind = Symbol('bind operation');
@@ -188,21 +189,33 @@ export function tool(options: object): unknown {
 // Derive reads only in the chat snapshot, never for direct binding or MCP.
 export function chatTools(tools: Tools<object>): Tools<object> {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools)) throw new TypeError('Expected a tools map');
-  const entries = Object.entries(tools);
+  const entries = Object.entries(tools).map(([name, entry]) => ({
+    name,
+    entry,
+    source: consultations.get(entry?.[bind]),
+  }));
   const result: Tools<object> = Object.create(null);
+  if (!entries.some(({ source }) => source)) {
+    for (const { name, entry } of entries) result[name] = entry;
+    return result;
+  }
+  const core = policy(JSON.stringify(entries.map(({ name, source }) => [name, source?.description])));
+  const generated: PreviewPair[] | string = JSON.parse(policyText(core, core.chat_previews()));
+  if (typeof generated === 'string') throw new TypeError('Duplicate tool: ' + generated);
   const pairs = new Map<string, PreviewPair>();
-  for (const [name, entry] of entries) {
-    const source = consultations.get(entry?.[bind]);
+  for (const pair of generated) {
+    pairs.set(pair.read, pair);
+    pairs.set(pair.action, pair);
+  }
+  for (const { name, entry, source } of entries) {
     if (source?.kind === ToolKind.Action) {
-      // Keep generated function names within the 64-character provider limit.
-      const read = ('preview_' + name).slice(0, 64);
-      if (Object.hasOwn(tools, read) || Object.hasOwn(result, read)) throw new TypeError('Duplicate tool: ' + read);
+      const { read, description } = pairs.get(name)!;
       result[read] = register(
         {
           kind: ToolKind.Read,
           [previewRead]: true,
           enabled: source.enabled,
-          description: 'Preview only, without applying changes. ' + source.description,
+          description,
           inputSchema: source.inputSchema,
           async execute(input: ArgumentsOf<ToolInput>, request: ToolContext<unknown>) {
             const { preview } = await inspectAction(source, input, request);
@@ -212,13 +225,10 @@ export function chatTools(tools: Tools<object>): Tools<object> {
         },
         displaySchema,
       );
-      const pair = { read, action: name };
-      pairs.set(read, pair);
-      pairs.set(name, pair);
     }
     result[name] = entry;
   }
-  if (pairs.size) chatPairs.set(result, pairs);
+  chatPairs.set(result, pairs);
   return result;
 }
 
@@ -301,12 +311,10 @@ function bindTool(name: string, entry: object, io: SchemaView) {
 function linkDescriptions(operation: { name: string; description: string }, pair: PreviewPair) {
   const { read, action } = pair;
   const { name, description } = operation;
-  const prefix = description + (/[.!?。！？]$/.test(description) ? ' ' : '. ');
   Object.assign(operation, {
     [pairedDescription](visible: ReadonlySet<string>) {
       if (!visible.has(read) || !visible.has(action)) return description;
-      if (name === read) return prefix + 'For explicit change requests, call ' + action + ' directly.';
-      return prefix + 'Includes preview and required confirmation. No prior preview call is needed.';
+      return name === read ? pair.pairedRead : pair.pairedAction;
     },
   });
 }

@@ -2,6 +2,7 @@
 
 import turn_wasm as wasm
 
+chat_previews = wasm.chat_previews
 page_result = wasm.page_result
 resume_decision = wasm.resume_decision
 

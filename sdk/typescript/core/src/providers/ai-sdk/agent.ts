@@ -35,11 +35,12 @@ export function aiSdk(model: LanguageModel | ModelProvider | AssistantProvider, 
     };
   }
   if (models !== undefined) throw new TypeError('A single model supplies its own tiers');
+  const jev = aiSdkDecisions(model);
   const single: AiSdkModel = {
     models: { routine: model, reasoning: model, advanced: model },
-    jev: aiSdkDecisions(model),
+    jev,
     [connectModel](settings): import('../../types/runtime.js').Runtime {
-      return managedRuntime({ ...settings, provider: this });
+      return managedRuntime({ ...settings, provider: this }, this.jev === jev);
     },
   };
   return single;

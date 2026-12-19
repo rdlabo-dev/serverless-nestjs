@@ -1,3 +1,4 @@
+import { initialRead } from '../routing/questions.js';
 import { readSummaries } from '../tools/read-summaries.js';
 import { descriptionOf } from '../tools/contract.js';
 import { currentFacts, omittedOutputs, isPage } from '../context/page-evidence.js';
@@ -28,12 +29,8 @@ export function structuredTools<Context extends object>(options: {
   const evidence: { name: string; args: unknown; result: unknown }[] = [];
 
   const successfulSteps = new Set<number>();
-  // An initial read hint is stale once we restore evidence or accept a correction.
   function routing() {
-    if (options.observation.control?.instructions.length) return { read: 'other' };
-    if (successfulSteps.size || options.observation.journal?.restored.length)
-      return { ...options.metadata, read: 'other' };
-    return options.metadata ?? {};
+    return { read: successfulSteps.size ? undefined : initialRead(options.observation, options.metadata?.read) };
   }
   function query(step: number) {
     if (progress.stopped) return { tools: [], input: [], required: undefined };

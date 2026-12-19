@@ -32,7 +32,7 @@ export function turnProgress(restoredReads = false) {
     core,
     runtime: instance,
     selectRead(name?: string) {
-      if (name && name !== 'other' && core.select()) selected = name;
+      if (name && core.select()) selected = name;
     },
     redirect: core.redirect,
     generation: core.generation,

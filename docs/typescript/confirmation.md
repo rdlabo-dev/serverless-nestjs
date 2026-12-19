@@ -38,6 +38,10 @@ server session. On a separate approval request, reopen the saved thread with
 Forward only `{ interruptId, approved }` from the explicit decision UI. The runtime
 rejects extra fields. Never treat a free-text reply as approval.
 
+Use `satisfies Tools<Context>` to preserve each tool’s kind. When checkpoints
+are enabled and the tools might contain only reads, check for `thread.resume`
+before calling it. A read-only map supports recovery alone.
+
 The default TTL is five minutes. Change `execution.version` when the
 tool implementation or schema changes incompatibly. Arguments must round-trip
 through JSON. The runtime revalidates the original input and checks the

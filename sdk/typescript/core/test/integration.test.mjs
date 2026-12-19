@@ -1,4 +1,4 @@
-import { defineTerminalTool } from '../dist/tools/terminal.js';
+import { bindTools } from '@agent-inside/core/tools';
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -38,28 +38,28 @@ test('a classifier label cannot bypass generation or review', async () => {
   assert.equal(result.usage.totalTokens, 7);
 });
 
-test('validated constraints stop the handler, never run for malformed input and stay off the wire', async () => {
+test('input refinements reject invalid reads before execution', async () => {
   const calls = [];
-  const tool = defineTerminalTool({
-    name: 'read',
-    description: 'Read',
-    inputSchema: z.strictObject({ id: z.number() }),
-    constraints: [
-      async ({ id }) => {
-        calls.push('guard');
-        if (id !== 1) return { message: 'denied' };
+  const [read] = bindTools({
+    read: tool({
+      kind: ToolKind.Read,
+      description: 'Read',
+      inputSchema: z.strictObject({
+        id: z.number().refine(async id => {
+          calls.push('check');
+          return id === 1;
+        }),
+      }),
+      execute() {
+        calls.push('read');
+        return 'allowed';
       },
-    ],
-    execute() {
-      calls.push('read');
-      return { message: 'allowed' };
-    },
+    }),
   });
-  assert.equal(await tool.execute({ args: { id: '1' } }), undefined);
-  assert.equal((await tool.execute({ args: { id: 2 } })).message, 'denied');
-  assert.equal((await tool.execute({ args: { id: 1 } })).message, 'allowed');
-  assert.deepEqual(calls, ['guard', 'guard', 'read']);
-  assert.equal('constraints' in tool, false);
+  assert.equal(await read.execute({ id: '1' }, {}), undefined);
+  assert.equal(await read.execute({ id: 2 }, {}), undefined);
+  assert.equal(await read.execute({ id: 1 }, {}), 'allowed');
+  assert.deepEqual(calls, ['check', 'check', 'read']);
 });
 
 test('shared storage restores threads and review counts separately from server-only traces', async () => {
@@ -237,26 +237,23 @@ test('cached input affects the estimate while reported charges take precedence',
   }
 });
 
-test('cancellation during a guard stops subsequent guards and execution', async () => {
+test('cancellation during schema validation stops execution', async () => {
   const controller = new AbortController();
   const calls = [];
-  const tool = defineTerminalTool({
-    name: 'change',
-    description: 'Change',
-    inputSchema: z.strictObject({}),
-    constraints: [
-      async () => {
+  const [read] = bindTools({
+    read: tool({
+      kind: ToolKind.Read,
+      description: 'Read',
+      inputSchema: z.strictObject({}).refine(async () => {
         calls.push('check');
         await Promise.resolve();
         controller.abort();
-      },
-      () => {
-        calls.push('next');
-      },
-    ],
-    execute: () => calls.push('write'),
+        return true;
+      }),
+      execute: assert.fail,
+    }),
   });
-  const call = () => tool.execute({ args: {} }, { abortSignal: controller.signal });
+  const call = () => read.execute({}, { abortSignal: controller.signal });
   await assert.rejects(call, { name: 'AbortError' });
   await assert.rejects(call, { name: 'AbortError' });
   assert.deepEqual(calls, ['check']);
