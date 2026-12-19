@@ -28,9 +28,11 @@ on PATH, skip the compiler download, extraction and `KOTLINC` assignment.
 ```
 
 The check verifies the SHA-256 digests of Gson 2.13.2 and ktlint 1.8.0.
-It lints the binding and examples and treats Kotlin compiler warnings as
-errors. With the same environment, run
-`java -jar "$KTLINT_JAR" --format sdk/kotlin/src/*.kt sdk/kotlin/tests/*.kt`
+It compiles the [contracts](src/Contracts.kt) alone, then [Wire](src/Wire.kt)
+against those contracts and Gson without the native runtime. The full build
+uses the [shared JNI bridge](../../runtime/jni/Native.kt). The script lints
+the bridge, binding and examples and treats Kotlin compiler warnings as errors. With the same environment, run
+`java -jar "$KTLINT_JAR" --format runtime/jni/Native.kt sdk/kotlin/src/*.kt sdk/kotlin/tests/*.kt`
 to apply formatting after verifying the JAR.
 
 Look for `Kotlin inventory 12 -> 11`. The script builds the Rust library, JNI bridge and Kotlin examples together, runs the checks and removes its build directory. To also compare the native receipt stream with Wasm, first build the [turn evaluation](../../eval/turn/build.sh) after `npm ci`, then run `sh sdk/kotlin/check.sh --replay`. An optional second argument points to the `runtime` directory in a prepared checkout of the same revision.
@@ -48,7 +50,7 @@ fun ask(model: Model, canRead: () -> Boolean): String {
 }
 ```
 
-Implement [Model](src/Agent.kt) to propose a `Lookup` or `Answer` and review it using the supplied instructions. Return one of the verdicts offered by that review's rubric. The Kotlin
+Implement [Model](src/Contracts.kt) to propose a `Lookup` or `Answer` and review it using the supplied instructions. Return one of the verdicts offered by that review's rubric. The Kotlin
 `Verdict` values are `Accept`, `Retry`, `Arguments`, `Lookup`, `Clarify` and
 `Blocked`. The shared Rust runtime owns the default step budget and decides
 which requests follow a verdict. Each visible `Evidence` pairs its original

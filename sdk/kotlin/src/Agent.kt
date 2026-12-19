@@ -1,45 +1,5 @@
 package dev.agentinside
 
-class Read(
-    val name: String,
-    val enabled: () -> Boolean = { true },
-    val execute: (String) -> Int,
-)
-
-sealed interface Proposal
-
-data class Lookup(
-    val name: String,
-    val sku: String,
-) : Proposal
-
-data class Answer(
-    val text: String,
-) : Proposal
-
-data class Evidence(
-    val call: Lookup,
-    val count: Int,
-)
-
-data class Prompt(
-    val question: String,
-    val instructions: String,
-    val tools: List<String>,
-    val evidence: List<Evidence>,
-)
-
-enum class Verdict { Accept, Retry, Arguments, Lookup, Clarify, Blocked }
-
-interface Model {
-    fun generate(prompt: Prompt): Proposal
-
-    fun review(
-        prompt: Prompt,
-        proposal: Proposal,
-    ): Verdict
-}
-
 /** Experimental single-SKU reads. Rust alone dispatches a reviewed proposal. */
 class Agent(
     private val model: Model,
@@ -55,17 +15,17 @@ class Agent(
 
     fun run(question: String): String {
         val catalog = Wire.catalog(reads.values.filter { it.enabled() })
-        val rows = mutableListOf<Evidence>()
-        var offered = emptyList<String>()
-        var review = emptyList<Int>()
+        val readResults = mutableListOf<Evidence>()
+        var offeredTools = emptyList<String>()
+        var reviewPlan = emptyList<Int>()
 
         fun prompt(
             instructions: String,
             indices: List<Int>,
         ): Prompt {
-            offered.forEach(::allowed)
-            val evidence = indices.map { rows[it].also { row -> allowed(row.call.name) } }
-            return Prompt(question, instructions, offered.toList(), evidence)
+            offeredTools.forEach(::allowed)
+            val evidence = indices.map { readResults[it].also { row -> allowed(row.call.name) } }
+            return Prompt(question, instructions, offeredTools.toList(), evidence)
         }
 
         Turn.open(catalog).use { turn ->
@@ -74,24 +34,24 @@ class Agent(
                 receipt =
                     when (val request = Wire.request(turn.step(receipt))) {
                         is Request.Generate -> {
-                            offered = request.tools
-                            review = request.review
+                            offeredTools = request.tools
+                            reviewPlan = request.review
                             Wire.proposal(model.generate(prompt(request.system, request.generation)))
                         }
 
                         is Request.Review -> {
-                            Wire.verdict(model.review(prompt(request.rubric, review), request.proposal))
+                            Wire.verdict(model.review(prompt(request.rubric, reviewPlan), request.proposal))
                         }
 
                         is Request.Execute -> {
                             val lookup = request.lookup
                             val count = allowed(lookup.name).execute(lookup.sku)
-                            rows += Evidence(lookup, count)
+                            readResults += Evidence(lookup, count)
                             Wire.result(count)
                         }
 
                         is Request.Complete -> {
-                            rows.forEach { allowed(it.call.name) }
+                            readResults.forEach { allowed(it.call.name) }
                             return request.text
                         }
                     }

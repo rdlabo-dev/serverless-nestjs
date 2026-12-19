@@ -22,12 +22,18 @@ case "$version" in
   *) echo 'Expected Kotlin 2.1.21 or 2.5.0' >&2; exit 1 ;;
 esac
 echo "369ad2b789f95a011f807e1fcb690ccef80bd7cd014fd139e73ae82dcc0baeab  $KTLINT_JAR" | shasum -a 256 -c -
-java -jar "$KTLINT_JAR" ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt
+java -jar "$KTLINT_JAR" jni/Native.kt ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt
 if [ -z "${GSON_JAR:-}" ]; then
   for jar in "$HOME"/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.13.2/*/gson-2.13.2.jar; do GSON_JAR=$jar; done
   test -f "$GSON_JAR" || { echo "Set GSON_JAR to gson-2.13.2.jar" >&2; exit 1; }
 fi
 echo "dd0ce1b55a3ed2080cb70f9c655850cda86c206862310009dcb5e5c95265a5e0  $GSON_JAR" | shasum -a 256 -c -
+compile() {
+  bash "$compiler" -Werror -jvm-target 21 "$@"
+}
+# The public contracts have no JSON or native dependency. Wire must work without JNI.
+compile ../sdk/kotlin/src/Contracts.kt -d "$out/contracts.jar"
+compile ../sdk/kotlin/src/Wire.kt -cp "$out/contracts.jar:$GSON_JAR" -d "$out/wire.jar"
 case "$(uname -s)" in
   Darwin) platform=darwin; ext=dylib; rpath=@loader_path ;;
   Linux) platform=linux; ext=so; rpath='$ORIGIN' ;;
@@ -36,11 +42,8 @@ esac
 cargo build --locked --release --no-default-features --target-dir "$out" --lib
 native=$out/release
 cc -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$platform" \
-  -DJava_Replay_open=Java_dev_agentinside_Native_open \
-  -DJava_Replay_step=Java_dev_agentinside_Native_step \
-  -DJava_Replay_close=Java_dev_agentinside_Native_close \
-  -I../test/native ../test/native/jni.c ../sdk/kotlin/src/defaults.c -L"$native" -lturn_probe -Wl,-rpath,"$rpath" -o "$native/libinside_kotlin.$ext"
-bash "$compiler" -Werror -jvm-target 21 ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt -cp "$GSON_JAR" -include-runtime -d "$out/check.jar"
+  -Iinclude jni/turn.c -L"$native" -lturn_probe -Wl,-rpath,"$rpath" -o "$native/libinside_kotlin.$ext"
+compile jni/Native.kt ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt -cp "$GSON_JAR" -include-runtime -d "$out/check.jar"
 run() {
   "$JAVA_HOME/bin/java" -Dfile.encoding=UTF-8 -Djava.library.path="$native" -cp "$out/check.jar:$GSON_JAR" "$@"
 }

@@ -1,25 +1,5 @@
 package dev.agentinside
 
-private object Native {
-    init {
-        System.loadLibrary("inside_kotlin")
-    }
-
-    external fun defaultSteps(): Long
-
-    external fun open(
-        steps: Long,
-        catalog: ByteArray,
-    ): Long
-
-    external fun step(
-        handle: Long,
-        receipt: ByteArray,
-    ): ByteArray?
-
-    external fun close(handle: Long)
-}
-
 /** One owner per turn. Use with Kotlin's use { ... } to release the native handle. */
 class Turn private constructor(
     private var handle: Long,
