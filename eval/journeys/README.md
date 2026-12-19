@@ -940,6 +940,13 @@ across midnight and daylight saving changes. The app owns the rollover rule.
 The scripted provider receives expected calls. Live providers see only the
 instructions, authorized tools and conversation.
 
+The host withholds conflicting business dates from generation and review.
+The comparison tool has no implicit baseline. For a venue that opens every
+day, a caller of `runDates` can set `openDaily: true` on the scenario.
+Do not infer that schedule from an ISO date. These are fixture assumptions,
+not SDK options. Both models may still guess. Check the actual reads even
+when the response asks for clarification.
+
 To check the same concrete arguments through the installed Python wheel
 and Rust turn, use the [turn build](../turn/build.sh) prerequisites.
 

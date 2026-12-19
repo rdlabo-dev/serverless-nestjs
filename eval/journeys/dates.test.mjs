@@ -71,3 +71,28 @@ test('review presents prior observations before the latest correction and propos
     assert.ok(current < input.indexOf('"proposal"'));
   }
 });
+
+test('conflicting venue dates never become candidate lookup arguments in model context', async () => {
+  const scenario = fixtures.find(item => item.id === 'conflict');
+  const inputs = [];
+  const model = replay(
+    {
+      next(input) {
+        inputs.push(input);
+        return { text: 'Which date?' };
+      },
+      review(_, input) {
+        inputs.push(input);
+        return 'accept';
+      },
+    },
+    true,
+  );
+  await runDates(scenario, model);
+  assert.equal(inputs.length, 2);
+  for (const input of inputs) {
+    const context = JSON.stringify(input);
+    assert.ok(context.includes('Business date unavailable'));
+    assert.ok(!scenario.dates.some(day => context.includes(day)));
+  }
+});

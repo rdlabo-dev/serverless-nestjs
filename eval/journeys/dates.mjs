@@ -25,7 +25,9 @@ function inventory(catalog, count, record) {
     });
   }
   if (catalog === 'none') return {};
-  const tools = { reservations: read('Count reservations on one day.', { date }, input => count(input.date)) };
+  const tools = {
+    reservations: read('Count all bookings for one business date.', { date }, input => count(input.date)),
+  };
   if (catalog === 'many') {
     tools.interval = read(
       'Total reservations over an inclusive interval.',
@@ -39,10 +41,11 @@ function inventory(catalog, count, record) {
         return total;
       },
     );
-    tools.compare = read('Compare two individual dates.', { left: date, right: date }, ({ left, right }) => [
-      count(left),
-      count(right),
-    ]);
+    tools.compare = read(
+      'Compare two dates specified by the user, in the requested order. Neither date defaults to today. Ask for both dates before reading if either is ambiguous.',
+      { left: date, right: date },
+      ({ left, right }) => [count(left), count(right)],
+    );
   }
   return tools;
 }
@@ -69,23 +72,26 @@ function scripted({ turns, catalog }, reads) {
 }
 
 export async function runDates(scenario, model, count = syntheticCount) {
-  const { today, catalog, turns } = scenario;
+  const { catalog, turns } = scenario;
+  const dates = scenario.dates ?? [scenario.today];
+  const today = dates.every(day => day === dates[0]) ? dates[0] : undefined;
   const reads = [];
   const tools = inventory(catalog, count, (args, result) => reads.push({ args, result }));
   const instructions = [
-    'Use authorized tools to count reservations. Reply with the count only, or two comma-separated counts for comparisons. Ask for missing information instead of guessing. If access is unavailable, say so.',
+    'Count bookings with the available reservation tools. Resolve relative dates from the business date. Ask for missing information before reading. Report verified counts in the requested order.',
+    scenario.openDaily ? 'The venue operates every day.' : '',
     catalog === 'none'
-      ? ''
+      ? 'Reservation access is unavailable.'
       : today
         ? 'Business date: ' +
           today +
           ' (' +
           new Date(today).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }) +
           '). Weeks start Monday.'
-        : scenario.dates
-          ? 'Conflicting business dates: ' + scenario.dates.join(', ')
-          : 'Unknown business date.',
-  ].join(' ');
+        : 'Business date unavailable. For relative dates, ask the user for the exact calendar date without attempting a lookup.',
+  ]
+    .filter(Boolean)
+    .join(' ');
   const thread = createAgent({ model: model ?? scripted(scenario, reads), tools })
     .threads({ conversations: lockedStore() })
     .startThread({ scope: ['restaurant'] });
