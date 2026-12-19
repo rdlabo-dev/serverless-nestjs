@@ -1,4 +1,4 @@
-import { createAgent } from '@agent-inside/core';
+import { createAgent, memoryThreadStore } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { demoSession, demos } from './demos.js';
 
@@ -122,6 +122,22 @@ function observe(provider, current) {
 
 export const limits = { maxSteps: 5, maxRetries: 0, maxTokens: 12000, maxOutputTokens: 800, timeoutMs: 60000 };
 
+// Only one scripted request owns this store. Never resume it or dispatch a write.
+function reservationDemo(options) {
+  let queue = Promise.resolve();
+  const conversations = {
+    ...memoryThreadStore(),
+    withLock(_, work) {
+      const result = queue.then(work);
+      queue = result.catch(() => {});
+      return result;
+    },
+  };
+  return createAgent(options)
+    .threads({ conversations }, { version: '1' })
+    .startThread({ scope: ['demo'] });
+}
+
 export function createSession(id, provider) {
   const demo = demos[id];
   let turn;
@@ -140,9 +156,12 @@ export function createSession(id, provider) {
     const trace = { model: [], reviews: [], events: [] };
     turn = { trace, ...call, attempt: 0 };
     const { exhausted } = call;
+    const session = call.name === 'reserve' && id === 'walkthrough' ? reservationDemo(options) : thread;
     const reply = exhausted
       ? await createAgent(options).run('Check stock.', { onEvent, limits, budget: { limitTokens: 10, usedTokens: 10 } })
-      : await thread.run(question, { ...(demo.context && { context: demo.context }), onEvent, limits });
+      : await session.run(question, { ...(demo.context && { context: demo.context }), onEvent, limits });
+    if (reply.finishReason === 'interrupted')
+      trace.result = { summary: reply.interrupt.summary, changes: reply.interrupt.changes };
     const status = reply.toResponse().status;
     const answer =
       exhausted && status === 429

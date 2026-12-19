@@ -1,8 +1,6 @@
 export const pairedDescription = Symbol('paired description');
 export function descriptionOf(tool: object) {
-  return (tool as { [pairedDescription]?: (visible: ReadonlySet<string>, requireApproval?: boolean) => string })[
-    pairedDescription
-  ];
+  return (tool as { [pairedDescription]?: (visible: ReadonlySet<string>) => string })[pairedDescription];
 }
 
 export function checkNoPermissions(options: object) {

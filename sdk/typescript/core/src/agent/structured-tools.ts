@@ -118,7 +118,7 @@ export function structuredTools<Context extends object>(options: {
         options.observation.instrument(
           {
             ...tool,
-            description: descriptionOf(tool)?.(visible, options.observation.requireApproval) ?? tool.description,
+            description: descriptionOf(tool)?.(visible) ?? tool.description,
             terminal: !(lookup in tool),
             reviewKind: replyKind(tool),
             validate: tool.validate?.bind(tool),

@@ -1,4 +1,3 @@
-import { previewOf } from '@agent-inside/core/tools';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -21,6 +20,19 @@ function preview({ wine }) {
     summary: 'Reserve ' + wine,
     changes: { [wine]: { after: 1 } },
   };
+}
+function estimate(enabled = true) {
+  return tool({
+    kind: ToolKind.Read,
+    enabled,
+    description: 'Estimate the reservation',
+    inputSchema,
+    outputSchema: z.object({ summary: z.string(), changes: z.record(z.string(), z.object({ after: z.number() })) }),
+    execute(input) {
+      const { summary, changes } = preview(input);
+      return { summary, changes };
+    },
+  });
 }
 function read(execute, enabled = true) {
   return tool({ enabled, kind: ToolKind.Read, description: 'Stock', inputSchema, execute });
@@ -903,7 +915,7 @@ test('one tool map isolates read-only and write connections', async t => {
       writes.push([context.user, idempotencyKey]);
     },
   });
-  const server = createMcpServer({ name: 'shop', version: '1', tools: { quote: previewOf(reserve, true), reserve } });
+  const server = createMcpServer({ name: 'shop', version: '1', tools: { quote: estimate(), reserve } });
   const client = (user, canWrite) =>
     connect(t, server, { context: { user, canWrite }, consumeApproval: async () => user });
   const viewer = await client('viewer', false),
@@ -1544,23 +1556,11 @@ test('direct reservation writes recheck bearer access and survive a lost respons
 });
 
 test('a quote-only grant publishes the display schema and cannot commit even with an approval', async t => {
-  const { previewOf } = await import('@agent-inside/core/tools');
   let effects = 0;
-  const reserve = tool({
-    enabled: true,
-    kind: 'action',
-    inputSchema,
-    description: 'Reserve wine',
-    approval: 'required',
-    preview,
-    execute() {
-      effects++;
-    },
-  });
   const server = createMcpServer({
     name: 'shop',
     version: '1',
-    tools: { quote: previewOf(reserve) },
+    tools: { quote: estimate() },
   });
   for (const mode of ['legacy', { pin: '2026-07-28' }]) {
     const client = await connect(
@@ -1637,7 +1637,7 @@ test('after dispatch MCP reconciles the consumed key without resending the write
   );
 });
 
-test('catalog previews have independent grants even for immediate writes', async t => {
+test('independent estimates have their own grants even for immediate writes', async t => {
   let writes = 0;
   const action = {
     kind: 'action',
@@ -1656,7 +1656,7 @@ test('catalog previews have independent grants even for immediate writes', async
     approval: 'required',
     preview: () => ({ ...preview({ wine: 'red' }), summary: 'Staff only' }),
   });
-  const tools = { reserve, internal, preview_reserve: previewOf(reserve, ctx => ctx.view) };
+  const tools = { reserve, internal, preview_reserve: estimate(ctx => ctx.view) };
   const server = createMcpServer({ name: 'shop', version: '1', tools });
   const viewer = await connect(t, server, { context: { view: true, write: false } }, { pin: '2026-07-28' });
   const listed = (await viewer.listTools()).tools;
@@ -1676,8 +1676,8 @@ test('catalog previews have independent grants even for immediate writes', async
   await assert.rejects(call(writer, 'preview_reserve'), err => err.code === -32602);
   const both = await connect(t, server, { context: { write: true, view: true } });
   const descriptions = Object.fromEntries((await both.listTools()).tools.map(x => [x.name, x.description]));
-  assert.match(descriptions.preview_reserve, /call reserve directly/);
-  assert.match(descriptions.reserve, /No prior preview/);
+  assert.doesNotMatch(descriptions.preview_reserve, /call reserve directly/);
+  assert.equal(descriptions.reserve, 'Reserve');
   assert.doesNotMatch(descriptions.reserve, /confirmation|approval/);
   assert.deepEqual((await viewer.listTools()).tools, listed);
   assert.doesNotMatch(listed[0].description, /call reserve directly/);
@@ -1719,7 +1719,7 @@ test('an unavailable action and its derived preview stay hidden despite matching
     preview,
     execute: () => assert.fail('disabled'),
   });
-  const tools = { reserve, preview_reserve: previewOf(reserve) };
+  const tools = { reserve };
   const client = await connect(t, createMcpServer({ name: 'shop', version: '1', tools }), {
     context: {},
   });
@@ -1777,7 +1777,7 @@ test('a viewer can use a published preview without discovering or dispatching th
       writes++;
     },
   });
-  const tools = { preview_reserve: previewOf(reserve, ctx => ctx.canView), reserve };
+  const tools = { preview_reserve: estimate(ctx => ctx.canView), reserve };
   const server = createMcpServer({ name: 'shop', version: '1', tools });
   const client = await connect(t, server, {
     context: { canWrite: false, canView: true },
@@ -1790,4 +1790,29 @@ test('a viewer can use a published preview without discovering or dispatching th
   assert.equal((await call(client, 'preview_reserve')).structuredContent.summary, 'Reserve red');
   await assert.rejects(call(client, 'reserve'), /Unknown tool/);
   assert.equal(writes, 0);
+});
+
+test('a chat consultation cannot be called or challenged over MCP', async t => {
+  const reserve = tool({
+    kind: 'action',
+    description: 'Reserve',
+    enabled: true,
+    inputSchema,
+    preview,
+    execute: assert.fail,
+  });
+  const server = createMcpServer({ name: 'shop', version: '1', tools: { reserve } });
+  const client = await connect(t, {
+    handle: req => server.handle(req, { context: {}, consumeApproval: assert.fail }, assert.fail),
+  });
+  assert.deepEqual(
+    (await client.listTools()).tools.map(t => t.name),
+    ['reserve'],
+  );
+  await assert.rejects(call(client, 'preview_reserve'), /Unknown tool/);
+  const explicit = createMcpServer({ name: 'shop', version: '1', tools: { reserve, quote: estimate() } });
+  const viewer = await connect(t, explicit, { context: {}, consumeApproval: assert.fail });
+  const result = await call(viewer, 'quote');
+  assert.equal(result.structuredContent.summary, 'Reserve red');
+  assert.doesNotMatch(JSON.stringify(result), /private-version/);
 });

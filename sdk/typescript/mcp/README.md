@@ -84,9 +84,10 @@ app.all('/mcp', requireMcpAuth, (c) => {
   Clients without that header still need authentication. Configure CORS in your app.
 - Use `ToolKind.Read` for queries. Return only public fields. Objects become structured
   content plus JSON text. See [wire behavior](#wire-behavior) for other values and compatibility.
-- Set `approval` on every `ToolKind.Action`. Supply a read-only `preview` when approval
-  is required or depends on the input. Without a matching [host approval](#host-approval),
-  required actions return `confirmation_required`. A preview callback alone publishes no read.
+- A `ToolKind.Action` with only a read-only `preview` requires approval.
+  Chat can offer the preview automatically. MCP requires an explicit
+  read tool to publish a read. Without a matching [host approval](#host-approval),
+  required actions return `confirmation_required`.
   Successful writes return `completed`
   and only fields selected by `toModelOutput`.
   `ToolKind.Proposal` returns `proposed` without executing a write.
@@ -373,8 +374,7 @@ See the [breaking changes and migration guide](https://github.com/rdlabo-dev/age
 
 ### Explore a change
 
-Use `{ update, quote: previewOf(update, ctx => ctx.canView) }` to publish a
-separate read. Import `previewOf` from `@agent-inside/core/tools`.
+Register a separate estimate with `ToolKind.Read` and its own access check.
 Give a viewer access only to the read.
 It is a normal read with input and output schemas and a text fallback.
 A client needs no custom mode or extension. The app must authorize access

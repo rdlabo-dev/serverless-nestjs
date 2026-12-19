@@ -90,7 +90,6 @@ Its `quote` method reads the current booking and calculates the new total
 without saving anything.
 
 ```ts
-import { previewOf } from '@agent-inside/core/tools';
 import { ToolKind, tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
@@ -102,7 +101,6 @@ const updateBooking = tool({
   description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1) }),
   outputSchema: z.object({ guests: z.int(), totalJPY: z.int() }),
-  approval: 'required',
   async preview({ guests }, { context }: BookingContext) {
     const { revision, date, current, totalJPY } = await context.booking.quote(guests);
     return {
@@ -120,7 +118,7 @@ const updateBooking = tool({
   toModelOutput: receipt => ({ guests: receipt.guests, totalJPY: receipt.totalJPY }),
 });
 
-const bookingTools = { update: updateBooking, quote: previewOf(updateBooking) };
+const bookingTools = { update: updateBooking };
 ```
 
 Pass `bookingTools` as `tools` and supply [context](http.md#per-user-tool-permissions) on each turn.
@@ -131,11 +129,20 @@ and apply the change once per idempotency key in the same transaction.
 The service returns the confirmed guest count and total in yen. Only those
 two fields of the receipt are projected for output validation.
 
-Publish a preview only when the caller may see every displayed field.
-By default `previewOf` inherits the action's `enabled` check. To give a viewer
-independent access, use `previewOf(updateBooking, ctx => ctx.canView)` with
-a context that defines `canView`. Check the target inside the preview and
-again in the service that performs the change. See [project access](../../examples/typescript/access.mjs).
+With only `preview`, the chat agent offers a read under the same `enabled`
+check and requires approval for the change. A quote creates no pending
+approval. An explicit change request gets a fresh quote.
+
+Only omit `approval` if every display field is safe for the model and caller.
+Keep `approval: 'required'` for a confirmation-only preview. Any explicit
+approval policy disables automatic publication. MCP and `bindTools` only
+expose the entries you register.
+
+For a separate estimate, register a read with its own access check and
+share the pricing logic with the action. This also lets MCP clients ask for
+an estimate. See [project access](../../examples/typescript/access.mjs).
+Chat prefixes the action name with `preview_` and keeps the first 64
+characters. Choose distinct names within this limit.
 
 With both operations available, the framework explains that an explicit
 change can go straight to the action and that a prior preview is unnecessary.
@@ -145,11 +152,10 @@ These descriptions guide selection. They cannot establish the user's intent.
 Withhold immediate writes until the host has established an execution request.
 Keep consequential changes behind approval.
 
-The read runs the same input validation, approval policy and preview. It
-returns only summary, changes and warnings. It never consumes an approval
-or calls execute, including when approval is optional. Treat those display
-fields as public to each recipient. Omit the read wherever that is unsafe.
-Supply read-only services to the policy and preview. A callback is application
+The read uses the action's input validation and preview. It returns only
+summary, changes and warnings. It never consumes an approval or calls
+`execute`. Treat those display fields as public to each recipient.
+Supply read-only services to the preview. A callback is application
 code and the library cannot prevent it from sending mail or charging a card.
 
 Use `summary` for the target. Put facts that affect a decision into
@@ -425,7 +431,7 @@ Proposals cannot have an output schema.
 A server can check stock while a manager can also reserve bottles.
 Share one tool map between chat and MCP. Use `enabled` to check the current shop membership. [Migrating existing tools?](tool-migration.md)
 
-Define the operation once. A write must declare [its approval policy](confirmation.md).
+Define the operation once. See [approval and recovery](confirmation.md) for writes.
 
 Give a tool an optional `title` for people. Use `event.title ?? event.name` on
 `tool.started` and `tool.completed`. Show `interrupt.title` when present above

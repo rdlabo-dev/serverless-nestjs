@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- TypeScript and Python chat can quote a change and request approval from
+  a single action with `preview`. MCP registration stays explicit.
+- **Breaking change.** Chat previews inherit the action's access check.
+  Review display fields before exposing them to chat. Register independent
+  estimates as reads, including any estimates offered over MCP.
+
 ## 0.3.0
 
 ### One agent for chat, screens and MCP tools
@@ -10,7 +18,7 @@
   Supply trusted context, scope and per-user allowances from your app. Use `createAuth` for MCP.
   Attach durable conversations with `agent.threads`. Pass instructions,
   limits, observers and budgets per invocation.
-  Pass a plain tool map to chat and MCP. Publish forecasts with `previewOf`.
+  Pass a plain tool map to chat and MCP.
   Resolve effective OAuth grants into the caller's context before MCP dispatch.
   Replace handwritten `ReadTool` objects with `tool()` for direct models.
   Use `reservedTokens` from `@agent-inside/core` for both fixed and estimated
@@ -107,7 +115,7 @@
 
 ### Ask before committing
 
-Register an action once in a permission catalog. Give its preview a separate read grant to let people explore a change in chat or MCP. When both operations are available, the descriptions explain how to request the change directly. Use `previewOf()` for a standalone read or a custom name. [Preview and recovery](https://github.com/rdlabo-dev/agent-inside/pull/223) · [Catalog registration](https://github.com/rdlabo-dev/agent-inside/pull/224)
+Register an action once in a permission catalog. Give its preview a separate read grant to let people explore a change in chat or MCP. When both operations are available, the descriptions explain how to request the change directly. [Preview and recovery](https://github.com/rdlabo-dev/agent-inside/pull/223) · [Catalog registration](https://github.com/rdlabo-dev/agent-inside/pull/224)
 
 ### Breaking changes
 

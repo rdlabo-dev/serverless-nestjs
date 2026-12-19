@@ -354,7 +354,7 @@ class Agent:
                     await asyncio.sleep(data["delayMs"] / 1000)
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
-                offered = {name: self._operations.specs[name] for name in data["tools"]}
+                offered = self._operations.chat_specs(data["tools"])
                 system = data["system"]
                 if request.get("rejection") == "invalid_output":
                     system += "\nThe last answer failed validation. Correct the JSON response."

@@ -32,6 +32,50 @@ for (const channel of ['sdk', 'workers']) {
     const provider = replay({ next }, channel === 'workers');
     return { model: channel === 'workers' ? provider : aiSdk(provider) };
   }
+  test(channel + ' respects private previews and explicit visibility before filtering', async () => {
+    const options = {
+      kind: 'action',
+      description: 'Change seats',
+      enabled: ctx => ctx.edit,
+      preview: assert.fail,
+      execute: assert.fail,
+    };
+    const change = tool(options);
+    const long = 'a'.repeat(64);
+    const generated = 'preview_' + 'a'.repeat(56);
+    const quote = tool({
+      kind: 'read',
+      description: 'Independent estimate',
+      enabled: ctx => ctx.view,
+      execute: assert.fail,
+    });
+    for (const [tools, context, expected] of [
+      [{ [long]: change }, { edit: true }, [generated, long]],
+      [{ change }, { edit: true }, ['preview_change', 'change']],
+      [{ change }, { edit: false }, []],
+      [{ change: { ...change }, quote }, { edit: true, view: false }, ['preview_change', 'change']],
+      [{ quote, change }, { edit: false, view: true }, ['quote']],
+      [{ change: tool({ ...options, approval: 'required' }) }, { edit: true }, ['change']],
+      [{ change: tool({ ...options, approval: 'not_required' }) }, { edit: true }, ['change']],
+      [{ change: tool({ ...options, approval: () => 'required' }) }, { edit: true }, ['change']],
+    ]) {
+      let offered;
+      const agent = createAgent({
+        ...connect(input => {
+          offered =
+            input.tools?.filter(t => ['change', 'quote', 'preview_change', generated, long].includes(t.name)) ?? [];
+          return { text: 'No changes.' };
+        }),
+        tools,
+      });
+      await agent.run('Hello', { context });
+      assert.deepEqual(
+        offered?.map(t => t.name),
+        expected,
+      );
+      if (!expected.includes('change')) assert.doesNotMatch(JSON.stringify(offered), /call change directly/i);
+    }
+  });
   test(channel + ' never drops a conflicting target before quoting the selected booking', async () => {
     const reads = [];
     let generation = 0;
@@ -210,7 +254,7 @@ for (const channel of ['sdk', 'workers']) {
     });
   }
 
-  test(channel + ' links explicit previews by tool identity', async () => {
+  test(channel + ' derives a consultation from a single action', async () => {
     let tools;
     const row = await run(
       'ambiguous',

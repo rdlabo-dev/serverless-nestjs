@@ -9,6 +9,7 @@ const walkthroughSteps = {
   'Check red': checkStock,
   'Use six': { needsStock: true, response: 'Six bottles would remain.' },
   Cases: { reasoning: true, response: 'Two cases of six cover the order.' },
+  Preview: { name: 'preview_reserve' },
   Reserve: { name: 'reserve' },
   Budget: { exhausted: true },
 };
@@ -23,6 +24,10 @@ export function demoSession(demo, provider, run) {
       const call = demo.parse(question);
       if (!call || (call.needsStock && !stockAnswer)) return null;
       const trace = await run(question, call.needsStock ? { ...call, stockAnswer } : call);
+      if (demo === demos.walkthrough && call.name === 'reserve' && trace.result?.changes) {
+        const { before, after } = trace.result.changes.available;
+        trace.answer = `Stock would change from ${before} to ${after} bottles. ${trace.result.summary} No action taken.`;
+      }
       if (call.name === 'stock' && trace.result?.count !== undefined && trace.finishReason === 'completed')
         stockAnswer = trace.answer;
       return trace;
@@ -95,7 +100,7 @@ export const demos = {
     question: 'How many red bottles are in stock?',
     placeholder: 'Choose a step above…',
     prompt: 'Start with Check red to see the Reviewer correct a wrong SKU.',
-    hint: 'Start with Check red, then choose Use six, Cases, Reserve or Budget.',
+    hint: 'Start with Check red, then choose Use six, Cases, Preview, Reserve or Budget.',
     suggestions: Object.keys(walkthroughSteps),
     icon: 'wine',
     parse(text) {
@@ -104,6 +109,8 @@ export const demos = {
       return step ? { name: 'stock', args: { sku: 'red' }, ...step } : null;
     },
     answer(_, result) {
+      if (result.changes)
+        return 'Reserving one would leave ' + result.changes.available.after + ' bottles. Nothing was saved.';
       return result.count + ' red bottles in stock.';
     },
   },

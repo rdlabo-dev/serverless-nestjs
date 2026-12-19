@@ -137,7 +137,6 @@ Public
 - currentSelection
 - pageCursor
 - pageToolResult
-- previewOf
 - previousRead
 
 ## @agent-inside/core/ai-sdk
@@ -1072,7 +1071,6 @@ export declare function testBudgetStore(storeOrFactory: BudgetStore | BudgetStor
 
 // tools.d.ts
 import { z } from 'zod';
-export { previewOf } from './tools/registry.js';
 export { bindTools } from './tools/binding.js';
 export type { ActionProjection } from './types/tool.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
@@ -1096,7 +1094,6 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     title: string | undefined;
     description: string;
     parameters: object;
-    describe: ((visible: ReadonlySet<string>, requireApproval?: boolean) => string) | undefined;
     enabled: (context: C) => boolean;
     outputSchema: Record<string, unknown> | undefined;
     execute(args: unknown, options: Omit<ToolContext<C>, 'toolCallId'> & {
@@ -1297,7 +1294,7 @@ export type ActionPolicy<I, C> = {
     approval: 'not_required';
     preview?: Preview<I, C>;
 } | {
-    approval: 'required' | Requirement<I, C>;
+    approval?: 'required' | Requirement<I, C>;
     preview: Preview<I, C>;
 };
 type Display = Omit<ToolPreview, 'revision'>;
@@ -1314,7 +1311,6 @@ export declare function approvedAction<T extends object, R, I extends object = o
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type FinalOutput, type OutputPolicy, type Projection, type Fields } from './output.js';
 import { emptyInput, type ToolInput, type ArgumentsOf } from './input.js';
-import { type ToolPreview } from './preview.js';
 import type { SchemaView } from './schema.js';
 import type { ToolContext } from '../types/tool.js';
 import { type Availability } from './contract.js';
@@ -1390,7 +1386,6 @@ export declare function tool<S extends ToolInput | undefined = undefined, Result
 export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read>): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
 export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action>): PortableAction<C extends object ? C : object, InputOf<S>>;
 export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal>): ToolOperation<C extends object ? C : object>;
-export declare function previewOf<C extends object, S extends ToolInput>(action: PortableAction<C, S>, enabled?: Availability<C>): PortableRead<C, Omit<ToolPreview, 'revision'>, S>;
 
 // tools/replies.d.ts
 export declare const ReplyTool: Readonly<{

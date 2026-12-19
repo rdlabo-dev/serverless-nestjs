@@ -253,37 +253,6 @@ Call with a freshly authorized JSON result. A cursor identifies content, never a
 
 ---
 
-### previewOf()
-
-```ts
-function previewOf<C extends object, S extends ToolInput>(
-  action: PortableAction<C, S>,
-  enabled?: Availability<C>,
-): PortableRead<C, Omit<ToolPreview, 'revision'>, S>;
-```
-
-Register this read only where the preview display is safe to disclose.
-
-#### Type Parameters
-
-| Type Parameter                                          |
-| ------------------------------------------------------- |
-| <a id="type-parameter-c-2"></a> `C` _extends_ `object`  |
-| <a id="type-parameter-s"></a> `S` _extends_ `ToolInput` |
-
-#### Parameters
-
-| Parameter  | Type                                                                 |
-| ---------- | -------------------------------------------------------------------- |
-| `action`   | [`PortableAction`](@agent-inside.core.md#portableaction)\<`C`, `S`\> |
-| `enabled?` | `Availability`\<`C`\>                                                |
-
-#### Returns
-
-[`PortableRead`](@agent-inside.core.md#portableread)\<`C`, `Omit`\<[`ToolPreview`](@agent-inside.core.md#toolpreview), `"revision"`\>, `S`\>
-
----
-
 ### previousRead()
 
 ```ts
@@ -307,7 +276,7 @@ Address one authorized observation. Never infer a substitute turn or publish the
 
 | Type Parameter                                         |
 | ------------------------------------------------------ |
-| <a id="type-parameter-c-3"></a> `C` _extends_ `object` |
+| <a id="type-parameter-c-2"></a> `C` _extends_ `object` |
 | <a id="type-parameter-value"></a> `Value`              |
 | <a id="type-parameter-result"></a> `Result`            |
 

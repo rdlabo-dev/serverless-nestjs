@@ -23,6 +23,10 @@ The guest requests and confirms changes in the app.
 | “Change my booking to three.” | The app shows the change for approval. Two guests → three, ¥11,500 → ¥15,500. |
 | Confirm | The agent rechecks the preview. If the terms changed, the app asks again. Otherwise the booking service checks the version and saves the change. |
 
+One action with a preview can quote a change in chat and request approval
+when the guest wants to proceed. See the booking example in
+[TypeScript](docs/typescript/tools.md#ask-what-would-change) or [Python](docs/python/tools.md#preview-a-change).
+
 To prevent duplicate writes on retry, your service must enforce a unique
 operation ID and save the receipt in the same transaction as the booking change.
 

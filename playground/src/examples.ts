@@ -9,7 +9,7 @@ from tools import tools
 
 
 def start(model):
-    agent = Agent(model, tools=tools)
+    agent = Agent(model, tools=tools${demo === 'walkthrough' ? ', contract_version="1"' : ''})
     return agent.start_thread()
 `;
 

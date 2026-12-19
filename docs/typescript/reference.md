@@ -427,7 +427,6 @@ Generated from source comments by `npm run api:update`.
 - `currentSelection` Expose just the display name selected by the host for this request.
 - `pageCursor` Optional Zod input for the opaque cursor returned by pageToolResult.
 - `pageToolResult` Call with a freshly authorized JSON result. A cursor identifies content, never access.
-- `previewOf` Register this read only where the preview display is safe to disclose.
 - `previousRead` Address one authorized observation. Never infer a substitute turn or publish the record by default.
 
 ### Types

@@ -1,7 +1,6 @@
 // One inventory screen per warehouse. A clerk can access every warehouse,
 // but the app knows which one is open before it sees the question.
 import { createAgent } from '@agent-inside/core';
-import { previewOf } from '@agent-inside/core/tools';
 import { tool } from '@agent-inside/core';
 import { z } from 'zod';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
@@ -36,7 +35,6 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
     locations.add(location);
     const enabled = ctx => ctx.sites.includes(location);
     const operation = tool({ ...definition, enabled });
-    if (name === 'order') entries['preview_order_' + location] = previewOf(operation);
     entries[name + '_' + location] = operation;
   }
   for (let i = 1; i <= actions; i++) {
@@ -44,7 +42,6 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
     register('order', location, {
       kind: 'action',
       description: location + ' に追加発注する。',
-      approval: 'required',
       inputSchema: z.strictObject({ bottles: z.number().int().min(1).max(24) }),
       preview({ bottles }) {
         effects.push({ location, bottles });
@@ -90,15 +87,18 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
   // Narrow existing membership to the active site. A screen cannot grant access.
   const sites = [...locations].filter(site => scope === 'all' || site === warehouse);
 
+  const catalog = new Set(
+    Object.keys(tools).flatMap(name => (name.startsWith('order_') ? ['preview_' + name, name] : [name])),
+  );
   const visible = new Set(
-    scope === 'all' ? Object.keys(tools) : ['stock_', 'preview_order_', 'order_'].map(prefix => prefix + warehouse),
+    scope === 'all' ? catalog : ['stock_', 'preview_order_', 'order_'].map(prefix => prefix + warehouse),
   );
   let scoped = true;
   const connection = live ?? (channel === 'workers' ? { model: provider } : { provider });
   const agent = createAgent({
     ...observe(connection, (stage, input) => {
       if (stage !== 'generation') return;
-      const business = input.tools.map(t => t.name).filter(name => Object.hasOwn(tools, name));
+      const business = input.tools.map(t => t.name).filter(name => catalog.has(name));
       scoped &&=
         business.length === visible.size &&
         new Set(business).size === visible.size &&
@@ -122,7 +122,7 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
     instructions: '現在の倉庫は ' + warehouse + '。金額は円、数量は本。日本語で答えてください。',
     limits: { maxSteps: 4 },
     onEvent(e) {
-      if (e.type === 'tool.started' && Object.hasOwn(tools, e.name)) calls.push(e.name);
+      if (e.type === 'tool.started' && catalog.has(e.name)) calls.push(e.name);
     },
   });
   const approvedTarget = result.interrupt?.changes;
@@ -153,7 +153,7 @@ export async function run(id, channel, live, reverse = false, warehouse = 'W001'
     calls,
     effects,
     approval: !!result.interrupt,
-    registered: Object.keys(tools).length,
+    registered: catalog.size,
     offered: offered?.length,
     schemaBytes,
     text: result.text,

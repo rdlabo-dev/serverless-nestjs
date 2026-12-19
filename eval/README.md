@@ -270,7 +270,7 @@ records actual ledger reads. Keep these raw arguments confined to synthetic inpu
 ## Booking intent and effects
 
 `npm run verify:built` runs `node eval/effects.mjs` (20 cases with grants
-chosen in advance) and `node eval/intent.mjs` (six scripted choices with
+chosen in advance) and `node eval/intent.mjs` (ten scripted choices across two registrations with
 both tools available, plus an intentionally wrong action). Neither uses
 the network for inference. A wrong action may reach a confirmation, but
 no case in the intent probe supplies approval.
@@ -284,6 +284,11 @@ grading only. Inspect the returned text separately for factual errors.
 ```sh
 node eval/intent.mjs --live ./path/to/qa-runtime.mjs my-gateway
 ```
+
+Use `--compare` instead of `--live` for 60 paid conversations per adapter
+profile (ten prompts, three repetitions, two registrations). Run once per
+model profile and check the recorded models. Compare the automatically derived read against a separately registered estimate. Scripted
+choices verify dispatch and grading only. They do not measure model accuracy.
 
 ## Follow one goal across turns
 

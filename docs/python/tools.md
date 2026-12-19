@@ -34,7 +34,7 @@ from agent_inside import Agent, ToolKind, tool
 def quote(guests, *, context):
     return context.booking.preview(guests)
 
-@tool(kind=ToolKind.ACTION, enabled=lambda ctx: ctx.can_edit, preview=quote, preview_enabled=lambda ctx: ctx.can_view)
+@tool(kind=ToolKind.ACTION, enabled=lambda ctx: ctx.can_edit, preview=quote)
 def update(guests: int, *, context, expected_version):
     """Change the number of guests."""
     return context.booking.commit(guests, expected_version, context.operation_id)
@@ -44,12 +44,17 @@ def build_agent(model, approve):
 ```
 
 For “What would four cost?”, call `await agent.run(question, context=ctx)`.
-The read uses the preview function’s name, `quote`. It returns summary, changes and
-optional warnings. It cannot consume approval. The preview function must
-be side-effect free and return only public fields plus a private revision.
-Omit `preview_enabled` to keep the entire preview private. If the preview
-function also has `@tool(kind=ToolKind.READ, enabled=...)`, both checks must allow the public
-read. A public preview returns a single change summary, so omit `paginate=True`.
+Chat offers `preview_update` under the action’s access check. It returns
+summary, changes and optional warnings. The revision stays private. A quote
+creates no pending approval. Keep the preview side-effect free and unpaged.
+Return the display directly. A public preview cannot use `to_model_output`
+because it would change the quote without changing the approval display.
+
+The chat read inherits the action's access check. Return only fields the
+caller and model may see. For an independent estimate, define a read with
+its own access check and share the pricing function with the action.
+Chat limits automatic names to 64 characters and rejects collisions.
+
 Permission to apply the change is separate. Use `@tool(kind=ToolKind.READ, enabled=...)`,
 `@tool(kind=ToolKind.ACTION, enabled=...)` or `@tool(kind=ToolKind.PROPOSAL, enabled=...)` for application checks.
 Pass a boolean or a synchronous or asynchronous predicate receiving the private context.

@@ -17,12 +17,12 @@ from agent_inside._turn import Turn
 def quote(guests: int):
     return dict(revision="private", summary="Change seats", changes={"guests": {"after": guests}})
 
-@tool(kind=ToolKind.ACTION, preview=quote, preview_enabled=True)
+@tool(kind=ToolKind.ACTION, preview=quote)
 def change(guests: int, *, expected_version):
     raise AssertionError("A quote cannot write")
 
 agent = Agent(None, tools=[change], contract_version="1")
-json.dumps(await agent._operations.read("quote", {"guests": 3}, None))
+json.dumps(await agent._operations.read("preview_change", {"guests": 3}, None))
 `);
   assert.deepEqual(JSON.parse(result), { summary: 'Change seats', changes: { guests: { after: 3 } } });
   await assert.rejects(py.runPythonAsync(`Turn.public_preview("{}")`), /invalid preview/);
@@ -125,8 +125,14 @@ test('Python walkthrough keeps history, rejects blue and stops before writing or
     }
     assert.match((await ask('Use six')).answer, /Six bottles/);
     assert.match((await ask('Cases')).answer, /Two cases/);
+    const preview = await ask('Preview');
+    assert.match(preview.answer, /11 bottles/);
+    assert.equal('revision' in preview.result, false);
+    assert.doesNotMatch(await session.definitions(), /preview_reserve/);
     const reserve = await ask('Reserve');
     assert.equal(reserve.finishReason, 'confirmation_required');
+    assert.deepEqual(reserve.result, preview.result);
+    assert.match(reserve.answer, /from 12 to 11 bottles.*Reserve one red bottle\?.*No action taken/);
     assert.ok(!reserve.events.some(e => e.type === 'tool.completed'));
     const empty = await ask('Budget');
     assert.equal(empty.finishReason, 'budget_exceeded');

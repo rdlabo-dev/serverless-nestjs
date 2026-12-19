@@ -98,21 +98,17 @@ class ToolKind(StrEnum):
     PROPOSAL = "proposal"
 
 
-def tool(*, kind: ToolKind, enabled=True, preview=None, preview_enabled=False, to_model_output=None, paginate=False):
-    """Declare a tool role and access policy. Reads can paginate, actions can expose a preview."""
+def tool(*, kind: ToolKind, enabled=True, preview=None, to_model_output=None, paginate=False):
+    """Declare a tool role and access policy. Chat can quote an action's preview under the same access check."""
     kind = ToolKind(kind)
-    if kind != ToolKind.ACTION and (preview is not None or preview_enabled is not False):
+    if kind != ToolKind.ACTION and preview is not None:
         raise TypeError("Only actions support preview")
     if type(paginate) is not bool or (paginate and kind != ToolKind.READ):
         raise TypeError("Only reads support pagination")
     if to_model_output is not None and (not callable(to_model_output) or kind == ToolKind.PROPOSAL):
         raise TypeError("Invalid projection")
-    if preview is None and preview_enabled is not False:
-        raise TypeError("Exposing a preview requires a preview function")
-    if (preview is not None and not callable(preview)) or not (
-        callable(preview_enabled) or type(preview_enabled) is bool
-    ):
-        raise TypeError("Invalid preview policy")
+    if preview is not None and not callable(preview):
+        raise TypeError("Invalid preview")
 
     def decorate(fn):
         _mark(fn, kind.value, enabled)
@@ -120,7 +116,7 @@ def tool(*, kind: ToolKind, enabled=True, preview=None, preview_enabled=False, t
             fn.__agent_read__ = (to_model_output, paginate)
         elif kind == ToolKind.ACTION:
             fn.__agent_projection__ = to_model_output
-            fn.__agent_preview__ = (preview, preview_enabled) if preview is not None else None
+            fn.__agent_preview__ = preview
         return fn
 
     return decorate
@@ -134,7 +130,7 @@ class Operations:
         self._approve = approve
         self._enabled = {}
         self._previews = {}
-        self._preview_reads = set()
+        self._chat_previews = {}
         self._handlers = {}
         self.specs = {}
         catalog = []
@@ -143,37 +139,38 @@ class Operations:
             name = fn.__name__
             if name in self._handlers:
                 raise ValueError(f"Duplicate tool: {name}")
-            self._enabled[name] = (_availability(fn),)
+            enabled = _availability(fn)
+            self._enabled[name] = (enabled,)
             versioned = kind == "action" and self.versioned
             bound = _bind_read(fn) if kind == "read" else _Handler(fn, getattr(fn, "__agent_projection__", None))
             tool = _describe(bound, kind, versioned)
             preview = getattr(fn, "__agent_preview__", None)
-            if preview:
-                if tool_kind(preview[0]) != "read":
+            if preview is not None:
+                if tool_kind(preview) != "read":
                     raise TypeError("A preview must be a read")
                 if not versioned:
                     raise TypeError("A previewed action requires contract_version")
-                handler, visible = preview
                 # The action owns the input schema. The preview only needs
                 # to accept those same arguments, including explicit defaults.
-                inspect.signature(handler).bind(**tool["parameters"]["properties"], **_context_args(handler, None))
-                self._previews[name] = handler
-                if visible is not False:
-                    key = handler.__name__
-                    if key == name or key in self._handlers:
-                        raise ValueError(f"Duplicate tool: {key}")
-                    self._preview_reads.add(key)
-                    self._enabled[key] = (visible, _availability(handler))
-                    bound_preview = _bind_read(handler)
-                    if bound_preview.paginate:
-                        raise TypeError("A public preview cannot use paginate")
-                    self._handlers[key] = bound_preview
-                    self.specs[key] = {
-                        "kind": "read",
-                        "parameters": tool["parameters"],
-                        "description": f"Preview without applying changes. {tool['description']}",
-                    }
-                    catalog.append({"name": key, "kind": "read", "parameters": tool["parameters"]})
+                inspect.signature(preview).bind(**tool["parameters"]["properties"], **_context_args(preview, None))
+                self._previews[name] = preview
+                key = ("preview_" + name)[:64]
+                self._chat_previews[key] = name
+                if key == name or key in self._handlers:
+                    raise ValueError(f"Duplicate tool: {key}")
+                self._enabled[key] = (enabled, _availability(preview))
+                bound_preview = _bind_read(preview)
+                if bound_preview.paginate:
+                    raise TypeError("A public preview cannot use paginate")
+                if bound_preview.project is not None:
+                    raise TypeError("A public preview cannot use to_model_output")
+                self._handlers[key] = bound_preview
+                self.specs[key] = {
+                    "kind": "read",
+                    "parameters": tool["parameters"],
+                    "description": f"Preview without applying changes. {tool['description']}",
+                }
+                catalog.append({"name": key, "kind": "read", "parameters": tool["parameters"]})
             self.specs[name] = tool
             self._handlers[name] = bound
             entry = {"name": name, "kind": kind, "parameters": tool["parameters"]}
@@ -182,6 +179,19 @@ class Operations:
             catalog.append(entry)
         self.has_actions = any(item["kind"] == "action" for item in catalog)
         self.catalog = {item["name"]: item for item in catalog}
+
+    def mcp_specs(self):
+        return ((key, spec) for key, spec in self.specs.items() if key not in self._chat_previews)
+
+    def chat_specs(self, names):
+        offered = {name: self.specs[name].copy() for name in names}
+        for key, action in self._chat_previews.items():
+            if key in offered and action in offered:
+                offered[key]["description"] += f" For explicit change requests, call {action} directly."
+                offered[action]["description"] += (
+                    " Includes preview and required confirmation. No prior preview call is needed."
+                )
+        return offered
 
     def paginated(self, name):
         return self._handlers[name].paginate
@@ -219,7 +229,7 @@ class Operations:
         schema = self.specs[name].get("outputSchema")
         if schema and not _matches(schema, value):
             raise ValueError("Invalid read result")
-        if name in self._preview_reads:
+        if name in self._chat_previews:
             return json.loads(Turn.public_preview(_wire(value)))
         return _page(value, cursor) if paginate else value
 

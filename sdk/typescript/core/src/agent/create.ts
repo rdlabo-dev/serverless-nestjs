@@ -1,5 +1,5 @@
 import { memoryBudgetStore } from '../usage/budget-store.js';
-import { actionDefinition, type ToolServices, type ToolOperation } from '../tools/registry.js';
+import { actionDefinition, chatTools, type ToolServices, type ToolOperation } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor, executionKeys } from './interrupt.js';
@@ -91,7 +91,7 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
   checkKeys(input, ['model', 'tools'], 'agent (model, tools)');
   const { model, tools } = input;
 
-  const entries = tools && !Array.isArray(tools) && typeof tools === 'object' ? { ...tools } : tools;
+  const entries = tools === undefined ? undefined : chatTools(tools as Record<string, ToolOperation<object>>);
   const { rates, modelInputBytes, modelHistory } = model as ModelFacts;
   checkModelHistory(modelHistory, 'model.modelHistory');
   const settings = { tools: entries, rates, modelInputBytes, modelHistory } as AdapterSettings;

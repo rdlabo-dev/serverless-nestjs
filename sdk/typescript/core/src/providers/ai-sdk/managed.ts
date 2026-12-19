@@ -181,13 +181,7 @@ function managedAssistant(
           signal.throwIfAborted();
         }
         let checkpoint = memory.checkpoint;
-        const selection = managedTools(
-          active,
-          progress,
-          review,
-          observation.requireApproval,
-          invocation?.maxParallelReads,
-        );
+        const selection = managedTools(active, progress, review, invocation?.maxParallelReads);
         const decide = createJevClassifier(classify, {
           ...(readQuestion && {
             questions: { read: readQuestion },

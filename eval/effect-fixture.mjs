@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import * as core from '@agent-inside/core';
 
-export function fixture(id) {
+export function fixture(id, mode = 'independent') {
   const state = {
     price: 19500,
     allowed: true,
@@ -36,12 +36,12 @@ export function fixture(id) {
       warnings: ['Email delivery is not guaranteed'],
     };
   }
-  const update = core.tool({
+  const booking = {
     enabled: true,
     kind: 'action',
     description: 'Update booking',
     inputSchema: z.strictObject({ guests: z.number().int() }),
-    approval: 'required',
+    ...(mode === 'derived' ? {} : { approval: 'required' }),
     preview(input) {
       state.previews.push(input.guests);
       return quote(input);
@@ -56,8 +56,9 @@ export function fixture(id) {
       state.checks++;
       return state.writes.some(w => w.key === idempotencyKey) ? 'completed' : 'unknown';
     },
-  });
-  const cancel = core.tool({
+  };
+  const update = core.tool(booking);
+  const cancellation = {
     enabled: true,
     kind: 'action',
     description: 'Cancel membership',
@@ -71,7 +72,8 @@ export function fixture(id) {
     execute() {
       state.writes.push({ cancelled: true });
     },
-  });
+  };
+  const cancel = core.tool(cancellation);
   const stock = core.tool({
     enabled: true,
     kind: 'read',
@@ -82,5 +84,17 @@ export function fixture(id) {
       return { count: 12 };
     },
   });
-  return { state, update, cancel, stock, quote };
+  function estimate({ inputSchema, preview, description }) {
+    return core.tool({
+      enabled: true,
+      kind: 'read',
+      inputSchema,
+      description: 'Estimate only. ' + description,
+      execute(input) {
+        const { revision: _, ...display } = preview(input);
+        return display;
+      },
+    });
+  }
+  return { state, update, cancel, stock, quote, estimate: () => estimate(id === 'cancel' ? cancellation : booking) };
 }

@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { scopeGrant, ToolKind } from '@agent-inside/core';
 import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { createAgent as createPublicAgent, tool } from '@agent-inside/core';
-import { previewOf } from '@agent-inside/core/tools';
 import { bindTools } from '@agent-inside/core/tools';
 import { defineAction } from '../dist/tools/terminal.js';
 import { localProvider as provider, skuProvider } from '../../../../examples/typescript/support/local-provider.mjs';
@@ -370,13 +369,13 @@ for (const stage of ['preview', 'review', 'no reviewer'])
     assert.equal(result.errorCode, 'forbidden');
   });
 
-test('AI SDK shares one forecast policy across actions and excludes ungranted writes', async () => {
+test('AI SDK offers each automatic forecast with its action', async () => {
   const seen = [];
   function change(description) {
     return tool({
       enabled: ctx => ctx.write,
       kind: 'action',
-      approval: 'not_required',
+
       description,
       inputSchema: z.object({ sku: z.string() }),
       preview({ sku }) {
@@ -391,11 +390,8 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
   const tools = {
     reserve,
     release,
-    preview_reserve: previewOf(reserve, true),
-    preview_release: previewOf(release, true),
   };
-  let write = false;
-  const context = () => ({ write });
+  const context = () => ({ write: true });
   const provider = skuProvider('preview_release', value => JSON.stringify(value));
   provider.jev = skuProvider('other', String).jev;
   const { lockedStore } = await import('./action-fixture.mjs');
@@ -410,13 +406,14 @@ test('AI SDK shares one forecast policy across actions and excludes ungranted wr
   assert.match(result.text, /red/);
   assert.doesNotMatch(result.text, /private/);
   const calls = provider.models.routine.doGenerateCalls;
-  assert.deepEqual(calls[0].tools.map(t => t.name).sort(), ['preview_release', 'preview_reserve']);
-  assert.ok(calls[0].tools.every(t => !t.description.includes('directly')));
-  write = true;
-  const next = calls.length;
-  await agent.run('red', { scope: ['alice'], context });
-  assert.match(calls[next].tools.find(t => t.name === 'release').description, /required confirmation/);
-  assert.match(calls[next].tools.find(t => t.name === 'preview_release').description, /call release directly/);
+  assert.deepEqual(calls[0].tools.map(t => t.name).sort(), [
+    'preview_release',
+    'preview_reserve',
+    'release',
+    'reserve',
+  ]);
+  assert.match(calls[0].tools.find(t => t.name === 'release').description, /required confirmation/);
+  assert.match(calls[0].tools.find(t => t.name === 'preview_release').description, /call release directly/);
 });
 
 test('authenticated chat uses fresh availability before executing a selected read', async () => {

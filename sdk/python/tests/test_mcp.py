@@ -161,6 +161,27 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(MCPError):
                 await mcp.call_tool("reserve", {})
 
+    async def test_chat_preview_is_not_an_mcp_read(self):
+        from agent_inside import ToolKind, tool
+
+        def quote():
+            self.fail("A chat-only preview must not run through MCP")
+
+        @tool(kind=ToolKind.ACTION, preview=quote)
+        def reserve(*, expected_version):
+            self.fail("No write")
+
+        agent = Agent(None, tools=[reserve], contract_version="v1")
+        app = create_mcp_server("restaurant", tools=agent, allowed_hosts=["test"])
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test") as client,
+            Client(streamable_http_client("https://test/mcp", http_client=client)) as mcp,
+        ):
+            self.assertFalse((await mcp.list_tools()).tools)
+            with self.assertRaises(MCPError):
+                await mcp.call_tool("preview_reserve", {})
+
     async def test_chat_and_official_client(self):
         async with self.app.router.lifespan_context(self.app):
 
@@ -230,7 +251,6 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
 
         journal = Journal()
 
-        @tool(kind=ToolKind.READ, enabled=lambda ctx: ctx.get("view", True))
         def preview(guests: int, note, *, context):
             self.assertIsNone(note)
             return {
@@ -239,7 +259,11 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 "revision": context["revision"],
             }
 
-        @tool(kind=ToolKind.ACTION, enabled=lambda ctx: ctx["allowed"], preview=preview, preview_enabled=True)
+        @tool(kind=ToolKind.READ, enabled=lambda ctx: ctx.get("view", True))
+        def estimate(guests: int, note: str | None = None, *, context):
+            return {"summary": preview(guests, note, context=context)["summary"]}
+
+        @tool(kind=ToolKind.ACTION, enabled=lambda ctx: ctx["allowed"], preview=preview)
         def update(guests: int, note: str | None = None, *, context, expected_version):
             """Update seats."""
             self.assertIs(context, state)
@@ -254,7 +278,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
 
         agent = Agent(
             None,
-            tools=[update],
+            tools=[estimate, update],
             approve=approve,
             contract_version="1",
         )
@@ -275,13 +299,13 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             offered = (await self.send("tools/list", {})).json()["result"]["tools"]
             self.assertEqual(
                 {t["name"]: t["annotations"]["readOnlyHint"] for t in offered},
-                {"update": False, "preview": True},
+                {"update": False, "estimate": True},
             )
             state["view"] = False
-            denied = await self.send("tools/call", {"name": "preview", "arguments": args})
+            denied = await self.send("tools/call", {"name": "estimate", "arguments": args})
             self.assertEqual(denied.json()["error"], {"code": -32602, "message": "Unknown tool"})
             state["view"] = True
-            quote = await self.call("preview", args)
+            quote = await self.call("estimate", args)
             self.assertEqual(quote["structuredContent"]["summary"], "Change")
             self.assertNotIn("internal", str(quote))
             self.assertIsNone(journal.saved)

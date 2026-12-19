@@ -8,7 +8,7 @@ import {
   type Fields,
 } from './output.js';
 import { emptyInput, fieldNames, type ToolInput, type ArgumentsOf } from './input.js';
-import { displaySchema, inspectAction, type ToolPreview } from './preview.js';
+import { displaySchema, inspectAction } from './preview.js';
 import { pageToolResult, pagedInput } from './result-page.js';
 import type { SchemaView } from './schema.js';
 import type { ToolContext } from '../types/tool.js';
@@ -16,17 +16,10 @@ import { availability } from './access.js';
 import { available, type Availability, pairedDescription, checkBoundTool, checkNoPermissions } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 
-// Keep the executable operation private until its name is known. An SDK
-// consumer must never see a raw action handler without its approval check.
-const definitions = new WeakMap<object, Explicit<ToolInput, unknown>>();
-
-function definitionOf<T extends object>(value: T, definition: Explicit<ToolInput, unknown>): Readonly<T> {
-  definitions.set(value, Object.freeze(definition));
-  return Object.freeze(value);
-}
-
-const previewSources = new WeakMap<object, object>();
-type PreviewPair = { read: string; action: string; confirmation: boolean };
+// Only actions that opt into chat consultation have a derived read.
+const consultations = new WeakMap<object, Explicit<ToolInput, unknown>>();
+const previewSources = new WeakMap<object, string>();
+type PreviewPair = { read: string; action: string };
 
 export const publicOutput = Symbol('public output schema');
 export const bind = Symbol('bind operation');
@@ -165,7 +158,10 @@ export function tool(options: object): unknown {
   if (definition.title !== undefined && (typeof definition.title !== 'string' || !definition.title.trim()))
     throw new TypeError('Expected a nonempty tool title');
   if ('approve' in options) throw new TypeError('Use approval and preview for actions');
+  const consultable =
+    definition.kind === ToolKind.Action && !('approval' in definition) && typeof definition.preview === 'function';
   if (definition.kind === ToolKind.Action) {
+    if (consultable) definition.approval = 'required';
     const { approval, preview } = definition;
     if (approval !== 'required' && approval !== 'not_required' && typeof approval !== 'function')
       throw new TypeError('Actions require approval');
@@ -184,35 +180,42 @@ export function tool(options: object): unknown {
       return finalOutput(execute(input, request), request.abortSignal);
     };
   }
-  return register(definition);
+  const entry = register(definition);
+  if (consultable) consultations.set(entry[bind], definition);
+  return entry;
 }
 
-/** Register this read only where the preview display is safe to disclose. */
-export function previewOf<C extends object, S extends ToolInput>(
-  action: PortableAction<C, S>,
-  enabled?: Availability<C>,
-): PortableRead<C, Omit<ToolPreview, 'revision'>, S> {
-  const source = definitions.get(action);
-  if (source?.kind !== ToolKind.Action || !source.preview || 'consume' in source)
-    throw new TypeError('Expected an action with a preview before binding');
-  const policy = enabled === undefined ? source : { ...source, enabled: enabled as Availability };
-  const read = register(
-    {
-      kind: ToolKind.Read,
-      [previewRead]: true,
-      enabled: policy.enabled,
-      description: 'Preview only, without applying changes. ' + source.description,
-      inputSchema: source.inputSchema,
-      async execute(input: ArgumentsOf<ToolInput>, request: ToolContext<unknown>) {
-        const { preview } = await inspectAction(policy, input, request);
-        const { revision: _, ...display } = preview!;
-        return display;
-      },
-    },
-    displaySchema,
-  ) as PortableRead<C, Omit<ToolPreview, 'revision'>, S>;
-  previewSources.set(read, action);
-  return read;
+// Derive reads only in the chat snapshot, never for direct binding or MCP.
+export function chatTools(tools: Tools<object>): Tools<object> {
+  if (!tools || typeof tools !== 'object' || Array.isArray(tools)) throw new TypeError('Expected a tools map');
+  const entries = Object.entries(tools);
+  const result: Tools<object> = Object.create(null);
+  for (const [name, entry] of entries) {
+    const source = consultations.get(entry?.[bind]);
+    if (source?.kind === ToolKind.Action) {
+      // Keep generated function names within the 64-character provider limit.
+      const read = ('preview_' + name).slice(0, 64);
+      if (Object.hasOwn(tools, read) || Object.hasOwn(result, read)) throw new TypeError('Duplicate tool: ' + read);
+      result[read] = register(
+        {
+          kind: ToolKind.Read,
+          [previewRead]: true,
+          enabled: source.enabled,
+          description: 'Preview only, without applying changes. ' + source.description,
+          inputSchema: source.inputSchema,
+          async execute(input: ArgumentsOf<ToolInput>, request: ToolContext<unknown>) {
+            const { preview } = await inspectAction(source, input, request);
+            const { revision: _, ...display } = preview!;
+            return display;
+          },
+        },
+        displaySchema,
+      );
+      previewSources.set(result[read], name);
+    }
+    result[name] = entry;
+  }
+  return result;
 }
 
 function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[typeof publicOutput]): ToolOperation {
@@ -250,22 +253,19 @@ function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[
     output = undefined;
   }
   if (!Object.values(ToolKind).includes(definition.kind)) throw new TypeError('Unknown tool kind');
-  return definitionOf(
-    {
-      ...(definition.kind === ToolKind.Action && { [actionDefinition]: true }),
-      ...(definition.kind === ToolKind.Read && { [readDefinition]: true }),
-      [availability]: definition.enabled,
+  return Object.freeze({
+    ...(definition.kind === ToolKind.Action && { [actionDefinition]: true }),
+    ...(definition.kind === ToolKind.Read && { [readDefinition]: true }),
+    [availability]: definition.enabled,
 
-      [publicOutput]: output,
-      ...(definition.title && { title: definition.title }),
-      [bind](name: string, io: SchemaView) {
-        const operation = bindOperation({ ...definition, name }, io);
-        if (definition.title) Object.assign(operation, { title: definition.title });
-        return operation;
-      },
-    } satisfies ToolOperation & { [availability]: Availability | undefined },
-    options,
-  );
+    [publicOutput]: output,
+    ...(definition.title && { title: definition.title }),
+    [bind](name: string, io: SchemaView) {
+      const operation = bindOperation({ ...definition, name }, io);
+      if (definition.title) Object.assign(operation, { title: definition.title });
+      return operation;
+    },
+  } satisfies ToolOperation & { [availability]: Availability | undefined });
 }
 
 // Transforms and validation-only schemas may have no JSON output representation.
@@ -295,16 +295,14 @@ function bindTool(name: string, entry: object, io: SchemaView) {
 
 // A host may combine catalogs or rename operations. A name alone never establishes a pair.
 function linkDescriptions(operation: { name: string; description: string }, pair: PreviewPair) {
-  const { read, action, confirmation } = pair;
+  const { read, action } = pair;
   const { name, description } = operation;
   const prefix = description + (/[.!?。！？]$/.test(description) ? ' ' : '. ');
   Object.assign(operation, {
-    [pairedDescription](visible: ReadonlySet<string>, requireApproval = false) {
+    [pairedDescription](visible: ReadonlySet<string>) {
       if (!visible.has(read) || !visible.has(action)) return description;
       if (name === read) return prefix + 'For explicit change requests, call ' + action + ' directly.';
-      const included =
-        confirmation || requireApproval ? 'Includes preview and required confirmation. ' : 'Includes preview. ';
-      return prefix + included + 'No prior preview call is needed.';
+      return prefix + 'Includes preview and required confirmation. No prior preview call is needed.';
     },
   });
 }
@@ -314,15 +312,11 @@ export function toolEntries<T extends object>(tools: Record<string, T>, io: Sche
   if (!tools || typeof tools !== 'object' || Array.isArray(tools))
     throw new TypeError('Use a tools map keyed by name with tool()');
   const entries = Object.entries(tools);
-  const names = new Map<object, string | null>();
-  for (const [name, entry] of entries) names.set(entry, names.has(entry) ? null : name);
   const pairs = new Map<string, PreviewPair>();
   for (const [read, entry] of entries) {
-    const source = previewSources.get(entry);
-    if (!source) continue;
-    const action = names.get(source);
+    const action = previewSources.get(entry);
     if (!action) continue;
-    const pair = { read, action, confirmation: definitions.get(source)?.approval === 'required' };
+    const pair = { read, action };
     pairs.set(read, pair);
     pairs.set(action, pair);
   }
