@@ -13,6 +13,28 @@ pub(super) enum Request {
     Stop { stop: String },
 }
 
+impl Request {
+    pub(super) fn decode(wire: Value) -> Result<Self, &'static str> {
+        // Untagged deserialization alone would silently pick the first matching step.
+        // Count only step keys, leaving runtime metadata such as reviewAsAnswer intact.
+        let steps = [
+            "complete",
+            "execute",
+            "generate",
+            "review",
+            "stop",
+            "preview",
+            "approve",
+            "claim",
+            "reconcile",
+        ];
+        if steps.iter().filter(|key| wire.get(**key).is_some()).count() != 1 {
+            return Err("expected one runtime step");
+        }
+        serde_json::from_value(wire).map_err(|_| "invalid request")
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Generation {
@@ -49,4 +71,26 @@ pub(super) fn evidence(read_results: &[(Value, Value)], projection: &Value) -> V
             })
             .collect(),
     )
+}
+
+#[test]
+fn reject_conflicting_steps_but_allow_review_metadata() {
+    for conflict in [
+        json!({"stop":"max_steps","complete":"partial"}),
+        json!({"execute":[],"review":{},"rubric":"check"}),
+        json!({"generate":null,"complete":"partial"}),
+        json!({"complete":"partial","preview":{}}),
+        json!({"execute":[],"claim":{}}),
+        json!({"stop":"max_steps","approve":{}}),
+        json!({"review":{},"rubric":"check","reconcile":{}}),
+        json!({"approve":{}}),
+    ] {
+        assert!(Request::decode(conflict).is_err());
+    }
+    assert!(matches!(
+        Request::decode(json!({
+            "review":{"text":"12"}, "rubric":"check", "reviewAsAnswer":true
+        })),
+        Ok(Request::Review { .. })
+    ));
 }

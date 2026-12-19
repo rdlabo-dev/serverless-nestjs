@@ -200,3 +200,54 @@ fn direct_steps_and_wire_receipts_have_identical_results() {
         assert_eq!(direct.step_value(value).unwrap(), next);
     }
 }
+
+#[test]
+fn correct_only_from_the_current_question_and_rejected_sku() {
+    let cases: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../test/fixtures/tool-contract/argument-correction.v1.json"
+    ))
+    .unwrap();
+    for case in cases {
+        let question = case["question"].as_str().unwrap();
+        let initial = case["initialSku"].as_str().unwrap();
+        let reads = Cell::new(0);
+        let stock = Tool::read("stock", "sku", |sku| {
+            assert_eq!(sku, question);
+            reads.set(reads.get() + 1);
+            Ok(json!(if sku == "red" { 12 } else { 4 }))
+        });
+        let model = |question: &str, request: &Value| {
+            let rejected = &request["generate"]["rejectedArguments"];
+            let result = &request["evidence"][0]["result"];
+            if let Some(review) = request.get("review") {
+                assert!(request.get("generate").is_none());
+                assert!(request.get("rejectedArguments").is_none());
+                if let Some(text) = review["text"].as_str() {
+                    assert_eq!(text, result.to_string());
+                    return Ok(json!("accept"));
+                }
+                return Ok(json!(if review["args"]["sku"] == question {
+                    "accept"
+                } else {
+                    "arguments"
+                }));
+            }
+            if !result.is_null() {
+                assert!(rejected.is_null());
+                return Ok(json!({"text":result.to_string()}));
+            }
+            let sku = match rejected["sku"].as_str() {
+                None => initial,
+                Some(sku) if sku == initial && sku != question => question,
+                _ => return Err("unexpected rejected SKU"),
+            };
+            Ok(json!({"calls":[{"name":"stock","args":{"sku":sku}}]}))
+        };
+        let mut agent = Agent::new(model, [stock]);
+        assert_eq!(
+            agent.run(question).unwrap(),
+            if question == "red" { "12" } else { "4" }
+        );
+        assert_eq!(reads.get(), 1);
+    }
+}

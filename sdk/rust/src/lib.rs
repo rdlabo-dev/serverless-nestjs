@@ -82,8 +82,7 @@ impl<'a, M: FnMut(&str, &Value) -> Reply> Agent<'a, M> {
         let mut review_plan = Value::Null;
         let mut offered_tools = Vec::new();
         loop {
-            let request = serde_json::from_value(turn.step_value(response)?)
-                .map_err(|_| "invalid request")?;
+            let request = Request::decode(turn.step_value(response)?)?;
             if active.iter().any(|t| !(t.enabled)()) {
                 return Err("access changed");
             }

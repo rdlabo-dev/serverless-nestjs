@@ -47,7 +47,7 @@ check all six review verdicts, evidence and revocation through `Agent::run`.
 | Task | [TypeScript](../../docs/typescript/README.md) | [Python](../../docs/python/README.md) | Rust |
 | --- | --- | --- | --- |
 | Register stock | `tool` with input and output schemas | Typed function | `Tool::read("stock", "sku", lookup)` with a JSON result |
-| Ask twice | `createAgent(...).startThread()` | `Agent(...).start_thread()` | Call `Agent::run` twice, each with a complete question |
+| Ask twice | Create a thread with `startThread()`, then await `thread.run(...)` twice | Create a thread with `start_thread()`, then await `thread.run(...)` twice | Call `Agent::run` twice, each with a complete question |
 | Read the answer | Await `thread.run`, check `finishReason`, read `text` | Await `thread.run`, check `finish_reason`, read `text` | Synchronous `Result<String, &'static str>` |
 | Offer a write | Action with approval and preview | Versioned action with a journal | Host-managed low-level `Turn` only |
 

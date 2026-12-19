@@ -6,6 +6,7 @@ on:
       - 'runtime/**'
       - 'test/native/**'
       - 'test/fixtures/tool-contract/agent-reads.v1.json'
+      - 'test/fixtures/tool-contract/argument-correction.v1.json'
       - 'test/fixtures/tool-contract/approval.v1.json'
       - '.github/workflows/sdk-rust.yml'
 permissions:
