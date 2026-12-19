@@ -27,7 +27,7 @@ if [ "$platform" = darwin ]; then
 fi
 
 if command -v swiftc >/dev/null; then
-  swiftc -I ../test/native -L "$stage" -lturn_probe -Xlinker -rpath -Xlinker "$rpath" ../test/native/main.swift -o "$stage/swift-replay"
+  swiftc -I include -L "$stage" -lturn_probe -Xlinker -rpath -Xlinker "$rpath" ../test/native/main.swift -o "$stage/swift-replay"
 else
   echo 'Swift skipped (swiftc unavailable)'
 fi
@@ -40,9 +40,9 @@ if [ -n "$compiler" ] && command -v javac >/dev/null; then
       linux) JAVA_HOME=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")") ;;
     esac
   fi
-  cc -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$platform" ../test/native/jni.c \
-    -L"$stage" -lturn_probe -Wl,-rpath,"$rpath" -o "$stage/libturn_jni.$ext"
-  bash "$compiler" ../test/native/Replay.kt -include-runtime -d "$stage/replay.jar"
+  cc -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$platform" -Iinclude jni/turn.c \
+    -L"$stage" -lturn_probe -Wl,-rpath,"$rpath" -o "$stage/libinside_kotlin.$ext"
+  bash "$compiler" jni/Native.kt ../test/native/Replay.kt -include-runtime -d "$stage/replay.jar"
 else
   echo 'Kotlin skipped (kotlinc or JDK unavailable)'
 fi
@@ -53,6 +53,6 @@ if command -v swiftc >/dev/null; then
   node ../test/native/check.mjs Swift "$bundle/swift-replay"
 fi
 if [ -n "$compiler" ] && command -v javac >/dev/null; then
-  mv "$stage/libturn_jni.$ext" "$stage/replay.jar" "$bundle/"
+  mv "$stage/libinside_kotlin.$ext" "$stage/replay.jar" "$bundle/"
   node ../test/native/check.mjs Kotlin java -Dfile.encoding=UTF-8 -Djava.library.path="$bundle" -cp "$bundle/replay.jar" Replay
 fi

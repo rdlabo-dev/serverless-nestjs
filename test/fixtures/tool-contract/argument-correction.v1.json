@@ -1,0 +1,4 @@
+[
+  { "question": "red", "initialSku": "white" },
+  { "question": "white", "initialSku": "red" }
+]
