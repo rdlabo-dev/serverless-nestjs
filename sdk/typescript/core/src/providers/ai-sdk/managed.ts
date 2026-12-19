@@ -247,8 +247,11 @@ function managedAssistant(
           },
           maxSteps,
           // The SDK sends system guidance separately from the message history.
-          review: (proposal, messages) =>
-            selection.review(proposal, [{ role: 'system', content: system }, ...messages]),
+          review: (proposal, history) =>
+            selection.review(proposal, {
+              ...history,
+              messages: [{ role: 'system', content: system }, ...history.messages],
+            }),
           exhausted: () => failure('exhausted'),
           unavailable: () => failure('unavailable'),
           async infer(model, messages, tools) {

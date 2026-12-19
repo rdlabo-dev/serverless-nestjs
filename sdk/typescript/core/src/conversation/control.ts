@@ -63,8 +63,10 @@ export class Control {
 // so identical history and tool evidence survive.
 export function reviewHistory<T>(messages: T[], current: unknown, control?: Control) {
   const skip = new Set<unknown>(control?.instructions);
-  if (current) skip.add(current);
-  return skip.size ? messages.filter(message => !skip.has(message)) : messages;
+  const visible = skip.size ? messages.filter(message => !skip.has(message)) : messages;
+  const index = current === undefined ? -1 : visible.findIndex(message => message === current);
+  if (index < 0) return { messages: visible };
+  return { messages: visible.slice(0, index), observations: visible.slice(index + 1) };
 }
 
 export function controlled(start: (emit: (event: StreamSignal) => void, control: Control) => Promise<RunResult>) {

@@ -142,7 +142,7 @@ export function decisions(
     },
     async review(
       proposal: { calls: ToolCall[] } | { answer: unknown },
-      messages: unknown[],
+      { messages, observations }: ReturnType<typeof import('../conversation/control.js').reviewHistory>,
       kind: ReviewKind = 'calls' in proposal ? 'operation' : progress.core.retry_question() ? 'question' : 'answer',
       description?: string,
       read?: object,
@@ -175,12 +175,14 @@ export function decisions(
           ' Business records and completed actions still require tool evidence.';
       }
       const state = {
-        question: observation.control?.question(question) ?? question,
-        messages,
-        proposal,
         ...(description && { description }),
         ...(tools && { tools }),
         ...(read && call && reviewParameters(read, call)),
+        // Keep the current request next to the proposal, after any superseded turns.
+        messages,
+        question: observation.control?.question(question) ?? question,
+        ...(observations?.length && { observations }),
+        proposal,
       };
       const verdict = await inspectProposal(state, review, undefined, options.mediaReview?.parts);
       if (observation.control?.stale) return false;

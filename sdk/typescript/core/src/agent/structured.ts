@@ -1,5 +1,4 @@
 import { automaticClassification } from '../routing/model-decisions.js';
-import { reviewHistory } from '../conversation/control.js';
 import { stepLimit } from '../usage/invocation.js';
 import type { InvocationLimits } from '../usage/invocation.js';
 import type { OutputContract } from '../loop/output.js';
@@ -99,13 +98,11 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
         ledger,
         classify,
         progress,
-        review: inspect,
+        review,
         generation: createGeneration,
         checkpoint: advance,
       } = decisions(question, { jev, rates: config.rates, maxTurnTokens }, observation, signal, output);
       const plan = preparePlan(config, question);
-      const review: typeof inspect = (proposal, messages, ...args) =>
-        inspect(proposal, reviewHistory(messages, plan.currentQuestion, observation.control), ...args);
       const classification = turnQuestions(plan, config.dialogue);
       let grant: TokenGrant | undefined;
       if (maxSteps && config.budget && !signal?.aborted && ledger.canStart()) {

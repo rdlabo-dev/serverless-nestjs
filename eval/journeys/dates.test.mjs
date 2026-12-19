@@ -38,3 +38,36 @@ test('a reviewer can reject the wrong date before lookup and check the replaceme
   assert.equal(reviews.length, 3);
   assert.ok(JSON.stringify(reviews[0]).includes('Business date: 2026-12-19'));
 });
+
+test('review presents prior observations before the latest correction and proposal', async () => {
+  const scenario = fixtures.find(item => item.id === 'tomorrow');
+  const steps = [
+    { name: 'reservations', args: { date: '2026-12-20' } },
+    { text: '15' },
+    { name: 'reservations', args: { date: '2026-12-19' } },
+    { text: '14' },
+  ];
+  const reviews = [];
+  const model = replay(
+    {
+      next: () => steps.shift(),
+      review(_, { state }) {
+        reviews.push(JSON.stringify(state));
+        return 'accept';
+      },
+    },
+    true,
+  );
+  await runDates(scenario, model);
+  const answer = JSON.parse(reviews.at(-1));
+  assert.deepEqual(JSON.parse(answer.observations.at(-1).content).evidence, [
+    { name: 'reservations', args: { date: '2026-12-19' }, result: 14 },
+  ]);
+  const [original, correction] = scenario.turns.map(([question]) => question);
+  assert.equal(reviews.length, 4);
+  for (const input of reviews.slice(2)) {
+    const current = input.indexOf(correction);
+    assert.ok(input.includes(original) && input.indexOf(original) < current);
+    assert.ok(current < input.indexOf('"proposal"'));
+  }
+});

@@ -29,7 +29,10 @@ export interface ModelTurn {
   signal?: AbortSignal;
   maxToolOutputBytes?: number;
   infer(model: LanguageModel, messages: ModelMessage[], tools: ToolSet): Promise<Inference>;
-  review(proposal: { calls: ToolCall[] } | { answer: unknown }, messages: ModelMessage[]): Promise<boolean>;
+  review(
+    proposal: { calls: ToolCall[] } | { answer: unknown },
+    history: ReturnType<typeof reviewHistory<ModelMessage>>,
+  ): Promise<boolean>;
   unavailable(): string;
   exhausted(): string;
   progress: ReturnType<typeof turnProgress>;
@@ -108,8 +111,7 @@ export async function runModelTurn(text: string, state: PackedTurns<Observation>
     async review(proposal, query) {
       const current = history?.at(-1);
       const question = current?.role === 'user' && current.content === text ? current : undefined;
-      const messages = reviewHistory(query.messages, question, observation.control);
-      const accepted = await options.review(proposal, messages);
+      const accepted = await options.review(proposal, reviewHistory(query.messages, question, observation.control));
       if ('answer' in proposal) {
         progress.core.answer_scope(
           accepted,
