@@ -20,6 +20,7 @@ modules = (
     "_contracts.py",
     "_http.py",
     "_mcp_tools.py",
+    "_policy.py",
     "_schema.py",
     "_thread.py",
     "_tools.py",

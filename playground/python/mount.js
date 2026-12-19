@@ -1,4 +1,14 @@
-export const modules = ['__init__', '_contracts', '_schema', '_utils', '_thread', '_http', '_tools', '_mcp_tools'];
+export const modules = [
+  '__init__',
+  '_contracts',
+  '_schema',
+  '_utils',
+  '_thread',
+  '_policy',
+  '_http',
+  '_tools',
+  '_mcp_tools',
+];
 
 export async function mount(py, core, read) {
   const pkg = 'agent_inside';

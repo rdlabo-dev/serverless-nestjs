@@ -1,7 +1,10 @@
 """Read the SDK contract without importing native code or optional providers."""
 
 import ast
+import sys
 from pathlib import Path
+
+operations = set()
 
 root = Path("sdk/python/agent_inside")
 definitions = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
@@ -18,20 +21,28 @@ def resolve(body, name):
     raise ValueError(f"Cannot resolve public API {name}")
 
 
-def describe(name, node, indent=""):
+def describe(name, node, owner=None):
+    indent = "  " if owner else ""
+    if module == "agent_inside" and (
+        owner in ("Agent", "Thread")
+        or (not owner and (name in ("Agent", "ToolKind") or not isinstance(node, ast.ClassDef)))
+    ):
+        operations.add(f"{owner}.{name}" if owner else name)
     doc = (ast.get_docstring(node) or "").strip()
     if not doc:
         raise ValueError(f"Missing docstring for {module}.{name}")
     print(f"{indent}- `{name}` {' '.join(doc.split())}")
     if isinstance(node, ast.ClassDef):
         for member in node.body:
+            if name == "ToolKind" and isinstance(member, ast.Assign):
+                operations.add(f"ToolKind.{member.targets[0].id}={ast.literal_eval(member.value)}")
             if isinstance(member, definitions) and not member.name.startswith("_"):
-                describe(member.name, member, "  ")
+                describe(member.name, member, name)
             if isinstance(member, ast.ImportFrom):
                 for item in member.names:
                     method = item.asname or item.name
                     if not method.startswith("_"):
-                        describe(method, resolve(node.body, method), "  ")
+                        describe(method, resolve(node.body, method), name)
 
 
 for path in sorted(root.rglob("*.py")):
@@ -58,3 +69,10 @@ for path in sorted(root.rglob("*.py")):
     for name in sorted(exports):
         describe(name, resolve(body, name))
     print()
+
+if sys.argv[1:]:
+    expected = set(sys.argv[1:])
+    if expected != operations:
+        raise ValueError(
+            f"SDK mismatch. Missing in Python {sorted(expected - operations)}, extra {sorted(operations - expected)}"
+        )

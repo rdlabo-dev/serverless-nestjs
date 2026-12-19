@@ -17,6 +17,7 @@ function heading(language) {
   return ['# ' + language + ' API index', '', 'Generated from source comments by `npm run api:update`.', ''];
 }
 const index = heading('TypeScript');
+const operations = new Set();
 const packages = readdirSync('sdk/typescript').sort();
 if (write) mkdirSync('test/api', { recursive: true });
 for (const name of packages) {
@@ -116,6 +117,13 @@ for (const name of packages) {
       const group = experimental ? (value ? 'Experimental values' : 'Experimental types') : value ? 'Values' : 'Types';
       const list = groups.get(group);
       list.push('- `' + name + '` ' + description(target, name));
+      if (specifier === '@agent-inside/core' && value && ['createAgent', 'tool', 'ToolKind'].includes(name)) {
+        operations.add(name === 'createAgent' ? 'Agent' : name);
+        if (name === 'ToolKind') {
+          for (const member of target.valueDeclaration.members)
+            operations.add('ToolKind.' + member.name.text.toUpperCase() + '=' + checker.getConstantValue(member));
+        }
+      }
       const members = new Map();
       const visited = new Set();
       function returns(type, prefix) {
@@ -163,6 +171,12 @@ for (const name of packages) {
         methods(runtime, target.flags & ts.SymbolFlags.Class ? 'static ' : '');
         returns(runtime, '');
       }
+      if (specifier === '@agent-inside/core' && ['Agent', 'AgentOf', 'Thread'].includes(name)) {
+        const owner = name === 'AgentOf' ? 'Agent' : name;
+        for (const method of members.keys()) {
+          if (!method.includes('.')) operations.add(owner + '.' + method.replace(/[A-Z]/g, c => '_' + c.toLowerCase()));
+        }
+      }
       for (const [method, docs] of members) list.push('  - `' + method + '` ' + [...docs].join(' '));
     }
     for (const [title, list] of groups) if (list.length) index.push('### ' + title, '', ...list, '');
@@ -182,5 +196,5 @@ for (const name of packages) {
   report('test/api/' + name + '.api.md', lines.join('\n'));
 }
 report('docs/typescript/reference.md', index.join('\n'));
-const python = execFileSync('python3', ['scripts/python-api.py'], { encoding: 'utf8' });
+const python = execFileSync('python3', ['scripts/python-api.py', ...operations], { encoding: 'utf8' });
 report('docs/python/reference.md', [...heading('Python'), python.trimEnd(), ''].join('\n'));

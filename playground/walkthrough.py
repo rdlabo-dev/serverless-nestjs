@@ -1,6 +1,6 @@
 from typing import TypedDict
 
-from agent_inside import action
+from agent_inside import ToolKind, tool
 
 
 class Stock(TypedDict):
@@ -12,7 +12,7 @@ def stock(sku: str) -> Stock:
     return {"count": 12 if sku == "red" else 0}
 
 
-@action()
+@tool(kind=ToolKind.ACTION)
 def reserve(sku: str):
     """Reserve a bottle"""
     raise RuntimeError("This walkthrough never writes")

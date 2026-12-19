@@ -2,7 +2,7 @@
 
 “For six?” makes sense after [the first availability check](README.md).
 Create a thread once and call `await thread.run(question, context=shop)`
-for each turn. `thread.stream` accepts the same options. Each thread
+for each turn. `thread.run_streamed` accepts the same options. Each thread
 serializes its turns and appends only completed question and answer pairs.
 If the user corrects a request mid-turn, the saved question includes each
 correction acknowledged by the steering queue, in order. Unconsumed
@@ -10,31 +10,36 @@ corrections stay in the queue. See [run options](api.md).
 
 ## Continue a conversation
 
-Save a snapshot in trusted storage. Look it up using the authenticated
-tenant and user. Load the caller's current services separately on each request.
+Attach a store once and use a trusted owner scope from your application.
 
 ```python
-async def reply(agent, question, shop, owner, saved=None):
-    thread = (agent.resume_thread(saved, scope=owner) if saved is not None
-              else agent.start_thread(scope=owner))
-    result = await thread.run(question, context=shop)
-    return result, thread.snapshot()
+async def reply(agent, store, owner, question, shop, thread_id=None):
+    saved = agent.threads(store)
+    thread = (saved.resume_thread(thread_id, scope=owner) if thread_id is not None
+              else saved.start_thread(scope=owner))
+    return thread.id, await thread.run(question, context=shop)
 ```
 
-Use a stable nonempty owner string. A different scope cannot resume the
-snapshot. Never accept a client-supplied snapshot or scope. A snapshot
-contains the thread ID, scope, available tool names and transcript. Start a new
-thread if the tool set changes or a legacy snapshot lacks this binding. Change
-the scope when the same tools expose different records. It holds no services or
-approval authority. Lock storage across load, run and save when multiple
-processes can handle one conversation. Keep a retention policy for saved
-answers. If you already manage history, `agent.run(question, prior=pairs)`
-accepts ordered question and answer pairs.
+Use a stable nonempty owner string. Never accept a client-supplied scope.
+Change the scope when the same tools expose different records. Start a new
+thread when the tool set changes. Keep a retention policy for saved answers.
+If you already manage history, `agent.run(question, prior=pairs)` accepts
+ordered question and answer pairs.
 
 ## Resume an action
 
-History gives the model context. A pending approval or an uncertain write
-also needs the [original operation ID and journal](confirmation.md).
+For a stored thread, show the pending preview from the [journal](confirmation.md)
+and bind the user's decision to the returned `interrupt_id`.
+
+```python
+async def decide(thread, pending, approved, journal, shop):
+    return await thread.resume(pending.interrupt_id, approved=approved,
+                               journal=journal, context=shop)
+```
+
+Approval still requires the host's `approve` callback to verify the exact
+record and current authority. A changed preview requires a new decision.
+Use `recover` after a lost response. It cannot approve a pending change.
 
 ## Recover after a restart
 
@@ -42,7 +47,7 @@ also needs the [original operation ID and journal](confirmation.md).
 `python -I examples/python/thread.py`. It reopens the database after a lost
 connection and answers a follow-up using the completed turn.
 
-For durable conversations, pass `storage=store` to `Agent`. The host supplies
+For durable conversations, use `agent.threads(store)`. The host supplies
 an async context manager `store(scope, thread_id)` holding an exclusive lock
 across the turn. It yields an object with async `load()` and `save(snapshot)`.
 Load returns the saved dictionary or `None` for a new conversation. Each save
@@ -67,4 +72,4 @@ For actions, use a versioned agent and pass the original `operation` and
 `journal` on both calls. A claim resumes through reconciliation. Never create
 a new operation to bypass an uncertain outcome. Use [discard](confirmation.md#cancel-before-dispatch)
 to stop a pending request. Checkpointed turns reject `output`. Use a
-snapshot-managed thread for typed turns.
+local thread for typed turns.

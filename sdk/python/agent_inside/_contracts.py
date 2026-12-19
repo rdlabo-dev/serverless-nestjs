@@ -27,7 +27,7 @@ class Result:
     retry_after_ms: int | None = None
     output: object = None
     proposal: dict | None = None
-    approval_id: str | None = None
+    interrupt_id: str | None = None
     trace: tuple = field(default=(), compare=False, repr=False)
 
     @property

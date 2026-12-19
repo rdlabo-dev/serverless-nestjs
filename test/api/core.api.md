@@ -1435,6 +1435,32 @@ declare const _default: {
         readonly invalidated: "conflict";
         readonly pending: "approve";
     };
+    readonly resume: {
+        readonly claimed: {
+            readonly approve: "conflict";
+            readonly decline: "conflict";
+        };
+        readonly completed: {
+            readonly approve: "acknowledge";
+            readonly decline: "conflict";
+        };
+        readonly declined: {
+            readonly approve: "conflict";
+            readonly decline: "acknowledge";
+        };
+        readonly expired: {
+            readonly approve: "conflict";
+            readonly decline: "conflict";
+        };
+        readonly invalidated: {
+            readonly approve: "conflict";
+            readonly decline: "conflict";
+        };
+        readonly pending: {
+            readonly approve: "approve";
+            readonly decline: "decline";
+        };
+    };
 };
 
 // transport/errors.d.ts

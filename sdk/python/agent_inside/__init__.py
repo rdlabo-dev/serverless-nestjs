@@ -3,19 +3,19 @@
 import asyncio
 import json
 import uuid
-from copy import deepcopy
+from copy import copy, deepcopy
 
 from ._contracts import Metered, ProviderFailure, Result, Usage
 from ._schema import _matches, _portable, _schema
-from ._thread import Thread, _cancel_record, _History
-from ._thread import approval_id as _approval_id
+from ._thread import Thread, _History, _RecoveryJournal
 from ._thread import budget_scope as _budget_scope
+from ._thread import interrupt_id as _interrupt_id
 from ._tools import Operations as _Operations
-from ._tools import action, proposal, read
+from ._tools import ToolKind, tool
 from ._turn import Turn
 from ._utils import _invoke, _optional_keyword, _wire
 
-__all__ = ["Agent", "Metered", "ProviderFailure", "Result", "Thread", "Usage", "action", "proposal", "read"]
+__all__ = ["Agent", "Metered", "ProviderFailure", "Result", "Thread", "Usage", "ToolKind", "tool"]
 
 
 def _unpack(result):
@@ -85,10 +85,9 @@ class Agent:
         tools=(),
         approve=None,
         contract_version=None,
-        storage=None,
     ):
         """Use a model that generates and reviews proposals, or pass None for journal recovery alone."""
-        self._storage = storage
+        self._storage = None
         self._model = model
         self._operations = _Operations(
             tools,
@@ -96,31 +95,25 @@ class Agent:
             contract_version=contract_version,
         )
 
-    async def cancel_pending(self, record, *, journal, operation, context=None):
-        """Return True if the journal atomically cancels the exact pending record before dispatch."""
-        if (
-            not self._operations.versioned
-            or not operation
-            or record.get("operation") != operation
-            or record.get("state") != "pending"
-        ):
-            return False
-        name = record["call"]["name"]
-        entry = self._operations.catalog.get(name)
-        if not entry or entry.get("kind") != "action" or entry["contractVersion"] != record.get("contractVersion"):
-            return False
-        await self._operations.require(name, context)
-        return await _cancel_record(journal, record)
+    def threads(self, storage):
+        """Attach an exclusive conversation store to a new agent sharing this model and its tools."""
+        if not callable(storage):
+            raise TypeError("Expected a thread store")
+        agent = copy(self)
+        agent._storage = storage
+        return agent
 
     def start_thread(self, *, scope=None):
         """Start an empty conversation. Supply a trusted owner scope when using durable storage."""
         return Thread(self, scope=scope)
 
-    def resume_thread(self, snapshot, *, scope=None):
-        """Resume a trusted snapshot or stored thread ID under its original owner scope."""
-        return Thread(self, snapshot, scope=scope)
+    def resume_thread(self, thread_id, *, scope=None):
+        """Resume a stored thread by ID under its original owner scope."""
+        if not isinstance(thread_id, str) or not thread_id.strip():
+            raise ValueError("Invalid thread ID")
+        return Thread(self, thread_id, scope=scope)
 
-    async def stream(self, question: str, **options):
+    async def run_streamed(self, question: str, **options):
         """Yield progress events and a final run.completed event with the Result. Closing cancels unfinished work."""
         queue = asyncio.Queue()
         task = asyncio.create_task(self.run(question, on_event=queue.put_nowait, **options))
@@ -302,8 +295,8 @@ class Agent:
                 output=answer if reason == "completed" and request["complete"] == accepted_text else None,
                 trace=tuple(trace),
                 proposal=request.get("proposal"),
-                approval_id=(
-                    _approval_id(request["pending"])
+                interrupt_id=(
+                    _interrupt_id(request["pending"])
                     if reason == "confirmation_required" and "pending" in request
                     else None
                 ),
@@ -419,6 +412,12 @@ class Agent:
                     if isinstance(result, BaseException):
                         raise result
                 usage["resultBytes"] = [len(_wire(value).encode()) for value in response]
+            elif (
+                "approve" in request
+                and isinstance(journal, _RecoveryJournal)
+                and not journal.approves(request["pending"])
+            ):
+                response = False
             elif any(key in request for key in ("preview", "approve", "claim", "reconcile", "execute")):
                 response = await self._operations.action_step(request, journal, operation, question, context)
             elif "proposal" in request:

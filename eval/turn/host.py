@@ -4,7 +4,7 @@ import asyncio
 import json
 import sys
 
-from agent_inside import Agent, Metered, action
+from agent_inside import Agent, Metered, ToolKind, tool
 
 
 async def replay(case):
@@ -17,7 +17,7 @@ async def replay(case):
         calls.append("stock:" + sku)
         return 12 if sku == "red" else 4
 
-    @action()
+    @tool(kind=ToolKind.ACTION)
     async def reserve(sku: str) -> str:
         calls.append("reserve:" + sku)
         return f"Reserved {sku}."

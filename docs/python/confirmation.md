@@ -6,7 +6,7 @@ service must check the caller’s permissions and the version in the same transa
 
 ## Define the action
 
-Mark writes with `@action()` and register them in `tools`. Your app owns persistence and idempotency.
+Mark writes with `@tool(kind=ToolKind.ACTION)` and register them in `tools`. Your app owns persistence and idempotency.
 For [unversioned actions](api.md#agent), only a literal `True` from
 `approve(name, args)` permits execution.
 
@@ -21,10 +21,10 @@ Bind `reservations` and `journal` to the authenticated caller. Inside your async
 use the same `operation_id` for the write and the journal.
 
 ```python
-from agent_inside import Agent, action
+from agent_inside import Agent, ToolKind, tool
 
 async def change_booking(model, question, reservations, operation_id, journal, approve):
-    @action()
+    @tool(kind=ToolKind.ACTION)
     async def update_reservation(reservation_id: str, guests: int, *, expected_version: str):
         return await reservations.update_if_current(
             reservation_id, guests, expected_version, operation_id
@@ -36,7 +36,8 @@ async def change_booking(model, question, reservations, operation_id, journal, a
 
 ## Resume the operation
 
-Run again with the same question, ID and journal to resume.
+For a stored conversation, use [thread.resume](conversations.md#resume-an-action).
+For a standalone `agent.run`, run again with the same question, ID and journal.
 If you supply a budget, give it a stable, nonempty `scope` string that
 identifies the account and billing policy. Changing, removing or adding
 a scope prevents approval and reconciliation of an existing operation.
@@ -73,11 +74,9 @@ action contract changes. This also works if the first pending record was
 saved but its acknowledgement was lost. The thread saves a comparison
 key before the journal write. This never authorizes execution.
 
-For a standalone chat or MCP operation, the current permission and contract
-checks still apply. Pass the exact host-held record to
-`await agent.cancel_pending(record, context=shop, operation=key, journal=journal)`.
+For a standalone chat or MCP operation, the host owns cancellation.
 When using a budget, also pass the original `budget` to `discard`.
-Both require `journal.cancel(expected, replacement)` to atomically compare
+Both `discard` and a negative `resume` require `journal.cancel(expected, replacement)` to atomically compare
 the entire pending record and persist the cancelled replacement only on a
 match. Return literal `True` on success. Recheck ownership in that transaction.
 

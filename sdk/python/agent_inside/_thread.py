@@ -7,6 +7,8 @@ import uuid
 from contextlib import aclosing, asynccontextmanager
 from copy import deepcopy
 
+from ._contracts import Result, Usage
+from ._policy import RESUME
 from ._utils import _invoke
 
 
@@ -14,7 +16,7 @@ async def _cancel_record(journal, record):
     return await _invoke(journal.cancel, deepcopy(record), deepcopy({**record, "state": "cancelled"})) is True
 
 
-def approval_id(record):
+def interrupt_id(record):
     # Persist a comparison key, never approval evidence, in conversation storage.
     data = json.dumps(record, sort_keys=True, allow_nan=False, separators=(",", ":"))
     return hashlib.sha256(data.encode()).hexdigest()
@@ -30,14 +32,15 @@ def budget_scope(budget):
 
 
 def _matches_pending(checkpoint, record):
-    key = approval_id({**record, "state": "pending"})
+    key = interrupt_id({**record, "state": "pending"})
     return key in (checkpoint.get("pending"), checkpoint.get("next_pending"))
 
 
 class _RecoveryJournal:
     """Check the record actually consumed by the turn. Keep host writes atomic."""
 
-    def __init__(self, journal, checkpoint, save):
+    def __init__(self, journal, checkpoint, save, decision):
+        self._decision = decision
         self._journal = journal
         self._checkpoint = checkpoint
         self._save = save
@@ -45,20 +48,32 @@ class _RecoveryJournal:
     def __getattr__(self, name):
         return getattr(self._journal, name)
 
+    def approves(self, pending):
+        return self._decision == (interrupt_id(pending), True)
+
     async def load(self):
         saved = await _invoke(self._journal.load)
         if not self._checkpoint.get("pending") and (saved is None or not self._checkpoint.get("next_pending")):
             return saved
         if not saved or not _matches_pending(self._checkpoint, saved):
             raise ValueError("Pending operation changed")
-        self._checkpoint["pending"] = approval_id({**saved, "state": "pending"})
+        key = interrupt_id({**saved, "state": "pending"})
+        if self._decision:
+            expected, approved = self._decision
+            state = saved["state"]
+            if state == "cancelled":
+                state = "declined"
+            action = RESUME.get(state, {}).get("approve" if approved else "decline", "conflict")
+            if key != expected or action == "conflict" or (approved and action != "approve"):
+                raise ValueError("Pending operation changed")
+        self._checkpoint["pending"] = key
         self._checkpoint.pop("next_pending", None)
         return saved
 
     async def pending(self, record):
         # Pin the candidate before the first write or a replacement.
         # Until the journal commits, its previous state may also be absent.
-        key = approval_id(record)
+        key = interrupt_id(record)
         if key != self._checkpoint.get("pending"):
             self._checkpoint["next_pending"] = key
             await self._save()
@@ -100,8 +115,8 @@ class _History:
 class Thread:
     """Serialize turns in one conversation and retain completed question and answer pairs."""
 
-    def __init__(self, agent, snapshot=None, *, scope=None):
-        """Bind the conversation to an agent and optionally restore a trusted snapshot or stored ID."""
+    def __init__(self, agent, thread_id=None, *, scope=None):
+        """Bind the conversation to an agent and optionally restore a stored ID."""
         if (scope is not None or agent._storage is not None) and (not isinstance(scope, str) or not scope.strip()):
             raise ValueError("Invalid thread scope")
         self._scope = scope
@@ -110,19 +125,10 @@ class Thread:
         self._prior = []
         self._tools = None
         self._checkpoint = None
-        self._new = snapshot is None
-        self.id = str(uuid.uuid4()) if self._new else snapshot if isinstance(snapshot, str) else snapshot["id"]
-        if not isinstance(self.id, str) or not self.id.strip():
-            raise ValueError("Invalid thread ID")
-        if isinstance(snapshot, str):
-            if agent._storage is None:
-                raise ValueError("Resuming by ID requires storage")
-        elif snapshot is not None:
-            if agent._storage is not None:
-                raise ValueError("Resume stored conversations by ID")
-            self._restore(snapshot)
-            if self._checkpoint:
-                raise ValueError("Checkpoints require durable storage")
+        self._new = thread_id is None
+        if not self._new and agent._storage is None:
+            raise ValueError("Resuming by ID requires storage")
+        self.id = str(uuid.uuid4()) if self._new else thread_id
 
     def _restore(self, snapshot):
         if not snapshot or snapshot["scope"] != self._scope or snapshot["id"] != self.id:
@@ -136,7 +142,7 @@ class Thread:
         self._prior = prior
         self._checkpoint = snapshot.get("checkpoint")
 
-    def snapshot(self):
+    def _snapshot(self):
         """Return the current local history, scope, tool names and any checkpoint for trusted storage."""
         data = {"id": self.id, "scope": self._scope, "prior": list(self._prior)}
         if self._tools is not None:
@@ -162,17 +168,21 @@ class Thread:
 
     async def _save(self, row):
         if row is not None:
-            await row.save(self.snapshot())
+            await row.save(self._snapshot())
             self._new = False
 
     @asynccontextmanager
-    async def _turn(self, question, options, recover=None):
+    async def _turn(self, question, options, recover=None, decision=None):
         async with self._session() as row:
+            if decision:
+                if not self._checkpoint or self._checkpoint.get("pending") != decision[0]:
+                    raise ValueError("No matching interrupt")
+                recover = self._checkpoint["run_id"]
             if recover is not None:
                 checkpoint = self._checkpoint
                 if not checkpoint or checkpoint["run_id"] != recover:
                     raise ValueError("No matching checkpoint")
-                if checkpoint["operation"] != options.get("operation"):
+                if checkpoint["operation"] != options.setdefault("operation", checkpoint["operation"]):
                     raise ValueError("Operation mismatch")
                 if checkpoint.get("budget_scope") != budget_scope(options.get("budget")):
                     raise ValueError("Budget scope mismatch")
@@ -202,7 +212,9 @@ class Thread:
                         budget_scope=budget_scope(options.get("budget")),
                     )
                 if options.get("journal") is not None:
-                    options["journal"] = _RecoveryJournal(options["journal"], self._checkpoint, lambda: self._save(row))
+                    options["journal"] = _RecoveryJournal(
+                        options["journal"], self._checkpoint, lambda: self._save(row), decision
+                    )
             messages = [question]
             if options.get("steering") is not None:
 
@@ -223,16 +235,25 @@ class Thread:
             or (self._checkpoint.get("pending") and result.status == "budget_exceeded")
         ):
             self._checkpoint["question"] = question
-            if result.approval_id:
-                self._checkpoint["pending"] = result.approval_id
+            if result.interrupt_id:
+                self._checkpoint["pending"] = result.interrupt_id
                 self._checkpoint.pop("next_pending", None)
         else:
             self._checkpoint = None
         await self._save(row)
 
-    async def _run(self, question, options, recover=None):
-        async with self._turn(question, options, recover) as (row, messages):
-            result = await self._agent.run(messages[0], prior=_History(self, row, recover is not None), **options)
+    async def _run(self, question, options, recover=None, decision=None):
+        async with self._turn(question, options, recover, decision) as (row, messages):
+            if decision and not decision[1]:
+                journal = options["journal"]
+                record = await journal.load()
+                if record["state"] == "pending" and not await _cancel_record(journal, record):
+                    raise ValueError("Pending operation changed")
+                result = Result(
+                    "Action declined. No action taken.", "completed", Usage(0, 0, 0, 0), run_id=options["run_id"]
+                )
+            else:
+                result = await self._agent.run(messages[0], prior=_History(self, row, question is None), **options)
             await self._finish(row, messages, result)
             return result
 
@@ -240,8 +261,19 @@ class Thread:
         """Run a question with the conversation history and save the exchange on completion."""
         return await self._run(question, options)
 
+    async def resume(self, interrupt_id, *, approved: bool, journal, **options):
+        """Approve or decline the exact pending action in this stored conversation. The host rechecks approval."""
+        if (
+            not isinstance(interrupt_id, str)
+            or not interrupt_id.strip()
+            or type(approved) is not bool
+            or journal is None
+        ):
+            raise ValueError("Expected an interrupt ID, boolean decision and journal")
+        return await self._run(None, dict(options, journal=journal), decision=(interrupt_id, approved))
+
     async def recover(self, run_id, **options):
-        """Resume a stored checkpoint by run ID. For a write, supply the original operation ID and journal."""
+        """Recover a checkpoint by run ID with its original journal. Recovery never grants approval."""
         if self._agent._storage is None or not run_id:
             raise ValueError("Recovery requires storage and a run ID")
         return await self._run(None, options, run_id)
@@ -285,10 +317,12 @@ class Thread:
             await self._save(row)
             return True
 
-    async def stream(self, question, **options):
+    async def run_streamed(self, question, **options):
         """Yield progress for this turn and save the conversation before yielding the final Result event."""
         async with self._turn(question, options) as (row, messages):
-            async with aclosing(self._agent.stream(question, prior=_History(self, row, False), **options)) as stream:
+            async with aclosing(
+                self._agent.run_streamed(question, prior=_History(self, row, False), **options)
+            ) as stream:
                 async for event in stream:
                     if "result" in event:
                         await self._finish(row, messages, event["result"])

@@ -22,5 +22,31 @@ export default {
     "expired": "conflict",
     "invalidated": "conflict",
     "pending": "approve"
+  },
+  "resume": {
+    "claimed": {
+      "approve": "conflict",
+      "decline": "conflict"
+    },
+    "completed": {
+      "approve": "acknowledge",
+      "decline": "conflict"
+    },
+    "declined": {
+      "approve": "conflict",
+      "decline": "acknowledge"
+    },
+    "expired": {
+      "approve": "conflict",
+      "decline": "conflict"
+    },
+    "invalidated": {
+      "approve": "conflict",
+      "decline": "conflict"
+    },
+    "pending": {
+      "approve": "approve",
+      "decline": "decline"
+    }
   }
 } as const;

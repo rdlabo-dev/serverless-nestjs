@@ -9,7 +9,7 @@ Browse the [generated API index](reference.md) for all public imports.
 from agent_inside import Agent
 
 agent = Agent(model, tools=(),
-              approve=None, contract_version=None, storage=None)
+              approve=None, contract_version=None)
 ```
 
 Only `model` can be positional. Pass a [Chat Completions model](providers/README.md)
@@ -17,9 +17,9 @@ or a [custom provider](providers/README.md#implement-the-provider). The provider
 a journal without inference and raises `TypeError` if generation is needed.
 
 - `tools` registers [read functions](tools.md), writes and drafts together. Bind each to the caller’s authorized services.
-- Set `enabled` on `@read`, `@action` or `@proposal`. The predicate receives the private context and can be sync or async. Return literal `True` to expose the tool and permit dispatch. Check access to the specific record in the handler.
-- Plain functions are reads. Mark writes with `@action()` and [drafts](tools.md#draft-a-change) with `@proposal()`. Each name must be unique.
-- `storage` enables [durable threads](conversations.md#recover-after-a-restart) with host locking.
+- Set `enabled` on `@tool`. The predicate receives the private context and can be sync or async. Return literal `True` to expose the tool and permit dispatch. Check access to the specific record in the handler.
+- Plain functions are reads. Mark writes with `@tool(kind=ToolKind.ACTION)` and [drafts](tools.md#draft-a-change) with `@tool(kind=ToolKind.PROPOSAL)`. Each name must be unique.
+- `agent.threads(store)` returns a new agent for [durable threads](conversations.md#recover-after-a-restart) with host locking.
 - `approve(name, args)` must return `True` for an unversioned write to run.
 - With `contract_version` set to a nonempty string, every action takes a keyword-only
   `expected_version`. Use [`approve(pending)` and a journal](confirmation.md) to check the exact preview.
@@ -35,16 +35,16 @@ result = await agent.run(question, context=None, output=None, max_steps=None, ma
 
 Pass a question as text. All other arguments are keyword-only.
 
-| Option | Purpose |
-| --- | --- |
-| `context` | Host services for this run. A keyword-only `context` parameter on a tool, preview or approval callback receives this value. |
-| `output` | A [public result type](tools.md#validate-a-read-result) for the final model answer. |
-| `prior` | Supply earlier `(question, answer)` pairs from this conversation. |
-| `max_steps`, `max_tokens`, `max_parallel_reads` | Limit steps, token use and concurrent reads. Token accounting requires metered providers. |
-| `steering` | Supply corrections during a run. See the [binding protocol](../../runtime/README.md#use-the-installed-python-wheel). |
-| `operation`, `journal` | Reuse the same operation ID and journal to [recover a lost response](../../runtime/README.md#recover-a-lost-write-response). |
-| `budget` | Reserve and settle charges against an [application account](../../runtime/README.md#reserve-and-settle-a-private-test-account). |
-| `on_event`, `run_id` | Observe progress and correlate events. A run ID identifies an invocation. Use `operation` for write recovery. |
+| Option                                          | Purpose                                                                                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `context`                                       | Host services for this run. A keyword-only `context` parameter on a tool, preview or approval callback receives this value.     |
+| `output`                                        | A [public result type](tools.md#validate-a-read-result) for the final model answer.                                             |
+| `prior`                                         | Supply earlier `(question, answer)` pairs from this conversation.                                                               |
+| `max_steps`, `max_tokens`, `max_parallel_reads` | Limit steps, token use and concurrent reads. Token accounting requires metered providers.                                       |
+| `steering`                                      | Supply corrections during a run. See the [binding protocol](../../runtime/README.md#use-the-installed-python-wheel).            |
+| `operation`, `journal`                          | Reuse the same operation ID and journal to [recover a lost response](../../runtime/README.md#recover-a-lost-write-response).    |
+| `budget`                                        | Reserve and settle charges against an [application account](../../runtime/README.md#reserve-and-settle-a-private-test-account). |
+| `on_event`, `run_id`                            | Observe progress and correlate events. A run ID identifies an invocation. Use `operation` for write recovery.                   |
 
 A turn defaults to five generation attempts, including drafts, corrections
 and transport retries. Set `max_steps=0` to skip model calls. A saved
@@ -84,9 +84,9 @@ finish reason. Shape validation alone does not verify a business fact.
 
 Use [a thread](conversations.md) to carry completed answers into later turns.
 
-## Agent.stream
+## Agent.run_streamed
 
-Iterate with `async for event in agent.stream(question, **options)`. Use the same
+Iterate with `async for event in agent.run_streamed(question, **options)`. Use the same
 options as `run` except `on_event`. Only `run.completed` carries the final
 `event["result"]`. Closing the iterator cancels unfinished work.
 See the [progress example](providers/README.md#progress-and-independent-review).
@@ -104,7 +104,7 @@ demonstrates the same stock card in both formats. To render a draft, pass
 `serialize_proposal=lambda draft: draft["args"]` only when every argument is
 public. Otherwise select individual fields. By default no draft values
 leave the server. Authentication, rate limits
-and app-specific request parsing belong to the host. Use `run` or `stream`
+and app-specific request parsing belong to the host. Use `run` or `run_streamed`
 directly for a custom request body.
 
 ## Result
