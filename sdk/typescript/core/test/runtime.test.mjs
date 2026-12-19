@@ -151,18 +151,39 @@ test('metering records rejected attempts and escalations without overriding pric
   };
   const budget = monthlyBudget({ monthlyTokens: 200, maxTurnTokens: 50 });
   for (let i = 0; i < 11; i++) {
-    const { provider, queries } = fixture([answer('bad'), answer('ok')], ['retry', 'accept']);
-    const assistant = createAgent({ model: { ...provider, modelHistory: history, rates: prices } });
+    const { provider, queries } = fixture(
+      [['stock', { day: 1 }], ['stock', { day: 2 }], answer('ok')],
+      ['retry', 'accept'],
+    );
+    const assistant = createAgent({
+      model: { ...provider, modelHistory: history, rates: prices },
+      tools: {
+        stock: tool({
+          kind: 'read',
+          description: 'Stock',
+          inputSchema: schema,
+          execute({ day }) {
+            assert.equal(day, 2);
+            return 8;
+          },
+        }),
+      },
+    });
     await assistant.run('hello', { budget });
     assert.deepEqual(
       queries.map(q => q.model),
-      ['small', 'middle'],
+      ['small', 'middle', 'middle'],
     );
   }
   const row = await budget.snapshot();
-  assert.equal(row.tokens, 77);
-  assert.equal(row.usd, '0.143');
-  assert.deepEqual(modelHistory(history.snapshot()).snapshot(), row.outcomes);
+  assert.equal(row.tokens, 99);
+  assert.equal(row.usd, '0.198');
+  const restored = modelHistory(history.snapshot()).snapshot();
+  for (const [key, outcome] of Object.entries(row.outcomes)) {
+    // Turn totals and per-call costs are summed in different orders.
+    assert.ok(Math.abs(restored[key].cost - outcome.cost) < 1e-12);
+    assert.deepEqual({ ...restored[key], cost: outcome.cost }, outcome);
+  }
   assert.equal(row.outcomes['["routine","small"]'].attempts, 11);
   assert.equal(row.outcomes['["routine","small"]'].accepted, 0);
   assert.equal(row.outcomes['["routine","middle"]'].accepted, 11);
@@ -183,8 +204,8 @@ test('an exception releases a reservation after charging completed steps', async
 });
 test('a missing fact can trigger a second read without offering actions or repeating the first', async () => {
   const { queries, provider } = fixture(
-    [['stock', { day: 0 }], answer('guess'), ['sales', { day: 0 }], answer('verified')],
-    ['accept', 'lookup', 'accept', 'accept'],
+    [['stock', { day: 0 }], ['stock', { day: 1 }], ['sales', { day: 0 }], answer('verified')],
+    ['accept', 'lookup', 'accept'],
     'stock',
   );
   let stockReads = 0;

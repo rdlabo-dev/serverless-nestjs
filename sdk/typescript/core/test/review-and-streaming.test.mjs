@@ -60,7 +60,7 @@ test('agent registration rejects attempts to change the review policy', () => {
   assert.throws(() => createAgent(Object.assign(options, { model })), /review/);
 });
 
-test('reviews reads, answers and writes', async () => {
+test('reviews reads and writes and returns replies locally', async () => {
   const readStock = tool({
     kind: 'read',
     description: 'Read stock price',
@@ -111,7 +111,7 @@ test('reviews reads, answers and writes', async () => {
   }
 
   const read = await runDirect('readStock');
-  assert.ok(read.filter(s => s === 'review').length >= 2);
+  assert.ok(read.filter(s => s === 'review').length === 1);
   const approved = await runDirect('book');
   assert.ok(approved.includes('review'));
   assert.equal(writes, 1);

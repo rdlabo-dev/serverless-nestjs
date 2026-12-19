@@ -36,6 +36,7 @@ export type ConnectedPlan<Reply, Context extends object> = StructuredPlan<Contex
     /** Packed conversation memory carried into each prompt. */
     memory?: Memory;
     budget?: ReservedBudget<Reply>;
+    declined?(message: string): Reply;
     unavailable(): Reply;
     exhausted(reason?: 'budget'): Reply;
     aborted(): Reply;
@@ -221,6 +222,7 @@ export function structuredRuntime<Reply, Context extends object = Record<never, 
           unavailable: () => (progress.stopped || ledger.total().budgetStopped ? exhausted() : config.unavailable()),
           exhausted,
           aborted: () => config.aborted(),
+          declined: config.declined,
           answer: exhausted,
         });
       }

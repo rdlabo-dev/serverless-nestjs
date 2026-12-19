@@ -96,7 +96,7 @@ it('keeps the complete oversized turn until every summary fragment passes review
   expect(sources.join('')).toEqual(JSON.stringify({ user: long, assistant: 'answer' }));
   sources.length = 0;
   const second = await assistant.run('again');
-  expect(second.usage.totalTokens).toBe(7);
+  expect(second.usage.totalTokens).toBe(6);
   expect(state.checkpoint).toEqual({ through: '1', summary: 'part2' });
   expect(state.pending).not.toContain(long);
   expect(state.recent).toEqual(['q3', 'a3', 'next', 'ok', 'again', 'ok']);
@@ -131,13 +131,12 @@ it.each(['stock', 'other'])('drafts after a repeated completed lookup with route
   const reviewed: unknown[] = [];
   const decide: JevDecision = async ({ questions, state }) => {
     if (questions.difficulty) return { tokens: 1, answers: { difficulty: choice('routine'), read: choice(route) } };
-    const proposal = state.proposal as { answer?: string };
-    reviewed.push(proposal.answer);
-    return { tokens: 1, answers: { review: choice(proposal.answer === '11' ? 'retry' : 'accept') } };
+    reviewed.push(state.proposal);
+    return { tokens: 1, answers: { review: choice('accept') } };
   };
   const read = { name: 'stock', args: {} };
   const answer = (message: string) => ({ name: ReplyTool.Answer, args: { message } });
-  const script = routed ? [read, read, answer('17')] : [read, answer('11'), read, answer('17')];
+  const script = [read, read, answer('17')];
   const transport = vi.fn<StructuredTransport>(async () => ({
     status: 'calls',
     tokens: 1,
@@ -150,10 +149,10 @@ it.each(['stock', 'other'])('drafts after a repeated completed lookup with route
   const result = await assistant.run('stock?');
   expect(result.text).toBe('17');
   expect(lookup).toHaveBeenCalledOnce();
-  expect(reviewed).toEqual(routed ? [undefined, '17'] : [undefined, '11', '17']);
+  expect(reviewed).toMatchObject([{ calls: [read] }]);
   const queries = transport.mock.calls.map(([q]) => q);
   expect(queries.at(-2)!.tools.map(tool => tool.name)).toContain('stock');
-  expect(queries.at(-1)!.tools.map(tool => tool.name)).not.toContain('stock');
+  if (routed) expect(queries.at(-1)!.tools.map(tool => tool.name)).not.toContain('stock');
   expect(queries.at(-1)!.input).toContainEqual({
     role: 'user',
     content: JSON.stringify({ evidence: [{ ...read, result: { count: 17 } }] }),

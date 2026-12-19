@@ -1,5 +1,6 @@
 // Generated from runtime/src/prompts.json. Run UPDATE_TURN_POLICY=1 cargo test typescript_policy.
 export default {
+  "declinedOperation": {"clarify": "No action taken. Could you clarify your request?", "blocked": "No action taken. This request cannot be fulfilled."},
   "completedRead": "A requested lookup already completed. Check the evidence. Do not repeat completed calls. If another lookup is required, request only the missing information. Otherwise, when permitted, answer using the evidence or explain what is missing.",
   "retryStep": "The previous step did not validate. Pick one advertised tool. Recover missing arguments from the request and conversation, preserving unchanged constraints. Use only supplied references. Ask one question only for missing information.",
   "language": "Use the requested language for replies and choices. Otherwise follow the user’s language.",

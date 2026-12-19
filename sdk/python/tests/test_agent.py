@@ -181,7 +181,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         provider = Provider(request, request, {"text": "Cannot confirm."})
         result = await Agent(provider, tools=[stock]).run("Store stock?")
         self.assertEqual(result.text, "Cannot confirm.")
-        self.assertEqual(provider.final_tools, {})
+        self.assertFalse(hasattr(provider, "final_tools"))
 
     async def test_model_is_required_only_for_inference_when_explicitly_none(self):
         with self.assertRaisesRegex(TypeError, "model"):
@@ -239,7 +239,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         provider = Script({"calls": calls}, {"text": "Which venue?"})
         result = await Agent(provider, tools=[stock, openings]).run("Compare")
         self.assertEqual(result.text, "Which venue?")
-        self.assertEqual(provider.reviews, [{"text": "Which venue?"}])
+        self.assertEqual(provider.reviews, [])
         self.assertEqual(seen, [])
         self.assertEqual(args, {})
 
@@ -255,7 +255,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         result = await Agent(provider, tools=[count]).run("Total?")
         self.assertEqual(result.text, "3")
         self.assertEqual(seen, [None])
-        self.assertEqual(provider.reviews, [explicit, {"text": "3"}])
+        self.assertEqual(provider.reviews, [explicit])
         self.assertEqual(empty["args"], {})
 
     async def test_correct_a_nested_filter_batch_before_review(self):
@@ -288,7 +288,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.text, "2")
         self.assertEqual(seen, [(active["args"]["filters"], None), (pending["args"]["filters"], "east")])
         normalized = call("count", filters=active["args"]["filters"], venue=None)
-        self.assertEqual(provider.reviews, [normalized, pending, {"text": "2"}])
+        self.assertEqual(provider.reviews, [normalized, pending])
 
     async def test_a_nested_write_needs_the_exact_reviewed_arguments(self):
         class Line(TypedDict):
@@ -687,7 +687,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(account.snapshot["usd"], "0.000007")
         self.assertEqual(account.attempts[0]["stage"], "routine")
 
-    async def test_account_prices_classification_failed_generation_retry_and_review(self):
+    async def test_account_prices_classification_failed_generation_retry_without_answer_review(self):
         account = Account()
 
         def classify():
@@ -704,11 +704,11 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         )
         provider.classify = lambda question: classify()
         result = await Agent(provider).run("ready", budget=account)
-        self.assertEqual((result.text, result.usage.total_tokens, result.usage.cost), ("done", 11, 0.060007))
-        self.assertEqual([a["stage"] for a in account.attempts], ["classify", "advanced", "advanced", "review"])
-        self.assertEqual(account.snapshot["tokens"], 11)
+        self.assertEqual((result.text, result.usage.total_tokens, result.usage.cost), ("done", 8, 0.030007))
+        self.assertEqual([a["stage"] for a in account.attempts], ["classify", "advanced", "advanced"])
+        self.assertEqual(account.snapshot["tokens"], 8)
         self.assertEqual(account.snapshot["holds"], {})
-        self.assertEqual(account.snapshot["usd"], "0.060007")
+        self.assertEqual(account.snapshot["usd"], "0.030007")
         denied = await Agent(classifier(self.fail)).run("again", budget=account)
         self.assertEqual(denied.finish_reason, "budget_exceeded")
         self.assertEqual(denied.usage, Usage(0, 0, 0, 0))
@@ -750,7 +750,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             release.set()
         with self.assertRaises(asyncio.CancelledError):
             await close
-        self.assertEqual(account.snapshot["tokens"], 6)
+        self.assertEqual(account.snapshot["tokens"], 5)
         self.assertEqual(account.snapshot["holds"], {})
 
     async def test_closing_stream_cancels_review_and_settles_generation(self):
@@ -762,9 +762,12 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 reviewing.set()
                 await asyncio.Future()
 
-        model = Script(Metered({"text": "done"}, 5, {"cost": 0.1}))
+        def stock():
+            self.fail("unapproved read")
+
+        model = Script(Metered({"calls": [call("stock")]}, 5, {"cost": 0.1}))
         model.review = Judge().review
-        stream = Agent(model).run_streamed("ready", budget=account)
+        stream = Agent(model, tools=[stock]).run_streamed("ready", budget=account)
         await anext(stream)
         await asyncio.wait_for(reviewing.wait(), 2)
         await stream.aclose()
@@ -818,9 +821,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         result = await Agent(provider, tools=[stock]).run("red")
         self.assertEqual(result.text, "one")
         self.assertEqual(reads, ["red"])
-        self.assertEqual(provider.reviews, [red, {"text": "one"}])
+        self.assertEqual(provider.reviews, [red])
 
-    async def test_mixed_batch_is_discarded_before_retry(self):
+    async def test_discarded_mixed_batch_cannot_claim_completion(self):
         def stock(sku: str):
             self.fail("read dispatched")
 
@@ -830,10 +833,10 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         calls = [call("stock", sku="red"), call("stock", sku="blue"), call("reserve", sku="red")]
         for limit in (2, 3):
-            provider = Script({"calls": calls}, {"text": "Which one?"})
+            provider = Script({"calls": calls}, {"text": "Reserved red."})
             result = await Agent(provider, tools=[stock, reserve]).run("compare", max_parallel_reads=limit)
-            self.assertEqual(result.text, "Which one?")
-            self.assertEqual(provider.reviews, [{"text": "Which one?"}])
+            self.assertEqual(result.text, "No action taken. Could you clarify your request?")
+            self.assertEqual(provider.reviews, [])
 
     async def test_three_reads_are_reviewed_before_dispatch(self):
         calls = [call("stock", sku=sku) for sku in ("red", "blue", "white")]
@@ -876,11 +879,11 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.finish_reason, "thread_conflict")
         self.assertEqual(writes, [True])
 
-    async def test_blank_answer_is_corrected_before_review(self):
+    async def test_blank_answer_is_corrected_without_model_review(self):
         provider = Script({"text": "  "}, {"text": "Hello"})
         result = await Agent(provider).run("Hi")
         self.assertEqual(result.text, "Hello")
-        self.assertEqual(provider.reviews, [{"text": "Hello"}])
+        self.assertEqual(provider.reviews, [])
 
     async def test_read_results_are_captured_before_the_next_handler_reuses_them(self):
         shared = {}
@@ -890,10 +893,10 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             return shared
 
         class Provider(Script):
-            def review(self, question, proposal, *, history, **kwargs):
-                if "text" in proposal:
-                    self.results = history[-2]["results"]
-                return "accept"
+            async def generate(self, question, *, history, **kwargs):
+                if history:
+                    self.results = history[-1]["results"]
+                return next(self.steps)
 
         provider = Provider({"calls": [call("stock", sku="red"), call("stock", sku="blue")]}, {"text": "3"})
         result = await Agent(provider, tools=[stock]).run("Total?", max_parallel_reads=2)
@@ -928,7 +931,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
             async def observe(event):
                 events.append(event)
-                if event["type"] == "stage.completed" and event["stage"] == "review":
+                if event["type"] == "stage.completed" and event["stage"] == "generate":
                     reviewing.set()
                     if not external:
                         asyncio.current_task().cancel()
@@ -940,7 +943,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 run.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await run
-            self.assertEqual([e["sequence"] for e in events], list(range(1, 7)))
+            self.assertEqual([e["sequence"] for e in events], list(range(1, 5)))
             self.assertEqual([e["type"] for e in events].count("run.completed"), 1)
             self.assertEqual(events[-1]["type"], "run.completed")
 
@@ -962,10 +965,10 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         provider = Script(ProviderFailure(status=503, retry_after_ms=0, replay_safe=True), {"text": "ok"})
         result = await Agent(provider).run("private", on_event=events.append)
         self.assertEqual(result.text, "ok")
-        self.assertEqual([event["sequence"] for event in events], list(range(1, 9)))
+        self.assertEqual([event["sequence"] for event in events], list(range(1, 7)))
         self.assertEqual(
             [event.get("status") for event in events if event["type"] == "stage.completed"],
-            ["failed", "completed", "completed"],
+            ["failed", "completed"],
         )
         self.assertNotIn("private", str(events))
         self.assertNotIn("ok", str(events))
@@ -1149,20 +1152,20 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_final_answer_needs_no_further_budget(self):
         provider = Script(Metered({"text": "12"}, 9), verdict=Metered("accept", 2))
         result = await Agent(provider).run("count", max_tokens=11)
-        self.assertEqual((result.text, result.usage.total_tokens), ("12", 11))
+        self.assertEqual((result.text, result.usage.total_tokens), ("12", 9))
 
     async def test_cost_uses_reports_then_cached_rates_and_never_a_partial_sum(self):
         rate = {"input": 3, "cachedInput": 1, "output": 5, "successRate": 0.25}
         estimate = {"inputTokens": 4, "cachedInputTokens": 3, "outputTokens": 1, "rate": rate}
         for charge, expected in [
-            (estimate, 0.100011),
-            ({**estimate, "inputTokens": 4.0, "outputTokens": 1.0}, 0.100011),
-            ({**estimate, "cachedInputTokens": 3.0}, 0.100011),
-            ({**estimate, "cachedInputTokens": 3.5}, 0.100017),
+            (estimate, 0.000011),
+            ({**estimate, "inputTokens": 4.0, "outputTokens": 1.0}, 0.000011),
+            ({**estimate, "cachedInputTokens": 3.0}, 0.000011),
+            ({**estimate, "cachedInputTokens": 3.5}, 0.000017),
             ({**estimate, "inputTokens": 4.5}, None),
-            ({**estimate, "cost": "0.2"}, 0.3),
-            ({**estimate, "cost": 0}, 0.1),
-            ({**estimate, "cachedInputTokens": 10}, 0.100017),
+            ({**estimate, "cost": "0.2"}, 0.2),
+            ({**estimate, "cost": 0}, 0.0),
+            ({**estimate, "cachedInputTokens": 10}, 0.000017),
             ({"cost": -1}, None),
             ({}, None),
         ]:
@@ -1180,7 +1183,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             verdict=Metered("accept", 2, {"inputTokens": 1}),
         )
         usage = (await Agent(provider).run("count")).usage
-        self.assertEqual((usage.input_tokens, usage.output_tokens, usage.total_tokens), (5, None, 7))
+        self.assertEqual((usage.input_tokens, usage.output_tokens, usage.total_tokens), (4, 1, 5))
         provider = Script({"text": "12"})
         self.assertIsNone((await Agent(provider).run("count")).usage.total_tokens)
         for tokens in [None, -1, True, 2**53]:
@@ -1238,7 +1241,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             verdict=Metered("accept", 1, {"cost": 0.01}),
         )
         result = await Agent(provider, tools=[stock]).run("red")
-        self.assertEqual((result.text, result.usage.total_tokens, result.usage.cost), ("12", 11, 0.06))
+        self.assertEqual((result.text, result.usage.total_tokens, result.usage.cost), ("12", 10, 0.05))
         self.assertEqual(reads, ["red"])
         self.assertEqual(attempts[1], attempts[2])
 
@@ -1371,7 +1374,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             await Agent(provider, tools=[count]).run("compare", max_parallel_reads=2)
         self.assertEqual(completed, ["red"])
 
-    async def test_answer_retry_preserves_evidence_and_cannot_become_a_write(self):
+    async def test_answer_finishes_without_a_second_proposal(self):
         def stock(sku: str):
             return 12
 
@@ -1379,24 +1382,12 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         def reserve(sku: str):
             self.fail("unexpected write")
 
-        class Provider(Script):
-            async def generate(self, question, *, tools, history, **kwargs):
-                if history and history[-1].get("verdicts") == ["retry"]:
-                    self.offered = list(tools)
-                    self.results = [h["results"] for h in history if "results" in h]
-                return next(self.steps)
-
-            def review(self, question, proposal, **kwargs):
-                return "retry" if "text" in proposal else "accept"
-
-        provider = Provider(
-            {"calls": [call("stock", sku="red")]}, {"text": "4"}, {"calls": [call("reserve", sku="red")]}
+        provider = Script(
+            {"calls": [call("stock", sku="red")]}, {"text": "12"}, {"calls": [call("reserve", sku="red")]}
         )
-        agent = Agent(provider, tools=[stock, reserve], approve=lambda *_: True)
-        with self.assertRaises(ValueError):
-            await agent.run("count red")
-        self.assertEqual(provider.offered, ["stock"])
-        self.assertEqual(provider.results, [[12]])
+        result = await Agent(provider, tools=[stock, reserve], approve=lambda *_: True).run("count red")
+        self.assertEqual(result.text, "12")
+        self.assertEqual(provider.reviews, [call("stock", sku="red")])
 
     async def test_eligible_tiers_are_per_turn_and_never_downgraded(self):
         tiers = []
@@ -1404,7 +1395,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         class Provider(Script):
             def generate(self, question, *, tier, **context):
                 tiers.append(tier)
-                return {"text": "12"}
+                return {"text": "" if len(tiers) < 3 else "12"}
 
         provider = Provider(verdict="retry")
         decisions = iter(

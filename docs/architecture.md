@@ -87,7 +87,7 @@ An independent `reviewer` checks proposals when configured. Otherwise the
 main connection also handles review. With one effective model, no explicit
 classifier and no extra routing questions, the
 [built-in direct connection](typescript/providers/chat-completions.md#choose-a-reviewer)
-can skip difficulty classification. It still reviews the proposed answer.
+can skip difficulty classification. Proposed operations still require review. Ordinary replies go through local validation. Explicit media review also checks replies.
 Model-based checks consume tokens without using generation steps.
 
 The [Rust driver](../runtime/src/driver.rs) directs the turn. The
@@ -110,11 +110,12 @@ flowchart TD
   G -->|Rejected| X
   G -->|Reads including previews| H["Feed back results in proposal order"]
   G -->|Action or proposal| T["Return the host reply, status or confirmation request"]
-  D -->|Answer| I{"Does the answer pass review?"}
+  D -->|Answer| I{"Does the reply meet output requirements?"}
   I -->|Yes| R["Return reply, history and usage"]
   I -->|No| X
   X --> J{"What needs repair?"}
-  J -->|Missing detail or limitation| Q["Restrict the next proposal to a question or explanation"]
+  J -->|Declined write or ambiguous write target| T
+  J -->|Missing detail or limitation for a read| Q["Restrict the next proposal to a question or explanation"]
   J -->|Same lookup rejected twice or only one lookup step left| Q
   J -->|Arguments or lookup| P["Repair within authorized scope at the same tier"]
   J -->|Invalid output or faulty reasoning| M["Promote if a higher tier is available"]
@@ -146,7 +147,15 @@ flowchart TD
 - **Count every generation.** Each turn defaults to five attempts, including
   drafts, corrections and transport retries. Tool visibility does not change
   this limit. When a required lookup has one generation left, the agent uses
-  it to explain what is missing. The reviewer still checks that explanation.
+  it to explain what is missing. Ordinary text explanations finish locally.
+- **Report declined operations.** If an undeclared field could change
+  the target of a write, or review requests clarification or blocks it, the
+  runtime reports that no action was taken. It does not ask the model to
+  describe the outcome. A recoverable argument error can still be retried.
+  If the model answers instead of correcting the write, the host reports
+  non-execution. A new request or a fresh read result
+  lets the model answer again. A read can support an answer about availability.
+  Only an application receipt can establish that a reservation was made.
 - **Fail safely.** A missing review ends the turn as unavailable. Repeating
   rejected arguments without new evidence ends the turn without dispatch.
   Throwing from a tool ends

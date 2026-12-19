@@ -74,7 +74,7 @@ use driver::State;
 thread_local! {static STATE:RefCell<State>=RefCell::new(State::new());}
 
 binding! {
-    enum Command {Infer,Aborted,Exhausted,Unavailable,RecordAnswer,ReviewAnswer,DiscardAnswer,RejectAnswer,Answer,Validate,RemoteTerminal,Review,ReviewOne,RejectBatch,SkipBatch,Parallel,Record,Execute,Finalize,Done}
+    enum Command {Infer,Aborted,Exhausted,Unavailable,RecordAnswer,ReviewAnswer,DiscardAnswer,RejectAnswer,Answer,Validate,RemoteTerminal,Review,ReviewOne,RejectBatch,SkipBatch,Parallel,Record,Execute,Finalize,Done,Declined}
     enum Verdict {Execute,Invalid,NotOffered,Provider}
     enum Restriction {Allow,Empty,Multiple,Unavailable}
     enum Reason {None,Multiple,Unavailable,Invalid}
@@ -111,9 +111,9 @@ binding! {
     fn parallel() -> bool;
     fn restrict(answer: bool, count: usize, limit: f64, offered: bool) -> Restriction;
     fn checked(i: usize, valid: bool, key: u32) -> ();
-    fn validated(aborted: bool, stale: bool, undeclared_operation: bool) -> Command;
+    fn validated(aborted: bool, stale: bool, undeclared_operation: bool, operation: bool, reply: bool) -> Command;
     fn reason() -> Reason;
-    fn reviewed(accepted: bool, aborted: bool, stale: bool) -> Command;
+    fn reviewed(accepted: bool, aborted: bool, stale: bool, operation: bool) -> Command;
     fn cursor() -> u32;
     fn verdict(i: usize) -> Verdict;
     fn executed(terminal: bool, aborted: bool) -> Command;

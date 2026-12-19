@@ -42,7 +42,7 @@ test('one Gateway key covers Jev, SDK tool calls, follow-up generation and revie
   });
   const result = await agent.startThread().run('red stock?');
   assert.equal(result.text, '12 bottles');
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 4);
   for (const { req, body } of requests) {
     assert.equal(req.headers.get('authorization'), 'Bearer test-key');
     assert.equal(new URL(req.url).origin, 'https://ai-gateway.vercel.sh');
@@ -63,14 +63,14 @@ test('one Gateway key covers Jev, SDK tool calls, follow-up generation and revie
   assert.match(JSON.stringify(requests[3].body.prompt), /count/);
   assert.deepEqual(
     result.usage.calls.map(s => s.stage),
-    ['classify', 'generate', 'review', 'generate', 'review'],
+    ['classify', 'generate', 'review', 'generate'],
   );
-  assert.equal(result.usage.totalTokens, 21);
+  assert.equal(result.usage.totalTokens, 18);
   assert.deepEqual(
     result.usage.calls.filter(c => c.stage !== 'generate').map(c => c.cachedInputTokens),
-    [1, 1, 1],
+    [1, 1],
   );
-  assert.ok(Math.abs(result.usage.cost - 0.007) < 1e-9);
+  assert.ok(Math.abs(result.usage.cost - 0.006) < 1e-9);
 });
 
 const question = {

@@ -3,7 +3,7 @@
 **Let users ask what would change, then decide whether to go ahead.**
 
 Agent Inside is a TypeScript and Python library for adding AI chat to existing
-apps. Define a tool once. The harness reviews calls and answers, runs the
+apps. Define a tool once. The harness reviews proposed calls, runs the
 tool loop and pauses for approval when required. You can share the same
 lookups with external assistants over MCP.
 
@@ -46,8 +46,8 @@ under a unique operation ID so a retry cannot apply it twice.
 
 ## How the harness runs a turn
 
-The model proposes a step. The reviewer checks the call against the request
-or the answer against the results. The [shared Rust runtime](runtime/BOUNDARIES.md)
+The model proposes a step. The reviewer checks proposed tool calls against the request
+before dispatch. Ordinary replies skip model review. The [shared Rust runtime](runtime/BOUNDARIES.md)
 decides whether to execute, retry, pause or stop.
 
 ```mermaid
@@ -55,7 +55,7 @@ flowchart TD
     Request[Request and history] --> Context[Select context and enabled tools]
     Context --> Model[Model proposes a step]
     Model -->|Tool call| Call[Validate inputs and review intent]
-    Model -->|Draft answer| Answer[Review claims against results]
+    Model -->|Answer| Answer[Validate output when configured]
     Call -->|Rejected| Model
     Answer -->|Revise| Model
     Answer -->|Accepted| Reply[Reply to the guest]
@@ -79,12 +79,12 @@ flowchart TD
 
 | What you need | What the harness handles | What your app provides |
 | --- | --- | --- |
-| Answer from live data | Tool selection, retries and answer review | Authorized lookups and their results |
+| Answer from live data | Tool selection, call review and retries | Authorized lookups and their results |
 | Let users explore a change | A chat preview derived from the action | A side-effect-free quote |
 | Confirm the exact change | Pause, recheck and ask again if terms change | Confirmation UI and a versioned write |
 | Serve chat and MCP | Reuse the lookup definition across both | Caller identity and access rules |
 
-Chat streams progress and releases the answer after review. If you only
+Chat streams progress and returns the final reply. If you only
 need an MCP server, you can use the tools directly without a model.
 
 The external assistant runs its own model loop. MCP exposes the tools you

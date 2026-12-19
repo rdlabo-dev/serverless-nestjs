@@ -8,7 +8,7 @@ import { replay } from '../../eval/replay.mjs';
 import { direct } from './direct.mjs';
 import { compare } from './workers.mjs';
 
-test('the paid path uses the specified gateway, preserves a rejection and charges every attempt', async () => {
+test('the paid path uses the specified gateway, charges only generation for unreviewed replies', async () => {
   const requests = [];
   const rows = await compare(
     {
@@ -29,16 +29,16 @@ test('the paid path uses the specified gateway, preserves a rejection and charge
     'qa',
     'test',
   );
-  assert.equal(requests.length, 24 * 10);
+  assert.equal(requests.length, 24);
   for (const [model, gateway] of requests) {
     assert.equal(gateway, 'qa');
-    assert.ok(['openai/test', 'typesafe/jev-1.14.0'].includes(model));
+    assert.equal(model, 'openai/test');
   }
   for (const row of rows) {
     assert.equal(row.success, false);
     assert.equal(row.calls.length, 0);
-    assert.equal(row.cost, 0.015);
-    assert.equal(row.tokens, 60);
+    assert.equal(row.cost, 0.001);
+    assert.equal(row.tokens, 10);
   }
 });
 
@@ -279,10 +279,10 @@ test('a rejected batch can be corrected without reviewing or executing any part 
   );
   for (const row of rows.filter(r => r.id === 'N005')) {
     assert.equal(row.success, true, row.engine);
-    assert.equal(row.tokens, 56);
+    assert.equal(row.tokens, 54);
     assert.deepEqual(
       row.events.map(e => e.stage),
-      ['generate', 'generate', 'generate', 'generate', 'review', 'review', 'generate', 'review'],
+      ['generate', 'generate', 'generate', 'generate', 'review', 'review', 'generate'],
     );
     assert.deepEqual(
       row.calls.map(c => c.name),
@@ -472,14 +472,13 @@ for (const engine of ['core', 'rust'])
       const calls = ['red', 'blue'].map(sku => ({ name: 'stock', args: { sku } }));
       const provider = replay(
         {
-          next() {
-            if (!first) return { text: '3' };
+          next({ input }) {
+            if (!first) {
+              evidence = JSON.parse(input.at(-1).content).evidence;
+              return { text: '3' };
+            }
             first = false;
             return { calls };
-          },
-          review(proposal, { state }) {
-            if (proposal.answer) evidence = JSON.parse(state.observations.at(-1).content).evidence;
-            return 'accept';
           },
         },
         true,
@@ -534,10 +533,16 @@ for (const engine of ['core', 'rust'])
       let evidence;
       const provider = replay(
         {
-          next: () => steps.shift(),
-          review(proposal, { state }) {
-            if (proposal.answer) evidence = JSON.parse(state.observations.at(-1).content).evidence;
-            else reviewed.push(proposal.calls[0].args.sku);
+          next({ input }) {
+            const step = steps.shift();
+            if (step.text)
+              evidence = input
+                .filter(m => m.role === 'user' && m.content.startsWith('{'))
+                .flatMap(m => JSON.parse(m.content).evidence ?? []);
+            return step;
+          },
+          review(proposal) {
+            reviewed.push(proposal.calls[0].args.sku);
             return 'accept';
           },
         },
@@ -586,7 +591,7 @@ test('a read receives the native instance produced by validation', async () => {
   assert.equal(await bindTools({ stock })[0].execute({ sku: 'red' }, { context: {} }), 'red');
 });
 
-test('retry preserves the reviewed question or blocker and its review criteria', async () => {
+test('terminal questions and blockers complete without another review', async () => {
   for (const name of ['ask_user', 'explain_blocker']) {
     const traces = [];
     for (const engine of ['core', 'rust']) {
@@ -627,7 +632,8 @@ test('retry preserves the reviewed question or blocker and its review criteria',
             })
           : await direct({ ...options, provider, question: 'Total?', signal: new AbortController().signal });
       assert.equal(result.text, 'Which day?');
-      assert.deepEqual(trace.offered[1], [name], engine);
+      assert.equal(trace.offered.length, 1);
+      assert.deepEqual(trace.reviews, []);
       traces.push(trace);
     }
     assert.deepEqual(traces[1], traces[0]);
@@ -765,7 +771,7 @@ test('Workers and Rust use the same system messages without app instructions', a
   assert.deepEqual(inputs[1], inputs[0]);
 });
 
-test('a reply without reads uses the same proposal and instructions on both engines', async () => {
+test('a reply without reads skips review on both engines', async () => {
   const requests = [];
   for (const engine of ['core', 'rust']) {
     const provider = replay(
@@ -788,8 +794,7 @@ test('a reply without reads uses the same proposal and instructions on both engi
       });
     else await direct({ ...options, provider, question: 'Ready?', signal: new AbortController().signal });
   }
-  assert.equal(requests.length, 2);
-  assert.deepEqual(requests[1], requests[0]);
+  assert.deepEqual(requests, []);
 });
 
 test('rejected steps add recovery guidance with or without a read catalog', async () => {
@@ -800,7 +805,7 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
     execute: () => 1,
   });
   for (const [tools, reason] of [
-    [{}, 'retry'],
+    [{ stock }, 'retry'],
     [{ stock }, 'clarify'],
     [{ stock }, 'blocked'],
     [{}, 'invalid'],
@@ -812,7 +817,7 @@ test('rejected steps add recovery guidance with or without a read catalog', asyn
         {
           next(body) {
             trace.inputs.push(body.input);
-            if (trace.inputs.length === 1) return reason === 'invalid' ? { calls: [] } : { text: 'Draft' };
+            if (trace.inputs.length === 1) return reason === 'invalid' ? { calls: [] } : { name: 'stock', args: {} };
             if (reason === 'clarify')
               return {
                 name: 'ask_user',
@@ -887,7 +892,7 @@ test('optional filters, nullable dates and nested enum arrays survive correction
   assert.deepEqual(reviewed, seen);
 });
 
-test('a restarted page replaces only its query in generation and review', async () => {
+test('a restarted page replaces only its query in generation', async () => {
   const inputs = [],
     reviews = [];
   const pages = tool({
@@ -923,14 +928,14 @@ test('a restarted page replaces only its query in generation and review', async 
     signal: new AbortController().signal,
     limits: { maxSteps: 3, maxParallelReads: 2 },
   });
-  for (const messages of [inputs.at(-1), reviews.at(-1)])
-    assert.deepEqual(
-      JSON.parse(messages.at(-1).content).evidence.map(row => row.result.text),
-      ['other', 'fresh'],
-    );
+  assert.equal(reviews.length, 3);
+  assert.deepEqual(
+    JSON.parse(inputs.at(-1).at(-1).content).evidence.map(row => row.result.text),
+    ['other', 'fresh'],
+  );
 });
 
-test('a correction during review discards the answer and permits a fresh read', async () => {
+test('a correction during generation discards the answer and permits a fresh read', async () => {
   let count = 0,
     pending;
   const inputs = [];
@@ -946,11 +951,9 @@ test('a correction during review discards the answer and permits a fresh read', 
     {
       next(body) {
         inputs.push(body.input);
-        return steps.shift();
-      },
-      review(p) {
-        if (p.answer === '1') pending = 'Check again';
-        return 'accept';
+        const step = steps.shift();
+        if (step.text === '1') pending = 'Check again';
+        return step;
       },
     },
     true,
@@ -1007,8 +1010,9 @@ test('the output budget uses actual Workers JSON bytes, including long decimal n
     signal: new AbortController().signal,
     limits: { maxSteps: 2 },
   });
-  for (const messages of [inputs.at(-1), reviews.at(-1)]) {
-    const result = JSON.parse(messages.at(-1).content).evidence[0].result;
+  assert.equal(reviews.length, 1);
+  {
+    const result = JSON.parse(inputs.at(-1).at(-1).content).evidence[0].result;
     assert.equal(result.outputOmitted, true);
     assert.equal(result.originalBytes, 19801);
   }
@@ -1017,16 +1021,15 @@ test('the output budget uses actual Workers JSON bytes, including long decimal n
 test('a correction at the step or token cap prevents completion and remains queued', async () => {
   for (const [limits, stop] of [
     [{ maxSteps: 1 }, 'max_steps'],
-    [{ maxSteps: 2, maxTokens: 69 }, 'budget_exceeded'],
+    [{ maxSteps: 2, maxTokens: 67 }, 'budget_exceeded'],
   ]) {
     const queue = [];
     const steering = { peek: () => queue[0], ack: () => queue.shift() };
     const provider = replay(
       {
-        next: () => ({ text: 'stale' }),
-        review() {
+        next() {
           queue.push('Correction');
-          return 'accept';
+          return { text: 'stale' };
         },
       },
       true,
