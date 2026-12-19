@@ -48,7 +48,7 @@ export function replyKind(tool: object) {
 // The output schema validates the decoded JSON. A text limit on its envelope
 // would also count keys, punctuation and escape sequences.
 export function jsonReplies() {
-  return buildReplies(undefined).tools;
+  return buildReplies(undefined);
 }
 
 export function replyTools() {
@@ -77,5 +77,5 @@ function buildReplies(limit: number | undefined) {
   replies.set(answer, 'answer');
   replies.set(ask, 'question');
   replies.set(blocker, 'limitation');
-  return { tools: [answer, blocker, ask], ask, answer, blocker };
+  return [answer, blocker, ask];
 }

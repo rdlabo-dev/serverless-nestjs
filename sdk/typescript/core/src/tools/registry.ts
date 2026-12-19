@@ -225,7 +225,6 @@ export function chatTools(tools: Tools<object>): Tools<object> {
 
 function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[typeof publicOutput]): ToolOperation {
   if (bind in options) throw new TypeError('Cannot redefine a registered operation');
-  if ('name' in options) throw new TypeError('The map key supplies the tool name');
   if ('paginate' in options && (options.kind !== ToolKind.Read || typeof options.paginate !== 'boolean'))
     throw new TypeError('Only reads can paginate');
   // Validate the public result once, before pagination.
@@ -245,7 +244,7 @@ function register(options: Explicit<ToolInput, unknown>, output?: ToolOperation[
     } else throw new TypeError('Only reads and projected actions accept outputSchema');
   }
   const { paginate, outputSchema: _, ...definition } = options;
-  if (paginate && definition.kind === ToolKind.Read) {
+  if (paginate) {
     const { inputSchema, execute } = definition;
     if (typeof execute !== 'function') throw new TypeError('A tool needs an execute handler');
     if (fieldNames(inputSchema).includes('cursor')) throw new TypeError('Use either paginate or a native cursor');
@@ -287,8 +286,7 @@ function outputShape(schema: StandardSchemaV1) {
 function bindTool(name: string, entry: object, io: SchemaView) {
   if (!(bind in entry)) return undefined;
   checkKeys(entry, ['title'], 'registered tool');
-  if ('execute' in entry || typeof entry[bind] !== 'function')
-    throw new TypeError('Cannot override a registered operation');
+  if (typeof entry[bind] !== 'function') throw new TypeError('Cannot override a registered operation');
   const operation = (entry as ToolOperation)[bind](name, io);
   const output = (entry as ToolOperation)[publicOutput];
   if (io === 'model' && output && readDefinition in entry) {

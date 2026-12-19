@@ -116,7 +116,7 @@ export async function direct({
   )
     invalid('invalid_limit');
   const { transport, jev } = provider(provider.models);
-  const replies = replyTools().tools;
+  const replies = replyTools();
   const tools = bindOperations(definitions, journal);
   if (journal) {
     // Only an explicit null permits a new run. Reject lossy JSON before

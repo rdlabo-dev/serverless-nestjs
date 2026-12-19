@@ -40,7 +40,6 @@ header mat-select.language {
 }
 .language .mat-mdc-select-trigger { min-height:44px; padding-inline:12px; box-sizing:border-box }
 .language:hover, .language[aria-expanded=true] { background:var(--high) }
-.runtime-note { color:var(--dim) }
 header mat-select.picker {
   width:180px; background:var(--container); color:var(--on-container); border-radius:24px;
 }
@@ -114,7 +113,6 @@ section {
   display:flex; align-items:center; padding:6px 14px 6px 24px;
   font-size:1.125rem; font-weight:625; letter-spacing:-.2px;
 }
-.bar > app-icon { color:var(--accent); margin-right:11px }
 small, footer { font-size:.8125rem; font-weight:470; color:var(--dim); letter-spacing:0 }
 small { margin-left:auto; margin-right:8px }
 pre, code { font:var(--mono) }
@@ -175,7 +173,7 @@ form button { background:var(--primary); color:var(--on-primary) }
   .inspect .bar { padding-inline:6px }
 }
 @container (max-width:525px) {
-  .inspect .bar { flex-wrap:wrap; padding-bottom:0 }
+  .inspect .bar { padding-bottom:0 }
   .inspect-title { display:flex; margin:0 0 0 6px }
   .inspect-title app-icon { display:none }
   .inspect mat-button-toggle-group { order:1; width:100% }
@@ -228,7 +226,7 @@ form button { background:var(--primary); color:var(--on-primary) }
   .inspect mat-select.runs { width:80px }
   .source .mat-button-toggle-label-content { padding-inline:4px }
   .inspect .raw { padding-inline:5px }
-  .bar > app-icon, .suggestions app-icon, .run-status { display:none }
+  .suggestions app-icon, .run-status { display:none }
 }
 @media (prefers-reduced-motion:reduce) {
   *, *:before { animation:none!important; transition:none!important }
@@ -244,7 +242,6 @@ form button { background:var(--primary); color:var(--on-primary) }
 .key-dialog input { display:block; padding:12px; border-radius:12px; margin-top:4px; width:100%; background:var(--high) }
 .key-dialog button { border-radius:24px; padding:10px 16px; width:100%; cursor:pointer }
 .key-dialog a { color:var(--accent); text-decoration:underline }
-.suggestions { flex-wrap:wrap }
 
 .conversation:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0 }
 .chat .bar { padding-inline:6px; min-height:56px; flex-wrap:wrap }

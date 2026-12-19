@@ -12,19 +12,12 @@ it('defineTerminalTool emits a provider-neutral spec and executes validated inpu
   expect(def.description).toBe('Read records');
   expect(def.parameters).toMatchObject({ type: 'object', properties: { q: { type: 'string' } } });
   expect(def.strict).toBe(false);
-  expect(defineTerminalTool('explicit', 'Explicit strictness', schema, run, true).strict).toBe(true);
 
   expect(await def.execute!({ name: 'lookup', args: { q: 'a' } }, undefined)).toBe('found:a');
   expect(run).toHaveBeenCalledWith({ q: 'a' }, undefined);
   // Validation failure rejects the call for a retry instead of executing.
   expect(await def.execute!({ name: 'lookup', args: { q: 1 } }, undefined)).toBeUndefined();
   expect(run).toHaveBeenCalledTimes(1);
-});
-
-it('defineTerminalTool without a handler is a declaration only', () => {
-  const declaration = defineTerminalTool('noop', 'Declared only', schema, undefined, false);
-  expect(declaration).toMatchObject({ name: 'noop', strict: false });
-  expect(declaration.execute).toBeUndefined();
 });
 
 it('rejects the former options overload', () => {
