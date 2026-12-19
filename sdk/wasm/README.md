@@ -10,33 +10,18 @@ review, permissions, persistence and actual tool calls.
 
 The experimental target is Node.js 22.23.3 with ES modules, Rust 1.100.1
 and wasm-bindgen 0.2.105. Browser hosts are outside the tested scope.
-The PR check builds and runs this combination. The repository Verify job
-checks handwritten modules with Prettier, ESLint and dependency-cruiser.
-Run `npm run lint` after `npm ci` to check for import cycles and imports
-from TypeScript SDK source modules under `sdk/typescript/*/src/`.
-To repeat the style checks after `npm ci`, run
-`npx prettier --check 'sdk/wasm/*.mjs'` and
-`npx eslint 'sdk/wasm/*.mjs' --max-warnings 0`. Generated code stays in
-`dist` and is excluded from both checks.
+Run the [offline example](example.mjs) from the repository root.
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.105 --locked --bin wasm-bindgen
-sh sdk/wasm/check.sh
 sh sdk/wasm/build.sh
-```
-
-The test checks a stock lookup at 12 bottles, changes the quantity to 11,
-then checks the next lookup. It also checks malformed inputs and revoked
-access. Copy the generated `sdk/wasm/dist` directory as one unit. Run
-the [offline example](example.mjs) from the repository root after the build.
-
-```sh
 node sdk/wasm/example.mjs
 ```
 
 Expect `12 bottles`. Node reads the local binary with `readFile` and passes
-its bytes to `initialize`. The example uses a scripted model. Replace the
+its bytes to `initialize`. Copy the generated `sdk/wasm/dist` directory as one
+unit. The example uses a scripted model. Replace the
 lookup and model callbacks with your application's functions. A generation
 returns `{ calls: [{ name: 'stock', args: { sku: 'red' } }] }` or
 `{ text: '12 bottles' }`. A reviewer returns a verdict such as `'accept'`.
@@ -79,14 +64,28 @@ from the handler. Wasm has no separate output projection or pagination hook.
 
 `run` resolves to text. TypeScript and Python return a result with text,
 usage and a finish reason. Use those SDKs for threads, structured responses,
-proposals, approval workflows, streaming or MCP. After preparing the existing
-[turn comparison](../../eval/turn/build.sh), run
+proposals, approval workflows, streaming or MCP.
+
+## Check the SDK
+
+Run `sh sdk/wasm/check.sh` for a clean build, examples and tests. After
+preparing the existing [turn comparison](../../eval/turn/build.sh), run
 `sh sdk/wasm/check.sh "$PWD/runtime"` for the cross-binding replay.
 
 Both APIs release their native handle through `Turn.close()`. Use
 `Turn.open(undefined, catalogJSON)` to inherit the runtime step limit.
 The agent uses the same default unless you specify
 `maxSteps`. The [scripted reads](../../test/fixtures/tool-contract/agent-reads.v1.json)
+and [argument corrections](../../test/fixtures/tool-contract/argument-correction.v1.json)
 exercise every review verdict, SKU-specific evidence and revoked access
 through `Agent.run`. Only the generation instructions, tool and reply
 constraints, review proposal, rubric and projected evidence go to the model.
+
+The repository Verify job
+checks handwritten modules with Prettier, ESLint and dependency-cruiser.
+Run `npm run lint` after `npm ci` to check for import cycles and imports
+from TypeScript SDK source modules under `sdk/typescript/*/src/`.
+To repeat the style checks after `npm ci`, run
+`npx prettier --check 'sdk/wasm/*.mjs'` and
+`npx eslint 'sdk/wasm/*.mjs' --max-warnings 0`. Generated code stays in
+`dist` and is excluded from both checks.
