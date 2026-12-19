@@ -1,7 +1,7 @@
 # Swift desktop experiment
 
 Ask how many red bottles remain, record a sale in the app, and ask again.
-The example uses a synchronous model callback. It needs no model credentials.
+The example uses synchronous generation and review callbacks. It needs no model credentials.
 
 ```sh
 sh sdk/swift/check.sh
@@ -22,15 +22,15 @@ the lookup and that a hidden tool cannot be called by name.
 ```swift
 var count = 12
 let stock = Lookup("stock") { sku in sku == "red" ? count : 0 }
-let agent = Agent(model: { _, request in
-    switch request {
-    case .generate(_, let results, _):
-        if let value = results.last { return .answer("\(value) bottles") }
-        return .lookup("stock", sku: "red")
-    case .review:
-        return .accept
+let agent = Agent(
+  tools: [stock],
+  generate: { prompt in
+    if let red = prompt.evidence.last(where: { $0.sku == "red" }) {
+      return .answer("\(red.count) bottles")
     }
-}, tools: [stock])
+    return .lookup("stock", sku: "red")
+  },
+  review: { _, _ in .accept })
 print(try agent.run("How many red bottles?"))
 count -= 1
 print(try agent.run("How many red bottles?"))
@@ -41,6 +41,12 @@ Bind the signed-in user's shop inside the service. Use `enabled` for changing
 permissions and enforce access in the service itself. The scripted reviewer
 accepts every proposal for the demo. Real model callbacks receive the question,
 generation instructions or review rubric, and visible read evidence.
+Each evidence item includes the lookup name, SKU and count. A single turn
+can read different SKUs in sequence. Generation returns a lookup or answer.
+Review receives that proposal and returns a verdict permitted by the rubric
+(`accept`, `retry`, `arguments`, `lookup`, `clarify` or `blocked`).
+The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
+exercise all six verdicts through `Agent.run`.
 
 ## Scope and recovery
 

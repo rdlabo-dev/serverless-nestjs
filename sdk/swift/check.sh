@@ -17,7 +17,7 @@ lib="$work/target/release"
 compile() {
   swiftc -swift-version 6 -warnings-as-errors -I test/native -L "$lib" -lturn_probe -Xlinker -rpath -Xlinker "$lib" sdk/swift/Turn.swift "$@"
 }
-compile sdk/swift/Agent.swift sdk/swift/Tests.swift -o "$work/tests"
+compile sdk/swift/Wire.swift sdk/swift/Agent.swift sdk/swift/Tests.swift -o "$work/tests"
 "$work/tests"
 if [ "${1:-}" = --replay ]; then
   compile sdk/swift/Replay.swift -o "$work/replay"

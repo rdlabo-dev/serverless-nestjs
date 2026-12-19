@@ -13,6 +13,10 @@ public final class Turn {
 
   private init(_ handle: OpaquePointer) { self.handle = handle }
 
+  static func open(catalogJSON: String) throws -> Turn {
+    try open(steps: turn_default_steps(), catalogJSON: catalogJSON)
+  }
+
   public static func open(steps: UInt32, catalogJSON: String) throws -> Turn {
     guard let handle = catalogJSON.withCString({ turn_open(steps, $0, catalogJSON.utf8.count) })
     else { throw TurnError.invalidCatalog }

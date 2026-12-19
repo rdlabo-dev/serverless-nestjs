@@ -2,6 +2,10 @@ import Foundation
 
 @main enum Tests {
   static func main() throws {
+    let path = URL(fileURLWithPath: "test/fixtures/tool-contract/agent-reads.v1.json")
+    let cases = try JSONDecoder().decode([Scenario].self, from: Data(contentsOf: path))
+    for scenario in cases { try scenario.run() }
+
     var count = 12
     var calls = 0
     var allowed = true
@@ -13,17 +17,19 @@ import Foundation
         return count
       })
     let agent = Agent(
-      model: { question, request in
-        switch request {
-        case .generate(let names, let results, _):
-          precondition(names == ["stock"])
-          if let value = results.last { return .answer("\(value) bottles") }
-          return .lookup("stock", sku: "red")
-        case .review:
-          if question == "revoke" { allowed = false }
-          return .accept
+      tools: [tool],
+      generate: { prompt in
+        precondition(prompt.tools == ["stock"])
+        if let value = prompt.evidence.last {
+          precondition(value.name == "stock" && value.sku == "red")
+          return .answer("\(value.count) bottles")
         }
-      }, tools: [tool])
+        return .lookup("stock", sku: "red")
+      },
+      review: { prompt, _ in
+        if prompt.question == "revoke" { allowed = false }
+        return .accept
+      })
     for expected in [12, 11] {
       let result = try agent.run("How many red bottles?")
       precondition(result == "\(expected) bottles")
@@ -35,12 +41,11 @@ import Foundation
     } catch TurnError.forbidden {}
     precondition(calls == 2)
     let hidden = Agent(
-      model: { _, request in
-        guard case .generate(let names, _, _) = request, names.isEmpty else {
-          preconditionFailure()
-        }
+      tools: [tool],
+      generate: { prompt in
+        precondition(prompt.tools.isEmpty)
         return .lookup("stock", sku: "red")
-      }, tools: [tool])
+      }, review: { _, _ in preconditionFailure() })
     do {
       _ = try hidden.run("hidden")
       preconditionFailure()
@@ -64,5 +69,48 @@ import Foundation
       preconditionFailure()
     } catch TurnError.closed {}
     print("Swift verified 12 → 11 bottles, revoked access and handle lifetime")
+  }
+}
+
+private struct Scenario: Decodable {
+  let name: String
+  let generate: [String]
+  let review: [Verdict]
+  let reads: [String]
+
+  func run() throws {
+    var generations = generate.makeIterator()
+    var reviews = review.makeIterator()
+    var allowed = true
+    var seen: [Evidence] = []
+    let stock = Lookup(
+      "stock", enabled: { allowed },
+      read: { sku in
+        let count = sku == "red" ? 12 : 4
+        seen.append(Evidence(name: "stock", sku: sku, count: count))
+        return count
+      })
+    let agent = Agent(
+      tools: [stock],
+      generate: { prompt in
+        precondition(prompt.evidence == seen)
+        guard let next = generations.next() else { preconditionFailure(name) }
+        if next.hasPrefix("@") { return .lookup("stock", sku: String(next.dropFirst())) }
+        return .answer(next)
+      },
+      review: { prompt, _ in
+        precondition(prompt.evidence == seen)
+        if name == "revoked" { allowed = false }
+        guard let verdict = reviews.next() else { preconditionFailure(name) }
+        return verdict
+      })
+    do {
+      let text = try agent.run(name)
+      precondition(name != "revoked" && text == generate.last)
+    } catch TurnError.forbidden {
+      precondition(name == "revoked")
+    }
+    precondition(seen.map(\.sku) == reads)
+    precondition(generations.next() == nil && reviews.next() == nil)
   }
 }

@@ -5,6 +5,7 @@ on:
       - 'sdk/swift/**'
       - 'runtime/**'
       - 'test/native/**'
+      - 'test/fixtures/tool-contract/agent-reads.v1.json'
       - '.github/workflows/sdk-swift.yml'
 permissions:
   contents: read
