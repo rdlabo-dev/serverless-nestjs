@@ -14,7 +14,7 @@ to check files against a trusted build.
   `python -m pip install --no-index ./*.whl`. Run
   `python -I examples/python/inventory.py` for a local example.
 * The library in `lib/` exports the C functions in
-  `test/native/turn.h`. Match the host OS and architecture.
+  `runtime/include/turn.h`. Match the host OS and architecture.
   Swift and Kotlin/JNI examples use this private ABI on desktop hosts.
   Each handle has one owner. Copy output before stepping again.
 
