@@ -122,7 +122,6 @@ binding! {
     fn offers_named() -> bool;
     fn offers_replies() -> bool;
     fn select() -> bool;
-    fn preview_matches(saved: u32, current: u32) -> bool;
     fn redirect() -> ();
     fn generation() -> u32;
     fn outcome() -> Outcome;

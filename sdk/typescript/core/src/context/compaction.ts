@@ -10,7 +10,7 @@ export interface Checkpoint {
   constraints?: string[];
 }
 
-export interface PendingTurn {
+interface PendingTurn {
   id: string;
   text: string;
 }

@@ -406,10 +406,7 @@ impl Turn {
                 if !journal::valid_preview(&input) {
                     return Err("invalid preview");
                 }
-                let changed = self
-                    .preview
-                    .as_ref()
-                    .is_some_and(|saved| !engine::preview_matches(saved, &input));
+                let changed = self.preview.as_ref().is_some_and(|saved| saved != &input);
                 self.preview = Some(input);
                 if changed {
                     json!({"stop":"confirmation_required","pending":self.record(&call, "pending")})

@@ -2,9 +2,9 @@ import { memoryBudgetStore } from '../usage/budget-store.js';
 import { actionDefinition, chatTools, type ToolServices, type ToolOperation } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
 import type { ExecutionConfig } from '../types/approval.js';
-import { executionFor, executionKeys } from './interrupt.js';
+import { executionFor } from './interrupt.js';
 import { checkModelHistory, resolveStorage, type AssistantStorage } from '../conversation/store.js';
-import { checkKeys, snapshotOptions } from './admission.js';
+import { checkKeys } from './admission.js';
 import { toolAvailability } from '../tools/access.js';
 import { directAssistant, isDirect } from './direct.js';
 
@@ -103,15 +103,13 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
     const checked = resolveStorage(storage);
     if (!checked.conversations) throw new TypeError('Expected conversation storage');
     if (execution && 'interrupts' in execution) throw new TypeError('Interrupts are derived from portable actions');
-    return attach(checked, execution && snapshotOptions(execution, Object.keys(executionKeys)));
+    return attach(checked, execution);
   }
   function attach(storage?: AssistantStorage, execution?: ExecutionConfig) {
     const store = storage?.conversations && stateStore(storage.conversations);
     const services = executionFor(execution, runtime, store);
     return bindAgent(runtime, {
       accounts,
-      reservationExecution:
-        execution && services?.interrupts ? budget => executionFor(execution, runtime, store, budget)! : undefined,
       storage,
       execution: services,
       availableTools,

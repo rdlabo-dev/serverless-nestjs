@@ -261,7 +261,8 @@ for (const channel of ['sdk', 'workers'])
             ? [createBudget({ scope: 'other', limits }), allowance('original'), undefined]
             : [allowance('other'), { accountId: 'original', monthlyTokens: 50000, store }, undefined];
         const owner = { scope: ['restaurant', 'staff'] };
-        const thread = agent().startThread(owner);
+        const configured = agent();
+        const thread = configured.startThread(owner);
         const first = await thread.run('Update reservation 123', { budget });
         assert.equal(first.finishReason, 'interrupted');
         const decision = { interruptId: first.interrupt.interruptId, approved: true };
@@ -275,7 +276,11 @@ for (const channel of ['sdk', 'workers'])
           interrupt.tokenScope = original;
         }
         const calls = log.length;
-        for (const other of replacements) assert.equal((await resume(other)).errorCode, 'thread_conflict');
+        // A shared execution configuration must never retain the previous request's approval budget.
+        for (const other of replacements) {
+          const attempt = await configured.resumeThread(thread.id, owner).resume(decision, { budget: other });
+          assert.equal(attempt.errorCode, 'thread_conflict');
+        }
         assert.deepEqual(writes, []);
         await resume(budget);
         assert.equal(

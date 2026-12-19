@@ -79,7 +79,7 @@ export type TraceEntry = TraceTiming &
   );
 
 /** Live progress within a turn. */
-export type ThreadProgress = ProgressEvent & EventMetadata;
+type ThreadProgress = ProgressEvent & EventMetadata;
 
 // Events carry no tool arguments, private observations or unreviewed drafts.
 type Live = ThreadProgress | (EventMetadata & { type: 'run.started'; threadId: string | null });

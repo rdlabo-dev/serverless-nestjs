@@ -18,7 +18,7 @@ import { bindOperation, previewRead, ToolKind, type Operation } from './define.j
 
 // Only actions that opt into chat consultation have a derived read.
 const consultations = new WeakMap<object, Explicit<ToolInput, unknown>>();
-const previewSources = new WeakMap<object, string>();
+const chatPairs = new WeakMap<object, Map<string, PreviewPair>>();
 type PreviewPair = { read: string; action: string };
 
 export const publicOutput = Symbol('public output schema');
@@ -31,7 +31,7 @@ export type PortableAction<C extends object, S extends ToolInput = ToolInput> = 
   readonly [actionDefinition]: true;
 };
 declare const readInput: unique symbol;
-export const readDefinition = Symbol('portable read');
+const readDefinition = Symbol('portable read');
 /** A read registered with tool() that retains its input schema, result type and required context. */
 export interface PortableRead<C extends object, Value, S extends ToolInput = ToolInput> extends ToolOperation<C> {
   readonly [readInput]?: { schema: S; value: Value };
@@ -190,6 +190,7 @@ export function chatTools(tools: Tools<object>): Tools<object> {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools)) throw new TypeError('Expected a tools map');
   const entries = Object.entries(tools);
   const result: Tools<object> = Object.create(null);
+  const pairs = new Map<string, PreviewPair>();
   for (const [name, entry] of entries) {
     const source = consultations.get(entry?.[bind]);
     if (source?.kind === ToolKind.Action) {
@@ -211,10 +212,13 @@ export function chatTools(tools: Tools<object>): Tools<object> {
         },
         displaySchema,
       );
-      previewSources.set(result[read], name);
+      const pair = { read, action: name };
+      pairs.set(read, pair);
+      pairs.set(name, pair);
     }
     result[name] = entry;
   }
+  if (pairs.size) chatPairs.set(result, pairs);
   return result;
 }
 
@@ -311,20 +315,12 @@ function linkDescriptions(operation: { name: string; description: string }, pair
 export function toolEntries<T extends object>(tools: Record<string, T>, io: SchemaView = 'model') {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools))
     throw new TypeError('Use a tools map keyed by name with tool()');
-  const entries = Object.entries(tools);
-  const pairs = new Map<string, PreviewPair>();
-  for (const [read, entry] of entries) {
-    const action = previewSources.get(entry);
-    if (!action) continue;
-    const pair = { read, action };
-    pairs.set(read, pair);
-    pairs.set(action, pair);
-  }
-  return entries.map(([name, entry]) => {
+  const pairs = chatPairs.get(tools);
+  return Object.entries(tools).map(([name, entry]) => {
     if (!name.trim() || name === '__proto__' || !entry || typeof entry !== 'object')
       throw new TypeError('Invalid tool name or definition: ' + name);
     const operation = bindTool(name, entry, io);
-    const pair = pairs.get(name);
+    const pair = pairs?.get(name);
     if (operation && pair) linkDescriptions(operation, pair);
     return { name, entry, operation };
   });

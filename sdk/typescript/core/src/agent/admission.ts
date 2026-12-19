@@ -23,13 +23,3 @@ export function checkNoRequest(options: object) {
   if (admissionKeys.some(key => key in options))
     throw new TypeError('Validate the request schema and authorize the caller in the host');
 }
-
-// Copy known options before destructuring so a class getter and a literal have
-// the same effect. Never enumerate or invoke unrelated prototype members.
-export function snapshotOptions<T extends object>(options: T, keys: readonly string[]): T {
-  const snapshot = { ...options };
-  for (const key of keys) {
-    if (!Object.hasOwn(snapshot, key) && key in options) Reflect.set(snapshot, key, Reflect.get(options, key));
-  }
-  return snapshot;
-}

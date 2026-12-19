@@ -8,7 +8,7 @@ import { tokenTotal } from '../usage/accounting.js';
 import type { TurnUsage } from '../types/usage.js';
 
 // Settlement retains known counts. A partial total must never be reported as complete.
-export function publicUsage(usage?: TurnUsage): Usage {
+function publicUsage(usage?: TurnUsage): Usage {
   const calls = usage?.calls ?? [];
   const summary = usage ? usageSummary(usage) : { totalTokens: 0, cost: 0 };
   return {

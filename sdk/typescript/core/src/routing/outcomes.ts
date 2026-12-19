@@ -1,7 +1,7 @@
 import type { TurnUsage } from '../types/usage.js';
 
 /** Per-model usage and reviewer decisions, grouped by task difficulty. */
-export interface ModelStats {
+interface ModelStats {
   /** Generations that passed review. */
   accepted: number;
   /** Generations with a review verdict, including rejected ones. */

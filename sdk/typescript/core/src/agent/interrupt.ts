@@ -1,19 +1,17 @@
 import { policy as runtimePolicy, policyText } from '../wasm.js';
 import { encode } from '../utils/json.js';
 import { reviewDisplay, validatePreview } from '../tools/preview.js';
-import { previewMatches } from './preview.js';
 import { completedAction, unknownAction, unexecutedAction } from '../tools/receipt.js';
 import { checkpointPolicy, matchesCheckpoint } from '../conversation/checkpoint.js';
 import { restore, snapshot, type Conversation } from '../context/conversation.js';
 import { type ExecutionCheckpoint, type ThreadState, type Receipt } from '../conversation/thread-state.js';
 import type { StateStore, StateKey } from '../conversation/thread-store.js';
-import { approvalPolicy } from '../usage/policy.js';
 import type { Observation } from '../conversation/observation.js';
 import { reconcilers, resolveWrite, resumable, RenewApproval, type Pause } from '../tools/confirmation.js';
-import type { ExecutionMode, InterruptDecision } from '../types/approval.js';
+import type { ExecutionConfig, InterruptDecision } from '../types/approval.js';
 import type { Runtime } from '../types/runtime.js';
 import type { TurnAccounting } from '../types/result.js';
-import { AccessRevoked } from './authorization.js';
+import { AccessRevoked, type AuthorizedThread } from './authorization.js';
 import { finishTurn } from './turn.js';
 
 export function decision(input: InterruptDecision): InterruptDecision {
@@ -39,39 +37,33 @@ function append(state: Conversation | undefined, message: string, reply: string)
 }
 
 export type ExecutionServices = NonNullable<ReturnType<typeof executionFor>>;
-export const executionKeys = {
+const executionKeys = {
   version: true,
   ttlMs: true,
-  interrupts: true,
   checkpoints: true,
   requireApproval: true,
   reviewPreview: true,
-} satisfies Record<keyof ExecutionMode, true>;
+} satisfies Record<keyof ExecutionConfig, true>;
 
-export function executionFor(
-  settings: ExecutionMode | undefined,
-  { catalog, names }: Runtime,
-  store?: StateStore,
-  budget?: unknown,
-) {
+export function executionFor(settings: ExecutionConfig | undefined, { catalog, names }: Runtime, store?: StateStore) {
   if (settings === undefined) return;
   if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
     throw new TypeError('Durable execution requires a durable conversation store with withLock');
   for (const key of Object.keys(settings)) {
     if (!Object.hasOwn(executionKeys, key)) throw new TypeError('Unknown execution setting: ' + key);
   }
-  const {
-    version,
-    ttlMs = 300000,
-    interrupts = catalog.some(tool => resumable.has(tool)),
-    checkpoints: enabled = false,
-  } = settings;
-  const { requireApproval = false, reviewPreview } = settings;
+  const handlers = new Map<string, NonNullable<ReturnType<typeof resumable.get>>>();
+  for (const operation of catalog) {
+    const handler = resumable.get(operation);
+    if (handler) handlers.set(operation.name, handler);
+  }
+  const interrupts = handlers.size > 0;
+  const { version, ttlMs = 300000, checkpoints: enabled = false, requireApproval = false, reviewPreview } = settings;
   if (reviewPreview !== undefined && typeof reviewPreview !== 'function')
     throw new TypeError('Expected a preview reviewer');
   if (typeof requireApproval !== 'boolean' || (requireApproval && !interrupts))
     throw new TypeError('requireApproval requires a portable action');
-  if (typeof interrupts !== 'boolean' || typeof enabled !== 'boolean' || !(interrupts || enabled))
+  if (typeof enabled !== 'boolean' || !(interrupts || enabled))
     throw new TypeError('Enable checkpoints for a read-only thread');
   if (
     typeof version !== 'string' ||
@@ -89,19 +81,15 @@ export function executionFor(
       ...(warnings && { warnings }),
     };
   }
-  const handlers = new Map<string, NonNullable<ReturnType<typeof resumable.get>>>();
-  for (const operation of catalog) {
-    const handler = resumable.get(operation);
-    if (handler) handlers.set(operation.name, handler);
-  }
-  const policy = interrupts && !enabled ? approvalPolicy(budget) : undefined;
   // Dispatch scopes are application strings and can equal a serialized token account.
   // A checkpoint already owns the token scope when present.
-  const matchesBudget = (command: { budgetScope?: string; tokenScope?: string }, tokenScope?: string) =>
-    command.budgetScope === policy?.scope && command.tokenScope === tokenScope;
+  const matchesBudget = (
+    session: AuthorizedThread,
+    command: { budgetScope?: string; tokenScope?: string },
+    tokenScope?: string,
+  ) => command.budgetScope === session.approval?.scope && command.tokenScope === tokenScope;
   const checkpoints = enabled ? checkpointPolicy(catalog, names, version, ttlMs) : undefined;
   if (!names.length) throw new TypeError('Durable execution requires tools');
-  if (!handlers.size && interrupts) throw new TypeError('Interrupts require a portable action');
   // A completed checkpoint survives loss of the final history save. Recovery
   // acknowledges the write without reloading private results or running a model.
   const finishWrite = (key: StateKey, state: ThreadState, message: string, text: string) =>
@@ -117,15 +105,12 @@ export function executionFor(
     finishWrite,
     async reconcile(
       id: string,
-      key: StateKey,
+      session: AuthorizedThread,
       state: ThreadState,
       input: InterruptDecision | { runId: string },
-      allowed: readonly string[] | undefined,
-      context: object | undefined,
       observation: Observation,
-      signal?: AbortSignal,
-      budgetScope?: string,
     ) {
+      const { key, activeNames: allowed, context, signal, budgetScope } = session;
       const conflict = () => finishTurn(id, undefined, { errorCode: 'thread_conflict' });
       const row = state.execution,
         receipt = state.interrupt;
@@ -142,7 +127,7 @@ export function executionFor(
         receipt &&
         (!pending ||
           pending.version !== version ||
-          !matchesBudget(pending, row ? undefined : budgetScope) ||
+          !matchesBudget(session, pending, row ? undefined : budgetScope) ||
           (row && (pending.name !== write?.name || pending.interruptId !== write.key)))
       )
         return conflict();
@@ -171,14 +156,14 @@ export function executionFor(
     },
     async pause(
       id: string,
-      key: StateKey,
+      session: AuthorizedThread,
       state: ThreadState | undefined,
       message: string,
       pause: Pause,
       accounting: TurnAccounting,
       journal?: import('../conversation/checkpoint.js').Journal,
-      tokenScope?: string,
     ) {
+      const { key, approval: policy, budgetScope: tokenScope } = session;
       const { nameOfTool: name, input, args, confirmation } = pause;
       if (!handlers.has(name)) throw new TypeError('Unknown interrupt action');
       const interrupt = {
@@ -215,16 +200,13 @@ export function executionFor(
     },
     async resume(
       id: string,
-      key: StateKey,
+      session: AuthorizedThread,
       state: ThreadState,
       answer: InterruptDecision,
-      allowed: readonly string[] | undefined,
-      context: object | undefined,
-      signal: AbortSignal | undefined,
       observation: Observation,
       restoreMedia: (row: ExecutionCheckpoint) => Promise<boolean>,
-      budgetScope?: string,
     ) {
+      const { key, activeNames: allowed, context, signal, budgetScope, approval: policy } = session;
       const command = state.interrupt;
       const { interruptId, approved } = answer;
       function fail(
@@ -249,7 +231,7 @@ export function executionFor(
       if (decision === 'acknowledge') return done(approved ? completedAction : declined);
       if (command.state !== 'pending' || !['approve', 'decline', 'expired'].includes(decision))
         return fail('thread_conflict');
-      if (approved && !matchesBudget(command, state.execution ? undefined : budgetScope))
+      if (approved && !matchesBudget(session, command, state.execution ? undefined : budgetScope))
         return fail('thread_conflict');
       observation.admitTool = policy && (name => policy.admit(name));
       let resolved = false;
@@ -334,7 +316,6 @@ export function executionFor(
             () => {
               observation.receipt = unknownAction;
             },
-            previewMatches,
           );
           return accepted || undefined;
         });
