@@ -1,17 +1,33 @@
 package dev.agentinside
 
 private object Native {
-    init { System.loadLibrary("inside_kotlin") }
-    external fun open(steps: Long, catalog: ByteArray): Long
-    external fun step(handle: Long, receipt: ByteArray): ByteArray?
+    init {
+        System.loadLibrary("inside_kotlin")
+    }
+
+    external fun open(
+        steps: Long,
+        catalog: ByteArray,
+    ): Long
+
+    external fun step(
+        handle: Long,
+        receipt: ByteArray,
+    ): ByteArray?
+
     external fun close(handle: Long)
 }
 
 /** One owner per turn. Use with Kotlin's use { ... } to release the native handle. */
-class Turn private constructor(private var handle: Long) : AutoCloseable {
+class Turn private constructor(
+    private var handle: Long,
+) : AutoCloseable {
     companion object {
-        fun open(steps: Long, catalogJSON: String): Turn {
-            require(steps in 0L..4294967295L)
+        fun open(
+            steps: Long,
+            catalogJSON: String,
+        ): Turn {
+            require(steps in 0L..UInt.MAX_VALUE.toLong())
             val handle = Native.open(steps, catalogJSON.encodeToByteArray(throwOnInvalidSequence = true))
             require(handle != 0L) { "Invalid tool catalog" }
             return Turn(handle)

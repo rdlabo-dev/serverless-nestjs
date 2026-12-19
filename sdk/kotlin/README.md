@@ -4,18 +4,34 @@ Try an existing inventory lookup and verify that reserving one bottle changes th
 
 ## Run the example
 
-From the checkout root, use JDK 21 with `JAVA_HOME` set, `kotlinc` on PATH (or set `KOTLINC` to its shell launcher), Rust 1.100.1 with Cargo, a C compiler, and `shasum`. The script uses Gson 2.13.2 from the local Gradle cache or `GSON_JAR`. If needed, fetch it into a temporary directory. The script verifies the pinned SHA-256 before compilation.
+Run from the checkout root on desktop Linux or macOS. This experiment
+supports Kotlin/JVM 2.5.0 and 2.1.21 only, targeting JDK 21 with Rust
+1.100.1. Set `JAVA_HOME` to the JDK root. Install Cargo, a C compiler,
+`curl`, `unzip` and `shasum`. If you already have a supported compiler
+on PATH, skip the compiler download, extraction and `KOTLINC` assignment.
 
 ```sh
 (
   set -eu
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  export GSON_JAR="$tmp/gson.jar"
+  trap 'exit 1' HUP INT TERM
+  curl -fsSL https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip -o "$tmp/compiler.zip"
+  echo "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27  $tmp/compiler.zip" | shasum -a 256 -c -
+  unzip -q "$tmp/compiler.zip" -d "$tmp"
+  export KOTLINC="$tmp/kotlinc/bin/kotlinc"
+  export GSON_JAR="$tmp/gson.jar" KTLINT_JAR="$tmp/ktlint.jar"
   curl -fsSL https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar -o "$GSON_JAR"
+  curl -fsSL https://repo.maven.apache.org/maven2/com/pinterest/ktlint/ktlint-cli/1.8.0/ktlint-cli-1.8.0-all.jar -o "$KTLINT_JAR"
   sh sdk/kotlin/check.sh
 )
 ```
+
+The check verifies the SHA-256 digests of Gson 2.13.2 and ktlint 1.8.0.
+It lints the binding and examples and treats Kotlin compiler warnings as
+errors. With the same environment, run
+`java -jar "$KTLINT_JAR" --format sdk/kotlin/src/*.kt sdk/kotlin/tests/*.kt`
+to apply formatting after verifying the JAR.
 
 Look for `Kotlin inventory 12 -> 11`. The script builds the Rust library, JNI bridge and Kotlin examples together, runs the checks and removes its build directory. To also compare the native receipt stream with Wasm, first build the [turn evaluation](../../eval/turn/build.sh) after `npm ci`, then run `sh sdk/kotlin/check.sh --replay`. An optional second argument points to the `runtime` directory in a prepared checkout of the same revision.
 

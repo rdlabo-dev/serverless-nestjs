@@ -1,0 +1,39 @@
+name: Experimental Kotlin SDK
+on:
+  pull_request:
+    paths:
+      - 'sdk/kotlin/**'
+      - 'runtime/**'
+      - 'test/native/**'
+      - '.github/workflows/sdk-kotlin.yml'
+permissions:
+  contents: read
+jobs:
+  check-kotlin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare Kotlin compiler and checked dependencies
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip -o compiler.zip
+          echo 'eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27  compiler.zip' | sha256sum -c -
+          unzip -q compiler.zip
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/com/pinterest/ktlint/ktlint-cli/1.8.0/ktlint-cli-1.8.0-all.jar -o ktlint.jar
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar -o gson.jar
+          {
+            echo "KOTLINC=$PWD/kotlinc/bin/kotlinc"
+            echo "KTLINT_JAR=$PWD/ktlint.jar"
+            echo "GSON_JAR=$PWD/gson.jar"
+          } >> "$GITHUB_ENV"
+      - run: sh sdk/kotlin/check.sh
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1

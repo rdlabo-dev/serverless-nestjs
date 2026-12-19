@@ -6,9 +6,23 @@ cd "$(dirname "$0")/../../runtime"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 trap 'exit 1' INT TERM HUP
-: "${JAVA_HOME:?Set JAVA_HOME to a JDK}"
+: "${JAVA_HOME:?Set JAVA_HOME to JDK 21}"
+: "${KTLINT_JAR:?Set KTLINT_JAR to the pinned standalone ktlint JAR}"
+export PATH="$JAVA_HOME/bin:$PATH"
+java -XshowSettings:properties -version 2>&1 | grep -Eq 'java.specification.version = 21$' || {
+  echo 'Expected JDK 21' >&2; exit 1
+}
+rustc --version | grep -q '^rustc 1\.100\.1 ' || { echo 'Expected Rust 1.100.1' >&2; exit 1; }
 compiler=${KOTLINC:-$(command -v kotlinc || true)}
 : "${compiler:?Install kotlinc or set KOTLINC}"
+version=$(bash "$compiler" -version 2>&1)
+echo "$version"
+case "$version" in
+  *"kotlinc-jvm 2.1.21 "*|*"kotlinc-jvm 2.5.0 "*) ;;
+  *) echo 'Expected Kotlin 2.1.21 or 2.5.0' >&2; exit 1 ;;
+esac
+echo "369ad2b789f95a011f807e1fcb690ccef80bd7cd014fd139e73ae82dcc0baeab  $KTLINT_JAR" | shasum -a 256 -c -
+java -jar "$KTLINT_JAR" ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt
 if [ -z "${GSON_JAR:-}" ]; then
   for jar in "$HOME"/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.13.2/*/gson-2.13.2.jar; do GSON_JAR=$jar; done
   test -f "$GSON_JAR" || { echo "Set GSON_JAR to gson-2.13.2.jar" >&2; exit 1; }
@@ -26,7 +40,7 @@ cc -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$platform" \
   -DJava_Replay_step=Java_dev_agentinside_Native_step \
   -DJava_Replay_close=Java_dev_agentinside_Native_close \
   ../test/native/jni.c -L"$native" -lturn_probe -Wl,-rpath,"$rpath" -o "$native/libinside_kotlin.$ext"
-bash "$compiler" ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt -cp "$GSON_JAR" -include-runtime -d "$out/check.jar"
+bash "$compiler" -Werror -jvm-target 21 ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt -cp "$GSON_JAR" -include-runtime -d "$out/check.jar"
 run() {
   "$JAVA_HOME/bin/java" -Dfile.encoding=UTF-8 -Djava.library.path="$native" -cp "$out/check.jar:$GSON_JAR" "$@"
 }

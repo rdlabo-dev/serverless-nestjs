@@ -7,62 +7,81 @@ private fun inventory() {
     var writes = 0
     var allowed = true
     var revoke = false
-    val stock = Read("stock", enabled = { allowed }) { sku ->
-        check(sku == "赤🍷")
-        bottles
-    }
-    val model = object : Model {
-        override fun generate(prompt: Prompt): Proposal {
-            check(prompt.tools == listOf("stock"))
-            return prompt.evidence.singleOrNull()?.let { Answer(it.count.toString()) } ?: Lookup("stock", "赤🍷")
+    val stock =
+        Read("stock", enabled = { allowed }) { sku ->
+            check(sku == "赤🍷")
+            bottles
         }
-        override fun review(prompt: Prompt, proposal: Proposal): Verdict {
-            if (revoke && proposal is Answer) allowed = false
-            return Verdict.Accept
+    val model =
+        object : Model {
+            override fun generate(prompt: Prompt): Proposal {
+                check(prompt.tools == listOf("stock"))
+                return prompt.evidence.singleOrNull()?.let { Answer(it.count.toString()) } ?: Lookup("stock", "赤🍷")
+            }
+
+            override fun review(
+                prompt: Prompt,
+                proposal: Proposal,
+            ): Verdict {
+                if (revoke && proposal is Answer) allowed = false
+                return Verdict.Accept
+            }
         }
-    }
     val agent = Agent(model, listOf(stock))
     check(agent.run("赤は何本？") == "12")
 
     // Use the raw protocol for a separate, host-authorized write.
-    val catalog = """[{"name":"reserve","kind":"action","contractVersion":"v1","parameters":{"type":"object","properties":{"sku":{"type":"string"}},"required":["sku"],"additionalProperties":false}}]"""
+    val catalog =
+        """
+        [{"name":"reserve","kind":"action","contractVersion":"v1","parameters":{
+            "type":"object","properties":{"sku":{"type":"string"}},"required":["sku"],"additionalProperties":false
+        }}]
+        """.trimIndent()
     val call = """{"name":"reserve","args":{"sku":"赤🍷"}}"""
     val preview = """{"revision":"v1","summary":"Reserve","changes":{"count":{"before":12,"after":11}}}"""
+
     fun Turn.reply(value: String) = JsonParser.parseString(step("""{"value":$value}""")).asJsonObject
-    fun Turn.start(saved: String) = JsonParser.parseString(step(
-        """{"value":null,"operation":"shop:reserve:1","journal":{"question":"reserve","saved":$saved}}"""
-    )).asJsonObject
+
+    fun Turn.start(saved: String) =
+        JsonParser
+            .parseString(
+                step(
+                    """{"value":null,"operation":"shop:reserve:1","journal":{"question":"reserve","saved":$saved}}""",
+                ),
+            ).asJsonObject
 
     Turn.open(5, catalog).use {
         check(it.start("null").has("generate"))
         val invalid = it.reply("""{"calls":[{"name":"reserve","args":{"sku":12}}]}""")
         check(!invalid.has("execute") && !invalid.has("review"))
     }
-    val pending = Turn.open(5, catalog).use {
-        check(it.start("null").has("generate"))
-        check(it.reply("""{"calls":[$call]}""").has("review"))
-        check(it.reply("\"accept\"").has("preview"))
-        check(it.reply(preview).has("approve"))
-        it.reply("false").getAsJsonObject("pending")
-    }
+    val pending =
+        Turn.open(5, catalog).use {
+            check(it.start("null").has("generate"))
+            check(it.reply("""{"calls":[$call]}""").has("review"))
+            check(it.reply("\"accept\"").has("preview"))
+            check(it.reply(preview).has("approve"))
+            it.reply("false").getAsJsonObject("pending")
+        }
     check(writes == 0)
     Turn.open(0, catalog).use {
         check(it.start(pending.toString()).has("preview"))
         check(it.reply(preview.replace("11", "10"))["stop"].asString == "confirmation_required")
     }
-    val claimed = Turn.open(0, catalog).use {
-        check(it.start(pending.toString()).has("preview"))
-        val approved = it.reply(preview)["pending"]
-        check(approved == pending)
-        val facts = """"authorized":true,"valid":true,"revision":"v1""""
-        val claim = it.reply("""{"approved":$approved,$facts}""")["claim"]
-        val write = it.reply("""{"claimed":$claim,$facts}""")
-        check(write["expectedVersion"].asString == "v1")
-        check(write["execute"].asJsonArray.single() == JsonParser.parseString(call))
-        writes++
-        bottles--
-        claim // Drop the response. Only the persisted claim survives.
-    }
+    val claimed =
+        Turn.open(0, catalog).use {
+            check(it.start(pending.toString()).has("preview"))
+            val approved = it.reply(preview)["pending"]
+            check(approved == pending)
+            val facts = """"authorized":true,"valid":true,"revision":"v1""""
+            val claim = it.reply("""{"approved":$approved,$facts}""")["claim"]
+            val write = it.reply("""{"claimed":$claim,$facts}""")
+            check(write["expectedVersion"].asString == "v1")
+            check(write["execute"].asJsonArray.single() == JsonParser.parseString(call))
+            writes++
+            bottles--
+            claim // Drop the response. Only the persisted claim survives.
+        }
     Turn.open(0, catalog).use {
         val request = it.start(claimed.toString())
         check(request.has("reconcile") && !request.has("execute"))
@@ -79,6 +98,7 @@ fun main() {
     turn.close()
     check(runCatching { turn.step("{}") }.isFailure)
     check(runCatching { Turn.open(-1, "[]").close() }.isFailure)
+    check(runCatching { Turn.open(UInt.MAX_VALUE.toLong() + 1, "[]").close() }.isFailure)
     check(runCatching { Turn.open(1, "invalid").close() }.isFailure)
     inventory()
     println("Kotlin inventory 12 -> 11, approval, recovery, revocation and ownership passed")
