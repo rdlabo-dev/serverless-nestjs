@@ -26,37 +26,19 @@ sh sdk/wasm/build.sh
 
 The test checks a stock lookup at 12 bottles, changes the quantity to 11,
 then checks the next lookup. It also checks malformed inputs and revoked
-access. Copy the generated `sdk/wasm/dist` directory as one unit. Serve
-the Wasm as `application/wasm` in browsers.
+access. Copy the generated `sdk/wasm/dist` directory as one unit. Run
+the [offline example](example.mjs) from the repository root after the build.
 
-```js
-import { initialize, Agent } from './dist/agent.mjs';
-
-await initialize();
-const agent = new Agent({
-  tools: {
-    stock: {
-      parameters: {
-        type: 'object',
-        properties: { sku: { type: 'string' } },
-        required: ['sku'],
-        additionalProperties: false,
-      },
-      execute: ({ sku }) => inventory.getQuantity(sku),
-    },
-  },
-  model: async ({ question, generate, review, rubric, evidence, tools }) =>
-    review
-      ? judge({ question, review, rubric, evidence, tools })
-      : propose({ question, generate, evidence, tools }),
-});
-console.log(await agent.run('How many red bottles remain?'));
+```sh
+node sdk/wasm/example.mjs
 ```
 
-Supply your own inventory, proposal and review functions. A generation
+Expect `12 bottles`. Node reads the local binary with `readFile` and passes
+its bytes to `initialize`. The example uses a scripted model. Replace the
+lookup and model callbacks with your application's functions. A generation
 returns `{ calls: [{ name: 'stock', args: { sku: 'red' } }] }` or
-`{ text: '12' }`. A reviewer returns a verdict such as `'accept'`.
-The [offline example](test.mjs) loads bytes from disk in Node. Bind the
+`{ text: '12 bottles' }`. A reviewer returns a verdict such as `'accept'`.
+Bind the
 inventory to an authenticated shop and return only model-visible JSON.
 Pass `authorize: name => ...` to refresh access. Each run has a separate
 Rust turn. The model must never control the catalog or the receipt stream.
