@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, test } from 'vitest';
 import { previewMatches } from '../agent/preview.js';
-import { validatePreview, type ActionPolicy, type ToolPreview } from './preview.js';
+import { validateDisplay, validatePreview, type ActionPolicy, type ToolPreview } from './preview.js';
 
 const preview = {
   revision: 'r1',
@@ -42,6 +42,7 @@ test('snapshot detaches all fields and ignores only object key order', async () 
 test('invalid or lossy previews cannot be used for approval', () => {
   for (const change of [
     { revision: ' ' },
+    { revision: '\uFEFF' },
     { summary: '\n' },
     { changes: [] },
     { changes: { fee: {} } },
@@ -72,4 +73,10 @@ test('the compact UTF-8 preview limit includes all fields', () => {
   const full = { ...base, summary: base.summary + 'x'.repeat(padding) };
   expect(validatePreview(full)).toEqual(full);
   expect(() => validatePreview({ ...full, summary: full.summary + 'x' })).toThrow(/preview/i);
+});
+
+test('public preview data cannot carry a revision', () => {
+  const { revision: _, ...display } = preview;
+  expect(validateDisplay(display)).toEqual(display);
+  expect(() => validateDisplay(preview)).toThrow(TypeError);
 });

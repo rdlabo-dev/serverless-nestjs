@@ -7,6 +7,9 @@ mod billing;
 mod engine;
 #[path = "src/grant.rs"]
 mod grant;
+#[cfg(target_arch = "wasm32")]
+#[path = "src/interrupt.rs"]
+mod interrupt;
 #[path = "src/limits.rs"]
 mod limits;
 #[cfg(target_arch = "wasm32")]
@@ -46,6 +49,8 @@ macro_rules! binding {
             println!("  buffer(size: number): number;");
             println!("  read_summaries(): number;");
             println!("  measure(): number;");
+            println!("  valid_preview(withRevision: boolean): 0 | 1;");
+            println!("  resume(approved: boolean, sameTarget: boolean, expired: boolean): number;");
             println!("  failure_index(status: number): number;");
             println!("  retry_after(): number;");
             println!("  page_slice(utf16_len: number): number;");

@@ -8,7 +8,7 @@ from contextlib import aclosing, asynccontextmanager
 from copy import deepcopy
 
 from ._contracts import Result, Usage
-from ._policy import RESUME
+from ._turn import resume_decision
 from ._utils import _invoke
 
 
@@ -63,8 +63,8 @@ class _RecoveryJournal:
             state = saved["state"]
             if state == "cancelled":
                 state = "declined"
-            action = RESUME.get(state, {}).get("approve" if approved else "decline", "conflict")
-            if key != expected or action == "conflict" or (approved and action != "approve"):
+            action = resume_decision(state, approved, key == expected)
+            if action not in ("approve", "decline", "acknowledge"):
                 raise ValueError("Pending operation changed")
         self._checkpoint["pending"] = key
         self._checkpoint.pop("next_pending", None)

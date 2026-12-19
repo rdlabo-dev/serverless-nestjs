@@ -10,6 +10,7 @@ mod events;
 mod evidence;
 mod failure;
 mod grant;
+mod interrupt;
 mod journal;
 mod limits;
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "python")))]

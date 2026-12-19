@@ -18,32 +18,7 @@ impl Operation {
 }
 
 pub(super) fn valid_preview(value: &Value) -> bool {
-    let Some(fields) = value.as_object() else {
-        return false;
-    };
-    fields.keys().all(|key| {
-        matches!(
-            key.as_str(),
-            "revision" | "summary" | "changes" | "warnings"
-        )
-    }) && value["revision"].as_str().is_some_and(has_text)
-        && value["summary"].as_str().is_some_and(has_text)
-        && value["changes"].as_object().is_some_and(|changes| {
-            changes.values().all(|change| {
-                change.as_object().is_some_and(|pair| {
-                    !pair.is_empty()
-                        && pair
-                            .keys()
-                            .all(|key| matches!(key.as_str(), "before" | "after"))
-                })
-            })
-        })
-        && fields.get("warnings").is_none_or(|warnings| {
-            warnings
-                .as_array()
-                .is_some_and(|items| items.iter().all(Value::is_string))
-        })
-        && value.to_string().len() <= 16 * 1024
+    crate::interrupt::valid_preview(value, true, value.to_string().len())
 }
 
 impl Turn {

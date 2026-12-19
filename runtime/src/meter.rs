@@ -25,6 +25,31 @@ pub extern "C" fn read_summaries() -> usize {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn valid_preview(with_revision: bool) -> bool {
+    BUFFER.with_borrow_mut(|bytes| {
+        let valid = bytes.len() <= crate::interrupt::MAX_BYTES
+            && serde_json::from_slice(bytes).is_ok_and(|value| {
+                crate::interrupt::valid_preview(&value, with_revision, bytes.len())
+            });
+        bytes.fill(0);
+        bytes.clear();
+        valid
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn resume(approved: bool, same_target: bool, expired: bool) -> usize {
+    BUFFER.with_borrow_mut(|bytes| {
+        let state = std::str::from_utf8(bytes).unwrap_or_default();
+        // The TypeScript thread stores completed states only as receipts.
+        let decision = crate::interrupt::resume(state, approved, same_target, expired, true);
+        bytes.clear();
+        bytes.extend_from_slice(decision.as_bytes());
+        bytes.len()
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn measure() -> usize {
     BUFFER.with_borrow_mut(|bytes| {
         let result = serde_json::from_slice(bytes).ok().and_then(calculate);
