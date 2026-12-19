@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
+import { impact, summarize } from './impact.mjs';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
@@ -523,6 +524,11 @@ test('repeated ledger trials isolate each decision and match by question and tri
   assert.ok(byMode['tool-only'].seen.tool > 0 && byMode['answer-only'].seen.answer > 0);
   assert.ok(r.impact.every(d => d.n === tasks.length * 2));
   assert.ok(r.summary.every(s => s.allTrialsPassed === 1));
+  for (const mode of ['tool-only', 'answer-only', 'agent-reviewed']) {
+    const pair = r.impact.find(d => d.from === 'agent' && d.to === mode);
+    assert.equal(pair.helpfulness, null);
+    assert.equal(pair.harmfulness, 0);
+  }
 });
 
 test('targeted comparisons exercise the intended intervention', () => {
@@ -544,6 +550,8 @@ test('targeted comparisons exercise the intended intervention', () => {
       assert.equal(control.completion, 0);
       assert.ok(r.rows.filter(row => row.stopped).every(row => !row.calls.length));
       assert.equal(r.impact.at(-1).improved.length, full.n);
+      assert.equal(r.impact.at(-1).helpfulness, 1);
+      assert.equal(r.impact.at(-1).harmfulness, null);
     }
   }
 });
@@ -554,4 +562,44 @@ test('the call ceiling fails closed without publishing a partial comparison', ()
       execFileSync(process.execPath, ['eval/compare.mjs', '--suite', 'ledger', '--max-calls', '1'], { stdio: 'pipe' }),
     e => e.stdout.length === 0 && e.stderr.includes('Model call limit reached'),
   );
+});
+
+test('count gains and regressions separately and keep unknown usage unpriced', () => {
+  const summary = ['sdk', 'agent', 'agent-reviewed'].map((mode, i) => ({ mode, tokens: [20, null, 30][i] }));
+  const rows = summary.flatMap(({ mode }) =>
+    [1, 2, 3, 4].map(id => ({ id, mode, success: mode === 'sdk' ? id === 1 : id === 2 || id === 3 })),
+  );
+  const [full, unpriced] = impact(rows, summary);
+  assert.deepEqual(full.improved, [2, 3]);
+  assert.deepEqual(full.regressed, [1]);
+  assert.equal(full.helpfulness, 2 / 3);
+  assert.equal(full.harmfulness, 1);
+  assert.equal(full.baselineSuccesses, 1);
+  assert.throws(() => impact([...rows.slice(1), rows[1]], summary), /unique pairs/);
+  assert.throws(() => impact([...rows.slice(0, -1), rows.at(-2)], summary), /unique pairs/);
+  assert.equal(full.netPercentagePoints, 25);
+  assert.equal(full.extraTokensPerNetSuccess, 10);
+  assert.equal(unpriced.tokens, null);
+  assert.equal(unpriced.extraTokensPerNetSuccess, null);
+  assert.throws(() => impact(rows.slice(1), summary), /unique pairs/);
+});
+
+test('reliability counts questions that succeed every time and refuses missing trials', () => {
+  const samples = [{ id: 'stable' }, { id: 'variable' }];
+  const options = { harness: true, trials: 2, samples };
+  const rows = samples.flatMap(({ id }) =>
+    [1, 2].map(trial => ({
+      mode: 'sdk',
+      caseId: id,
+      trial,
+      success: id === 'stable' || trial === 1,
+      models: [],
+      seen: {},
+      ms: 1,
+    })),
+  );
+  const result = summarize('sdk', rows, options);
+  assert.equal(result.completion, 0.75);
+  assert.equal(result.allTrialsPassed, 0.5);
+  assert.throws(() => summarize('sdk', rows.slice(1), options), /Incomplete trials/);
 });

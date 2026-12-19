@@ -71,7 +71,7 @@ export async function judge(model, row) {
   const start = performance.now();
   const result = await aiSdkDecisions(model)(row.input);
   const choice = result.answers?.review?.choice;
-  if (!choice) return { choice: null, correct: false, ms: Math.round(performance.now() - start) };
+  if (!choice) throw Error('Missing verdict');
   return {
     choice,
     correct: (choice === 'accept') === row.expected,
@@ -79,35 +79,25 @@ export async function judge(model, row) {
   };
 }
 
-export async function runReviews(rows, args, suite = 'wine') {
-  if (!args.length) {
-    console.log(JSON.stringify(rows));
-  } else {
-    const [flag, path] = args;
-    if (flag !== '--live' || !path || args.length !== 2) throw Error('Expected --live <metered adapter path>');
-    const adapter = await import(pathToFileURL(path).href);
-    for (const { variant, name, expected, input } of rows) {
-      const session = await adapter.connect({ suite, id: variant + '-' + name, channel: 'sdk' });
-      try {
-        const provider = session.connection.provider;
-        const routine = provider.models.routine;
-        const model = provider.model ? provider.model(routine) : routine;
-        const result = await judge(model, { input, expected });
-        const usage = await session.settle();
-        console.log(JSON.stringify({ variant, name, expected, ...result, usage }));
-        if (usage?.failure) throw Error('Metering failed. Stopping the evaluation.');
-        if (!result.choice) process.exitCode = 1;
-      } finally {
-        await session.close();
-      }
-    }
-  }
-}
-
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const size = args[0] === '--context' ? Number(args.splice(0, 2)[1]) : undefined;
   if (size !== undefined && ![8, 30, 100].includes(size)) throw Error('Expected 8, 30 or 100');
   const rows = await proposals(size);
-  await runReviews(rows, args);
+  if (!args.length) {
+    console.log(JSON.stringify(rows));
+  } else {
+    const [flag, path] = args;
+    if (flag !== '--live' || !path) throw Error('Expected --live <metered adapter path>');
+    const adapter = await import(pathToFileURL(path).href);
+    for (const { variant, name, expected, input } of rows) {
+      const session = await adapter.connect({ suite: 'wine', id: variant + '-' + name, channel: 'sdk' });
+      try {
+        const result = await judge(session.connection.provider.models.routine, { input, expected });
+        console.log(JSON.stringify({ variant, name, expected, ...result, usage: await session.settle() }));
+      } finally {
+        await session.close();
+      }
+    }
+  }
 }

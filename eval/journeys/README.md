@@ -56,24 +56,6 @@ state with other cases. Each conversation keeps its own history and effects.
   authority. The app compares the current terms and consumes its approval
   once. A changed quantity or price needs a fresh decision.
 
-## Compare two runs
-
-After building each revision, save the output of `node eval/journeys/run.mjs`
-to a separate JSONL file. Use the same model, limits, fixture and adapter
-on both sides of a live comparison. Keep each repeat in a separate file.
-
-```sh
-node eval/journeys/contrast.mjs baseline.jsonl candidate.jsonl
-```
-
-Pairs must match by suite, channel and case. A failed candidate case exits
-nonzero. Each suite reports the first difference visible in its log
-(dispatches, checked stages, reconciliation checks or calls). Earlier
-model decisions may be absent. A matched trace does not prove equal answers.
-The outcome suite separates detected faults and stopped writes from success.
-Live p95 includes failed attempts. To compute cost per success, provide
-`microUSD` in every settlement. Missing charges leave the total unknown.
-
 ## Keep the app authoritative
 
 The new booking app resolves relative dates against a Tokyo business
@@ -936,36 +918,6 @@ price was current despite the tool description. An earlier diagnostic pass (10/1
 63 model calls, USD .025660) exhausted the same question after an answer
 received a lookup verdict. That motivated checking the remaining budget
 at generation time. Both passes together cost USD .049099.
-
-### Does the answer reviewer know what the returned value means?
-
-Run `node eval/journeys/contrast.mjs` with no arguments to reproduce the
-historical C comparison above, including the first recorded change in each
-review trace. The original labels and equivalent costs come from the logs.
-
-The price case exposed a gap. The answer reviewer sees the register's
-3,480 JPY result and field names. Only the description says this is the
-current tax-inclusive price. The reference price has the same field name
-and no tax information.
-
-```sh
-node eval/journeys/grounding.mjs
-node eval/journeys/grounding.mjs --live /path/to/metered-adapter.mjs > reviews.jsonl
-node eval/journeys/grounding.mjs --report reviews.jsonl
-```
-
-The first command prints synthetic inputs. The second charges for up to
-48 reviews with the adapter's routine AI SDK model. The six questions each
-have a supported and an unsupported answer. Replay fixes the tool results.
-Each pair compares the current reviewer, a general scope instruction, the
-completed read's advertised description, and both edits together. Only
-the reviewer input goes to the model. The hidden case has no source to add.
-
-Compare false approvals and false rejections separately. Treat missing
-verdicts as unmeasured. Use the price pair for diagnosis and inspect the
-other pairs for regressions. These known fixtures cannot establish
-generalization. Validate any winning edit on fresh conversations with
-independent business outcomes before changing Core.
 
 ## Relative dates
 

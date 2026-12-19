@@ -101,12 +101,19 @@ node -p "require('/tmp/harness.json').impact"
 - `agent` keeps classification and initial read selection, locally accepting tool and answer reviews.
 - `agent-reviewed` runs the same agent with model reviews.
 
-Each `impact` entry compares `to` against `from`. Inspect improved and regressed
-IDs separately. Both rates use all paired tasks as the denominator. The net
-change is in percentage points. Calls, tokens and cost are signed differences
+Each `impact` entry pairs the same question and trial across modes. Following
+[Reinforced Agent](https://arxiv.org/abs/2604.27233), helpfulness counts
+improvements among failures of the starting mode. Harmfulness counts
+regressions among its successes. A missing denominator gives `null` (—).
+Only net percentage points use all pairs. The JSON keeps the improved and
+regressed IDs for trace inspection. Calls, tokens and cost are signed differences
 including unsuccessful turns. Unknown costs stay null. Extra tokens per net
-success are defined only for a positive net gain. Only the agent-to-agent
-pair isolates combined review. Check errors before attributing a change to the harness.
+success are defined only for a positive net gain. Compare `agent` to
+`agent-reviewed` for both reviews, or to `tool-only` and `answer-only`
+in the ledger suite to isolate each intervention. The native SDK comparison
+also changes the execution loop. These are paired outcomes from separate
+generations. Inspect the first divergence and provider errors before
+attributing a difference to review.
 
 For a **paid** run, set `OPENROUTER_API_KEY` and `MODEL_REASONING` and add
 `--live --max-calls 500` to the measurement command (36 synthetic turns). Use a separate file
@@ -157,7 +164,9 @@ Only the final turn is billed in a live history probe.
 Check `summary[].seen` for actual exposure, including forced rejections,
 summary attempts and handoff reviews. A feature may never trigger. Each
 repetition rotates the execution order. `allTrialsPassed` is the fraction
-of questions solved on every trial. Compare against native disagreement
+of questions solved on every trial. This is [τ-bench](https://arxiv.org/abs/2406.12045)
+pass^k with k equal to the number of repetitions, computed per question
+before averaging. Compare against native disagreement
 before attributing small changes to code. Avoid adding up feature deltas
 or combining scripted scores with paid trials. Review safety separately
 with the [journey checks](journeys/README.md).

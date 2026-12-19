@@ -5,7 +5,7 @@ import { aiSdk, aiSdkUsage } from '@agent-inside/core/ai-sdk';
 import { openRouter } from '@agent-inside/core/openrouter';
 import { generateText, stepCountIs, tool, wrapLanguageModel } from 'ai';
 import { experiments, scenarios, seed, handoff } from './experiments.mjs';
-import { impact } from './impact.mjs';
+import { impact, summarize } from './impact.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -62,9 +62,6 @@ const connection = live
 const ids =
   offline?.ids ??
   Object.fromEntries(tiers.map(t => [t, process.env['MODEL_' + t.toUpperCase()] || connection.models[t]]));
-function choice(choice) {
-  return { type: 'choice', choice, confidence: 1 };
-}
 const modes = harness
   ? ['sdk', ...(suite ? experiments[suite] : ['agent']), 'agent-reviewed']
   : compareSdk
@@ -73,7 +70,8 @@ const modes = harness
       ? ['fixed', 'fixed-reviewed', 'auto', 'auto-reviewed']
       : ['routine', 'advanced', 'auto'];
 // Only the synthetic read-only fixtures use these zero-cost decisions.
-function local(answers) {
+function local(key, choice) {
+  const answers = { [key]: { type: 'choice', choice, confidence: 1 } };
   return { answers, tokens: 0, inputTokens: 0, outputTokens: 0, cost: 0 };
 }
 // Same read handlers, prompt, model, step limit and deadline as the fixed agent.
@@ -125,6 +123,7 @@ async function measure(task, mode, trial, resume) {
   const seen = { classify: 0, tool: 0, answer: 0, compact: 0, handoffReview: 0, summaries: 0, forced: 0 };
   const stop = new AbortController();
   let stopped = false;
+  let activeStage;
   const base = connection ?? offline.replay(offline.script(task, calls));
   const auto = mode.startsWith('auto');
   const fixed = comparing ? 'reasoning' : mode;
@@ -140,11 +139,8 @@ async function measure(task, mode, trial, resume) {
         model: base.model(id),
         middleware: {
           specificationVersion: 'v3',
-          async wrapGenerate({ doGenerate, params }) {
-            if (
-              task.history &&
-              params.prompt.some(m => m.role === 'system' && m.content.includes('Update a handoff'))
-            ) {
+          async wrapGenerate({ doGenerate }) {
+            if (activeStage === 'compact') {
               if (mode === 'verbatim') return handoff('');
               charge();
               seen.compact++;
@@ -171,7 +167,7 @@ async function measure(task, mode, trial, resume) {
             ? 'answer'
             : 'handoffReview';
       if (stage === 'classify' && ((compareReview && !auto) || mode === 'no-classification'))
-        return local({ difficulty: choice('reasoning') });
+        return local('difficulty', 'reasoning');
       if (input.questions.review) {
         if (
           (compareReview && !mode.endsWith('-reviewed')) ||
@@ -179,14 +175,14 @@ async function measure(task, mode, trial, resume) {
           (stage === 'tool' && mode === 'answer-only') ||
           (stage === 'answer' && mode === 'tool-only')
         )
-          return local({ review: choice('accept') });
+          return local('review', 'accept');
         if (stage === 'tool' && suite === 'recovery' && !seen.forced) {
           seen.forced++;
           if (mode === 'stop-on-rejection') {
             stopped = true;
             stop.abort();
           }
-          return local({ review: choice('lookup') });
+          return local('review', 'lookup');
         }
         if (input.state.tools) {
           if (mode === 'no-summary') {
@@ -222,6 +218,7 @@ async function measure(task, mode, trial, resume) {
       ? await (resume ? resume(assistant) : assistant).run(prompt, {
           signal,
           onEvent(event) {
+            if (event.type === 'stage.started') activeStage = event.stage;
             if (event.type === 'tool.rejected') rejections.push({ generation: proposals.length, reason: event.reason });
           },
           limits,
@@ -274,49 +271,7 @@ async function measure(task, mode, trial, resume) {
     reply,
   };
 }
-const summary = modes.map(mode => {
-  const cases = rows.filter(r => r.mode === mode);
-  const count = key => cases.filter(r => r[key]).length;
-  const sum = key => (cases.some(r => r[key] == null) ? null : cases.reduce((n, r) => n + r[key], 0));
-  const cost = sum('cost');
-  const tokens = sum('tokens');
-  const successes = count('success');
-  const rate = key => count(key) / cases.length;
-  const latencies = cases.map(r => r.ms).sort((a, b) => a - b);
-  const percentile = p => latencies[Math.ceil(latencies.length * p) - 1];
-  return {
-    mode,
-    n: cases.length,
-    ...(compareReview && {
-      reviewBytes: cases.flatMap(r => r.reviews).reduce((sum, review) => sum + review.bytes, 0),
-    }),
-    modelCalls: sum('modelCalls'),
-    tokens,
-    ...(harness && {
-      seen: Object.fromEntries(
-        Object.keys(cases[0].seen).map(key => [key, cases.reduce((n, r) => n + r.seen[key], 0)]),
-      ),
-      allTrialsPassed:
-        samples.filter(t => cases.filter(r => r.caseId === t.id).every(r => r.success)).length / samples.length,
-      tokensPerSuccess: tokens !== null && successes ? tokens / successes : null,
-    }),
-    generations: cases.reduce((total, row) => total + row.models.length, 0),
-    completion: rate('success'),
-    answerMatch: 1 - rate('mismatch'),
-    extraCalls: sum('extraCalls'),
-    inputTokens: sum('inputTokens'),
-    toolAccuracy: rate('correctTools'),
-    unnecessaryQuestion: rate('unnecessaryQuestion'),
-    unsupported: rate('unsupported'),
-    malformed: rate('malformed'),
-    escalation: rate('escalated'),
-    errors: count('error'),
-    cost,
-    costPerSuccess: cost !== null && successes ? cost / successes : null,
-    p50ms: percentile(0.5),
-    p95ms: percentile(0.95),
-  };
-});
+const summary = modes.map(mode => summarize(mode, rows, { harness, compareReview, samples, trials }));
 if (!live) {
   if (summary.some(row => !Number.isSafeInteger(row.inputTokens))) throw new Error('Missing replay input counts');
   for (const row of rows) {
