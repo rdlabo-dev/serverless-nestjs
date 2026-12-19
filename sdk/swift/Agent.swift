@@ -28,12 +28,11 @@ public struct Agent {
 
     var readResults: [Evidence] = []
     var offeredTools: [String] = []
-    var reviewPlan: Projection = [:]
+    var reviewPlan = Projection()
     func prompt(_ instructions: String, _ plan: Projection) throws -> Prompt {
       for name in offeredTools { _ = try authorized(name) }
       let evidence = try readResults.enumerated().compactMap { index, row -> Evidence? in
-        // Only a null projection authorizes the original count.
-        guard case .some(nil) = plan[String(index)] else { return nil }
+        guard plan.includesOriginal(at: index) else { return nil }
         _ = try authorized(row.name)
         return row
       }

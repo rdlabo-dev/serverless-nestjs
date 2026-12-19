@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'sdk/swift/**'
+      - 'examples/swift/**'
       - 'runtime/**'
       - 'test/native/**'
       - 'test/fixtures/tool-contract/agent-reads.v1.json'

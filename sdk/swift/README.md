@@ -1,7 +1,7 @@
 # Swift desktop experiment
 
 Ask how many red bottles remain, record a sale in the app, and ask again.
-The example uses synchronous generation and review callbacks. It needs no model credentials.
+The [inventory app](../../examples/swift/Inventory.swift) uses offline generation and review callbacks. It needs no model credentials.
 
 ```sh
 sh sdk/swift/check.sh
@@ -15,26 +15,11 @@ with `-swift-version 6 -warnings-as-errors`. It removes its temporary build
 directory on exit. There is no SwiftPM release, bundled binary, iOS support
 or stable ABI.
 
-Expect `Swift verified 12 → 11 bottles, revoked access and handle lifetime`.
-The [test](Tests.swift) also checks that a revocation during review prevents
-the lookup and that a hidden tool cannot be called by name.
-
-```swift
-var count = 12
-let stock = Lookup("stock") { sku in sku == "red" ? count : 0 }
-let agent = Agent(
-  tools: [stock],
-  generate: { prompt in
-    if let red = prompt.evidence.last(where: { $0.sku == "red" }) {
-      return .answer("\(red.count) bottles")
-    }
-    return .lookup("stock", sku: "red")
-  },
-  review: { _, _ in .accept })
-print(try agent.run("How many red bottles?"))
-count -= 1
-print(try agent.run("How many red bottles?"))
-```
+Look for `12 bottles -> 11 bottles`. The script compiles the app against
+the SDK's public module. The app binds the signed-in shop to the lookup
+and verifies one read per turn. The other shop's 99 bottles stay out of
+generation and review. The [tests](Tests.swift) also cover revocation,
+hidden tools and handle lifetime.
 
 Replace the lookup with your existing `(String) throws -> Int` function.
 Bind the signed-in user's shop inside the service. Use `enabled` for changing
@@ -59,10 +44,15 @@ alone and then with the wire types, both without access to the native module.
 
 ## Scope and recovery
 
-The Swift `Agent` supports one SKU per proposal and integer results. Rust
-drives generation, review and dispatch. Each run starts a new turn. Unlike
-the TypeScript and Python SDKs, this experiment has no provider adapters,
-streaming, general schemas, thread storage or high-level action API.
+Use `Lookup` and `Agent.run` for a synchronous SKU lookup with an integer
+count. Each run starts a new turn. Rust drives generation, review and dispatch.
+
+For a general schema, use [TypeScript](../../docs/typescript/reference.md)
+with `tool`, Standard Schema and `createAgent`, or [Python](../../docs/python/reference.md)
+with an annotated function and `Agent`. Both support threads, streaming
+(`runStreamed` and `run_streamed` respectively), proposals and approved actions.
+Swift has no high-level equivalent for those features, provider adapters
+or MCP. The sale in this app runs directly in the host.
 
 For lower-level integrations, call `Turn.open(steps:catalogJSON:)`, use
 `defer { turn.close() }`, and pass each UTF-8 JSON receipt to `turn.step(_:)`.

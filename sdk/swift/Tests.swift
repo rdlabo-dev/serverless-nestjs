@@ -14,6 +14,11 @@ import Foundation
       } catch is DecodingError {}
     }
 
+    let view = try JSONDecoder().decode(Projection.self, from: Data(#"{"0":null,"1":{}}"#.utf8))
+    precondition(view.includesOriginal(at: 0))
+    precondition(!view.includesOriginal(at: 1))
+    precondition(!view.includesOriginal(at: 2))
+
     let path = URL(fileURLWithPath: "test/fixtures/tool-contract/agent-reads.v1.json")
     let cases = try JSONDecoder().decode([Scenario].self, from: Data(contentsOf: path))
     for scenario in cases { try scenario.run() }

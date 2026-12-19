@@ -8,7 +8,7 @@ if [ "$(uname -s)/$(uname -m)" != Darwin/arm64 ] ||
   echo 'Requires macOS arm64, Swift 6.4.x and Rust 1.100.1' >&2
   exit 1
 fi
-swift format lint --strict sdk/swift/*.swift
+swift format lint --strict sdk/swift/*.swift examples/swift/*.swift
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM HUP
@@ -22,6 +22,11 @@ lib="$work/target/release"
 compile() {
   swiftc -swift-version 6 -warnings-as-errors -I runtime/include -L "$lib" -lturn_probe -Xlinker -rpath -Xlinker "$lib" sdk/swift/Turn.swift "$@"
 }
+compile sdk/swift/Contracts.swift sdk/swift/Wire.swift sdk/swift/Agent.swift -emit-library -emit-module \
+  -module-name AgentInside -emit-module-path "$work/AgentInside.swiftmodule" -o "$work/libAgentInside.dylib"
+swiftc -swift-version 6 -warnings-as-errors -I "$work" -I runtime/include -L "$work" -lAgentInside \
+  -Xlinker -rpath -Xlinker "$work" examples/swift/Inventory.swift -o "$work/inventory"
+"$work/inventory"
 compile sdk/swift/Contracts.swift sdk/swift/Wire.swift sdk/swift/Agent.swift sdk/swift/Tests.swift -o "$work/tests"
 "$work/tests"
 if [ "${1:-}" = --replay ]; then

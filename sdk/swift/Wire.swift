@@ -25,8 +25,21 @@ struct Call: Codable {
 }
 
 // Counts are scalar. A replacement means the original count must be omitted.
-struct Replacement: Decodable {}
-typealias Projection = [String: Replacement?]
+struct Projection: Decodable {
+  private struct Replacement: Decodable {}
+  private let fields: [String: Replacement?]
+
+  init() { fields = [:] }
+
+  init(from decoder: Decoder) throws {
+    fields = try [String: Replacement?](from: decoder)
+  }
+
+  func includesOriginal(at index: Int) -> Bool {
+    if case .some(nil) = fields[String(index)] { return true }
+    return false
+  }
+}
 
 enum Request: Decodable {
   case generate(Generation)
