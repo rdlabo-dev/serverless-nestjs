@@ -1082,6 +1082,7 @@ export declare const pageCursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 
 // tools/binding.d.ts
 import type { ToolContext } from '../types/tool.js';
+import { type AccessBoundary } from './contract.js';
 import { ToolKind } from './define.js';
 import { type PortableTools, type ToolOperation, type ToolServices } from './registry.js';
 type BindingOptions = {
@@ -1097,7 +1098,7 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     parameters: object;
     enabled: (context: C) => boolean;
     outputSchema: Record<string, unknown> | undefined;
-    execute(args: unknown, options: Omit<ToolContext<C>, 'toolCallId'> & {
+    execute(args: unknown, options: Omit<ToolContext<C>, 'toolCallId'> & AccessBoundary & {
         reauthorize?: () => Promise<void>;
         consumeApproval?: (name: string, input: unknown, preview: import('./preview.js').ToolPreview) => Promise<string | undefined>;
         onInvalidArguments?: (fields: string[]) => void;

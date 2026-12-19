@@ -4,7 +4,7 @@ import { dispatchCall } from './arguments.js';
 import { toolOutcomes } from './outcomes.js';
 import { actionStart, consumeApproval, modelOutput } from './terminal.js';
 import type { ToolContext } from '../types/tool.js';
-import { available, checkAccessKeys } from './contract.js';
+import { available, type AccessBoundary, checkAccessKeys } from './contract.js';
 import { ToolKind } from './define.js';
 import { availabilityOf } from './access.js';
 import { publicOutput, toolEntries, type PortableTools, type ToolOperation, type ToolServices } from './registry.js';
@@ -48,18 +48,19 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
 
       async execute(
         args: unknown,
-        options: Omit<ToolContext<C>, 'toolCallId'> & {
-          reauthorize?: () => Promise<void>;
-          /** Trusted hosts atomically consume an exact approval and return its business key. */
-          consumeApproval?: (
-            name: string,
-            input: unknown,
-            preview: import('./preview.js').ToolPreview,
-          ) => Promise<string | undefined>;
-          onInvalidArguments?: (fields: string[]) => void;
-          /** Best-effort dispatch notification. Use authorization for admission decisions. */
-          onActionStart?: () => void;
-        },
+        options: Omit<ToolContext<C>, 'toolCallId'> &
+          AccessBoundary & {
+            reauthorize?: () => Promise<void>;
+            /** Trusted hosts atomically consume an exact approval and return its business key. */
+            consumeApproval?: (
+              name: string,
+              input: unknown,
+              preview: import('./preview.js').ToolPreview,
+            ) => Promise<string | undefined>;
+            onInvalidArguments?: (fields: string[]) => void;
+            /** Best-effort dispatch notification. Use authorization for admission decisions. */
+            onActionStart?: () => void;
+          },
       ) {
         checkAccessKeys(options);
         if (!enabled(options.context)) throw new Error('Tool disabled');
