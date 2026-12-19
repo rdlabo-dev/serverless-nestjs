@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { replyTools } from './replies.js';
+import { ReplyTool, replyTools } from './replies.js';
 
-const { ask } = replyTools();
+const ask = replyTools().find(tool => tool.name === ReplyTool.Ask)!;
 function question(message: string, options?: unknown, clarification?: string) {
   return ask.execute!({ name: ask.name, args: { message, options, clarification } }, {});
 }
