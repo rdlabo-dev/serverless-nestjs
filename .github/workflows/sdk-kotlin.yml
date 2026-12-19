@@ -1,0 +1,29 @@
+name: Experimental Kotlin SDK
+on:
+  pull_request:
+    paths:
+      - 'sdk/kotlin/**'
+      - 'examples/kotlin/**'
+      - 'runtime/**'
+      - 'test/native/**'
+      - 'test/fixtures/tool-contract/agent-reads.v1.json'
+      - 'test/fixtures/tool-contract/argument-correction.v1.json'
+      - '.github/workflows/sdk-kotlin.yml'
+permissions:
+  contents: read
+jobs:
+  check-kotlin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sh sdk/kotlin/check.sh
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1

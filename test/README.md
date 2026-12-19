@@ -48,3 +48,23 @@ without changing the fixture. Incompatible contracts get a new version.
 Use the [schema](fixtures/thread-snapshot.v1.schema.json) and wire cases together.
 Schema validation alone cannot enforce the relationships between receipt
 IDs and stored operations. Run `npm run verify` for the full table.
+
+### Review an inventory lookup through the host SDK
+
+[The read scenarios](fixtures/tool-contract/agent-reads.v1.json) exercise
+the high-level agent, separately from native receipt replay. In each script,
+`generate` supplies a stock lookup for strings starting with `@` and an
+answer otherwise. Check that each review sees the last proposed lookup.
+Ordinary replies finish without a review. In `clarify`, reject the guessed red
+SKU and ask which SKU the user meant without reading stock. Red has 12 bottles
+and white has 4. Check the exact sequence of reads, the visible SKU/count
+pairs at each model call and the final text. Rejected proposals never count
+as evidence. In `revoked`, remove access during review and require a stop
+with no lookup. Scripted replies do not measure live model quality.
+
+[Argument correction](fixtures/tool-contract/argument-correction.v1.json)
+runs the lookup in both directions. The offline model starts with the wrong
+SKU. It can correct the call only when the next generation receives the
+rejected SKU and can compare it with the user's request. Only the requested
+SKU may run, once. Answer from the resulting evidence. The rejected input
+is temporary correction context and must not become evidence.

@@ -1,7 +1,12 @@
-// Private C ABI for the Swift and JNI probes. See test/native/turn.h for ownership.
+// Private C ABI for the Swift and JNI probes. See runtime/include/turn.h for ownership.
 use super::{Turn, start};
 use std::ffi::{CString, c_char};
 use std::{ptr, slice, str};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn turn_default_steps() -> u32 {
+    super::policy::DEFAULT_STEPS
+}
 
 pub struct TurnHandle {
     turn: Turn,
@@ -75,4 +80,9 @@ fn malformed_utf8_closes_only_the_receiving_handle() {
         turn_close(first);
         turn_close(second);
     }
+}
+
+#[test]
+fn native_defaults_follow_shared_policy() {
+    assert_eq!(turn_default_steps(), super::policy::DEFAULT_STEPS);
 }
