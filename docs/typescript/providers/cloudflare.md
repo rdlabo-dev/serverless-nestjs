@@ -31,7 +31,7 @@ To skip the AI SDK dependency entirely, use the [direct Worker handler](../../..
 with `createAgent` and Zod 4. The restaurant app uses a [scoped reads](../tools.md#define-tools-that-share-a-scope)
 over the same Workers transport.
 
-The direct preset uses `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-astra`.
+The direct preset uses `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.3-astra`.
 Your gateway must have access to the selected models. Choose tiers on the connection.
 For custom request bodies, use the [screen example](../screen.md#use-a-custom-request-and-propose-screen-actions).
 The default output

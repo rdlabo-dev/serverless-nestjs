@@ -19,7 +19,7 @@ export function script(task, calls, maxParallelReads = 1) {
     next() {
       const batch = names
         .slice(calls.length, calls.length + maxParallelReads)
-        .map(name => ({ name, args: { day: task.day } }));
+        .map(name => ({ name, args: task.product ? { product: task.product } : { day: task.day } }));
       if (batch.length) return batch.length === 1 ? batch[0] : { calls: batch };
       return {
         text: JSON.stringify(names.length ? Object.fromEntries(calls.map(c => [c.name, c.value])) : task.expected),

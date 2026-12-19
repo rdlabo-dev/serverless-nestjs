@@ -11,8 +11,8 @@ uses Jev for routing and review. Configure both on the server.
 The direct example uses `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` on the server and sends
 paid requests. Log `turn.usage` inside the loop to inspect each turn.
 
-For the AI SDK preset, the default tiers are `openai/gpt-4o-mini`, `openai/gpt-4o` and
-`openai/gpt-5`. Jev considers the question and recent turns. Each call
+For the AI SDK preset, the default tiers are `openai/gpt-6-luna`, `openai/gpt-6.1-terra` and
+`openai/gpt-6.3-astra`. Jev considers the question and recent turns. Each call
 returns its own usage, including checks before execution and delivery.
 
 For custom credentials, deadlines or a different endpoint, build the

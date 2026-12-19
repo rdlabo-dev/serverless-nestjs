@@ -274,7 +274,12 @@ fn untyped_retries_keep_the_sdk_rubric() {
         turn.advance(json!(reason)).unwrap();
         turn.advance(text.clone()).unwrap();
         turn.advance(json!("retry")).unwrap();
-        assert_eq!(turn.advance(text).unwrap()["rubric"], first["rubric"]);
+        let expected = if reason == "clarify" {
+            json!(PROMPTS.rubric("question", false))
+        } else {
+            first["rubric"].clone()
+        };
+        assert_eq!(turn.advance(text).unwrap()["rubric"], expected);
     }
 }
 
@@ -1057,7 +1062,7 @@ fn new_evidence_or_steering_allows_a_fresh_review() {
 }
 
 #[test]
-fn an_older_argument_rejection_does_not_reclassify_a_later_reply() {
+fn latest_clarification_takes_precedence_over_an_older_argument_rejection() {
     let mut turn = inventory();
     turn.advance(Value::Null).unwrap();
     for (sku, verdict) in [("red", "arguments"), ("blue", "clarify")] {
@@ -1066,7 +1071,7 @@ fn an_older_argument_rejection_does_not_reclassify_a_later_reply() {
         turn.advance(json!(verdict)).unwrap();
     }
     let request = turn.advance(json!({"text":"Which one?"})).unwrap();
-    assert_eq!(request["rubric"], PROMPTS.rubric("answer", false));
+    assert_eq!(request["rubric"], PROMPTS.rubric("question", false));
 }
 
 #[test]
@@ -1138,5 +1143,36 @@ fn default_and_explicit_step_caps_close_rejected_turns_identically() {
         assert_eq!(next["stop"], "max_steps");
         assert_eq!(next["errorCode"], "exhausted");
         assert!(turn.step_json(r#"{"value":null}"#).is_err());
+    }
+}
+
+#[test]
+fn clarification_changes_the_next_text_review() {
+    let mut turn = inventory();
+    turn.advance(Value::Null).unwrap();
+    turn.advance(json!({"text":"There are 12."})).unwrap();
+    turn.advance(json!("clarify")).unwrap();
+    let next = turn.advance(json!({"text":"Which bottle?"})).unwrap();
+    let rubric: Value = serde_json::from_str(next["rubric"].as_str().unwrap()).unwrap();
+    assert!(rubric["criteria"].get("clarify").is_none());
+    assert!(rubric["criteria"]["retry"].is_string());
+}
+
+#[test]
+fn only_unexecuted_reads_get_resubmission_guidance() {
+    for name in ["stock", "reserve"] {
+        for verdict in ["lookup", "retry"] {
+            let mut turn = inventory();
+            turn.advance(Value::Null).unwrap();
+            turn.advance(json!({"calls":[{"name":name,"args":{"sku":"red"}}]}))
+                .unwrap();
+            let next = turn.advance(json!(verdict)).unwrap();
+            assert_eq!(
+                next["generate"]["system"]
+                    .to_string()
+                    .contains("not executed"),
+                name == "stock"
+            );
+        }
     }
 }

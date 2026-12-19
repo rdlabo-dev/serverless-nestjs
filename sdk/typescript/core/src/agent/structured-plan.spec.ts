@@ -4,11 +4,15 @@ import { expect, it, vi } from 'vitest';
 import { createAgent, tool, ToolKind } from '../index.js';
 import prompts from '../loop/prompts.js';
 import { prepareStructured, structuredRuntime } from './structured.js';
-import { replyTools } from '../tools/replies.js';
+import { ReplyTool, replyTools } from '../tools/replies.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import type { JevDecision, StructuredTransport } from '../types/provider.js';
 import { renderDialogue } from '../context/dialogue.js';
 import { z } from 'zod';
+
+function reply(name: ReplyTool, tools = replyTools()) {
+  return tools.find(tool => tool.name === name)!;
+}
 
 function asRead<T extends object>(tool: T) {
   return { ...tool, [readMarker]: true as const };
@@ -183,7 +187,7 @@ it('derives read choices and replans a rejected lookup on a stronger model witho
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
   const assistant = structuredRuntime<string | { message: string }>({
     ...common,
-    tools: [fallback, replyTools().answer, ...reads.map(asRead)],
+    tools: [fallback, reply(ReplyTool.Answer), ...reads.map(asRead)],
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
   const result = await assistant.ask('sales?', new Observation());
@@ -237,7 +241,7 @@ it('keeps the default plan on an uncertain direct read and rejects reserved name
 it('can ask after a narrowed read without restoring unrelated tools or accepting a rejected question', async () => {
   const read = vi.fn(() => 'stock');
   const stock = defineTerminalTool('stock', 'Stock', z.object({}), read);
-  const { ask } = replyTools();
+  const ask = reply(ReplyTool.Ask);
   const transport = vi
     .fn<StructuredTransport>()
     .mockResolvedValueOnce(call('stock'))
@@ -246,7 +250,7 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
     .fn<JevDecision>()
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } });
+    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('retry') } });
   const assistant = structuredRuntime<string | { message: string }>({
     ...common,
     invocationLimits: { maxSteps: 2 },
@@ -257,6 +261,7 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
   expect(read).not.toHaveBeenCalled();
   expect(transport.mock.calls.map(([q]) => q.tools.map(t => t.name))).toEqual([['stock'], ['ask_user']]);
   expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('arguments');
+  expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('clarify');
 });
 
 it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', async maxSteps => {
@@ -314,7 +319,7 @@ it.each(['clarify', 'blocked'] as const)('narrows a %s repair to a trusted reply
   const read = vi.fn(() => 'stock');
   const stock = defineTerminalTool('stock', 'Stock', z.object({}), read);
   const replies = replyTools();
-  const target = reason === 'clarify' ? replies.ask : replies.blocker;
+  const target = reply(reason === 'clarify' ? ReplyTool.Ask : ReplyTool.Blocker, replies);
   const transport = vi
     .fn<StructuredTransport>()
     .mockResolvedValueOnce(call('stock'))
@@ -326,7 +331,7 @@ it.each(['clarify', 'blocked'] as const)('narrows a %s repair to a trusted reply
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
   const assistant = structuredRuntime<string | { message: string }>({
     ...common,
-    tools: [...replies.tools, fallback, asRead(stock)],
+    tools: [...replies, fallback, asRead(stock)],
     connection: prepareStructured({ models, provider: { transport, jev: decide } }),
   });
   expect((await assistant.ask('stock?', new Observation())).reply).toMatchObject({ message: 'Check the date' });
@@ -373,7 +378,7 @@ it('restricts a lookup repair to reads in the current selection', async () => {
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
   const result = await structuredRuntime<string | { message: string }>({
     ...common,
-    tools: [asRead(stock), action, replyTools().answer],
+    tools: [asRead(stock), action, reply(ReplyTool.Answer)],
     connection: prepareStructured({ models, provider: { jev: decide, transport } }),
   }).ask('stock?', new Observation());
   expect(result.reply).toEqual({ message: 'verified' });
@@ -383,7 +388,7 @@ it('restricts a lookup repair to reads in the current selection', async () => {
 it('keeps a revision of a clarification inside the reply path', async () => {
   const read = vi.fn(() => 'stock');
   const stock = defineTerminalTool('stock', 'Stock', z.object({}), read);
-  const { ask } = replyTools();
+  const ask = reply(ReplyTool.Ask);
   const transport = vi
     .fn<StructuredTransport>()
     .mockResolvedValueOnce(call('stock'))
@@ -409,7 +414,7 @@ it('keeps a revision of a clarification inside the reply path', async () => {
 it('keeps clarification available after a rejected direct read is replanned', async () => {
   const execute = vi.fn(() => 'unexpected');
   const reads = ['stock', 'sales'].map(name => defineTerminalTool(name, name, z.object({}), execute));
-  const { ask } = replyTools();
+  const ask = reply(ReplyTool.Ask);
   const transport = vi
     .fn<StructuredTransport>()
     .mockResolvedValueOnce(call('stock'))
@@ -432,8 +437,8 @@ it('keeps clarification available after a rejected direct read is replanned', as
   expect(execute).not.toHaveBeenCalled();
 });
 
-it.each(['answer', 'ask', 'blocker'] as const)('returns an approved %s at the exact token limit', async kind => {
-  const tool = replyTools()[kind];
+it.each(Object.values(ReplyTool))('returns an approved %s at the exact token limit', async name => {
+  const tool = reply(name);
   const result = await structuredRuntime<string | { message: string }>({
     ...common,
     tools: [tool],
@@ -611,7 +616,7 @@ it.each([undefined, 2])(
       .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('accept') } });
     const result = await structuredRuntime<string | { message: string }>({
       ...common,
-      tools: [replyTools().ask, asRead(read)],
+      tools: [reply(ReplyTool.Ask), asRead(read)],
       invocationLimits: { maxSteps },
       connection: prepareStructured({ models, provider: { transport, jev: decide } }),
     }).ask('stock?', new Observation());

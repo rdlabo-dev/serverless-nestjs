@@ -462,7 +462,7 @@ Generated from source comments by `npm run api:update`.
   - `model` Resolve a model id to a LanguageModel.
   - `jev` The classification and review function.
 - `openRouterJev` Use OpenRouter for Jev decisions.
-- `openRouterProvider` Connect OpenRouter models to the AI SDK adapter.
+- `openRouterProvider` Connect OpenRouter models to the AI SDK adapter. See the [default tiers](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/providers/openrouter.md).
   - `model` Resolve an OpenRouter model ID to an AI SDK language model.
   - `jev` Classify requests and review proposals using OpenRouter Decisions.
 

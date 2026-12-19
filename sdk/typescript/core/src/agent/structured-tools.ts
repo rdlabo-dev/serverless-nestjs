@@ -1,3 +1,4 @@
+import prompts from '../loop/prompts.js';
 import { initialRead } from '../routing/questions.js';
 import { reviewHistory } from '../conversation/control.js';
 import { readSummaries } from '../tools/read-summaries.js';
@@ -6,7 +7,6 @@ import { currentFacts, omittedOutputs, isPage } from '../context/page-evidence.j
 import { precedingReads } from '../loop/parallel.js';
 import { compactResult, compressible } from '../context/live-evidence.js';
 import type { decisions } from '../loop/decisions.js';
-import { repairs } from '../loop/repair.js';
 import { lookup, observations, type Observer } from '../tools/reads.js';
 import { ReplyTool, replyKind, languageInstructions, isBuiltinReply } from '../tools/replies.js';
 import type { preparePlan } from './structured-plan.js';
@@ -81,7 +81,11 @@ export function structuredTools<Context extends object>(options: {
     }
     if (rejected) input.push({ role: 'user', content: JSON.stringify({ rejectedArguments: rejected.args }) });
     if (progress.readFeedback) input.unshift({ role: 'system', content: progress.readFeedback });
-    if (correction) input.unshift({ role: 'system', content: repairs[correction] });
+    if (correction)
+      input.unshift({
+        role: 'system',
+        content: prompts.repairs[progress.core.unexecuted_read() ? 'unexecutedRead' : correction],
+      });
     const available = catalog ?? tools;
     const reply = correction === 'clarify' ? ReplyTool.Ask : correction === 'blocked' ? ReplyTool.Blocker : undefined;
     const selection = progress.selection;

@@ -102,7 +102,7 @@ the [TypeScript source map](sdk/typescript/core/src/README.md) when moving respo
 - Start behavior changes with a [user journey](eval/user-journeys.md). Record the expected outcome, forbidden effects and evidence.
 - Extend the existing harness for distinct failure modes. Duplicate cases distort comparisons. Unexpected writes or disclosure fail the case regardless of average scores.
 - Separate scripted replay from live measurements. Use synthetic fixtures and keep paid calls opt-in.
-- Compare quality, latency and cost together for routing changes. Establish a measured baseline before setting thresholds.
+- **Every layer must earn its tokens.** Compare task gains, regressions, latency and cost against a repeated baseline. Keep authorization and safety checks mandatory regardless of average scores.
 - Prefer the simplest implementation that preserves measured quality, including in evaluation code. Require a concrete improvement before adding complexity.
 - Before adding a heuristic, test whether removing an existing one solves the problem.
 - Do not hide missing evidence or unreliable behavior behind heuristics. Report the limitation and measure any proposed fix.

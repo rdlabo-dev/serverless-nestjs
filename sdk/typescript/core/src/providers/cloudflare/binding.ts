@@ -1,3 +1,4 @@
+import { openAiModels } from '../models.js';
 import { cachedTokens, FailedDecision } from '../failure.js';
 import { gatewayUsage, record, type GatewayBinding, type GatewayUsage } from './usage.js';
 import { defaultMaxOutputTokens } from '../../usage/limits.js';
@@ -153,6 +154,6 @@ export function workersProvider(
   };
   return Object.assign(connect, {
     supportsMaxOutputTokens: true as const,
-    models: { routine: 'gpt-6-luna', reasoning: 'gpt-6.1-terra', advanced: 'gpt-6.2-astra' },
+    models: openAiModels(''),
   });
 }

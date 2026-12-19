@@ -44,7 +44,7 @@ function chat(text) {
       };
   return {
     id: 'chat-1',
-    model: 'gpt-4o',
+    model: 'gpt-6-luna',
     created: 1,
     object: 'chat.completion',
     choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: text ? 'stop' : 'tool_calls' }],
@@ -55,7 +55,7 @@ function responses(text) {
   return {
     id: 'resp_1',
     created_at: 1,
-    model: 'gpt-4o',
+    model: 'gpt-6-luna',
     status: 'completed',
     usage,
     output: [
@@ -89,12 +89,12 @@ function google(text) {
   };
 }
 const cases = [
-  ['OpenAI Chat', o => createOpenAI(o).chat('gpt-4o'), chat],
-  ['OpenAI Responses', o => createOpenAI(o).responses('gpt-4o'), responses],
+  ['OpenAI Chat', o => createOpenAI(o).chat('gpt-6-luna'), chat],
+  ['OpenAI Responses', o => createOpenAI(o).responses('gpt-6-luna'), responses],
   ['Gemini', o => createGoogleGenerativeAI(o)('gemini-2.5-flash'), google],
   ['Vertex Express', o => createVertex(o)('gemini-2.5-flash'), google],
   ['Anthropic', o => createAnthropic(o)('claude-sonnet-4-5'), anthropic],
-  ['OpenRouter', o => createOpenRouter(o).chat('openai/gpt-4o'), chat],
+  ['OpenRouter', o => createOpenRouter(o).chat('openai/gpt-6-luna'), chat],
 ];
 function parts(body, protocol) {
   const user = (body.messages ?? body.contents ?? body.input).find(m => m.role === 'user');

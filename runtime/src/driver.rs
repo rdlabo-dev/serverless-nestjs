@@ -489,10 +489,6 @@ impl State {
             Accept => Event::Accept,
             Retry => {
                 self.promotions += 1;
-                // Regenerating a malformed question must not relax its review rubric.
-                if self.flow.retry_question {
-                    self.outcome = Clarify;
-                }
                 Event::Retry(
                     call.then_some(if read { Kind::Read } else { Kind::Action }),
                     restored || !self.flow.completed.is_empty(),
@@ -513,6 +509,9 @@ impl State {
             self.outcome = Exhausted;
         }
         self.outcome == Accept
+    }
+    pub fn unexecuted_read(&self) -> bool {
+        self.flow.unexecuted_read
     }
     pub fn retry_question(&self) -> bool {
         self.flow.retry_question
