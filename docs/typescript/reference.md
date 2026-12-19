@@ -2,6 +2,8 @@
 
 Generated from source comments by `npm run api:update`.
 
+[Full @agent-inside/auth reference](reference/auth/README.md)
+
 ## @agent-inside/auth
 
 ### Values
@@ -160,6 +162,8 @@ Generated from source comments by `npm run api:update`.
   - `sql` Build a parameterized query from a tagged template.
   - `execute` Run a statement on the primary connection and return the mysql2 result tuple.
   - `transaction` Execute the callback in a database transaction.
+
+[Full @agent-inside/core reference](reference/core/README.md)
 
 ## @agent-inside/core
 
@@ -487,6 +491,8 @@ Generated from source comments by `npm run api:update`.
 - `StoreTestOptions` Configure the thread store contract tests.
 - `ThreadStoreFactory` Create a thread store for contract testing.
 
+[Full @agent-inside/mcp reference](reference/mcp/README.md)
+
 ## @agent-inside/mcp
 
 ### Values
@@ -517,6 +523,8 @@ Generated from source comments by `npm run api:update`.
   - `sdk` Build a fresh official McpServer for each authorized HTTP request.
   - `sdk().server.getCapabilities` Read the capabilities advertised by the connected server.
   - `sdk().close` Release the SDK server after the request completes.
+
+[Full @agent-inside/otel reference](reference/otel/README.md)
 
 ## @agent-inside/otel
 

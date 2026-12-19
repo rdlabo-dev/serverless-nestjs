@@ -97,7 +97,11 @@ type Explicit<
     constraints?: never;
   } & ({ inputSchema: S } | ([S] extends [undefined] ? { inputSchema?: never } : never));
 
-/** Declare a portable read, proposal or confirmed action. The map key supplies its name. */
+/**
+ * Declare a portable read, proposal or confirmed action. The map key supplies its name.
+ * @param options - Tool kind, input schema and handlers. Actions can also supply an approval policy and preview.
+ * @since 0.1.0
+ */
 export function tool<
   S extends ToolInput | undefined = undefined,
   Result = unknown,

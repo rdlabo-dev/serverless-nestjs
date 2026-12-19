@@ -1,7 +1,7 @@
 # Agent API
 
 Use the [first conversation](README.md#ask-about-a-table) for a runnable example.
-Browse the [generated API index](reference.md) for all public imports.
+Browse the [Core reference](reference/core/@agent-inside.core.md) for signatures and parameters, or the [API index](reference.md) for all public imports.
 Here you can look up how to register tools, run a turn and read its result.
 
 ## Register once

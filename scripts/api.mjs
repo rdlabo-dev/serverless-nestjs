@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { relative, resolve, sep } from 'node:path';
 import { Application, Comment, Context } from 'typedoc';
 import ts from 'typescript';
@@ -17,11 +18,36 @@ function report(output, content) {
 function heading(language) {
   return ['# ' + language + ' API index', '', 'Generated from source comments by `npm run api:update`.', ''];
 }
-const typedoc = await Application.bootstrap({
+const typedoc = await Application.bootstrapWithPlugins({
+  plugin: ['typedoc-plugin-markdown'],
+  router: 'module',
+  parametersFormat: 'table',
+  useCodeBlocks: true,
+  formatWithPrettier: true,
+  prettierConfigFile: resolve('.prettierrc.json'),
+  expandParameters: true,
+  hideBreadcrumbs: true,
+  flattenOutputFiles: true,
   alwaysCreateEntryPointModule: true,
   readme: 'none',
   disableSources: true,
 });
+async function reference(project, name) {
+  const folder = resolve('docs/typescript/reference', name);
+  const out = write ? folder : mkdtempSync(resolve(tmpdir(), 'inside-docs-'));
+  try {
+    project.name = '@agent-inside/' + name;
+    await typedoc.outputs.writeOutput({ name: 'markdown', path: out }, project);
+    if (typedoc.logger.hasErrors()) throw new Error('TypeDoc failed for ' + name);
+    if (!write) {
+      const files = readdirSync(out).sort();
+      if (files.join() !== readdirSync(folder).sort().join()) throw new Error('Run npm run api:update for ' + name);
+      for (const file of files) report(resolve(folder, file), read(resolve(out, file)));
+    }
+  } finally {
+    if (!write) rmSync(out, { recursive: true, force: true });
+  }
+}
 const index = heading('TypeScript');
 const operations = new Set();
 const packages = readdirSync('sdk/typescript').sort();
@@ -52,6 +78,8 @@ for (const name of packages) {
       sourceFile: program.getSourceFile(sourceFile(file)),
     })),
   );
+  await reference(project, name);
+  index.push('[Full ' + pkg.name + ' reference](reference/' + name + '/README.md)', '');
   // Inferred callables on intersections may not have their own reflection.
   const context = new Context(typedoc.converter, [program], project);
   context.setActiveProgram(program);

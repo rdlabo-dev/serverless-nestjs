@@ -14,7 +14,9 @@ npm run verify
 ```
 
 The API check uses TypeDoc and Griffe (Python 3.12 or later) to read source
-comments. It needs neither a native build nor optional providers. The
+comments. TypeDoc generates the Markdown reference with typedoc-plugin-markdown.
+Use `@param`, `@returns` and `@since` on public callables. Griffe reads Python
+signatures without importing native code or optional providers. The
 TypeScript compiler also walks inferred methods and compares the published
 declarations. Keep Python operations aligned with the TypeScript contract.
 

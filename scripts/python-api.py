@@ -9,11 +9,15 @@ package = griffe.load("agent_inside", search_paths=["sdk/python"], allow_inspect
 operations = set()
 
 
-def describe(item, indent=""):
+def describe(item, *, method=False):
+    heading = "####" if method else "###"
     doc = item.docstring
     if not doc or not doc.value.strip():
         raise ValueError(f"Missing docstring for {item.path}")
-    print(f"{indent}- `{item.name}` {' '.join(doc.value.split())}")
+    print(f"{heading} `{item.name}`\n")
+    if item.is_function or (item.is_class and "__init__" in item.members):
+        print(f"```python\n{item.signature()}\n```\n")
+    print(doc.value.strip(), "\n", sep="")
 
 
 for module in [package, *sorted(package.modules.values(), key=lambda m: m.name)]:
@@ -46,10 +50,9 @@ for module in [package, *sorted(package.modules.values(), key=lambda m: m.name)]
             if name == "ToolKind" and member.is_attribute:
                 operations.add(f"ToolKind.{key}={literal_eval(str(member.value))}")
             if member.is_function or member.has_labels("property"):
-                describe(member, "  ")
+                describe(member, method=True)
                 if module is package and name in ("Agent", "Thread"):
                     operations.add(f"{name}.{key}")
-    print()
 
 if sys.argv[1:]:
     expected = set(sys.argv[1:])
