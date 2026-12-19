@@ -2,6 +2,7 @@
 name = "agent-inside"
 version = "0.0.0"
 edition = "2024"
+rust-version = "1.100.1"
 publish = false
 license = "MIT"
 

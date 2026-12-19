@@ -7,7 +7,10 @@ question reads fresh stock.
 
 ## Try it locally
 
-Use the full repository checkout with Rust 1.100.1, rustfmt and Clippy.
+The experimental target is Rust 1.100.1 (edition 2024) on desktop.
+Use the full repository checkout with rustfmt and Clippy. The PR check runs
+`cargo fmt --check`, tests and Clippy with warnings denied for all SDK targets.
+Run `cargo fmt --manifest-path sdk/rust/Cargo.toml` to apply formatting.
 From the repository root run `sh sdk/rust/check.sh`. The
 [stock test](tests/workflow.rs) reads 12, the app changes its count to 11,
 and the next run returns 11. No provider credentials are needed.

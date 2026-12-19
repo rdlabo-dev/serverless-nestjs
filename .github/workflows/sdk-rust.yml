@@ -1,0 +1,23 @@
+name: Experimental Rust SDK
+on:
+  pull_request:
+    paths:
+      - 'sdk/rust/**'
+      - 'runtime/**'
+      - 'test/native/**'
+      - 'test/fixtures/tool-contract/approval.v1.json'
+      - '.github/workflows/sdk-rust.yml'
+permissions:
+  contents: read
+jobs:
+  check-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+      - run: sh sdk/rust/check.sh
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
