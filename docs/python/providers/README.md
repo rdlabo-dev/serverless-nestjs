@@ -46,7 +46,7 @@ async def ask(model, reviewer, question):
         review = reviewer.review
 
     agent = Agent(Provider())
-    async for event in agent.stream(question):
+    async for event in agent.run_streamed(question):
         if event["type"] == "run.completed":
             result = event["result"]
             if result.status == "completed":

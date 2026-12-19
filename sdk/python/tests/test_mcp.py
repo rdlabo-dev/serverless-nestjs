@@ -62,10 +62,10 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
         return response.json()["result"]
 
     async def test_sdk_resources_prompts_and_tool_metadata(self):
-        from agent_inside import read
+        from agent_inside import ToolKind, tool
         from mcp import types
 
-        @read(to_model_output=lambda row: row["public"])
+        @tool(kind=ToolKind.READ, to_model_output=lambda row: row["public"])
         def stock():
             return {"public": 12, "cost": "private"}
 
@@ -113,13 +113,13 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await fetch("prompts/get", name="count"))["messages"][0]["content"]["text"], "count")
 
     async def test_mixed_catalog_keeps_drafts_inert_and_hides_unversioned_writes(self):
-        from agent_inside import action, proposal
+        from agent_inside import ToolKind, tool
 
-        @action()
+        @tool(kind=ToolKind.ACTION)
         def reserve():
             self.fail("unversioned write")
 
-        @proposal()
+        @tool(kind=ToolKind.PROPOSAL)
         def edit(guests: int):
             self.fail("executed draft")
 
@@ -140,12 +140,12 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 await mcp.call_tool("reserve", {})
 
     async def test_request_catalog_can_reuse_the_versioned_agents_functions(self):
-        from agent_inside import action
+        from agent_inside import ToolKind, tool
 
         def tables():
             return "available"
 
-        @action(preview=tables)
+        @tool(kind=ToolKind.ACTION, preview=tables)
         def reserve(*, expected_version):
             self.fail("writes require the host journal")
 
@@ -162,12 +162,12 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 await mcp.call_tool("reserve", {})
 
     async def test_chat_preview_is_not_an_mcp_read(self):
-        from agent_inside import action
+        from agent_inside import ToolKind, tool
 
         def quote():
             self.fail("A chat-only preview must not run through MCP")
 
-        @action(preview=quote)
+        @tool(kind=ToolKind.ACTION, preview=quote)
         def reserve(*, expected_version):
             self.fail("No write")
 
@@ -219,7 +219,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.calls, [("North", 4, None)] * 2)
 
     async def test_versioned_action_requires_host_approval_and_recovers_after_disconnect(self):
-        from agent_inside import action, read
+        from agent_inside import ToolKind, tool
 
         state = {"revision": "internal", "allowed": True, "approved": False}
         writes = []
@@ -251,7 +251,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
 
         journal = Journal()
 
-        @read(enabled=lambda ctx: ctx.get("view", True))
+        @tool(kind=ToolKind.READ, enabled=lambda ctx: ctx.get("view", True))
         def preview(guests: int, note, *, context):
             self.assertIsNone(note)
             return {
@@ -260,7 +260,7 @@ class SharedTools(unittest.IsolatedAsyncioTestCase):
                 "revision": context["revision"],
             }
 
-        @action(enabled=lambda ctx: ctx["allowed"], preview=preview, preview_enabled=True)
+        @tool(kind=ToolKind.ACTION, enabled=lambda ctx: ctx["allowed"], preview=preview, preview_enabled=True)
         def update(guests: int, note: str | None = None, *, context, expected_version):
             """Update seats."""
             self.assertIs(context, state)

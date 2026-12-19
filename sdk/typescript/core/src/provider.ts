@@ -3,18 +3,23 @@ import { chatCompletions } from './providers/chat-completions.js';
 import type { DecisionProvider, StructuredTransport, Tier } from './types/provider.js';
 export type { DecisionProvider, StructuredTransport };
 
+/** Tool support and output limits for a model. */
 export interface ModelCapabilities {
   readonly tools: boolean;
   readonly maxOutputTokens: boolean;
 }
 
+/** Model identifiers, capabilities and callbacks for a direct provider. */
 export interface ProviderOptions<Id extends string> {
   readonly models: Id | Readonly<Record<Tier, Id>>;
   readonly capabilities: Readonly<Record<NoInfer<Id>, ModelCapabilities>>;
+  /** Send a structured query to the selected model and return its response and usage. */
   readonly generate: StructuredTransport;
+  /** Classify requests and review proposals. By default the agent uses the generation transport. */
   readonly decide?: DecisionProvider;
 }
 
+/** Bind a transport to the provider's configured model tiers. */
 export interface DirectProvider<Id extends string> {
   readonly models: Readonly<Record<Tier, Id>>;
   (selected: Record<Tier, string>): { jev: DecisionProvider; transport: StructuredTransport };

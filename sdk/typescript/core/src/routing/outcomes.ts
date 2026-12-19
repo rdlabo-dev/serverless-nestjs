@@ -10,13 +10,16 @@ export interface ModelStats {
   /** Total cost; `null` once any charge was unpriced. */
   cost: number | null;
 }
+/** Model statistics keyed by difficulty and model identifier. */
 export type Outcomes = Record<string, ModelStats>;
 
 // Count reviewed generations separately by task difficulty. Include failed
 // attempts in spend and exclude missing verdicts from review counts.
+/** Track generation costs and review verdicts by model and difficulty. */
 export function modelHistory(initial: Outcomes = {}) {
   const stats = new Map(Object.entries(structuredClone(initial)));
   return {
+    /** Add generation costs and reviewer verdicts from a turn. */
     record(usage: TurnUsage) {
       for (const sample of usage.calls) {
         if (sample.stage !== 'generate' || !sample.model || !sample.difficulty) continue;
@@ -31,6 +34,7 @@ export function modelHistory(initial: Outcomes = {}) {
         stats.set(id, row);
       }
     },
+    /** Return an independent copy of the model statistics. */
     snapshot(): Outcomes {
       return structuredClone(Object.fromEntries(stats));
     },
@@ -48,6 +52,7 @@ export async function recordModelUsage(history: ModelHistory, usage: TurnUsage):
 }
 
 // Merge only the newly completed turn under the account lock.
+/** Add a newly completed turn's statistics to an existing history. */
 export function mergeOutcomes(current: Outcomes, delta: Outcomes): Outcomes {
   const merged = new Map(Object.entries(current));
   for (const [key, next] of Object.entries(delta)) {

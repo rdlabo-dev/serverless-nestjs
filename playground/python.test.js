@@ -11,13 +11,13 @@ const create = await pythonRuntime(py);
 
 test('Python previews use the Rust public projection without exposing a revision', async () => {
   const result = await py.runPythonAsync(`
-from agent_inside import Agent, action
+from agent_inside import Agent, ToolKind, tool
 from agent_inside._turn import Turn
 
 def quote(guests: int):
     return dict(revision="private", summary="Change seats", changes={"guests": {"after": guests}})
 
-@action(preview=quote, preview_enabled=True)
+@tool(kind=ToolKind.ACTION, preview=quote, preview_enabled=True)
 def change(guests: int, *, expected_version):
     raise AssertionError("A quote cannot write")
 
@@ -30,9 +30,9 @@ json.dumps(await agent._operations.read("quote", {"guests": 3}, None))
 
 test('Python can resume a paginated read through the browser Wasm bridge', async () => {
   const restored = await py.runPythonAsync(`
-from agent_inside import Agent, read
+from agent_inside import Agent, ToolKind, tool
 
-@read(paginate=True)
+@tool(kind=ToolKind.READ, paginate=True)
 def inventory() -> str:
     return "🍷" * 3000
 
@@ -48,13 +48,13 @@ test('Python MCP preview includes the page envelope and hides disabled reads', a
   const definitions = JSON.parse(
     await py.runPythonAsync(`
 import types, sys
-from agent_inside import Agent, read
+from agent_inside import Agent, ToolKind, tool
 
-@read(paginate=True)
+@tool(kind=ToolKind.READ, paginate=True)
 def report() -> str:
     return "report"
 
-@read(enabled=False)
+@tool(kind=ToolKind.READ, enabled=False)
 def private() -> str:
     return "private"
 

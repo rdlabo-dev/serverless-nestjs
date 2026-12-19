@@ -41,6 +41,7 @@ export function messageHistory(
   return {
     threadId: crypto.randomUUID(),
     conversations,
+    /** Return the newly accepted checkpoint with its original reply ID, if one was saved. */
     checkpoint: () => accepted,
   };
 }

@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
-import { transcriptFormat, dialogueRows, hasCheckpointBoundary, openTranscript, resumeMemory } from './index.js';
+import { transcriptFormat, openTranscript } from './index.js';
+import { dialogueRows, hasCheckpointBoundary } from './transcript.js';
+import { resumeMemory } from './compaction.js';
 import { memorySchemas } from './schema.js';
 
 function project(q: { id: string }, a: { id: string }) {

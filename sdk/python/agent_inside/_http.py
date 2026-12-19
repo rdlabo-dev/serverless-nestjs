@@ -5,6 +5,7 @@ from contextlib import aclosing
 
 
 async def handle(self, request, *, output=None, serialize=None, serialize_proposal=None, **options):
+    """Handle a Starlette POST containing a message and return JSON or a server-sent event stream."""
     from starlette.responses import JSONResponse, StreamingResponse
 
     headers = {"Cache-Control": "no-store"}
@@ -49,7 +50,7 @@ async def handle(self, request, *, output=None, serialize=None, serialize_propos
         return JSONResponse(public(await self.run(question, output=output, **options)), headers=headers)
 
     async def events():
-        async with aclosing(self.stream(question, output=output, **options)) as stream:
+        async with aclosing(self.run_streamed(question, output=output, **options)) as stream:
             async for event in stream:
                 payload = {"type": event["type"]}
                 if "result" in event:

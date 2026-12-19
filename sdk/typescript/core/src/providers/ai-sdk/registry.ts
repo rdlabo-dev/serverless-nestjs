@@ -6,6 +6,7 @@ import { toolEntries, type ToolOperation } from '../../tools/registry.js';
 
 type HostedTool = Extract<Tool, { type: 'provider' }> & { needsApproval?: false };
 export type ManagedEntry<C extends object> = ToolOperation<C> | HostedTool | AssistantToolSpec;
+/** Tools accepted by the AI SDK adapter. */
 export type AssistantTools = Record<string, ManagedEntry<object>>;
 
 // A provider may execute before the app sees the call. Never drop an approval

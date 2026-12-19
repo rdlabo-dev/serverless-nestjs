@@ -32,6 +32,10 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
           test "$version" = "$(node -p "require('./sdk/typescript/core/package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python3 -m pip install -r scripts/requirements-docs.txt
       - run: npm ci
       - name: Verify the workspaces and retain the tested release archives
         id: preview

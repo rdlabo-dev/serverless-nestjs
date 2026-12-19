@@ -3,6 +3,7 @@ import type { PackedTurns } from './history.js';
 
 // The host projects authorized facts and identifies roles. Preserve the
 // original indices even when UI-only events are omitted from model input.
+/** Render dialogue entries for the model. */
 export function renderDialogue<T extends object>(
   history: PackedTurns<T>,
   project: (

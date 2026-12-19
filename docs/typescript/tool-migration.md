@@ -155,9 +155,7 @@ Core handles review, history packing and retries.
 Remove imports of `guardReads`, `draftReply`, `formatReply`, `formatToolError`,
 `ChatRead`, `DraftRead` and `FormattedRead`. Pass the application read directly.
 
-Prefer `typeof stock` for a registered read. If you annotate `PortableRead`
-directly, the second type argument is the complete result before paging.
-Remove the fourth type argument. Let `tool()` infer the result.
+Use `typeof stock` for a registered read and let `tool()` infer the result.
 Remove `screenReply`, `replyTools` and `fromEvidence`. Return public data
 from reads and select the reply schema on the run. Use `RunResult` for
 the outcome and `agent.startThread()` for a conversation.

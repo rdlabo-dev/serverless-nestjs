@@ -63,7 +63,7 @@ const bearer = createMcpServer({
 // @ts-expect-error Only the Worker can authorize the request.
 createWorkersOAuthProvider({ ...config, mcp: bearer, authorize });
 
-import { createWorkersWorkspace, type WorkspaceStore } from '@agent-inside/auth/cloudflare';
+import { createWorkspaceHandler, type WorkspaceOptions, type WorkspaceStore } from '@agent-inside/auth/workspace';
 type Member = { userId: string; roles: string[] };
 const memberServer = createMcpServer({
   name: 'team',
@@ -82,21 +82,23 @@ const workspaceConfig = {
   resource: 'https://app.example/mcp',
   managementPath: '/me',
   consentPage: 'https://app.example/consent',
-  store: workspaceStore,
   mcp: memberServer,
-};
+} satisfies WorkspaceOptions<Member>;
 const memberAccess = { scopes: ['workspace.read'], credentialVersion: 'v1', context: { userId: '1' } };
-createWorkersWorkspace({
-  ...workspaceConfig,
+const workspace = createWorkspaceHandler(workspaceConfig);
+declare const kv: KVNamespace, executionCtx: ExecutionContext;
+const runtime = { kv, executionCtx, store: workspaceStore };
+workspace.handle(new Request(workspaceConfig.resource), {
+  ...runtime,
   authorize: async () => ({ ...memberAccess, context: { ...memberAccess.context, roles: [] } }),
 });
 // @ts-expect-error Missing roles required by the catalog.
-createWorkersWorkspace({ ...workspaceConfig, authorize: async () => memberAccess });
+workspace.handle(new Request(workspaceConfig.resource), { ...runtime, authorize: async () => memberAccess });
 // @ts-expect-error Explicit generic cannot override required services.
-createWorkersWorkspace<{ userId: string }>({ ...workspaceConfig, authorize: async () => memberAccess });
+createWorkspaceHandler<{ userId: string }>(workspaceConfig);
 
 // Workers routers expose the original request context under a narrower type.
-type Workspace = ReturnType<typeof import('@agent-inside/auth/workspace').createWorkspaceHandler>;
+type Workspace = typeof workspace;
 type WorkspaceContext = Parameters<Workspace['handle']>[1]['executionCtx'];
 declare const routerContext: {
   waitUntil(promise: Promise<unknown>): void;

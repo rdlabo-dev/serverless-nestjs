@@ -1,7 +1,11 @@
 import { optionalPrice, reportedCost } from '../../usage/cost.js';
 
 export interface GatewayBinding {
-  gateway?(id: string): { getLog(id: string): Promise<{ id: string; cost?: number }> };
+  /** Access the named AI gateway. */
+  gateway?(id: string): {
+    /** Look up the gateway request to recover its reported cost. */
+    getLog(id: string): Promise<{ id: string; cost?: number }>;
+  };
 }
 
 export function record(value: unknown): value is Record<string, unknown> {

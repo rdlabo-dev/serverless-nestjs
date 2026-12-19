@@ -1,6 +1,6 @@
 from typing import TypedDict
 
-from agent_inside import action
+from agent_inside import ToolKind, tool
 
 RED_STOCK = 12
 
@@ -25,7 +25,7 @@ def quote(sku: str):
     }
 
 
-@action(preview=quote)
+@tool(kind=ToolKind.ACTION, preview=quote)
 def reserve(sku: str, *, expected_version):
     """Reserve a bottle"""
     raise RuntimeError("This walkthrough never writes")

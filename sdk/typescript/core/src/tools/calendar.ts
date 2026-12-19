@@ -1,3 +1,4 @@
+/** Business date, time zone and start of week used to resolve relative calendar requests. */
 export interface CalendarOptions {
   /** Trusted business date. Otherwise use the civil date at invocation time. */
   today?: string;
@@ -83,10 +84,6 @@ export function calendarShape(pattern?: string) {
   };
 }
 
-export function nextCalendarDay(day: string): string {
-  return label(shift(atMidnight(parseDay(day)), 1));
-}
-
 function bounds(anchor: Date, periodName: (typeof periods)[number], weekStartsOn: number) {
   const offset = periodName.startsWith('last_') ? -1 : periodName.startsWith('next_') ? 1 : 0;
   if (periodName.endsWith('_week')) {
@@ -138,15 +135,4 @@ export function calendarDate(options?: CalendarOptions) {
         return input;
     }
   };
-}
-
-/** Format a civil date without converting it to the host's local time zone. */
-export function formatDate(day: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(atMidnight(parseDay(day)));
-}
-
-/** Inclusive HH:mm window. A decreasing pair crosses midnight. */
-export function includesLocalTime(time: string, from: string | null, to: string | null): boolean {
-  if (from && to && to < from) return time >= from || time <= to;
-  return (!from || time >= from) && (!to || time <= to);
 }

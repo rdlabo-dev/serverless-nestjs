@@ -7,6 +7,7 @@ import { invalidCallIds } from '../../loop/turn.js';
 import type { Inference, ModelUsage } from '../../types/provider.js';
 import type { Item } from '../../types/turn.js';
 
+/** Token usage attributed to the model that generated a reply. */
 export type GenerationUsage = ModelUsage & { model: string };
 
 /** Normalize AI SDK usage fields into a metered `Sample` shape. */

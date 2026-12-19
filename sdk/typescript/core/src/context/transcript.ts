@@ -1,6 +1,7 @@
-import { smallerHandoff, planGroupedCompaction, resumeMemory } from './compaction.js';
+import { smallerHandoff, planCompaction, resumeMemory } from './compaction.js';
 import type { Checkpoint, TranscriptThresholds, Memory } from './compaction.js';
 
+/** Read conversation memory and advance its checkpoint. */
 export interface Transcript {
   /** Compaction state for the next turn. */
   readonly memory: Memory;
@@ -58,6 +59,7 @@ function scanTranscript<Row extends TranscriptRow>(rows: readonly Row[]) {
 
 // Replay in question order, keeping even delayed replies with their own
 // question. Compaction instead uses reply order for its immutable cursor.
+/** Group replies with their questions in question order, even when replies arrive late. */
 export function dialogueRows<Row extends TranscriptRow>(rows: readonly Row[]): Row[] {
   const { questions, pairs } = scanTranscript(rows);
   const groups = new Map(Array.from(questions, ([id, row]) => [id, [row]]));
@@ -67,12 +69,14 @@ export function dialogueRows<Row extends TranscriptRow>(rows: readonly Row[]): R
 
 // A paginated client can stop loading older pages once the accepted
 // checkpoint and the complete pair it covers are present, with no unresolved later reply.
+/** Check whether a transcript page includes the checkpoint and the complete exchange it covers. */
 export function hasCheckpointBoundary(rows: readonly TranscriptRow[]): boolean {
   return scanTranscript(rows).covered;
 }
 
 // Project only complete pairs from an authorized transcript. The host decides
 // which fields are safe for the model. Keep the full queue across UI steps.
+/** Project completed exchanges from an authorized transcript into conversation memory. */
 export function openTranscript<Row extends TranscriptRow>(
   rows: readonly Row[],
   options: {
@@ -87,15 +91,15 @@ export function openTranscript<Row extends TranscriptRow>(
     id: reply.id,
     text: options.project(question, reply),
   }));
-  let memory = planGroupedCompaction(
+  let memory = planCompaction(
     turns,
-    pairs.map(({ question }) => question.id),
     checkpoint,
     {
       recentTurns: options.recentTurns,
       canCompact: options.canCompact !== false && (!unresolved || covered),
       compaction: options.compaction,
     },
+    pairs.map(({ question }) => question.id),
   );
   // A missing cursor may be a late page or a deletion. Never reuse its
   // summary until the corresponding exchange is available.

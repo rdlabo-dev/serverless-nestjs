@@ -48,12 +48,14 @@ export function createTranscriptArchive<Row extends TranscriptRow>(nextCursor?: 
         cursor = incomplete ? undefined : page.nextCursor;
       }
     },
+    /** Prepend loaded pages to the current rows and drop leading replies without a parent reference. */
     history(head: readonly Row[]) {
       const rows = older.concat(head);
       // An explicit orphan is evidence of a gap for openTranscript.
       const first = rows.findIndex(row => row.speaker === 'user' || row.replyTo !== undefined);
       return first < 0 ? [] : rows.slice(first);
     },
+    /** Check for uninterrupted coverage back to the checkpoint or the start of history. */
     canCompact(rows: readonly Row[]) {
       return !incomplete && !failed && (!cursor || hasCheckpointBoundary(rows));
     },

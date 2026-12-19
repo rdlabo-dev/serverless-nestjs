@@ -1,6 +1,7 @@
 import { workspacePolicy } from './workspace-policy.js';
 import type { PersonalToken } from './tokens.js';
 
+/** Stores a proposed tool call and its approval state until consumption or expiry. */
 export interface PendingAction {
   id: string;
   owner: string;
@@ -13,13 +14,16 @@ export interface PendingAction {
   approved: boolean;
 }
 
+/** Represents a personal token, an action awaiting consumption or a temporary token issuance record. */
 export type WorkspaceRecord = PersonalToken | PendingAction | { kind: 'issuance'; id: string; expiresAt: number };
 
 /** Live records only. Conditional writes and deletes must be atomic on the primary. */
 export interface WorkspaceStore {
+  /** Load a workspace record by key. */
   get(key: string): Promise<WorkspaceRecord | undefined>;
   /** Management may also display recently expired personal tokens. */
   list(owner: string, includeExpiredTokens?: boolean): Promise<readonly WorkspaceRecord[]>;
+  /** Record the last use of a token at the given time. */
   recordTokenUse?(id: string, at: number): Promise<void>;
   /** Insert if absent or expired. */
   insert(key: string, owner: string, value: WorkspaceRecord): Promise<boolean>;
@@ -27,6 +31,7 @@ export interface WorkspaceStore {
   approve(owner: string, id: string): Promise<boolean>;
   /** Atomically delete only an unapproved action. */
   decline(owner: string, id: string): Promise<boolean>;
+  /** Remove a connection belonging to the specified owner. */
   remove(owner: string, id: string): Promise<boolean>;
 }
 

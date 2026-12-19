@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class Usage:
+    """Token counts and cost in USD for a turn, with per-call details. Unknown totals are None."""
+
     input_tokens: int | None
     output_tokens: int | None
     total_tokens: int | None
@@ -15,6 +17,8 @@ class Usage:
 
 @dataclass(frozen=True)
 class Result:
+    """The outcome of one turn, including its finish reason, usage and any answer or proposal."""
+
     text: str | None
     finish_reason: str
     usage: Usage
@@ -23,11 +27,12 @@ class Result:
     retry_after_ms: int | None = None
     output: object = None
     proposal: dict | None = None
-    approval_id: str | None = None
+    interrupt_id: str | None = None
     trace: tuple = field(default=(), compare=False, repr=False)
 
     @property
     def status(self) -> str:
+        """Group finish reasons for display, reporting proposals and pending approvals as interrupted."""
         if self.finish_reason in ("confirmation_required", "proposal"):
             return "interrupted"
         if self.finish_reason in ("completed", "max_steps", "budget_exceeded", "cancelled"):
@@ -37,6 +42,8 @@ class Result:
 
 @dataclass(frozen=True)
 class Metered:
+    """Wrap a provider response or failure with its token count and optional charge details."""
+
     value: object
     tokens: int | None
     charge: dict | None = None
@@ -44,6 +51,8 @@ class Metered:
 
 @dataclass(frozen=True)
 class ProviderFailure:
+    """Report a failed provider call. Set replay_safe only when the generation can safely be retried."""
+
     reason: str | None = None
     retry_after_ms: int | None = None
     replay_safe: bool = False

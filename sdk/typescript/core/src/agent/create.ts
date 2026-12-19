@@ -33,19 +33,32 @@ export type Definition<M, C, N extends string, Entry> = { model: M | (M & ModelF
 export interface ModelOptions<C extends object, N extends string> {
   portable: Definition<Provider | AdapterModel, C, N, ToolOperation<C>>;
 }
+/** Model and named tools shared across runs. Supply the caller's context and limits at run time. */
 export type AgentOptions<C extends object = object, N extends string = string> = ModelOptions<C, N>[keyof ModelOptions<
   C,
   N
 >];
 type Entries<O> = O extends { tools: infer T extends Catalog } ? T : Record<never, never>;
 type ThreadContext<O> = Services<Entries<O>>;
+/** Conversation storage and optional attachment storage for an agent's threads. */
 export type ThreadStorage = Pick<AssistantStorage, 'artifacts'> & {
   conversations: import('../conversation/thread-store.js').ThreadStore;
 };
 type LockedStorage = ThreadStorage & { conversations: Required<ThreadStorage['conversations']> };
 type Action<O> = Extract<Entries<O>[keyof Entries<O>], { readonly [actionDefinition]: true }>;
 type Threads<O> = {
+  /**
+   * Attach a conversation store and require an owner scope for each thread.
+   * @param storage - A thread store or a store with attachment storage.
+   * @since 0.3.0
+   */
   threads(storage: ThreadStorage): ScopedAgent<ThreadContext<O>, undefined>;
+  /**
+   * Use a store with exclusive locking to support action approvals or checkpoint recovery.
+   * @param storage - A store that locks the conversation during each turn.
+   * @param execution - Versioning, approval and checkpoint settings for durable actions.
+   * @since 0.3.0
+   */
   threads<const E extends ExecutionConfig>(
     storage: LockedStorage,
     execution: E &
@@ -59,8 +72,17 @@ type Threads<O> = {
       ([Action<O>] extends [never] ? { checkpoints: true; requireApproval?: false } : unknown),
   ): ScopedAgent<ThreadContext<O>, [Action<O>] extends [never] ? E : E & { interrupts: true }>;
 };
+/**
+ * Agent with the context requirements and thread capabilities inferred from its tool definitions.
+ * @interface
+ */
 export type AgentOf<O> = Agent<ThreadContext<O>> & Threads<O>;
 type AnyDefinition = AgentOptions | AgentOptions<never>;
+/**
+ * Connect a model to optional tools once, then reuse the agent with each caller's context.
+ * @param input - The model and the named tools available to the agent.
+ * @since 0.1.0
+ */
 export function createAgent<const O extends { model: AgentOptions['model']; tools?: object }>(
   input: O &
     (object extends O['tools'] ? unknown : O extends AnyDefinition ? unknown : never) &

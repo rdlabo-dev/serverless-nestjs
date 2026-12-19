@@ -76,6 +76,14 @@ mod export {
             "failures": SIGNALS.iter().map(|s| s.0).collect::<Vec<_>>(),
         });
         check("../sdk/typescript/core/src/loop/policy.ts", policy);
+        let states = [
+            "pending",
+            "claimed",
+            "completed",
+            "declined",
+            "expired",
+            "invalidated",
+        ];
         // The standalone tools entry must stay independent of the agent loop.
         check(
             "../sdk/typescript/core/src/tools/write-policy.ts",
@@ -83,7 +91,7 @@ mod export {
                 "approval": table(&["approved","pending"], |state| table(&["journaled","direct"], |mode|
                     json!(approval(state=="approved", mode=="journaled")))),
                 "reconcile": table(&["completed","not_executed","unknown"], |status| json!(reconcile(Some(status)))),
-                "recover": table(&["pending","claimed","completed","declined","expired","invalidated"], |state| json!(recover(state, true))),
+                "recover": table(&states, |state| json!(recover(state, true))),
             }),
         );
     }
@@ -103,7 +111,7 @@ mod export {
         assert_eq!(
             std::fs::read_to_string(path).unwrap_or_default(),
             source,
-            "stale generated TypeScript file: {path}"
+            "stale generated policy file: {path}"
         );
     }
 }

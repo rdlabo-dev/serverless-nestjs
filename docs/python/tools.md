@@ -15,7 +15,7 @@ def tables(guests: int) -> list[str]:
 
 Use one list for all roles, for example `tools=[tables, edit, update]`.
 Plain functions are reads. When migrating an existing list of writes or
-drafts, mark each function with `@action()` or `@proposal()` before registering it.
+drafts, mark each function with `@tool(kind=ToolKind.ACTION)` or `@tool(kind=ToolKind.PROPOSAL)` before registering it.
 
 Pass `tools=[tables]` to `Agent` or [serve the same lookup over MCP](mcp.md).
 The docstring describes the lookup and the parameter types define its input. The return type defines the public result.
@@ -29,12 +29,12 @@ from the host. Reserve this name for trusted data. Rename an existing
 keyword-only business parameter named `context` before upgrading.
 
 ```python
-from agent_inside import Agent, action
+from agent_inside import Agent, ToolKind, tool
 
 def quote(guests, *, context):
     return context.booking.preview(guests)
 
-@action(enabled=lambda ctx: ctx.can_edit, preview=quote)
+@tool(kind=ToolKind.ACTION, enabled=lambda ctx: ctx.can_edit, preview=quote)
 def update(guests: int, *, context, expected_version):
     """Change the number of guests."""
     return context.booking.commit(guests, expected_version, context.operation_id)
@@ -53,11 +53,11 @@ upgrading to keep it for confirmation only. Omission now shares the display
 with chat. Check every nested field. For independent access or MCP, set
 `preview_enabled=lambda ctx: ctx.can_view` on the action. This replaces the
 automatic read with the function’s own name, `quote`. An additional
-`@read(enabled=...)` check on the function must also allow either read.
+`@tool(kind=ToolKind.READ, enabled=...)` check on the function must also allow either read.
 Chat limits automatic names to 64 characters and rejects collisions.
 
-Permission to apply the change is separate. Use `@read(enabled=...)`,
-`@action(enabled=...)` or `@proposal(enabled=...)` for application checks.
+Permission to apply the change is separate. Use `@tool(kind=ToolKind.READ, enabled=...)`,
+`@tool(kind=ToolKind.ACTION, enabled=...)` or `@tool(kind=ToolKind.PROPOSAL, enabled=...)` for application checks.
 Pass a boolean or a synchronous or asynchronous predicate receiving the private context.
 Plain functions remain available. A change to the available tools requires a new
 thread. Change the thread scope when the same tools expose different records.
@@ -151,12 +151,12 @@ validation, paging or disclosure to chat and MCP. The projection's return
 annotation describes the public result.
 
 ```python
-from agent_inside import read
+from agent_inside import ToolKind, tool
 
 def public_names(rows) -> list[str]:
     return [row["name"] for row in rows]
 
-@read(to_model_output=public_names, paginate=True)
+@tool(kind=ToolKind.READ, to_model_output=public_names, paginate=True)
 def inventory(*, context):
     """List wines in the current shop."""
     return context.shop.inventory()
@@ -167,7 +167,7 @@ With paging enabled, a small first result is unchanged. For larger results,
 collect the JSON text excerpts using `nextCursor` with the same filters.
 Discard older excerpts when `restarted` is true. A page alone cannot establish
 a total. Each call rechecks access and reads current data. For a native
-cursor, omit `paginate`. An action can use `@action(to_model_output=...)`
+cursor, omit `paginate`. An action can use `@tool(kind=ToolKind.ACTION, to_model_output=...)`
 to select a public receipt string. For a projected action, return the same raw receipt shape under
 `text` from `journal.reconcile` when completed. Both paths apply the same
 projection. Without one, reconciliation must return public text.
@@ -175,9 +175,9 @@ projection. Without one, reconciliation must return public text.
 ## Draft a change
 
 ```python
-from agent_inside import Agent, proposal
+from agent_inside import Agent, ToolKind, tool
 
-@proposal()
+@tool(kind=ToolKind.PROPOSAL)
 def edit(guests: int):
     """Propose a party size for the user to review."""
 

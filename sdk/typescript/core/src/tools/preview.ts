@@ -1,4 +1,5 @@
-import { encode, record } from '../utils/json.js';
+import { policy } from '../wasm.js';
+import { encode } from '../utils/json.js';
 import { available, type Availability } from './contract.js';
 import type { ToolContext } from '../types/tool.js';
 
@@ -15,7 +16,8 @@ export interface ToolPreview {
   readonly warnings?: readonly string[];
 }
 
-export type ApprovalRequirement = 'required' | 'not_required';
+/** Whether the host must obtain confirmation before executing this action. */
+type ApprovalRequirement = 'required' | 'not_required';
 type Requirement<I, C> = (input: I, context: ToolContext<C>) => ApprovalRequirement | Promise<ApprovalRequirement>;
 type Preview<I, C> = (input: I, context: ToolContext<C>) => ToolPreview | Promise<ToolPreview>;
 
@@ -24,8 +26,6 @@ export type ActionPolicy<I, C> =
   | { approval: 'not_required'; preview?: Preview<I, C> }
   /** Omitting approval makes the display public to chat and still requires human approval. */
   | { approval?: 'required' | Requirement<I, C>; preview: Preview<I, C> };
-
-const encoder = new TextEncoder();
 
 type Display = Omit<ToolPreview, 'revision'>;
 export type PreviewReview = (display: Display) => Promise<'continue' | 'stop'>;
@@ -59,43 +59,20 @@ export function displaySchema() {
   };
 }
 
-function validDisplay(value: Record<string, unknown>): value is Record<string, unknown> & Display {
-  if (!record(value.changes)) return false;
-  return (
-    Object.keys(value).every(key => ['summary', 'changes', 'warnings'].includes(key)) &&
-    typeof value.summary === 'string' &&
-    !!value.summary.trim() &&
-    Object.values(value.changes).every(change => {
-      if (!record(change)) return false;
-      const keys = Object.keys(change);
-      return keys.length > 0 && keys.every(key => key === 'before' || key === 'after');
-    }) &&
-    (!('warnings' in value) || (Array.isArray(value.warnings) && value.warnings.every(w => typeof w === 'string')))
-  );
-}
-
-function snapshotPreview(value: unknown) {
-  // Snapshot data descriptors first. A getter or toJSON hook must never decide
-  // what the user sees or change the saved record between checks.
+function snapshotPreview(value: unknown, withRevision: boolean) {
+  // Only inspect data descriptors. Never execute getters or toJSON during approval.
   const json = encode(value);
-  if (encoder.encode(json).length > 16 * 1024) throw new TypeError('Tool preview exceeds 16 KiB');
-  const snapshot: unknown = JSON.parse(json);
-  if (!record(snapshot)) throw new TypeError('Invalid tool preview');
-  return snapshot;
+  if (!policy(json).valid_preview(withRevision))
+    throw new TypeError(withRevision ? 'Invalid tool preview' : 'Invalid preview display');
+  return JSON.parse(json);
 }
 
 export function validatePreview(value: unknown): ToolPreview {
-  const snapshot = snapshotPreview(value);
-  const { revision, ...display } = snapshot;
-  if (typeof revision !== 'string' || !revision.trim() || !validDisplay(display))
-    throw new TypeError('Invalid tool preview');
-  return { revision, ...display };
+  return snapshotPreview(value, true);
 }
 
 export function validateDisplay(value: unknown): Display {
-  const display = snapshotPreview(value);
-  if (!validDisplay(display)) throw new TypeError('Invalid preview display');
-  return display;
+  return snapshotPreview(value, false);
 }
 
 export async function reviewDisplay(preview: ToolPreview, review?: PreviewReview) {

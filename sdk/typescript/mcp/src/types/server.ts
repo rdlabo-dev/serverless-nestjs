@@ -14,7 +14,11 @@ interface ServerInfo {
 
 // Keep the SDK's Node stream declarations out of browser-only type consumers.
 interface SdkServer {
-  readonly server: { getCapabilities(): object };
+  readonly server: {
+    /** Read the capabilities advertised by the connected server. */
+    getCapabilities(): object;
+  };
+  /** Release the SDK server after the request completes. */
   close(): Promise<void>;
 }
 export interface ServerOptions<T extends PortableTools> extends ServerInfo {
@@ -51,6 +55,7 @@ export interface ServerOptions<T extends PortableTools> extends ServerInfo {
   allowedOrigins?: readonly string[];
 }
 
+/** Configures portable tools for a host that supplies trusted access on each request or SDK registration. */
 export type McpServerOptions<T extends PortableTools> = ServerOptions<T> & { auth?: never };
 interface RequestAccess<C> {
   calendar?: CalendarOptions;
@@ -58,29 +63,40 @@ interface RequestAccess<C> {
   /** Match this principal's exact, unexpired approval once and return its business idempotency key. */
   consumeApproval?: null | ((name: string, input: unknown, preview: ToolPreview) => Promise<string | undefined>);
 }
+/**
+ * Resolves bearer credentials to a tool context or an HTTP response.
+ * Change `accessVersion` whenever effective access changes.
+ */
 export interface McpAuth<C extends object> {
+  /** Resolve MCP request credentials or return an authentication response. */
   authenticate(request: Request): Promise<(RequestAccess<C> & { scopes?: never; accessVersion: string }) | Response>;
 }
+/** Configures an HTTP MCP server with an authenticator that resolves access from each request. */
 export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptions<T> & {
   auth: McpAuth<ToolServices<NoInfer<T>>>;
 };
 
+/** Supplies trusted tool context and approval handling. Set `consumeApproval` to null to hide actions. */
 export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & {
   scopes?: never;
   allowedTools?: never;
 };
 
+/** Handles requests or registers tools on a fresh SDK server using access supplied by the host. */
 export interface McpServer<T extends PortableTools> {
   readonly authorization: 'manual';
   /** Attach to a fresh official McpServer before connecting an SDK transport. */
   register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;
+  /** Handle an MCP request with caller-provided access. */
   handle(
     request: Request,
     options: McpRequestOptions<T>,
     challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>,
   ): Promise<Response>;
 }
+/** Handles HTTP requests using the configured bearer authenticator to determine tool access. */
 export interface AuthenticatedMcpServer {
   readonly authorization: 'bearer';
+  /** Authenticate and handle an MCP request. */
   handle(request: Request): Promise<Response>;
 }

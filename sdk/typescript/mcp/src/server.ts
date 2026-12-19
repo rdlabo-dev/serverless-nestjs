@@ -26,9 +26,11 @@ import {
 import { bounded, failure, outputValidator, publicSchema, result } from './result.js';
 
 type Challenge = (tool: PortableTools[string]) => Promise<Response | undefined>;
+/** Serves portable tools over HTTP using the supplied bearer authenticator. */
 export function createMcpServer<T extends PortableTools>(
   options: AuthenticatedMcpServerOptions<T>,
 ): AuthenticatedMcpServer;
+/** Serves portable tools with host-provided access over HTTP or an existing MCP SDK transport. */
 export function createMcpServer<T extends PortableTools>(options: McpServerOptions<T>): McpServer<T>;
 export function createMcpServer<T extends PortableTools>(
   options: ServerOptions<T> & { auth?: McpAuth<ToolServices<T>> },

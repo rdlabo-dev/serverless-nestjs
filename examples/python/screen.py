@@ -5,7 +5,7 @@ import json
 from typing import TypedDict
 
 import httpx2
-from agent_inside import Agent, proposal
+from agent_inside import Agent, ToolKind, tool
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -33,7 +33,7 @@ class OfflineModel:
         return "accept"
 
 
-@proposal()
+@tool(kind=ToolKind.PROPOSAL)
 def edit(count: int):
     """Propose an inventory count."""
 

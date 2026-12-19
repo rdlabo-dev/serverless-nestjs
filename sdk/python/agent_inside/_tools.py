@@ -3,6 +3,7 @@
 import hashlib
 import inspect
 import json
+from enum import StrEnum
 from typing import Callable, NamedTuple, get_args, get_type_hints
 
 from ._schema import _matches, _object, _schema
@@ -78,29 +79,6 @@ def _mark(fn, kind, enabled):
     fn.__agent_enabled__ = enabled
 
 
-def proposal(*, enabled=True):
-    """Restrict a draft to the current application context."""
-
-    def decorate(fn):
-        _mark(fn, "proposal", enabled)
-        return fn
-
-    return decorate
-
-
-def read(*, enabled=True, to_model_output=None, paginate=False):
-    """Project a private return value before validation, paging and disclosure."""
-
-    def decorate(fn):
-        if type(paginate) is not bool or (to_model_output is not None and not callable(to_model_output)):
-            raise TypeError("Invalid read policy")
-        _mark(fn, "read", enabled)
-        fn.__agent_read__ = (to_model_output, paginate)
-        return fn
-
-    return decorate
-
-
 def _page(value, cursor):
     from ._turn import page_result
 
@@ -112,24 +90,42 @@ def _page(value, cursor):
     return json.loads(page_result(source, version, cursor))
 
 
+class ToolKind(StrEnum):
+    """Choose a read, an approved write, or a draft returned without execution."""
+
+    READ = "read"
+    ACTION = "action"
+    PROPOSAL = "proposal"
+
+
 _AUTO = object()
 
 
-def action(*, enabled=True, preview=None, preview_enabled=_AUTO, to_model_output=None):
-    """Share the preview in chat by default. False keeps it private, True or a predicate publishes a separate read."""
+def tool(*, kind: ToolKind, enabled=True, preview=None, preview_enabled=_AUTO, to_model_output=None, paginate=False):
+    """Declare a tool role and access policy. Action previews are shared in chat by default. Pass preview_enabled=False for confirmation only."""
+    kind = ToolKind(kind)
+    if preview is None and preview_enabled is _AUTO:
+        preview_enabled = False
+    if kind != ToolKind.ACTION and (preview is not None or preview_enabled is not False):
+        raise TypeError("Only actions support preview")
+    if type(paginate) is not bool or (paginate and kind != ToolKind.READ):
+        raise TypeError("Only reads support pagination")
+    if to_model_output is not None and (not callable(to_model_output) or kind == ToolKind.PROPOSAL):
+        raise TypeError("Invalid projection")
+    if preview is None and preview_enabled is not False:
+        raise TypeError("Exposing a preview requires a preview function")
+    if (preview is not None and not callable(preview)) or not (
+        preview_enabled is _AUTO or callable(preview_enabled) or type(preview_enabled) is bool
+    ):
+        raise TypeError("Invalid preview policy")
 
     def decorate(fn):
-        if preview is None and preview_enabled is not _AUTO and preview_enabled is not False:
-            raise TypeError("Exposing a preview requires a preview function")
-        if (preview is not None and not callable(preview)) or not (
-            preview_enabled is _AUTO or callable(preview_enabled) or type(preview_enabled) is bool
-        ):
-            raise TypeError("Invalid preview policy")
-        if to_model_output is not None and not callable(to_model_output):
-            raise TypeError("Invalid projection")
-        _mark(fn, "action", enabled)
-        fn.__agent_projection__ = to_model_output
-        fn.__agent_preview__ = (preview, preview_enabled) if preview is not None else None
+        _mark(fn, kind.value, enabled)
+        if kind == ToolKind.READ:
+            fn.__agent_read__ = (to_model_output, paginate)
+        elif kind == ToolKind.ACTION:
+            fn.__agent_projection__ = to_model_output
+            fn.__agent_preview__ = (preview, preview_enabled) if preview is not None else None
         return fn
 
     return decorate

@@ -8,32 +8,22 @@ Public
 
 - Access
 - AuthOptions
-- Delegation
 - Identity
 - OAuthVerifier
 - PersonalToken
-- Policy
 - Principal
 - ResourceAuth
 - Restrictions
 - TokenInput
-- TokenOptions
 - TokenStore
 - createAuth
-- defineRestrictions
 
 ## @agent-inside/auth/cloudflare
 
 Public
 
-- PendingAction
 - WorkersAuthOptions
-- WorkspaceOptions
-- WorkspaceRecord
-- WorkspaceScope
-- WorkspaceStore
 - createWorkersOAuthProvider
-- createWorkersWorkspace
 - workersGrant
 
 ## @agent-inside/auth/client
@@ -43,8 +33,6 @@ Public
 - TokenForm
 - TokenIssueState
 - TokenIssuer
-- TokenLifetime
-- TokenOptions
 - WorkspaceApproval
 - WorkspaceClient
 - WorkspaceClientOptions
@@ -55,15 +43,14 @@ Public
 - WorkspaceState
 - createWorkspaceClient
 - defineRestrictions
-- workspacePolicy
-- workspaceRoutes
 
 ## @agent-inside/auth/workspace
 
 Public
 
+- WorkspaceOptions
 - WorkspaceRecord
-- WorkspaceScope
+- WorkspaceStore
 - createWorkspaceHandler
 
 ## @agent-inside/auth/mysql
@@ -108,21 +95,18 @@ export interface WorkspaceStore {
 // client.d.ts
 export { defineRestrictions } from './restrictions.js';
 import type { WorkspaceClient, WorkspaceClientOptions } from './types/workspace-client.js';
-export { WorkspaceScope, workspacePolicy, workspaceRoutes, type TokenForm, type TokenOptions, type TokenLifetime, } from './workspace-policy.js';
+export { WorkspaceScope, type TokenForm } from './workspace-policy.js';
 export type { WorkspaceConnection, WorkspaceApproval, WorkspaceConnections, WorkspaceConsent, WorkspaceState, WorkspaceClientOptions, TokenIssueState, TokenIssuer, WorkspaceClient, } from './types/workspace-client.js';
 export declare function createWorkspaceClient<User extends object>(options: WorkspaceClientOptions<User>): WorkspaceClient;
 
 // cloudflare.d.ts
 export { createWorkersOAuthProvider, workersGrant, type WorkersAuthOptions } from './workers-oauth.js';
-export { createWorkersWorkspace, WorkspaceScope, type WorkspaceOptions } from './workspace.js';
-export type { WorkspaceStore, WorkspaceRecord, PendingAction } from './approvals.js';
 
 // index.d.ts
-export { defineRestrictions } from './restrictions.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
 import { type Identity, type Policy } from './policy.js';
-export type { PersonalToken, TokenStore, TokenOptions, TokenInput, Delegation } from './tokens.js';
-export type { Identity, Access, Policy, Principal, Restrictions } from './policy.js';
+export type { PersonalToken, TokenStore, TokenInput } from './tokens.js';
+export type { Identity, Access, Principal, Restrictions } from './policy.js';
 export interface OAuthVerifier {
     issuer: string;
     verify(token: string, resource: string): Promise<Identity | null>;
@@ -228,7 +212,7 @@ export declare function defineRestrictions<Selection extends object, Choices>(pa
 
 // tokens.d.ts
 import { type Policy, type Principal, type Identity } from './policy.js';
-export interface Delegation {
+interface Delegation {
     readonly grantId: string;
     readonly clientId: string;
     readonly principal: Principal;
@@ -411,13 +395,13 @@ export declare function createWorkersOAuthProvider<Env, C extends object, P exte
 
 // workspace-handler.d.ts
 import type { Principal } from './policy.js';
-import type { WorkspaceOptions } from './workspace.js';
-export { WorkspaceScope } from './workspace-policy.js';
-export type { WorkspaceRecord } from './approvals.js';
-export declare function createWorkspaceHandler<C extends object>(options: Omit<WorkspaceOptions<C>, 'store' | 'authorize'>): {
+import type { WorkspaceOptions as WorkerOptions } from './workspace.js';
+export type { WorkspaceRecord, WorkspaceStore } from './approvals.js';
+export type WorkspaceOptions<C extends object> = Omit<WorkerOptions<C>, 'store' | 'authorize'>;
+export declare function createWorkspaceHandler<C extends object>(options: WorkspaceOptions<C>): {
     paths: string[];
     managementPath: string;
-    handle(request: Request, runtime: Pick<WorkspaceOptions<C>, 'store' | 'authorize'> & {
+    handle(request: Request, runtime: Pick<WorkerOptions<C>, 'store' | 'authorize'> & {
         kv: KVNamespace;
         executionCtx: Pick<ExecutionContext, 'waitUntil' | 'passThroughOnException' | 'props'>;
         principal?: Principal;
@@ -430,27 +414,7 @@ export declare const WorkspaceScope: {
     readonly Write: 'workspace.write';
     readonly Issue: "tokens.issue";
 };
-export declare const workspacePolicy: Readonly<{
-    tokenDays: 90;
-    tokenLifetimes: readonly [
-        7,
-        30,
-        90,
-        "never"
-    ];
-    approvalMinutes: 5;
-    labelLength: 80;
-}>;
-export declare function workspaceRoutes(resource: string): {
-    authorize: string;
-    token: string;
-    register: string;
-    resource: string;
-    issue: string;
-    serverMetadata: string;
-    resourceMetadata: string;
-};
-export type TokenLifetime = number | 'never';
+type TokenLifetime = number | 'never';
 export interface TokenDurations {
     readonly days: readonly number[];
     readonly defaultDays: number;
@@ -473,7 +437,7 @@ export interface TokenOptions {
 import { type PortableTools } from '@agent-inside/core';
 import { type WorkspaceStore } from './approvals.js';
 import { type Restrictions, type Principal } from './policy.js';
-import { WorkspaceScope, type TokenDurations } from './workspace-policy.js';
+import { type TokenDurations } from './workspace-policy.js';
 export interface WorkspaceOptions<C extends object> {
     resource: string;
     consentPage: string;
@@ -499,7 +463,4 @@ export interface WorkspaceOptions<C extends object> {
         }, challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>) => Promise<Response>;
     };
 }
-export declare function createWorkersWorkspace<C extends object>(options: WorkspaceOptions<C>): {
-    fetch(request: Request, kv: KVNamespace, ctx: ExecutionContext, principal?: Principal): Promise<Response> | Response;
-};
 ```

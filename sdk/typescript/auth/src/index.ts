@@ -1,15 +1,16 @@
-export { defineRestrictions } from './restrictions.js';
 import { resourceRoutes } from './resource-routes.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
 import { grant, type Identity, type Policy } from './policy.js';
-export type { PersonalToken, TokenStore, TokenOptions, TokenInput, Delegation } from './tokens.js';
-export type { Identity, Access, Policy, Principal, Restrictions } from './policy.js';
+export type { PersonalToken, TokenStore, TokenInput } from './tokens.js';
+export type { Identity, Access, Principal, Restrictions } from './policy.js';
 
+/** Verifies OAuth bearer tokens for the requested resource and returns the identity recorded at consent. */
 export interface OAuthVerifier {
   issuer: string;
   /** Use the issuer SDK to validate signature, issuer, expiration and resource. */
   verify(token: string, resource: string): Promise<Identity | null>;
 }
+/** Configures an HTTPS resource with a personal token store, an OAuth verifier, or both. */
 export type AuthOptions<C extends object, P extends string = string> = Policy<C, P> &
   (
     | { resource: string; storage: TokenOptions['storage']; oauth?: never; activeScopes?: never }
@@ -25,14 +26,22 @@ function endpoint(value: string) {
 }
 
 type PersonalTokens = Pick<ReturnType<typeof personalTokens>, 'issue' | 'list' | 'revoke'>;
+/** Authenticates resource requests and exposes handlers for OAuth metadata and delegated token issuance. */
 export interface ResourceAuth<C extends object> {
   tokens: PersonalTokens | undefined;
   metadataUrl: string | undefined;
+  /** Return the protected resource metadata response. */
   metadata(): Response;
+  /** Resolve request credentials into access or an authentication challenge. */
   authenticate(request: Request): Promise<{ context: C; scopes: readonly string[]; accessVersion: string } | Response>;
+  /** Handle a token issuance request. */
   issueToken(request: Request): Promise<Response>;
 }
 
+/**
+ * Authenticate OAuth or personal tokens. With storage, also manage personal tokens.
+ * Apply the returned scopes to the tool context before MCP dispatch.
+ */
 export function createAuth<C extends object, P extends string = string>(
   options: AuthOptions<C, P> & TokenOptions,
 ): ResourceAuth<C> & { tokens: PersonalTokens };

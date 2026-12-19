@@ -18,6 +18,7 @@ import { checkBudget } from '../usage/limits.js';
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 type AccountOptions<T> = T extends TokenAllowance ? Omit<T, 'scope'> & { accountId?: string; scope?: never } : never;
+/** Set a fixed or monthly token allowance and optionally share it across runs by account ID. */
 export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 
 // Snapshot public fields explicitly so prototype accessors cannot drop the opening balance.
@@ -58,13 +59,16 @@ const runKeys = [
   'budget',
 ] as const;
 const invocationKeys = [...runKeys, 'scope'];
+/** Owner scope for starting or reopening a thread. Derive it from the authenticated caller. */
 export type ThreadOptions = OwnerOptions & RunBoundary & NoTopLevelLimits & { [K in (typeof runKeys)[number]]?: never };
-export type RunBudget = BudgetOptions | ReservedBudget;
+/** Token allowance or reservation policy applied before the run starts inference. */
+type RunBudget = BudgetOptions | ReservedBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
 export type ExecutionOptions<C extends object = object> = RunBoundary &
   NoTopLevelLimits & {
     budget?: RunBudget | undefined;
     instructions?: string;
+    /** Observe events from this turn as they occur. */
     onEvent?: import('../types/events.js').Observer;
     limits?: InvocationLimits;
     calendar?: CalendarOptions;
@@ -72,11 +76,13 @@ export type ExecutionOptions<C extends object = object> = RunBoundary &
     output?: ModelSchema;
     signal?: AbortSignal;
   } & (object extends C ? { context?: Context<C> } : { context: Context<C> });
+/** Settings for one turn on a thread that already holds its ID and owner scope. */
 export type ThreadRunOptions<C extends object = object> = ExecutionOptions<C> & {
   output?: never;
   threadId?: never;
   scope?: never;
 };
+/** Host settings for one text response, including caller context, thread selection and spending limits. */
 export type RunOptions<C extends object = object> = ExecutionOptions<C> &
   OwnerOptions & {
     output?: never;

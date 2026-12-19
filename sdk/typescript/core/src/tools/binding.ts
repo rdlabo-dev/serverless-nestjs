@@ -14,6 +14,7 @@ import { publicOutput, toolEntries, type PortableTools, type ToolOperation, type
 // Every invocation parses arguments and uses the same action disclosure policy.
 type BindingOptions = { authenticated?: boolean };
 
+/** Bind named tools for direct invocation with argument validation, access checks and approval handling. */
 export function bindTools<T extends PortableTools>(
   tools: T,
   options?: BindingOptions,

@@ -9,6 +9,7 @@ import { actionInput } from './preview.js';
 
 export const previewRead = Symbol('preview read');
 
+/** Identifies a read, an action that can change application state, or a proposal for the host to handle. */
 export enum ToolKind {
   Read = 'read',
   Action = 'action',
