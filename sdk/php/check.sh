@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 composer validate --strict
 composer install --no-interaction
+composer check
 composer test
 (cd runtime && node ../test/native/check.mjs PHP php -d ffi.enable=1 ../test/native/replay.php)
 composer --working-dir=examples/php-laravel validate --strict

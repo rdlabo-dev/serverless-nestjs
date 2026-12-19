@@ -93,7 +93,7 @@ final readonly class Tool
         if (array_diff($this->parameters['required'], array_keys((array) $args))) {
             return false;
         }
-        foreach ($args as $key => $value) {
+        foreach ((array) $args as $key => $value) {
             $kind = match (true) {
                 is_string($value) && preg_match('//u', $value) === 1 => 'string',
                 is_int($value) && abs($value) < 9007199254740992 => 'integer',

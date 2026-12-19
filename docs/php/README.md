@@ -7,7 +7,7 @@ and database connection inside the function. The model supplies only the SKU.
 
 ## Try it offline
 
-Use 64-bit PHP 8.2 or later with FFI, Composer 2 and Rust 1.100.1.
+Target 64-bit PHP 8.2–8.5 with FFI, Composer 2 and Rust 1.100.1.
 Start in the repository root on Linux or macOS. No API key is needed.
 
 ```sh
@@ -41,6 +41,23 @@ The examples run in a trusted CLI process with `php -d ffi.enable=1`.
 Check your deployment's FFI policy before adopting this SDK. If your host
 forbids FFI, this binding cannot run there. Avoid enabling it globally
 on shared servers.
+
+## Check the SDK
+
+The syntax floor is PHP 8.2. The SDK checks (`composer test`) passed on
+Linux arm64 with the native Rust library loaded through FFI on these CLI
+builds (NTS):
+
+| PHP | Composer | Additional checks |
+| --- | --- | --- |
+| 8.2.37 | 2.5.5 | Laravel inventory, PSR-12, PHPStan |
+| 8.3.38, 8.4.29, 8.5.14 | 2.9.3 | SDK tests only |
+
+After `composer install` at the repository root, run `composer check` for
+PSR-12 formatting and PHPStan level 5 on the SDK source. Use `composer format`
+to apply formatting. The [full check](../../sdk/php/check.sh) requires both
+checks. The pinned tools are development dependencies only. Applications
+that require the package do not install them.
 
 ## Connect a model
 

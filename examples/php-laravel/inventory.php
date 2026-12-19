@@ -14,7 +14,8 @@ final class Inventory
     public function __construct(
         private ConnectionInterface $db,
         private int $shop,
-    ) {}
+    ) {
+    }
 
     public function stock(string $sku): int
     {

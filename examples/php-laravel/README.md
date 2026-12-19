@@ -4,7 +4,7 @@ Two shops sell the same red wine. Ask how many bottles remain, record a sale
 in the app, then ask again. The scripted model needs no credentials. Each
 answer must use one fresh SQLite query for the customer's shop.
 
-From the repository root, use Composer, PHP 8.2 or later with FFI and
+From the repository root, use Composer, 64-bit PHP 8.2–8.5 with FFI and
 PDO SQLite, Laravel's required PHP extensions, and the Rust toolchain.
 
 ```sh

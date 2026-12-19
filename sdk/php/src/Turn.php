@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace AgentInside;
@@ -9,8 +10,8 @@ use RuntimeException;
 /** Experimental. One owner per turn. Keep the library and the PHP host on the same revision. */
 final class Turn
 {
-    private FFI $ffi;
-    private FFI\CData $handle;
+    private readonly FFI $ffi;
+    private ?FFI\CData $handle;
 
     public static function open(int $steps, string $catalog): self
     {
@@ -33,27 +34,29 @@ final class Turn
             const char *turn_step(TurnHandle *handle, const char *receipt, size_t length);
             void turn_close(TurnHandle *handle);
             C, $library);
-        $this->handle = $this->ffi->turn_open($steps, $catalog, strlen($catalog))
+        $this->handle = $this->ffi->turn_open($steps, $catalog, strlen($catalog)) // @phpstan-ignore method.notFound (declared dynamically by FFI::cdef)
             ?? throw new RuntimeException('Invalid tool catalog');
     }
 
-    private function __clone() {}
+    private function __clone()
+    {
+    }
 
     public function step(string $receipt): string
     {
         if (!isset($this->handle)) {
             throw new RuntimeException('Closed turn');
         }
-        $output = $this->ffi->turn_step($this->handle, $receipt, strlen($receipt))
+        $output = $this->ffi->turn_step($this->handle, $receipt, strlen($receipt)) // @phpstan-ignore method.notFound (declared dynamically by FFI::cdef)
             ?? throw new RuntimeException('Invalid or closed turn');
         return is_string($output) ? $output : FFI::string($output);
     }
 
-    public function close()
+    public function close(): void
     {
         if (isset($this->handle)) {
-            $this->ffi->turn_close($this->handle);
-            unset($this->handle);
+            $this->ffi->turn_close($this->handle); // @phpstan-ignore method.notFound (declared dynamically by FFI::cdef)
+            $this->handle = null;
         }
     }
 

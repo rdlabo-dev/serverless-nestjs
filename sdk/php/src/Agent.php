@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace AgentInside;
@@ -8,31 +9,34 @@ use InvalidArgumentException;
 use stdClass;
 use Throwable;
 
-final class Agent
+final readonly class Agent
 {
     private Closure $model;
     private ?Closure $authorize;
-    private array $tools = [];
+    /** @var array<string, Tool> */
+    private array $tools;
 
     public function __construct(
         callable $model,
         array $tools,
-        private readonly ?string $contractVersion = null,
+        private ?string $contractVersion = null,
         ?callable $authorize = null,
-        private readonly int $maxSteps = 5,
+        private int $maxSteps = 5,
     ) {
         $this->model = $model(...);
         $this->authorize = $authorize === null ? null : $authorize(...);
+        $registered = [];
         foreach ($tools as $item) {
             $tool = $item instanceof Tool ? $item : Tool::read($item);
-            if (isset($this->tools[$tool->name])) {
+            if (isset($registered[$tool->name])) {
                 throw new InvalidArgumentException("Duplicate tool: $tool->name");
             }
             if ($tool->isAction && trim($contractVersion ?? '') === '') {
                 throw new InvalidArgumentException('Actions require a contract version');
             }
-            $this->tools[$tool->name] = $tool;
+            $registered[$tool->name] = $tool;
         }
+        $this->tools = $registered;
     }
 
     private function allowed(string $name): bool
@@ -57,7 +61,7 @@ final class Agent
     private function evidence(array $rows, stdClass $plan): array
     {
         $visible = [];
-        foreach ($plan as $index => $replacement) {
+        foreach ((array) $plan as $index => $replacement) {
             $row = $rows[$index];
             $this->tool($row['call']->name);
             $row['result'] = $replacement ?? $row['result'];
@@ -98,6 +102,8 @@ final class Agent
             $receipt['operation'] = $operation;
             $receipt['journal'] = ['question' => $question, 'saved' => $saved];
         }
+        $offered = [];
+        $plan = null;
         $rows = [];
         $claimed = false;
         $used = [];
@@ -119,6 +125,9 @@ final class Agent
                     $evidence = $this->evidence($rows, $plan->generation);
                     $input = ['generate' => $generate, 'evidence' => $evidence];
                 } else {
+                    if ($plan === null) {
+                        throw new TurnStopped('invalid_request');
+                    }
                     foreach ($offered as $spec) {
                         $this->tool($spec['name']);
                     }
