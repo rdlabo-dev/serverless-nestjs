@@ -193,8 +193,6 @@ test('a late selection cannot announce a read from an earlier generation', async
       'tool.completed',
       'stage.started',
       'stage.completed',
-      'stage.started',
-      'stage.completed',
       'run.completed',
     ],
   );

@@ -16,16 +16,16 @@ for (const channel of ['workers', 'sdk'])
     assert.equal(wrong.ok, false);
   });
 
-test('a rejected stock draft can switch from reference material to fresh inventory', async () => {
+test('a rejected stock lookup can switch from reference material to fresh inventory', async () => {
   const result = await run({ scenario: 'repair' });
   assert.ok(result.ok, JSON.stringify(result));
   const stock = result.turns[3];
   assert.deepEqual(
     stock.calls.map(c => c.name),
-    ['wineGuide', 'stock'],
+    ['stock'],
   );
   assert.equal(stock.offered[0], 1);
-  assert.ok(stock.offered[2] > 1);
+  assert.ok(stock.offered[1] > 1);
 });
 
 test('historical comparison controls still measure forced selection separately from the public agent', async () => {

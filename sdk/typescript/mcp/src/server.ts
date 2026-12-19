@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { ToolKind, type PortableTools, type ToolServices } from '@agent-inside/core';
-import { bindTools } from '@agent-inside/core/tools';
+import type { PortableTools, ToolServices } from '@agent-inside/core/portable';
+import { bindTools, ToolKind } from '@agent-inside/core/tools';
 import type {
   AuthenticatedMcpServer,
   AuthenticatedMcpServerOptions,
@@ -195,7 +195,7 @@ function buildServer<T extends PortableTools>(options: ServerOptions<T> & { auth
         description,
         inputSchema,
         outputSchema: portable ? schema : undefined,
-        annotations: { ...hints, readOnlyHint: kind !== ToolKind.Action },
+        annotations: { ...hints, readOnlyHint: !action },
       };
       if (!isSpecType.Tool(tool)) throw new TypeError('Invalid MCP tool definition: ' + name);
       // Core owns argument validation and transforms. The SDK needs the wire

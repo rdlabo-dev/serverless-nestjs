@@ -392,16 +392,15 @@ class Agent:
                 if schema and isinstance(response.get("text"), str) and "calls" not in response:
                     try:
                         answer = _answer(schema, response["text"])
+                        accepted_text = response["text"]
                     except ValueError:
                         response = None
                         usage["rejection"] = "invalid_output"
                         continue
                 history.append({"proposal": response, "verdicts": []})
             elif "review" in request:
-                proposal = request["review"]
                 rubric = json.loads(request["rubric"])
                 rubric["instructions"] += guidance
-                accepted_text = proposal.get("text") if schema else None
                 response, usage = await infer(
                     self._model.review,
                     deepcopy(request["review"]),

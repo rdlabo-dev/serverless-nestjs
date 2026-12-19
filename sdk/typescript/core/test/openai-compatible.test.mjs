@@ -116,7 +116,7 @@ test('abort while reading a response cannot become an unavailable or executable 
   });
 });
 
-test('single model skips difficulty prediction but independently reviews the answer', async t => {
+test('single model skips difficulty prediction and a plain reply needs no judgement', async t => {
   const { createAgent } = await import('@agent-inside/core');
   const provider = openAICompatible({
     baseURL: 'https://example.org',
@@ -139,8 +139,8 @@ test('single model skips difficulty prediction but independently reviews the ans
   });
   const result = await createAgent({ model: provider }).run('Stock?');
   assert.equal(result.text, '12 bottles');
-  assert.equal(result.usage.totalTokens, 20);
-  assert.deepEqual(requests, ['gen', 'judge']);
+  assert.equal(result.usage.totalTokens, 10);
+  assert.deepEqual(requests, ['gen']);
 });
 
 test('review failure keeps the rate limit and partial usage', async t => {
@@ -197,10 +197,7 @@ test('an independent reviewer receives only decision requests and streams no dra
   const run = createAgent({ model: withReview(model, reviewer) }).runStreamed('Stock?');
   const events = [];
   for await (const event of run.events) events.push(event);
-  assert.deepEqual(sent, [
-    ['one.example', 'Bearer one', 'gen'],
-    ['two.example', 'Bearer two', 'judge'],
-  ]);
+  assert.deepEqual(sent, [['one.example', 'Bearer one', 'gen']]);
   assert.equal(events.at(-1).result.text, 'reviewed reply');
   assert.equal(events.filter(e => e.type === 'run.completed').length, 1);
   assert.ok(!JSON.stringify(events.slice(0, -1)).includes('reviewed reply'));
@@ -235,9 +232,8 @@ test('wrapping built-in decisions preserves routing and keeps classification on 
       : response('decide', '{"review":{"choice":"accept"}}');
   });
   const gen = ['one.example', 'Bearer one', 'gen', []];
-  const review = ['two.example', 'Bearer two', 'judge', ['review']];
   await createAgent({ model }).run('Hello');
-  assert.deepEqual(sent.splice(0), [gen, ['one.example', 'Bearer one', 'router', ['review']]]);
+  assert.deepEqual(sent.splice(0), [gen]);
   const { z } = await import('zod');
   const stock = tool({
     kind: ToolKind.Read,
@@ -246,7 +242,7 @@ test('wrapping built-in decisions preserves routing and keeps classification on 
     execute: () => 1,
   });
   await createAgent({ model: withReview(model, reviewer), tools: { stock } }).run('Hello');
-  assert.deepEqual(sent, [['one.example', 'Bearer one', 'router', ['difficulty', 'read']], gen, review]);
+  assert.deepEqual(sent, [['one.example', 'Bearer one', 'router', ['difficulty', 'read']], gen]);
 });
 
 test('a generate-only provider still classifies when the answer model can change', async () => {
@@ -274,8 +270,8 @@ test('a generate-only provider still classifies when the answer model can change
   });
   const result = await createAgent({ model }).run('Stock?');
   assert.equal(result.text, '12 bottles');
-  assert.equal(result.usage.totalTokens, 30);
-  assert.deepEqual(sent, ['small', 'large', 'small']);
+  assert.equal(result.usage.totalTokens, 20);
+  assert.deepEqual(sent, ['small', 'large']);
 });
 
 test('an invalid independent reviewer cannot silently fall back to the primary', async () => {
@@ -309,10 +305,10 @@ test('an independent reviewer preserves the generation preset output limit capab
   assert.equal(result.finishReason, 'completed');
   assert.deepEqual(
     result.usage.calls.map(c => c.stage),
-    ['classify', 'generate', 'review'],
+    ['classify', 'generate'],
   );
   assert.deepEqual(limits, [50]);
-  assert.equal(send.mock.callCount(), 1);
+  assert.equal(send.mock.callCount(), 0);
 });
 
 test('estimated external reservations stop on unknown usage and settle the full hold', async t => {

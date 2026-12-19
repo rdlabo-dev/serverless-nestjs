@@ -143,8 +143,7 @@ Every returned classifier, generation, compaction and review sample contributes 
 | Routine generation   | Two local proposals rejected before review |    120 |           160 |
 | Reasoning generation | One lookup proposed                        |    180 |           340 |
 | Action review        | Accept and execute once                    |     50 |           390 |
-| Reasoning generation | Draft “12 bottles”                         |     90 |           480 |
-| Answer review        | Accept                                     |     40 |       **520** |
+| Reasoning generation | Return “12 bottles”                        |     90 |       **480** |
 
 `usage.calls` lists stage, model, tokens and available cost details.
 Each call uses the reported USD cost first, including zero. The AI SDK path reads

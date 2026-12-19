@@ -376,3 +376,25 @@ test('the shared playground retains scopes when starting a new thread', () => {
   });
   assert.match(output, /"missing":8.*New conversation.*"missing":12/s);
 });
+
+for (const entry of ['auth/client', 'auth', 'auth/workspace', 'mcp']) {
+  test(entry + ' loads independently of the Agent runtime', () => {
+    execFileSync(process.execPath, [
+      '--input-type=module',
+      '-e',
+      `
+        import { registerHooks } from 'node:module';
+        const root = import.meta.resolve('@agent-inside/core');
+        registerHooks({
+          load(url, context, next) {
+            if (url === root || url.endsWith('/agent/create.js')) throw Error(url);
+            if (process.argv[1] === 'auth/client' && url.endsWith('/embedded.js')) throw Error(url);
+            return next(url, context);
+          },
+        });
+        await import('@agent-inside/' + process.argv[1]);
+      `,
+      entry,
+    ]);
+  });
+}

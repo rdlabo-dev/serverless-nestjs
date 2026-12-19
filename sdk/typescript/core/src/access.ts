@@ -1,7 +1,7 @@
+import { tokenIssueScope } from './portable.js';
 import { runtime } from './wasm.js';
 
-/** Scope required to issue a personal token through delegation. */
-export const tokenIssueScope = 'tokens.issue';
+export { tokenIssueScope };
 
 /** Intersect current access with credential scopes and check requested grants and delegation limits. */
 export function scopeGrant(input: {

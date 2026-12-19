@@ -9,7 +9,7 @@ import Foundation
       #"{"complete":"partial","stop":"max_steps"}"#,
       #"{"complete":"partial","claim":{}}"#,
       #"{"execute":[]}"#,
-      #"{"review":{"text":"missing rubric"}}"#,
+      #"{"review":{"text":"unexpected"},"rubric":"check"}"#,
     ] {
       do {
         _ = try JSONDecoder().decode(Request.self, from: Data(wire.utf8))

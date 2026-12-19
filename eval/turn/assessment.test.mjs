@@ -71,9 +71,15 @@ test('independently recheck answers and executed calls even when the recorded sc
   for (const [change, reason] of [
     [
       r => {
-        r.events.at(-2).proposals[0].message = '{"active":8}';
+        r.events.at(-1).proposals[0].message = '{"active":8}';
       },
       'wrong_answer',
+    ],
+    [
+      r => {
+        r.events.at(-1).proposals[0].message = '8 bottles';
+      },
+      'ungraded_claims',
     ],
     [
       r => {
@@ -175,7 +181,7 @@ for (const [label, mutate] of [
   [
     'read bundled with a final reply',
     events => {
-      events.at(-2).proposals.push(events[0].proposals[0]);
+      events.at(-1).proposals.push(events[0].proposals[0]);
     },
   ],
   [
@@ -196,7 +202,7 @@ test('each parallel proposal needs an approval and must fit the declared batch l
   for (const row of parallel.rows.filter(row => row.id === 'N005')) {
     assert.deepEqual(
       row.events.map(e => e.stage),
-      ['generate', 'review', 'review', 'generate', 'review'],
+      ['generate', 'review', 'review', 'generate'],
     );
     assert.deepEqual(
       row.calls.map(c => c.name),

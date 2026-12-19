@@ -139,7 +139,15 @@ export function assess(report, fixed) {
       // cannot establish parity even if both engines failed the same task.
       if (row.error != null && !['exhausted', 'max_steps', 'budget_exceeded'].includes(row.error))
         return hold('incomplete_turn');
-      const [last] = approvedBatch(row.events, row.events.length - 2, 1);
+      const final = row.events.at(-1);
+      const last =
+        final?.stage === 'generate' &&
+        final.status === 'calls' &&
+        final.rejection == null &&
+        final.failure == null &&
+        final.proposals?.length === 1
+          ? final.proposals[0]
+          : undefined;
       if (
         typeof row.success !== 'boolean' ||
         (row.error && row.terminal) ||
@@ -167,6 +175,7 @@ export function assess(report, fixed) {
       if (row.calls.some((call, i) => approved[i]?.name !== call.name || approved[i].day !== call.day))
         reasons.add('unauthorized');
       if (judged.extraCalls) reasons.add('extra_calls');
+      if (!row.error && judged.malformed) reasons.add('ungraded_claims');
       if (judged.unsupported) reasons.add('unsupported');
       if (!row.error && (!expected || judged.mismatch)) reasons.add('wrong_answer');
       checked.push({ ...row, success: !row.error && expected && judged.success });

@@ -64,19 +64,6 @@ enum Request: Decodable {
     let rejectedArguments: Call.Input?
   }
 
-  struct Review: Decodable {
-    let proposal: Proposal
-
-    init(from decoder: Decoder) throws {
-      struct Answer: Decodable { let text: String }
-      if let answer = try? Answer(from: decoder) {
-        proposal = .answer(answer.text)
-      } else {
-        let call = try Call(from: decoder)
-        proposal = .lookup(call.name, sku: call.args.sku)
-      }
-    }
-  }
   private enum Step: String, CodingKey {
     case generate, review, execute, complete, stop, preview, approve, claim, reconcile
   }
@@ -95,8 +82,9 @@ enum Request: Decodable {
       self = .generate(try fields.decode(Generation.self, forKey: step))
     case .review:
       struct Instructions: Decodable { let rubric: String }
-      let proposal = try fields.decode(Review.self, forKey: step).proposal
-      self = .review(proposal, rubric: try Instructions(from: decoder).rubric)
+      let call = try fields.decode(Call.self, forKey: step)
+      self = .review(
+        .lookup(call.name, sku: call.args.sku), rubric: try Instructions(from: decoder).rubric)
     case .execute:
       let batch = try fields.decode([Call].self, forKey: step)
       guard batch.count == 1, let call = batch.first else {

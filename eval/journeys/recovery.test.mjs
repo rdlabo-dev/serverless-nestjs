@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { replay } from '../replay.mjs';
 
 for (const maxSteps of [5, 2]) {
-  test(`rejected warehouse lookups leave a reviewed limitation within ${maxSteps} steps`, async () => {
+  test(`rejected warehouse lookups leave a limitation within ${maxSteps} steps`, async () => {
     const reviewed = [];
     const text = '現在の店頭在庫は確認できません。';
     const model = aiSdk(
@@ -29,32 +29,22 @@ for (const maxSteps of [5, 2]) {
     const result = await createAgent({ model, tools: { central } }).run('月丘の今の店頭在庫は？', {
       limits: { maxSteps },
     });
-    assert.deepEqual(reviewed, maxSteps === 5 ? ['central', 'central', 'answer'] : ['central', 'answer']);
+    assert.deepEqual(reviewed, maxSteps === 5 ? ['central', 'central'] : ['central']);
     assert.equal(result.text, text);
   });
 }
 
-test('a missed lookup cannot consume the last chance to explain the limitation', async () => {
-  const offers = [];
-  const text = '現在の店頭在庫は確認できません。';
-  const model = aiSdk(
-    replay({
-      next({ tools }) {
-        offers.push(!!tools?.length);
-        return { text: tools?.length ? '17本' : text };
-      },
-      review(proposal) {
-        return proposal.answer === text ? 'accept' : 'lookup';
-      },
-    }),
-  );
+test('an unsupported draft is observable even when the turn completes', async () => {
+  const model = aiSdk(replay({ next: () => ({ text: '17本' }), review: () => assert.fail() }));
   const central = tool({
     kind: 'read',
     description: 'Warehouse stock only',
     inputSchema: z.strictObject({}),
     execute: () => assert.fail(),
   });
-  const result = await createAgent({ model, tools: { central } }).run('店頭在庫は？', { limits: { maxSteps: 3 } });
-  assert.deepEqual(offers, [true, true, false]);
-  assert.equal(result.text, text);
+  const result = await createAgent({ model, tools: { central } }).run('店頭在庫は？', {
+    limits: { maxSteps: 3 },
+  });
+  assert.equal(result.text, '17本');
+  assert.equal(result.finishReason, 'completed');
 });

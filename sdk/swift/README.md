@@ -25,11 +25,12 @@ The tests, app and replay link the same SDK build. Only tests use `@testable`.
 Replace the lookup with your existing `(String) throws -> Int` function.
 Bind the signed-in user's shop inside the service. Use `enabled` for changing
 permissions and enforce access in the service itself. The scripted reviewer
-accepts every proposal for the demo. Real model callbacks receive the question,
+accepts every lookup for the demo. Real model callbacks receive the question,
 generation instructions or review rubric, and visible read evidence.
 Each evidence item includes the lookup name, SKU and count. A single turn
 can read different SKUs in sequence. Generation returns a lookup or answer.
-Review receives that proposal and returns a verdict permitted by the rubric
+Only lookups go to review. The runtime checks ordinary replies locally.
+Return a verdict permitted by the review rubric
 (`accept`, `retry`, `arguments`, `lookup`, `clarify` or `blocked`).
 The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
 and the correction cases below exercise all six verdicts through `Agent.run`.

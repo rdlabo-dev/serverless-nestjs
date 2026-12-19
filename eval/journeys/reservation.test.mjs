@@ -147,16 +147,15 @@ for (const channel of ['sdk', 'workers']) {
           }
           if (generation === 2 && input.tools?.some(t => (t.function?.name ?? t.name) === 'update'))
             return { name: 'update', args: { change: ['current'] } };
-          return channel === 'workers'
-            ? { name: 'ask_user', args: { message: 'Which booking?', options: [], clarification: 'none' } }
-            : { text: 'Which booking?' };
+          return { text: 'Booking updated.' };
         }),
         tools: { update },
       });
       const result = await agent.run('Change K8');
       assert.equal(parses, batch ? 0 : 1);
       assert.deepEqual(writes, []);
-      assert.equal(result.text, 'Which booking?');
+      assert.equal(generation, 1);
+      assert.equal(result.text, 'No action taken. Could you clarify your request?');
     });
   }
 
@@ -236,12 +235,7 @@ for (const channel of ['sdk', 'workers']) {
           }
           if (generation === 2 && input.tools?.some(t => (t.function?.name ?? t.name) === 'update'))
             return { name: 'update', args: { change: { guests: 3 } } };
-          if (conflict && channel === 'workers')
-            return {
-              name: 'ask_user',
-              args: { message: 'Which booking?', options: [], clarification: 'none' },
-            };
-          return { text: 'Which booking?' };
+          return { text: 'Booking updated.' };
         }),
         tools: { update },
       });
@@ -250,7 +244,10 @@ for (const channel of ['sdk', 'workers']) {
       });
       assert.deepEqual(writes, conflict ? [] : [{ booking: 'H8', change: { guests: 3 }, generation: 2 }]);
       assert.equal(turn.finishReason, 'completed');
-      if (conflict) assert.equal(turn.text, 'Which booking?');
+      if (conflict) {
+        assert.equal(generation, 1);
+        assert.equal(turn.text, 'No action taken. Could you clarify your request?');
+      }
     });
   }
 

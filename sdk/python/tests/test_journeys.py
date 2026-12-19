@@ -116,14 +116,15 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
     async def test_undeclared_booking_requires_clarification(self):
         model = Model(
             {"calls": [{"name": "update", "args": {"guests": 3, "booking": "B"}}]},
-            {"text": "Which booking?", "reply": "question"},
+            {"text": "Booking updated.", "reply": "question"},
         )
         ctx = dict(revision="v1", view=False, writes=[])
         result = await Agent(model, tools=[update], contract_version="1").run(
-            "Change B", context=ctx, operation="B", journal=PendingJournal()
+            "Change B", context=ctx, operation="B", journal=PendingJournal(), output=Stock
         )
-        self.assertEqual(result.text, "Which booking?")
-        self.assertFalse(model.requests[1]["tools"])
+        self.assertIsNone(result.output)
+        self.assertEqual(result.text, "No action taken. Could you clarify your request?")
+        self.assertEqual(len(model.requests), 1)
         self.assertFalse(ctx["writes"])
 
     async def test_first_pending_interruption(self):
@@ -787,7 +788,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         events = [e async for e in thread.run_streamed("quantity", output=Stock, max_steps=3)]
         result = events[-1]["result"]
         self.assertEqual(result.output, {"count": 12})
-        self.assertEqual(len(result.usage.calls), 3)
+        self.assertEqual(len(result.usage.calls), 2)
         self.assertEqual(len(model.requests), 2)
         self.assertNotIn("false", str(model.requests[1]["history"]))
         self.assertEqual(result.text, '{"count":12}')

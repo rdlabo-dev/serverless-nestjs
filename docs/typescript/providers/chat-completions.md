@@ -66,7 +66,7 @@ wrapping or replacing its `jev` preserves the built-in routing policy. If you
 previously replaced `jev` that way to force classification, register it as
 `decide` instead.
 
-Review still runs independently. A missing verdict never becomes acceptance.
+Tool calls still receive independent review. Ordinary replies skip review. A missing verdict never becomes acceptance.
 
 For server-side diagnostics inspect `result.usage.calls` by stage.
 A failure can include `failure` and `retryAfterMs`. A delay is informational

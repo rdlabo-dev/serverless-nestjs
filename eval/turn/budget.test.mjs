@@ -57,7 +57,7 @@ test('a cancellation before inference releases capacity, an interrupted provider
   assert.deepEqual(budget.snapshot.holds, {});
 });
 
-test('Workers prices generation at the Rust selected tier and review independently', async () => {
+test('Workers prices the final generation at the selected tier without review', async () => {
   const budget = account(),
     selected = [];
   const provider = Object.assign(
@@ -85,8 +85,8 @@ test('Workers prices generation at the Rust selected tier and review independent
   const routing = { needsReasoning: true, rates: { reasoning: { input: 1, output: 2 } } };
   assert.equal((await run(budget, { provider, routing })).text, 'done');
   assert.deepEqual(selected, ['strong']);
-  assert.equal(budget.snapshot.usd, '0.200007');
-  assert.equal(budget.snapshot.tokens, 9);
+  assert.equal(budget.snapshot.usd, '0.000007');
+  assert.equal(budget.snapshot.tokens, 5);
 });
 
 test('a pending hold blocks concurrent work and bills a cancelled but reported response', async () => {
