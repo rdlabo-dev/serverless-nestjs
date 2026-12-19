@@ -20,7 +20,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
     "verify": "npm run build && npm run verify:built",
-    "verify:built": "npm run lint && npm run format:check && npm run verify:built --workspaces && node --test test/release.test.mjs eval/grade.test.mjs test/docs.test.mjs test/shared.test.mjs test/conformance.test.mjs && node examples/typescript/restaurant/index.mjs && node examples/typescript/access.mjs && node eval/context.mjs && node eval/effects.mjs && node eval/intent.mjs && node eval/tool-contract.mjs && node eval/compare.mjs && node scripts/api.mjs && node scripts/consumer.mjs",
+    "verify:built": "npm run lint && npm run format:check && npm run verify:built --workspaces && node --test test/release.test.mjs eval/grade.test.mjs eval/recording.test.mjs test/docs.test.mjs test/shared.test.mjs test/conformance.test.mjs && node examples/typescript/restaurant/index.mjs && node examples/typescript/access.mjs && node eval/context.mjs && node eval/effects.mjs && node eval/intent.mjs && node eval/tool-contract.mjs && node eval/compare.mjs && node scripts/api.mjs && node scripts/consumer.mjs",
     "api:update": "npm run build && node scripts/api.mjs --write",
     "api:check": "npm run build && node scripts/api.mjs",
     "preview": "npm run build && node scripts/consumer.mjs --keep-packs",
