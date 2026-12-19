@@ -54,6 +54,5 @@ export const resumable = new WeakMap<
     context: ToolContext<unknown>,
     claim: () => Promise<void>,
     start: () => void,
-    matches: (saved: ToolPreview, current: ToolPreview) => boolean,
   ) => Promise<string | false>
 >();

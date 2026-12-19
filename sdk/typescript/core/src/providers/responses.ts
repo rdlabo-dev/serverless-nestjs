@@ -8,7 +8,7 @@ import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { z } from 'zod';
 
 // Serialize a provider-neutral tool definition onto the Responses API wire shape.
-export function toResponsesTool(def: { name: string; description: string; parameters: object; strict?: boolean }) {
+function toResponsesTool(def: { name: string; description: string; parameters: object; strict?: boolean }) {
   return {
     type: 'function' as const,
     name: def.name,

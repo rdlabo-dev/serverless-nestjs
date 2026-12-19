@@ -20,8 +20,6 @@ export type ExecutionConfig = {
   readonly reviewPreview?: PreviewReview;
 };
 
-export type ExecutionMode = ExecutionConfig & { readonly interrupts?: boolean };
-
 export interface Pending extends Interrupt {
   name: string;
   version: string;

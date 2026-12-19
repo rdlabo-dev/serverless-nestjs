@@ -76,7 +76,7 @@ interface AllowanceOptions extends HoldOptions, NoBudgetLimits {
   store?: BudgetStore;
 }
 
-export interface MonthlyTokens extends AllowanceOptions {
+interface MonthlyTokens extends AllowanceOptions {
   /** UTC calendar-month limit with automatic rollover. */
   monthlyTokens: number;
   limitTokens?: never;

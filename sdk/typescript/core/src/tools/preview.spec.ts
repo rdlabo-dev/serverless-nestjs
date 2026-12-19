@@ -1,5 +1,5 @@
 import { expect, expectTypeOf, test } from 'vitest';
-import { previewMatches } from '../agent/preview.js';
+import { approvalKey } from './confirmation.js';
 import { validateDisplay, validatePreview, type ActionPolicy, type ToolPreview } from './preview.js';
 
 const preview = {
@@ -21,14 +21,14 @@ test('only constant not_required can omit a preview', () => {
   expectTypeOf(policy.preview).toBeFunction();
 });
 
-test('snapshot detaches all fields and ignores only object key order', async () => {
+test('snapshot detaches all fields and ignores only object key order', () => {
   const source = structuredClone(preview);
   const saved = validatePreview(source);
   source.changes.guests.after.reverse();
   source.warnings.push('c');
   expect(saved).toEqual(preview);
   const { guests, fee } = preview.changes;
-  expect(await previewMatches(saved, { ...preview, changes: { guests, fee } })).toBe(true);
+  expect(approvalKey(saved)).toBe(approvalKey({ ...preview, changes: { guests, fee } }));
   for (const change of [
     { revision: 'r2' },
     { summary: 'Cancel' },
@@ -36,7 +36,7 @@ test('snapshot detaches all fields and ignores only object key order', async () 
     { warnings: ['b', 'a'] },
     { warnings: source.warnings },
   ])
-    expect(await previewMatches(saved, { ...preview, ...change })).toBe(false);
+    expect(approvalKey(saved)).not.toBe(approvalKey({ ...preview, ...change }));
 });
 
 test('invalid or lossy previews cannot be used for approval', () => {

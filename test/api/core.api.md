@@ -1034,7 +1034,7 @@ export declare function vercelGateway(apiKey: string): PresetProvider;
 
 // routing/outcomes.d.ts
 import type { TurnUsage } from '../types/usage.js';
-export interface ModelStats {
+interface ModelStats {
     accepted: number;
     attempts: number;
     tokens: number;
@@ -1324,7 +1324,7 @@ export type PortableAction<C extends object, S extends ToolInput = ToolInput> = 
     readonly [actionDefinition]: true;
 };
 declare const readInput: unique symbol;
-export declare const readDefinition: unique symbol;
+declare const readDefinition: unique symbol;
 export interface PortableRead<C extends object, Value, S extends ToolInput = ToolInput> extends ToolOperation<C> {
     readonly [readInput]?: {
         schema: S;
@@ -1716,7 +1716,7 @@ export type TraceEntry = TraceTiming & ({
 } | (Readonly<Sample> & {
     readonly compaction?: ReturnType<typeof import('../context/compaction.js').measureHandoff>;
 }));
-export type ThreadProgress = ProgressEvent & EventMetadata;
+type ThreadProgress = ProgressEvent & EventMetadata;
 type Live = ThreadProgress | (EventMetadata & {
     type: 'run.started';
     threadId: string | null;
@@ -1820,7 +1820,7 @@ export interface TurnAccounting<U = TurnUsage> {
     usage: U;
     budget?: TokenBudget;
 }
-export interface TurnDetails extends TurnAccounting<Usage> {
+interface TurnDetails extends TurnAccounting<Usage> {
     runId: string;
     text: string;
     threadId: string | null;
@@ -2059,7 +2059,7 @@ interface AllowanceOptions extends HoldOptions, NoBudgetLimits {
     scope?: string;
     store?: BudgetStore;
 }
-export interface MonthlyTokens extends AllowanceOptions {
+interface MonthlyTokens extends AllowanceOptions {
     monthlyTokens: number;
     limitTokens?: never;
 }

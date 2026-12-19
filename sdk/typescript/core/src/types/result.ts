@@ -24,7 +24,7 @@ export interface TurnAccounting<U = TurnUsage> {
   budget?: TokenBudget;
 }
 
-export interface TurnDetails extends TurnAccounting<Usage> {
+interface TurnDetails extends TurnAccounting<Usage> {
   /** Original execution ID. Keep server-side for recovery. */
   runId: string;
   text: string;

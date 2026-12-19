@@ -402,7 +402,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     },
   };
   if (options.reconcile) reconcilers.set(action, options.reconcile);
-  resumable.set(action, async (command, request, claim, start, previewMatches) => {
+  resumable.set(action, async (command, request, claim, start) => {
     const saved = JSON.parse(command.input);
     if (calendarFactory(schema) && !saved?.calendar?.today) return false;
     const parsed = calendarFactory(schema)
@@ -415,7 +415,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
     if (!preview || options.consume) return false;
     const previous = command.preview;
     if (previous.summary !== command.summary) return false;
-    if (!previewMatches(previous, preview)) throw new RenewApproval(preview);
+    if (approvalKey(previous) !== approvalKey(preview)) throw new RenewApproval(preview);
     await claim();
     if (request.abortSignal?.aborted || Date.now() >= command.expiresAt) return false;
     if (!available(options.enabled, request.context)) return false;

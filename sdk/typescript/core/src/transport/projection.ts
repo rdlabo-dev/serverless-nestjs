@@ -10,7 +10,7 @@ export type JsonBody<B> = B extends PromiseLike<unknown> | CallableFunction | Ne
         ? B
         : never;
 
-export function publicJson(body: unknown) {
+function publicJson(body: unknown) {
   try {
     return encode(body, 'response');
   } catch (cause) {

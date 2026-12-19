@@ -40,14 +40,14 @@ export async function prepareTurn(
     if (command.kind !== 'start' || execution) throw new TypeError('Durable execution requires a thread');
     return { message: command.input, state: undefined, restored: false };
   }
-  const { key, context, activeNames, signal, budgetScope } = session;
+  const { key, activeNames, signal, budgetScope } = session;
   let { state } = session;
   const policy = execution?.checkpoints;
   if (command.kind === 'resume' && !execution?.interrupts)
     return finishTurn(id, undefined, { errorCode: 'invalid_request' });
   if (command.kind !== 'start' && state && execution && needsReconciliation(state)) {
     const target = command.kind === 'resume' ? command.decision : { runId: command.runId };
-    return execution.reconcile(id, key, state, target, activeNames, context, observation, signal, budgetScope);
+    return execution.reconcile(id, session, state, target, observation);
   }
   if (command.kind === 'recover') {
     const row = state?.execution;
@@ -78,18 +78,7 @@ export async function prepareTurn(
   }
   if (command.kind === 'resume') {
     if (!execution || !state) return finishTurn(id, undefined, { errorCode: 'invalid_request' });
-    return execution.resume(
-      id,
-      key,
-      state,
-      command.decision,
-      activeNames,
-      context,
-      signal,
-      observation,
-      restoreMedia,
-      budgetScope,
-    );
+    return execution.resume(id, session, state, command.decision, observation, restoreMedia);
   }
   if (blocksNewRun(state)) return finishTurn(id, undefined, { errorCode: 'thread_conflict' });
   if (execution?.interrupts && !state?.execution) {

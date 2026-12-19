@@ -24,7 +24,7 @@ export const emptyInput: StandardSchemaV1<Empty, Empty> & StandardJSONSchemaV1 =
 };
 
 export const calendarInputs = new WeakMap<ToolInput, (calendar: CalendarOptions) => ToolInput>();
-export function bindInput(schema: ToolInput, calendar?: CalendarOptions) {
+function bindInput(schema: ToolInput, calendar?: CalendarOptions) {
   return (calendar && calendarInputs.get(schema)?.(calendar)) ?? bindSchema(schema, calendar);
 }
 export type ArgumentsOf<S extends ToolInput> = StandardSchemaV1.InferOutput<S>;

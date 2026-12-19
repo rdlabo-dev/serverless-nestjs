@@ -1,3 +1,4 @@
+import { approvalPolicy } from '../usage/policy.js';
 import type { Runtime, ThreadExecution } from '../types/runtime.js';
 import type { StreamSignal } from '../types/events.js';
 import { acceptsEvents } from '../transport/delivery.js';
@@ -59,8 +60,6 @@ export function bindAgent(
   runtime: Runtime,
   options: {
     accounts: import('../usage/budget-store.js').BudgetStore;
-    reservationExecution?: (budget: object) => ExecutionServices;
-
     execution?: ExecutionServices;
     storage?: AssistantStorage;
     availableTools: ReturnType<typeof import('../tools/access.js').toolAvailability>;
@@ -73,20 +72,6 @@ export function bindAgent(
   function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[] }) {
     if ('principal' in identity) throw new TypeError('Use scope and context instead of principal');
     const scope = owner(identity);
-    function executionForTurn(request: ResolvedRequest, kind: Submission['kind']) {
-      if (
-        request.limits?.maxOutputTokens !== undefined &&
-        runtime.supportsMaxOutputTokens === false &&
-        kind !== 'resume'
-      )
-        throw new InvalidAdmission('This provider does not support maxOutputTokens');
-      if (request.allowance && request.budgetScope === undefined) {
-        if (options.execution?.checkpoints)
-          throw new InvalidAdmission('Checkpoints require an identifiable token allowance');
-        if (options.reservationExecution) return options.reservationExecution(request.allowance);
-      }
-      return options.execution;
-    }
     if (options.storage?.conversations && !scope) throw new TypeError('Supply a trusted scope for this conversation');
     if (id !== null) threadKey(id, scope);
     else if (options.execution) throw new TypeError('Durable execution requires a thread');
@@ -124,7 +109,17 @@ export function bindAgent(
       emit?: (event: StreamSignal) => void,
       control?: Control,
     ): Promise<RunResult> {
-      const execution = executionForTurn(request, input.kind);
+      const { execution } = options;
+      if (
+        request.limits?.maxOutputTokens !== undefined &&
+        runtime.supportsMaxOutputTokens === false &&
+        input.kind !== 'resume'
+      )
+        throw new InvalidAdmission('This provider does not support maxOutputTokens');
+      const reservation = request.budgetScope === undefined ? request.allowance : undefined;
+      if (reservation && execution?.checkpoints)
+        throw new InvalidAdmission('Checkpoints require an identifiable token allowance');
+      const approval = execution?.interrupts ? approvalPolicy(reservation) : undefined;
       let command: RunCommand;
       if (input.kind === 'http') {
         const parsed = await readTurn(input.request, request.signal ?? input.request.signal);
@@ -165,6 +160,7 @@ export function bindAgent(
           execution?.checkpoints ? 'checkpoint' : undefined,
         );
         if (!session) return finishTurn(id, undefined, { errorCode: 'forbidden' });
+        session.approval = approval;
         observation.maxParallelReads = request.limits?.maxParallelReads;
         const { signal } = run;
         const { key, context, activeNames } = session;
@@ -234,13 +230,12 @@ export function bindAgent(
             signal?.throwIfAborted();
             const paused = await execution.pause(
               id,
-              key,
+              session,
               state,
               control?.question(message) ?? message,
               error.cause,
               error,
               observation.journal,
-              session.budgetScope,
             );
             if (paused.finishReason !== 'interrupted') return paused;
             fresh = false;
