@@ -31,6 +31,9 @@ const mcp = createMcpServer({
 });
 declare const request: Request;
 declare const context: Services;
+const extraAccess = { context, allowedTools: ['inventory'] };
+// @ts-expect-error Only the active access contract is accepted through variables.
+mcp.handle(request, extraAccess);
 mcp.handle(request, { context }) satisfies Promise<Response>;
 // @ts-expect-error OAuth grants must be resolved before calling the server.
 mcp.handle(request, { context, scopes: [Permission.InventoryRead] });
@@ -99,6 +102,12 @@ const configured = {
   auth,
 } satisfies AuthenticatedMcpServerOptions<typeof protectedTools>;
 const protectedServer = createMcpServer(configured);
+// @ts-expect-error ResourceAuth returns raw OAuth scopes that the host must apply first.
+createMcpServer({ ...configured, auth: resource });
+declare const mixedAccess:
+  { context: Services; scopes: readonly string[] } | { context: Services; consumeApproval: null };
+// @ts-expect-error Every member of the access union must be ready for dispatch.
+mcp.handle(request, mixedAccess);
 // @ts-expect-error Authentication requires a credential verifier.
 createAuth({ authorize: async () => ({ context, scopes: [], accessVersion: '1' }) });
 

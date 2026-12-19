@@ -27,7 +27,7 @@ it('reserves for the configured step limit and only includes compaction when a b
   const options = { maxOutputTokens: 100 };
   const estimate = estimateTokens(first, options);
   expect(estimate).toBe(5 * estimateTokens(first, { ...options, maxSteps: 1 }));
-  const memory = { batch: { through: '1', turns: ['older'] } };
+  const memory = { batch: { through: '1', ids: ['1'], turns: ['older'] } };
   expect(estimateTokens(first, { ...options, memory })).toBeGreaterThan(estimate);
   expect(estimateTokens(first, { ...options, maxSteps: 0, memory })).toBe(0);
 });

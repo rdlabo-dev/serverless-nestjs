@@ -14,13 +14,10 @@ export interface ToolCall {
 // These policies must be bound by a builder before a handler can be dispatched.
 export type BoundOptions = {
   needsApproval?: never;
-  permissions?: never;
   kind?: never;
   paginate?: never;
-  approve?: never;
   approval?: never;
   preview?: never;
-  constraints?: never;
 };
 
 /** A provider-independent tool schema with handlers to validate and execute a call. */

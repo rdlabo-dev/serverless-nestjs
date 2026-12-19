@@ -1,3 +1,4 @@
+import { checkKeys } from '../utils/options.js';
 import { policy as runtimePolicy, policyText } from '../wasm.js';
 import { encode } from '../utils/json.js';
 import { reviewDisplay, validatePreview } from '../tools/preview.js';
@@ -49,9 +50,7 @@ export function executionFor(settings: ExecutionConfig | undefined, { catalog, n
   if (settings === undefined) return;
   if (!settings || typeof settings !== 'object' || typeof store?.withLock !== 'function')
     throw new TypeError('Durable execution requires a durable conversation store with withLock');
-  for (const key of Object.keys(settings)) {
-    if (!Object.hasOwn(executionKeys, key)) throw new TypeError('Unknown execution setting: ' + key);
-  }
+  checkKeys(settings, Object.keys(executionKeys), 'execution');
   const handlers = new Map<string, NonNullable<ReturnType<typeof resumable.get>>>();
   for (const operation of catalog) {
     const handler = resumable.get(operation);

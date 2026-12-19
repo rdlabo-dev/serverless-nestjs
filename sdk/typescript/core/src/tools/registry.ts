@@ -14,14 +14,8 @@ import type { SchemaView } from './schema.js';
 import type { ToolContext } from '../types/tool.js';
 import { policy, policyText } from '../wasm.js';
 import { availability } from './access.js';
-import {
-  available,
-  type Availability,
-  pairedDescription,
-  checkBoundTool,
-  type AccessBoundary,
-  checkAccessKeys,
-} from './contract.js';
+import { checkKeys } from '../utils/options.js';
+import { available, type Availability, pairedDescription, operationKeys } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 
 // Only actions that opt into chat consultation have a derived read.
@@ -64,6 +58,8 @@ export type PortableTools = Tools<never>;
 /** The combined application context required by every tool in a map. */
 export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
 
+const toolKeys = [...operationKeys, 'paginate', 'outputSchema'] as const;
+type ToolKeys<T> = Record<Exclude<keyof T, (typeof toolKeys)[number] | symbol>, never>;
 // Narrow both halves before contextual typing so reads and actions infer distinct execution contexts.
 type InputOf<S> = S extends ToolInput ? S : typeof emptyInput;
 type Explicit<
@@ -83,8 +79,7 @@ type Explicit<
     | ({ kind: ToolKind.Action; paginate?: never } & Projection<FinalOutput<Result>, Raw>)
     | { kind: ToolKind.Proposal; paginate?: never; outputSchema?: never },
     { kind: K }
-  > &
-  AccessBoundary & {
+  > & {
     [previewRead]?: boolean;
     /** A synchronous availability check on the current host context. */
     enabled?: Availability<C>;
@@ -94,7 +89,6 @@ type Explicit<
     name?: never;
     readonly [bind]?: never;
     needsApproval?: never;
-    constraints?: never;
   } & ({ inputSchema: S } | ([S] extends [undefined] ? { inputSchema?: never } : never));
 
 /**
@@ -108,10 +102,13 @@ export function tool<
   C extends object | undefined = undefined,
   Output = FinalOutput<Result>,
   Raw = unknown,
+  T extends object = object,
 >(
-  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
-    outputSchema: StandardSchemaV1<Raw, Output>;
-  },
+  options: T &
+    ToolKeys<T> &
+    Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
+      outputSchema: StandardSchemaV1<Raw, Output>;
+    },
 ): PortableRead<C extends object ? C : object, Output, InputOf<S>>;
 export function tool<
   S extends ToolInput | undefined = undefined,
@@ -119,52 +116,40 @@ export function tool<
   C extends object | undefined = undefined,
   Output = FinalOutput<Result>,
   Raw = unknown,
+  T extends object = object,
 >(
-  options: Explicit<S, Result, C, Output, Raw, ToolKind.Read>,
+  options: T & ToolKeys<T> & Explicit<S, Result, C, Output, Raw, ToolKind.Read>,
 ): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
 export function tool<
   S extends ToolInput | undefined = undefined,
   Result = unknown,
   C extends object | undefined = undefined,
   Raw = Fields,
+  T extends object = object,
 >(
-  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action>,
+  options: T & ToolKeys<T> & Explicit<S, Result, C, unknown, Raw, ToolKind.Action>,
 ): PortableAction<C extends object ? C : object, InputOf<S>>;
 export function tool<
   S extends ToolInput | undefined = undefined,
   Result = unknown,
   C extends object | undefined = undefined,
   Raw = Fields,
+  T extends object = object,
 >(
-  options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal>,
+  options: T & ToolKeys<T> & Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal>,
 ): ToolOperation<C extends object ? C : object>;
 export function tool(options: object): unknown {
-  checkAccessKeys(options);
+  checkKeys(options, toolKeys, 'tool');
   if (!('kind' in options)) throw new TypeError('A tool requires an explicit kind');
   // Resolve getters once so the policy checked here is also the one dispatched.
   const definition = { ...options } as Explicit<ToolInput, unknown>;
-  for (const key of [
-    bind,
-    'inputSchema',
-    'enabled',
-    'name',
-    'paginate',
-    'outputSchema',
-    'approve',
-    'approval',
-    'preview',
-    'consume',
-    'needsApproval',
-    'constraints',
-    'reconcile',
-  ]) {
+  for (const key of [bind, ...toolKeys]) {
     if (key in options && !Object.hasOwn(definition, key))
       throw new TypeError('Tool policies must be own enumerable properties');
   }
   if (definition.inputSchema === undefined) definition.inputSchema = emptyInput;
   if (definition.title !== undefined && (typeof definition.title !== 'string' || !definition.title.trim()))
     throw new TypeError('Expected a nonempty tool title');
-  if ('approve' in options) throw new TypeError('Use approval and preview for actions');
   const consultable =
     definition.kind === ToolKind.Action && !('approval' in definition) && typeof definition.preview === 'function';
   if (definition.kind === ToolKind.Action) {
@@ -301,7 +286,7 @@ function outputShape(schema: StandardSchemaV1) {
 
 function bindTool(name: string, entry: object, io: SchemaView) {
   if (!(bind in entry)) return undefined;
-  checkBoundTool(entry);
+  checkKeys(entry, ['title'], 'registered tool');
   if ('execute' in entry || typeof entry[bind] !== 'function')
     throw new TypeError('Cannot override a registered operation');
   const operation = (entry as ToolOperation)[bind](name, io);

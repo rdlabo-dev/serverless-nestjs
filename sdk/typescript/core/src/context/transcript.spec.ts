@@ -48,11 +48,11 @@ it('skips orphan and mismatched replies and blocks compaction for partial transc
   expect(session.memory.pending).toHaveLength(10);
 });
 
-it('validates the wire format against the actual compaction plan, including legacy batches without ids', () => {
+it('validates the wire format against the actual compaction plan, requiring an ID for each turn', () => {
   const { memory } = memorySchemas({ maxIdLength: 80, maxTextLength: 65536 });
   const { batch } = openTranscript(rows, { project }).memory;
   expect(memory.safeParse({ batch }).success).toBe(true);
-  expect(memory.safeParse({ batch: { ...batch, ids: undefined } }).success).toBe(true);
+  expect(memory.safeParse({ batch: { ...batch, ids: undefined } }).success).toBe(false);
   expect(memory.safeParse({ batch: { ...batch, through: 'a9' } }).success).toBe(false);
   expect(memory.safeParse({ batch: { ...batch, ids: ['a6'] } }).success).toBe(false);
 });
@@ -92,7 +92,7 @@ it('matches delayed replies by ID and keeps independent ordering for replay and 
   ]);
 });
 
-it('retains follow-up answers with their question and resumes before a correction on a legacy boundary', () => {
+it('retains follow-up answers with their question and resumes before a correction when the reply omits replyTo', () => {
   const correction = { id: 'fix', speaker: 'assistant' as const };
   const tail = { id: 'tail', speaker: 'assistant' as const, replyTo: 'q9' };
   const input = [...rows.slice(0, 14), correction, ...rows.slice(14), tail];

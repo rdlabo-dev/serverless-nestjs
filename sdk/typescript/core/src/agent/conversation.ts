@@ -5,7 +5,7 @@ import { acceptsEvents } from '../transport/delivery.js';
 import { readTurn } from '../transport/input.js';
 import { ExpiredAttachment } from '../conversation/checkpoint.js';
 import { persistInput, restoreInput } from '../conversation/artifacts.js';
-import { checkKeys } from './admission.js';
+import { checkKeys } from '../utils/options.js';
 import { checkLimitPlacement } from '../usage/invocation.js';
 import { Pause } from '../tools/confirmation.js';
 import type { InterruptDecision } from '../types/approval.js';
@@ -318,8 +318,7 @@ export function bindAgent(
     checkKeys(identity, ['scope'], 'thread');
     const { submit, discard } = open(id, fresh, identity);
     function checkThreadOptions(settings: ThreadRunOptions) {
-      if ('threadId' in settings || 'scope' in settings || 'principal' in settings)
-        throw new TypeError('A thread already owns its ID and scope');
+      if ('threadId' in settings || 'scope' in settings) throw new TypeError('A thread already owns its ID and scope');
     }
     async function run(
       message: AgentInput | Request,

@@ -75,20 +75,23 @@ export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptio
 };
 
 /** Supplies trusted tool context and approval handling. Set `consumeApproval` to null to hide actions. */
-export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & {
-  scopes?: never;
-  allowedTools?: never;
-};
+export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>>;
+
+type AccessOptions<T extends PortableTools, A> = A &
+  Record<Exclude<A extends unknown ? keyof A : never, keyof McpRequestOptions<T>>, never>;
 
 /** Handles requests or registers tools on a fresh SDK server using access supplied by the host. */
 export interface McpServer<T extends PortableTools> {
   readonly authorization: 'manual';
   /** Attach to a fresh official McpServer before connecting an SDK transport. */
-  register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;
+  register<S extends SdkServer, A extends McpRequestOptions<T> = McpRequestOptions<T>>(
+    sdk: S,
+    access: AccessOptions<T, A>,
+  ): S;
   /** Handle an MCP request with caller-provided access. */
-  handle(
+  handle<A extends McpRequestOptions<T>>(
     request: Request,
-    options: McpRequestOptions<T>,
+    options: AccessOptions<T, A>,
     challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>,
   ): Promise<Response>;
 }

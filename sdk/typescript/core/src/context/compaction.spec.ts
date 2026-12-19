@@ -76,6 +76,7 @@ it('sizes a short handoff against the actual escaped history before generation',
     checkpoint: previous,
     batch: {
       through: '3',
+      ids: ['3'],
       turns: [JSON.stringify({ user: '4名の見積りは？', assistant: '合計19,500円です。' })],
     },
     pending: [{ text: 'not part of this batch'.repeat(30) }],
@@ -101,7 +102,7 @@ it('sizes a short handoff against the actual escaped history before generation',
 
 it('keeps the transcript without buying a handoff when even its envelope cannot shrink', async () => {
   const driver = decisions('next', { jev: async () => undefined }, new Observation());
-  const memory = { batch: { through: '1', turns: ['x'] } };
+  const memory = { batch: { through: '1', ids: ['1'], turns: ['x'] } };
   const result = await driver.checkpoint(memory, undefined, async () => {
     throw Error('impossible to shrink');
   });

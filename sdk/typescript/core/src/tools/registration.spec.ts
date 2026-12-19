@@ -8,6 +8,9 @@ test('tool maps need no string permissions or separate registration', () => {
   const read = { kind: ToolKind.Read, description: 'Read', execute: () => 1 } as const;
   // @ts-expect-error OAuth scopes do not belong on tool definitions.
   expect(() => tool({ ...read, ...{ scopes: ['obsolete'] } })).toThrow();
+  const unexpected = { ...read, permission: 'ignored' };
+  // @ts-expect-error Unknown settings must also fail through variables.
+  expect(() => tool(unexpected)).toThrow(/permission/);
   expect(bindTools({ read: tool(read) })[0]).not.toHaveProperty('scopes');
 });
 test('only omitted approval opts into chat consultation', async () => {

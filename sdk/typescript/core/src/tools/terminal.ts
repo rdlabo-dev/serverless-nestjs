@@ -24,7 +24,8 @@ import { approvalKey, reconcilers, writeBoundary, RenewApproval, Pause, resumabl
 import { checkReadOutput, toolOutcomes } from './outcomes.js';
 import { snapshotArguments, agentInput } from './arguments.js';
 import { hasUndeclaredFields, lostUnionFields, toolSchema, type SchemaView } from './schema.js';
-import { available, type Availability, type AccessBoundary, checkAccessKeys } from './contract.js';
+import { checkKeys } from '../utils/options.js';
+import { available, type Availability, operationKeys, ToolKind } from './contract.js';
 import { acceptArguments, parsedArguments, lostTargets } from './arguments.js';
 import type { ToolCall } from '../types/tool.js';
 
@@ -144,10 +145,8 @@ export function defineRead<S extends ToolInput, Name extends string, Facts>(
 
 const project = Symbol('public action fields');
 
-export function isOperation(tool: object) {
-  return (
-    ('confirmation' in tool && tool.confirmation === true) || ('presentation' in tool && tool.presentation === true)
-  );
+export function isOperation(tool: object): boolean {
+  return 'operationKind' in tool;
 }
 
 // Host-facing terminal replies can contain private results. Every model adapter must
@@ -193,18 +192,17 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
   name: Name,
   description: string,
   schema: S,
-  options: ActionPolicy<ArgumentsOf<S>, unknown> &
-    AccessBoundary & {
-      enabled?: Availability;
-      reconcile?: import('./confirmation.js').Reconcile<unknown>;
-      reply?: (result: Result) => string;
-      toModelOutput?: ActionProjection<Result>;
-      consume?: (input: ArgumentsOf<S>, invocation: ToolContext<unknown>) => Promise<boolean>;
-      execute(args: ArgumentsOf<S>, options: ActionContext<unknown>): Result | Promise<Result>;
-    },
+  options: ActionPolicy<ArgumentsOf<S>, unknown> & {
+    enabled?: Availability;
+    reconcile?: import('./confirmation.js').Reconcile<unknown>;
+    reply?: (result: Result) => string;
+    toModelOutput?: ActionProjection<Result>;
+    consume?: (input: ArgumentsOf<S>, invocation: ToolContext<unknown>) => Promise<boolean>;
+    execute(args: ArgumentsOf<S>, options: ActionContext<unknown>): Result | Promise<Result>;
+  },
   io: SchemaView = 'model',
 ) {
-  checkAccessKeys(options);
+  checkKeys(options, [...operationKeys, 'name'], 'operation');
   function reply(result: Result) {
     try {
       const text: unknown = options.reply?.(result);
@@ -322,7 +320,7 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
   );
   const action = {
     ...tool,
-    confirmation: true as const,
+    operationKind: ToolKind.Action as const,
     async execute(call: ToolCall, ctx: unknown) {
       const input = agentInput(call);
       const journal = writeBoundary.get(call);
@@ -409,5 +407,5 @@ export function defineProposal<S extends ToolInput, Name extends string>(
     undefined,
     io,
   );
-  return { ...tool, presentation: true as const, execute: tracked(tool.execute) };
+  return { ...tool, operationKind: ToolKind.Proposal as const, execute: tracked(tool.execute) };
 }

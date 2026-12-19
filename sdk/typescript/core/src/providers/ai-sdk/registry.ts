@@ -1,6 +1,6 @@
 import type { Tool, ToolSet } from 'ai';
 import type { AssistantTool, AssistantToolSpec } from '../../types/ai-sdk.js';
-import { checkBoundTool } from '../../tools/contract.js';
+import { checkKeys } from '../../utils/options.js';
 import { checkReads, isRead } from '../../tools/reads.js';
 import { toolEntries, type ToolOperation } from '../../tools/registry.js';
 
@@ -12,13 +12,36 @@ export type AssistantTools = Record<string, ManagedEntry<object>>;
 // A provider may execute before the app sees the call. Never drop an approval
 // requirement or advertise a local handler through the SDK.
 function hostedTool(name: string, definition: HostedTool) {
-  const { type, needsApproval, execute, onInputStart, onInputDelta, onInputAvailable, ...options } = definition;
-  if (type !== 'provider' && type !== 'provider-defined')
-    throw new TypeError('Register application tools with tool(): ' + name);
+  const { type, needsApproval } = definition;
+  if (type !== 'provider') throw new TypeError('Register application tools with tool(): ' + name);
   if (needsApproval !== undefined && needsApproval !== false)
     throw new TypeError('Provider tools requiring approval cannot be offered. Register an application action instead.');
-  checkBoundTool(options);
-  return { ...options, type };
+  checkKeys(
+    definition,
+    [
+      'type',
+      'needsApproval',
+      'execute',
+      'onInputStart',
+      'onInputDelta',
+      'onInputAvailable',
+      'id',
+      'args',
+      'description',
+      'title',
+      'providerOptions',
+      'metadata',
+      'inputSchema',
+      'outputSchema',
+      'inputExamples',
+      'strict',
+      'toModelOutput',
+      'supportsDeferredResults',
+    ],
+    'provider tool',
+  );
+  const { execute, onInputStart, onInputDelta, onInputAvailable, needsApproval: _, ...options } = definition;
+  return options;
 }
 
 /** Resolve a single public registry once, before classification or billing. */
@@ -29,7 +52,7 @@ export function registerTools(tools: AssistantTools = {}) {
     if (operation) {
       catalog.push(operation);
     } else if ('tool' in entry) {
-      checkBoundTool(entry);
+      checkKeys(entry, ['tool', 'retain', 'references'], 'read');
       const { tool, retain, references } = entry;
       const [read] = toolEntries({ [name]: tool });
       if (!read?.operation || !isRead(read.operation))

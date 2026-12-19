@@ -4,7 +4,7 @@ import { stateStore } from '../conversation/thread-store.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor } from './interrupt.js';
 import { checkModelHistory, resolveStorage, type AssistantStorage } from '../conversation/store.js';
-import { checkKeys } from './admission.js';
+import { checkKeys, type ExactKeys } from '../utils/options.js';
 import { toolAvailability } from '../tools/access.js';
 import { directAssistant, isDirect } from './direct.js';
 
@@ -25,8 +25,6 @@ type Services<T extends Catalog> = [PortableEntry<T>] extends [never]
   ? object
   : ToolServices<Record<string, PortableEntry<T>>>;
 
-type Keys<T> = T extends unknown ? keyof T : never;
-type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
 export type Definition<M, C, N extends string, Entry> = { model: M | (M & ModelFacts) } & (object extends C
   ? { tools?: Record<N, Entry> }
   : { tools: Record<N, Entry> });
@@ -132,7 +130,6 @@ export function createAgent<const O extends { model: AgentOptions['model']; tool
     checkKeys(storage, ['conversations', 'artifacts'], 'thread storage');
     const checked = resolveStorage(storage);
     if (!checked.conversations) throw new TypeError('Expected conversation storage');
-    if (execution && 'interrupts' in execution) throw new TypeError('Interrupts are derived from portable actions');
     return attach(checked, execution);
   }
   function attach(storage?: AssistantStorage, execution?: ExecutionConfig) {

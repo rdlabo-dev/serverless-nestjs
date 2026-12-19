@@ -14,12 +14,5 @@ export function checkKeys(options: object, keys: readonly string[], target: stri
   }
 }
 
-const admissionKeys = ['allow', 'schema', 'transcript'] as const;
-export type WithoutRequest = {
-  [K in (typeof admissionKeys)[number]]?: never;
-};
-
-export function checkNoRequest(options: object) {
-  if (admissionKeys.some(key => key in options))
-    throw new TypeError('Validate the request schema and authorize the caller in the host');
-}
+type Keys<T> = T extends unknown ? keyof T : never;
+export type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;

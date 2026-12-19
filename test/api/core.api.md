@@ -202,6 +202,7 @@ export declare function scopeGrant(input: {
 import { actionDefinition, type ToolServices, type ToolOperation, type Tools } from '../tools/registry.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { type AssistantStorage } from '../conversation/store.js';
+import { type ExactKeys } from '../utils/options.js';
 import type { ModelFacts } from '../types/runtime.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
 import type { Provider } from './structured.js';
@@ -219,8 +220,6 @@ type Services<T extends Catalog> = [
 ] extends [
     never
 ] ? object : ToolServices<Record<string, PortableEntry<T>>>;
-type Keys<T> = T extends unknown ? keyof T : never;
-type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
 export type Definition<M, C, N extends string, Entry> = {
     model: M | (M & ModelFacts);
 } & (object extends C ? {
@@ -296,9 +295,6 @@ export type BudgetOptions = AccountOptions<TokenAllowance> & NoBudgetLimits;
 interface OwnerOptions {
     scope?: readonly string[];
 }
-type RunBoundary = {
-    [K in 'auth' | 'principal' | 'permissions' | 'allowedTools' | 'storage']?: never;
-};
 declare const runKeys: readonly [
     'ephemeral',
     'context',
@@ -310,12 +306,12 @@ declare const runKeys: readonly [
     'output',
     'budget'
 ];
-export type ThreadOptions = OwnerOptions & RunBoundary & NoTopLevelLimits & {
+export type ThreadOptions = OwnerOptions & NoTopLevelLimits & {
     [K in (typeof runKeys)[number]]?: never;
 };
 type RunBudget = BudgetOptions | ReservedBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
-export type ExecutionOptions<C extends object = object> = RunBoundary & NoTopLevelLimits & {
+export type ExecutionOptions<C extends object = object> = NoTopLevelLimits & {
     budget?: RunBudget | undefined;
     instructions?: string;
     onEvent?: import('../types/events.js').Observer;
@@ -447,7 +443,7 @@ export interface Memory {
     batch?: {
         through: string;
         turns: string[];
-        ids?: string[];
+        ids: string[];
     };
 }
 export interface TranscriptThresholds {
@@ -734,7 +730,7 @@ export declare function memorySchemas({ maxIdLength, maxTextLength }: {
         incomplete: z.ZodOptional<z.ZodBoolean>;
         batch: z.ZodOptional<z.ZodObject<{
             through: z.ZodString;
-            ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            ids: z.ZodArray<z.ZodString>;
             turns: z.ZodArray<z.ZodString>;
         }, z.core.$strip>>;
     }, z.core.$strip>;
@@ -1081,10 +1077,16 @@ export { pageToolResult } from './tools/result-page.js';
 export declare const pageCursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 
 // tools/binding.d.ts
+import { type ExactKeys } from '../utils/options.js';
 import type { ToolContext } from '../types/tool.js';
-import { type AccessBoundary } from './contract.js';
 import { ToolKind } from './define.js';
 import { type PortableTools, type ToolOperation, type ToolServices } from './registry.js';
+type CallOptions<C> = Omit<ToolContext<C>, 'toolCallId'> & {
+    reauthorize?: () => Promise<void>;
+    consumeApproval?: (name: string, input: unknown, preview: import('./preview.js').ToolPreview) => Promise<string | undefined>;
+    onInvalidArguments?: (fields: string[]) => void;
+    onActionStart?: () => void;
+};
 type BindingOptions = {
     authenticated?: boolean;
 };
@@ -1098,12 +1100,7 @@ declare function bindCatalog<C extends object>(tools: Record<string, ToolOperati
     parameters: object;
     enabled: (context: C) => boolean;
     outputSchema: Record<string, unknown> | undefined;
-    execute(args: unknown, options: Omit<ToolContext<C>, 'toolCallId'> & AccessBoundary & {
-        reauthorize?: () => Promise<void>;
-        consumeApproval?: (name: string, input: unknown, preview: import('./preview.js').ToolPreview) => Promise<string | undefined>;
-        onInvalidArguments?: (fields: string[]) => void;
-        onActionStart?: () => void;
-    }): Promise<unknown>;
+    execute<O extends CallOptions<C>>(args: unknown, options: O & ExactKeys<O, CallOptions<C>>): Promise<unknown>;
 }[];
 
 // tools/builtins.d.ts
@@ -1129,37 +1126,26 @@ export type Reconcile<C> = (request: {
 }) => Resolution | Promise<Resolution>;
 
 // tools/contract.d.ts
-declare const unsupportedAccess: readonly [
-    'scopes',
-    'permission',
-    'permissions',
-    'enable',
-    'visible'
-];
-export type AccessBoundary = {
-    [K in (typeof unsupportedAccess)[number]]?: never;
-};
-export type Availability<C = unknown> = boolean | ((context: C) => boolean);
-
-// tools/define.d.ts
-import type { ActionPolicy } from './preview.js';
-import { type AccessBoundary } from './contract.js';
-import type { SchemaView } from './schema.js';
-import type { ToolInput, ArgumentsOf } from './input.js';
-import type { ActionContext, ActionProjection, ToolContext } from '../types/tool.js';
-export declare const previewRead: unique symbol;
 export declare enum ToolKind {
     Read = "read",
     Action = "action",
     Proposal = "proposal"
 }
+export type Availability<C = unknown> = boolean | ((context: C) => boolean);
+
+// tools/define.d.ts
+import type { ActionPolicy } from './preview.js';
+import { ToolKind } from './contract.js';
+import type { SchemaView } from './schema.js';
+import type { ToolInput, ArgumentsOf } from './input.js';
+import type { ActionContext, ActionProjection, ToolContext } from '../types/tool.js';
+export declare const previewRead: unique symbol;
 type Handle<S extends ToolInput, T, C> = (args: ArgumentsOf<S>, options: ToolContext<C>) => T | Promise<T>;
 export type Operation<S extends ToolInput, T, C = unknown, Value = T> = {
     kind: typeof ToolKind.Read;
     execute: Handle<S, T, C>;
     approval?: never;
     preview?: never;
-    approve?: never;
     reconcile?: never;
     toModelOutput?: never;
     reply?: never;
@@ -1168,19 +1154,17 @@ export type Operation<S extends ToolInput, T, C = unknown, Value = T> = {
     execute?: never;
     approval?: never;
     preview?: never;
-    approve?: never;
     reconcile?: never;
     toModelOutput?: never;
     reply?: never;
 } | (ActionPolicy<ArgumentsOf<S>, C> & {
     kind: typeof ToolKind.Action;
-    approve?: never;
     execute: (args: ArgumentsOf<S>, options: ActionContext<C>) => T | Promise<T>;
     reconcile?: import('./confirmation.js').Reconcile<C>;
     reply?: (result: Value) => string;
     toModelOutput?: ActionProjection<Value>;
 });
-type Definition<S extends ToolInput, Name extends string> = AccessBoundary & {
+type Definition<S extends ToolInput, Name extends string> = {
     [previewRead]?: boolean;
     name: Name;
     description: string;
@@ -1188,23 +1172,19 @@ type Definition<S extends ToolInput, Name extends string> = AccessBoundary & {
     outputSchema?: never;
     paginate?: never;
     needsApproval?: never;
-    constraints?: never;
 };
 export declare function bindOperation<S extends ToolInput, Name extends string, Result>(options: Definition<S, Name> & Operation<S, Result>, io?: SchemaView): {
     needsApproval?: never;
-    permissions?: never;
     kind?: never;
     paginate?: never;
-    approve?: never;
     approval?: never;
     preview?: never;
-    constraints?: never;
     name: Name;
     description: string;
     parameters: object;
     strict: boolean;
     validate: (call: import("../types/tool.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
-    confirmation: true;
+    operationKind: ToolKind.Action;
     execute(call: import("../types/tool.js").ToolCall, ctx: unknown): Promise<{
         status: 'confirmation_required';
         proposal: {
@@ -1217,19 +1197,16 @@ export declare function bindOperation<S extends ToolInput, Name extends string, 
     } | undefined>;
 } | {
     needsApproval?: never;
-    permissions?: never;
     kind?: never;
     paginate?: never;
-    approve?: never;
     approval?: never;
     preview?: never;
-    constraints?: never;
     name: Name;
     description: string;
     parameters: object;
     strict: boolean;
     validate: (call: import("../types/tool.js").ToolCall, invalid?: (fields: string[]) => void) => boolean | Promise<boolean>;
-    presentation: true;
+    operationKind: ToolKind.Proposal;
     execute: (call: import("../types/tool.js").ToolCall, ctx: unknown) => Promise<{
         status: 'proposed';
         proposal: {
@@ -1317,7 +1294,7 @@ import { type FinalOutput, type OutputPolicy, type Projection, type Fields } fro
 import { emptyInput, type ToolInput, type ArgumentsOf } from './input.js';
 import type { SchemaView } from './schema.js';
 import type { ToolContext } from '../types/tool.js';
-import { type Availability, type AccessBoundary } from './contract.js';
+import { type Availability } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 export declare const publicOutput: unique symbol;
 export declare const bind: unique symbol;
@@ -1346,6 +1323,23 @@ export interface ToolOperation<C extends object = object> {
 export type Tools<C extends object> = Record<string, ToolOperation<C>>;
 export type PortableTools = Tools<never>;
 export type ToolServices<T extends PortableTools> = T[keyof T & string] extends ToolOperation<infer C> ? C : never;
+declare const toolKeys: readonly [
+    "kind",
+    "title",
+    "description",
+    "inputSchema",
+    "enabled",
+    "execute",
+    "approval",
+    "preview",
+    "consume",
+    "reconcile",
+    "reply",
+    "toModelOutput",
+    "paginate",
+    "outputSchema"
+];
+type ToolKeys<T> = Record<Exclude<keyof T, (typeof toolKeys)[number] | symbol>, never>;
 type InputOf<S> = S extends ToolInput ? S : typeof emptyInput;
 type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = FinalOutput<Result>, Raw = unknown, K extends ToolKind = ToolKind> = Extract<Operation<InputOf<S>, Result, C, FinalOutput<Result>>, {
     kind: K;
@@ -1364,7 +1358,7 @@ type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = Fin
     outputSchema?: never;
 }, {
     kind: K;
-}> & AccessBoundary & {
+}> & {
     [previewRead]?: boolean;
     enabled?: Availability<C>;
     title?: string;
@@ -1372,7 +1366,6 @@ type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = Fin
     name?: never;
     readonly [bind]?: never;
     needsApproval?: never;
-    constraints?: never;
 } & ({
     inputSchema: S;
 } | ([
@@ -1382,12 +1375,12 @@ type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = Fin
 ] ? {
     inputSchema?: never;
 } : never));
-export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown, T extends object = object>(options: T & ToolKeys<T> & Explicit<S, Result, C, Output, Raw, ToolKind.Read> & {
     outputSchema: StandardSchemaV1<Raw, Output>;
 }): PortableRead<C extends object ? C : object, Output, InputOf<S>>;
-export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown>(options: Explicit<S, Result, C, Output, Raw, ToolKind.Read>): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
-export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action>): PortableAction<C extends object ? C : object, InputOf<S>>;
-export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields>(options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal>): ToolOperation<C extends object ? C : object>;
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Output = FinalOutput<Result>, Raw = unknown, T extends object = object>(options: T & ToolKeys<T> & Explicit<S, Result, C, Output, Raw, ToolKind.Read>): PortableRead<C extends object ? C : object, NoInfer<Output>, InputOf<S>>;
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields, T extends object = object>(options: T & ToolKeys<T> & Explicit<S, Result, C, unknown, Raw, ToolKind.Action>): PortableAction<C extends object ? C : object, InputOf<S>>;
+export declare function tool<S extends ToolInput | undefined = undefined, Result = unknown, C extends object | undefined = undefined, Raw = Fields, T extends object = object>(options: T & ToolKeys<T> & Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal>): ToolOperation<C extends object ? C : object>;
 
 // tools/replies.d.ts
 export declare const ReplyTool: Readonly<{
@@ -1478,6 +1471,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ModelSchema } from '../schema.js';
 import type { ExecutionConfig, InterruptDecision } from './approval.js';
 import type { StreamEvent } from './events.js';
+import type { ExactKeys } from '../utils/options.js';
 import type { RunOptions, ThreadOptions, ThreadRunOptions } from '../agent/request.js';
 import type { Projection, RunResult } from './result.js';
 type Identified<T, I> = RunResult<T> & {
@@ -1498,6 +1492,11 @@ export interface StreamedRun<T = never, I extends Id = Id> {
     events: AsyncIterable<RunEvent<T, I>>;
     result: Promise<Identified<T, I>>;
 }
+type RunSettings<T, O> = T & ExactKeys<T, O> & (T extends {
+    limits: infer L;
+} ? {
+    limits: L & ExactKeys<L, import('../usage/invocation.js').InvocationLimits>;
+} : unknown);
 type Args<C, O> = object extends C ? [
     options?: O
 ] : [
@@ -1525,19 +1524,31 @@ type RunMethods<C, O, E extends Mode, I extends Id> = true extends (E extends {
     readonly checkpoints?: infer Enabled;
 } ? Enabled : false) ? TextRunner<C, O, I> : StructuredRunner<Omit<O, 'output'>, I> & TextRunner<C, O, I>;
 interface StructuredRunner<O, I extends Id> {
-    run: <S extends ModelSchema>(message: AgentInput | Request, options: O & {
+    run: <S extends ModelSchema, T extends O & {
+        output: S;
+    } = O & {
+        output: S;
+    }>(message: AgentInput | Request, options: RunSettings<T, O & {
+        output: S;
+    }> & {
         output: S;
     }) => Promise<Identified<StandardSchemaV1.InferOutput<S>, I>>;
-    runStreamed: <S extends ModelSchema>(message: AgentInput | Request, options: O & {
+    runStreamed: <S extends ModelSchema, T extends O & {
+        output: S;
+    } = O & {
+        output: S;
+    }>(message: AgentInput | Request, options: RunSettings<T, O & {
+        output: S;
+    }> & {
         output: S;
     }) => StreamedRun<StandardSchemaV1.InferOutput<S>, I>;
 }
 interface TextRunner<C, O, I extends Id> {
-    run: (message: AgentInput | Request, ...args: Args<C, O>) => Promise<Identified<never, I>>;
-    runStreamed: (message: AgentInput | Request, ...args: Args<C, O>) => StreamedRun<never, I>;
+    run: <T extends O = O>(message: AgentInput | Request, ...args: Args<C, RunSettings<T, O>>) => Promise<Identified<never, I>>;
+    runStreamed: <T extends O = O>(message: AgentInput | Request, ...args: Args<C, RunSettings<T, O>>) => StreamedRun<never, I>;
 }
 type Resume<C, O> = {
-    resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Identified<never, string>>;
+    resume: <T extends O = O>(input: InterruptDecision, ...args: Args<C, RunSettings<T, O>>) => Promise<Identified<never, string>>;
 };
 type ThreadMethods<C, O, E extends Mode> = {
     readonly id: string;
@@ -1548,7 +1559,7 @@ type ThreadMethods<C, O, E extends Mode> = {
 } ? Partial<Resume<C, O>> : unknown) & (E extends {
     checkpoints: true;
 } ? {
-    recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;
+    recover: <T extends O = O>(runId: string, ...args: Args<C, RunSettings<T, O>>) => Promise<Identified<never, string>>;
     discard(runId: string, ...args: Args<C, O & {
         instructions?: never;
         onEvent?: never;
@@ -1558,11 +1569,11 @@ type ThreadMethods<C, O, E extends Mode> = {
 } : unknown);
 export type Thread<C extends object = object, E extends Mode = undefined> = Runner<C, ThreadRunOptions<C> & Ledger<E>, E> & ThreadMethods<C, ThreadRunOptions<C> & Ledger<E>, E>;
 type Http<C, O> = {
-    handle(request: Request, ...args: Args<C, O>): Promise<Response>;
+    handle<T extends O = O>(request: Request, ...args: Args<C, RunSettings<T, O>>): Promise<Response>;
 };
 export type Agent<C extends object = object> = Runner<C, RunOptions<C>> & Http<C, RunOptions<C>> & {
-    startThread: (options?: ThreadOptions) => Thread<C>;
-    resumeThread: (threadId: string, options?: ThreadOptions) => Thread<C>;
+    startThread: <T extends ThreadOptions = ThreadOptions>(options?: T & ExactKeys<T, ThreadOptions>) => Thread<C>;
+    resumeThread: <T extends ThreadOptions = ThreadOptions>(threadId: string, options?: T & ExactKeys<T, ThreadOptions>) => Thread<C>;
 };
 type Scoped = {
     scope: readonly [
@@ -1575,8 +1586,8 @@ export type ScopedAgent<C extends object, E extends Mode = ExecutionConfig> = Ru
 }), E> & Http<C & Scoped, RunOptions<C> & Scoped & Ledger<E> & (E extends undefined ? unknown : {
     threadId?: string;
 })> & {
-    startThread: (options: ThreadOptions & Scoped) => Thread<C, E>;
-    resumeThread: (id: string, options: ThreadOptions & Scoped) => Thread<C, E>;
+    startThread: <T extends ThreadOptions = ThreadOptions>(options: T & Scoped & ExactKeys<T, ThreadOptions>) => Thread<C, E>;
+    resumeThread: <T extends ThreadOptions = ThreadOptions>(id: string, options: T & Scoped & ExactKeys<T, ThreadOptions>) => Thread<C, E>;
 };
 
 // types/ai-sdk.d.ts
@@ -1876,13 +1887,10 @@ export interface ToolCall {
 }
 export type BoundOptions = {
     needsApproval?: never;
-    permissions?: never;
     kind?: never;
     paginate?: never;
-    approve?: never;
     approval?: never;
     preview?: never;
-    constraints?: never;
 };
 export interface ToolDefinition<Context, Reply> extends BoundOptions {
     name: string;
@@ -2247,4 +2255,8 @@ export declare function summarizeRun(turn: Pick<RunResult, 'trace' | 'usage'>, .
     completedTools: readonly string[];
     model: string | null;
 };
+
+// utils/options.d.ts
+type Keys<T> = T extends unknown ? keyof T : never;
+export type ExactKeys<T, Shape> = Record<Exclude<Keys<T>, Keys<Shape>>, never>;
 ```

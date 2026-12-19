@@ -84,14 +84,12 @@ export interface McpAuth<C extends object> {
 export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptions<T> & {
     auth: McpAuth<ToolServices<NoInfer<T>>>;
 };
-export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>> & {
-    scopes?: never;
-    allowedTools?: never;
-};
+export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>>;
+type AccessOptions<T extends PortableTools, A> = A & Record<Exclude<A extends unknown ? keyof A : never, keyof McpRequestOptions<T>>, never>;
 export interface McpServer<T extends PortableTools> {
     readonly authorization: 'manual';
-    register<S extends SdkServer>(sdk: S, access: McpRequestOptions<T>): S;
-    handle(request: Request, options: McpRequestOptions<T>, challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>): Promise<Response>;
+    register<S extends SdkServer, A extends McpRequestOptions<T> = McpRequestOptions<T>>(sdk: S, access: AccessOptions<T, A>): S;
+    handle<A extends McpRequestOptions<T>>(request: Request, options: AccessOptions<T, A>, challenge?: (tool: PortableTools[string]) => Promise<Response | undefined>): Promise<Response>;
 }
 export interface AuthenticatedMcpServer {
     readonly authorization: 'bearer';

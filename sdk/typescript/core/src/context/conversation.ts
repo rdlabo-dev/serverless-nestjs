@@ -106,7 +106,7 @@ export function prepareConversation(state: Conversation | undefined) {
     turns.push({ id: String(i), text: JSON.stringify({ user: messages[i - 1], assistant: messages[i] }) });
   const recentTurns = Math.ceil(recentWindow / 2);
   const memory = planCompaction(turns, state?.checkpoint, { recentTurns });
-  if (memory.batch?.ids)
+  if (memory.batch)
     batchSources.set(
       memory.batch,
       memory.batch.ids.map(id => messages[Number(id) - 1]!),

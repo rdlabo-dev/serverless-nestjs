@@ -1,7 +1,7 @@
 import { mediaRouter, type MediaReviewer, type MediaSupport } from './media.js';
 import type { ThreadExecution, Runtime, ModelFacts } from '../../types/runtime.js';
 
-import { checkNoRequest, type WithoutRequest } from '../../agent/admission.js';
+import { checkKeys } from '../../utils/options.js';
 import { inputLimits } from '../../context/live-history.js';
 import { managedTools } from './managed-tools.js';
 import { sdkInference } from './inference.js';
@@ -28,15 +28,8 @@ import { applyGrant, withSettlement } from '../../usage/settlement.js';
 import type { Rates } from '../../types/usage.js';
 
 /** Options for an assistant bound to explicit models and a Jev decision function. */
-interface ManagedOptions extends WithoutRequest, ModelFacts {
+interface ManagedOptions extends ModelFacts {
   tools?: AssistantTools;
-  sdkTools?: never;
-  system?: never;
-  /* Screen policies belong to createAgent. */
-  prepare?: never;
-  presentation?: never;
-  reply?: never;
-  provider?: never;
   /** One model per tier; routing escalates from `routine` when review or retries call for it. */
   models: Record<Tier, LanguageModel>;
   /** Jev classification and review callback. Send only authorized context. */
@@ -80,7 +73,7 @@ type Connection =
   | { provider: AssistantProvider; models: Record<Tier, string> };
 
 export type ConnectedOptions = Connection &
-  Omit<ManagedOptions, 'provider' | 'models' | 'jev'> & {
+  Omit<ManagedOptions, 'models' | 'jev'> & {
     jev?: never;
   };
 
@@ -99,8 +92,7 @@ function managedAssistant(
     if (typeof model === 'string' ? !model.trim() : typeof model?.doGenerate !== 'function')
       throw new TypeError('Missing or invalid model for ' + tier);
   }
-  if (options.sdkTools !== undefined) throw new TypeError('Register all tools in the tools map with tool()');
-  checkNoRequest(options);
+  checkKeys(options, [...modelKeys, 'jev'], 'AI SDK');
   const { catalog, hosted, names } = registerTools(options.tools);
   const limits = inputLimits(options.modelInputBytes);
   async function run(question: string, thread: ThreadExecution, state?: Conversation): Promise<ConversationResult> {
@@ -292,9 +284,9 @@ function managedAssistant(
   return { catalog, names, run, mediaTiers: mediaRouter(models, media, reviewer) };
 }
 
+const modelKeys = ['tools', 'models', 'rates', 'modelInputBytes', 'modelHistory'];
 export function managedRuntime(options: ConnectedOptions, automatic = false): Runtime {
-  if ('model' in options || 'routing' in options || 'infer' in options)
-    throw new TypeError('Use the agent model connection aiSdk(model) with createAgent({ model }).');
+  checkKeys(options, [...modelKeys, 'provider'], 'AI SDK');
   if (
     !options.provider ||
     typeof options.provider !== 'object' ||
@@ -304,8 +296,6 @@ export function managedRuntime(options: ConnectedOptions, automatic = false): Ru
       : typeof options.provider.model !== 'function')
   )
     throw new TypeError('Expected a model provider. For direct transports import @agent-inside/core/structured.');
-  if (options.jev !== undefined || options.system !== undefined)
-    throw new TypeError('A provider supplies its own jev. Use instructions for system guidance.');
   if (typeof options.provider.jev !== 'function') throw new TypeError('Expected provider.jev');
   const { provider, models: overrides, ...rest } = options;
   if (provider.model === undefined) {

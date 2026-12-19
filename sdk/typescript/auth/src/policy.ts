@@ -82,6 +82,19 @@ export function snapshot({ userId, tenantId, scopeId }: Principal): Principal {
   return Object.freeze({ userId, tenantId, scopeId });
 }
 
+export function knownKeys(value: object, keys: readonly string[]) {
+  for (
+    let current: object | null = value;
+    current && current !== Object.prototype;
+    current = Object.getPrototypeOf(current)
+  ) {
+    for (const key of Object.getOwnPropertyNames(current)) {
+      if (current !== value && key === 'constructor') continue;
+      if (!keys.includes(key)) return false;
+    }
+  }
+  return true;
+}
 export async function resolveAccess<C extends object>(policy: Policy<C>, input: Principal) {
   const principal = snapshot(input);
 
@@ -91,7 +104,7 @@ export async function resolveAccess<C extends object>(policy: Policy<C>, input: 
   if (
     !context ||
     typeof context !== 'object' ||
-    'permissions' in access ||
+    !knownKeys(access, ['context', 'scopes', 'accessVersion', 'credentialVersion']) ||
     !validScopes(scopes) ||
     !validId(accessVersion) ||
     !validId(credentialVersion)
