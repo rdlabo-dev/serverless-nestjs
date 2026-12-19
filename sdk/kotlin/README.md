@@ -49,7 +49,7 @@ Implement [Model](src/Contracts.kt) to propose a `Lookup` or `Answer` and review
 `Blocked`. The shared Rust runtime owns the default step budget and decides
 which requests follow a verdict. Each visible `Evidence` pairs its original
 `Lookup` with the count. The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
-exercise all six verdicts, multiple SKUs and revoked access through `Agent.run`. The binding rechecks access before execution and disclosure. Bind identity and resource authorization in the app's lookup. An unavailable read raises `SecurityException`.
+and the correction cases below exercise all six verdicts, multiple SKUs and revoked access through `Agent.run`. The binding rechecks access before execution and disclosure. Bind identity and resource authorization in the app's lookup. An unavailable read raises `SecurityException`.
 
 During generation, `prompt.required` names the required lookup or reply
 (`ask_user` or `explain_blocker`), if any. After an arguments verdict,
