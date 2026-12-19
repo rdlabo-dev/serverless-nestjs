@@ -1,0 +1,121 @@
+# Use a PHP lookup in chat
+
+Give the agent the same function your shop already calls. Keep the shop ID
+and database connection inside the function. The model supplies only the SKU.
+
+## Try it offline
+
+Use 64-bit PHP 8.2 or later with FFI, Composer 2 and Rust 1.100.1.
+Start in the repository root on Linux or macOS. No API key is needed.
+
+```sh
+composer install
+sdk/php/bin/agent-inside-build
+composer test
+```
+
+The tests exercise real Rust decisions with scripted replies. Try the
+[Laravel example](../../examples/php-laravel/README.md) to read inventory
+from SQLite. The result changes from 12 bottles to 11 after a sale. The
+other shop's inventory stays private.
+
+For an existing app before the first Packagist release, point Composer
+at a local checkout of this branch. Replace the path with your checkout.
+
+```sh
+composer config repositories.agent-inside path /absolute/path/to/agent-inside
+composer require 'agent-inside/core:@dev'
+vendor/bin/agent-inside-build
+```
+
+Build the library on the target platform during deployment, once per SDK
+upgrade. The build command uses the bundled Cargo.lock and requires access
+to Cargo dependencies. The application only needs PHP and the matching
+library at run time. Set `AGENT_INSIDE_LIBRARY` to its absolute path if
+deploying it separately. Never load a library selected by a request.
+The C ABI is private to the matching checkout.
+
+The examples run in a trusted CLI process with `php -d ffi.enable=1`.
+Check your deployment's FFI policy before adopting this SDK. If your host
+forbids FFI, this binding cannot run there. Avoid enabling it globally
+on shared servers.
+
+## Connect a model
+
+In Laravel, use your configured HTTP client to send Chat Completions
+requests. Authorization, timeouts and credentials stay in your app.
+This example makes model calls when run.
+
+```php
+use AgentInside\Agent;
+use AgentInside\ChatCompletions;
+use Illuminate\Support\Facades\Http;
+
+$model = new ChatCompletions(
+    config('services.chat.model'),
+    fn(array $payload): array => Http::withToken(config('services.chat.key'))
+        ->timeout(30)->post(config('services.chat.url'), $payload)->throw()->json(),
+);
+
+$agent = new Agent(model: $model, tools: [$inventory->stock(...)]);
+echo $agent->run('How many red bottles do we have?');
+```
+
+Use a named function or method with typed `string`, `int` or `bool`
+parameters. Nullable optional parameters default to null. Wrap anonymous
+functions in `Tool::read($fn, 'stock')`. Return only JSON values suitable for
+the model. For a custom model, see the [offline callable](../../examples/php-laravel/inventory.php).
+Generation proposes calls or text. A separate review returns a verdict.
+An accepted proposal alone cannot approve a write.
+
+## Confirm a change
+
+Supply a [Journal](../../sdk/php/src/Journal.php) for one operation scoped
+to the authenticated user and tenant. Use a distinct, stable operation ID
+as the business idempotency key. Keep the question and record in trusted
+storage and preserve JSON object types when loading them.
+
+```php
+use AgentInside\Tool;
+use AgentInside\TurnStopped;
+
+$update = Tool::action(
+    execute: fn(int $guests, string $expectedVersion, string $idempotencyKey) =>
+        $booking->updateOnce($guests, $expectedVersion, $idempotencyKey),
+    preview: fn(int $guests) => $booking->quote($guests),
+    name: 'updateBooking',
+);
+$agent = new Agent($model, [$update], contractVersion: 'booking-v1',
+    authorize: fn(string $name): bool => $booking->canEdit());
+
+try {
+    $answer = $agent->run($question, $journal);
+} catch (TurnStopped $stop) {
+    if (!$stop->pending) {
+        throw $stop;
+    }
+    // Keep the full pending record on the server. Show only the public quote.
+    $quote = $stop->pending->previewResult;
+}
+```
+
+- Return a revision, summary, changes and optional warnings from the quote.
+  Present the target, changes and warnings. Keep revision and operation IDs private.
+- On explicit consent, load the exact record shown to that person and call
+  `$agent->run($question, $journal, approved: $record)`. Never accept a record
+  supplied by the browser or model. If the quote changes, show the new
+  interruption. On refusal, close the operation in the host.
+- Implement `replace` as an atomic compare-and-swap. Verify ownership, expiry
+  and current rights in the same transaction before accepting a claim.
+  Return false for a stale record. Never return null on a failed load.
+- Enforce the version and idempotency key in the service. Return a public
+  string receipt or `['status' => 'version_conflict']` for a rejected write.
+  After a lost response, keep the claim and resume with the same journal.
+  Look up the business ledger in `reconcile`. Return `completed` with public
+  `text` only on proof of success, `not_executed` on proof of no effect,
+  or `unknown` otherwise. Do not issue a new write to reconstruct a receipt.
+
+The [fixture tests](../../sdk/php/tests/agent.php) use an in-memory journal
+for illustration. PHP currently runs synchronous turns and versioned actions.
+Streaming, MCP serving, conversation history, budgets and standalone proposal
+tools are outside this binding.

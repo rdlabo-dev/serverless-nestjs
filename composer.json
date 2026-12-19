@@ -1,0 +1,18 @@
+{
+  "name": "agent-inside/core",
+  "description": "Run typed PHP tools with the Agent Inside Rust runtime",
+  "license": "MIT",
+  "type": "library",
+  "require": {"php": "^8.2", "ext-ffi": "*"},
+  "autoload": {"psr-4": {"AgentInside\\": "sdk/php/src/"}},
+  "bin": ["sdk/php/bin/agent-inside-build"],
+  "scripts": {
+    "test": [
+      "@php sdk/php/tests/tool.php",
+      "@php -d ffi.enable=1 sdk/php/tests/agent.php"
+    ]
+  },
+  "archive": {
+    "exclude": ["/*", "!/composer.json", "!/LICENSE", "!/runtime", "!/sdk", "/sdk/*", "!/sdk/php", "/sdk/php/tests", "/runtime/target"]
+  }
+}

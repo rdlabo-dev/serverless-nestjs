@@ -8,7 +8,7 @@ tool loop and pauses for approval when required. You can share the same
 lookups with external assistants over MCP.
 
 [Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/) ·
-[TypeScript quickstart](docs/typescript/README.md) · [Python quickstart](docs/python/README.md)
+[TypeScript quickstart](docs/typescript/README.md) · [Python quickstart](docs/python/README.md) · [PHP preview](docs/php/README.md)
 
 Choose **Walkthrough** → **Preview** → **Reserve**. The preview shows how
 reserving a bottle would change stock from 12 to 11. Reserve asks for
