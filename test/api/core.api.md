@@ -220,16 +220,9 @@ import { actionDefinition, type ToolServices, type ToolOperation, type Tools } f
 import type { ExecutionConfig } from '../types/approval.js';
 import { type AssistantStorage } from '../conversation/store.js';
 import { type ExactKeys } from '../utils/options.js';
-import type { ModelFacts } from '../types/runtime.js';
+import { type AdapterModel, type ModelFacts } from '../types/runtime.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
 import type { Provider } from './structured.js';
-export declare const connectModel: unique symbol;
-export type AdapterSettings = ModelFacts & {
-    tools?: Record<string, ToolOperation<object>>;
-};
-export interface AdapterModel<R = unknown> {
-    [connectModel](settings: AdapterSettings): R;
-}
 type Catalog = Record<string, object>;
 type PortableEntry<T extends Catalog> = Extract<T[keyof T], ToolOperation<never>>;
 type Services<T extends Catalog> = [
@@ -875,7 +868,7 @@ export declare function openAICompatible<const Id extends string>(options: {
 
 // providers/ai-sdk/agent.d.ts
 import type { LanguageModel } from 'ai';
-import { connectModel, type AdapterModel, type AdapterSettings } from '../../agent/create.js';
+import { connectModel, type AdapterModel, type AdapterSettings } from '../../types/runtime.js';
 import { type ModelProvider, type AssistantProvider, type PresetProvider } from './managed.js';
 import type { ManagedEntry } from './registry.js';
 type Tiers = PresetProvider['models'];
@@ -1892,6 +1885,14 @@ type Result<Success> = TurnDetails & (({
 export type RunResult<T = never> = Result<Completed<T>>;
 
 // types/runtime.d.ts
+import type { ToolOperation } from '../tools/registry.js';
+export declare const connectModel: unique symbol;
+export type AdapterSettings = ModelFacts & {
+    tools?: Record<string, ToolOperation<object>>;
+};
+export interface AdapterModel<R = unknown> {
+    [connectModel](settings: AdapterSettings): R;
+}
 export interface ModelFacts {
     rates?: import('./usage.js').Rates;
     modelInputBytes?: import('../context/live-history.js').ModelInputBytes;

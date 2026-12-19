@@ -98,16 +98,6 @@ function passStringToWasm0(arg, malloc, realloc) {
     WASM_VECTOR_LEN = offset;
     return ptr;
 }
-/**
- * @param {string} input
- * @returns {boolean}
- */
-export function can_delegate(input) {
-    const ptr0 = passStringToWasm0(input, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.can_delegate(ptr0, len0);
-    return ret !== 0;
-}
 
 let cachedDataViewMemory0 = null;
 

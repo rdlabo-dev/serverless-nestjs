@@ -3,6 +3,14 @@ import type { ConversationResult } from '../transport/http.js';
 import type { MediaInput } from './input.js';
 import type { ResolvedRequest } from '../agent/request.js';
 import type { Observation } from '../conversation/observation.js';
+import type { ToolOperation } from '../tools/registry.js';
+
+// The adapter carries its runtime so the root never loads optional peers.
+export const connectModel = Symbol('connectModel');
+export type AdapterSettings = ModelFacts & { tools?: Record<string, ToolOperation<object>> };
+export interface AdapterModel<R = unknown> {
+  [connectModel](settings: AdapterSettings): R;
+}
 
 export interface ModelFacts {
   /** Per-model prices for cost-aware routing. */

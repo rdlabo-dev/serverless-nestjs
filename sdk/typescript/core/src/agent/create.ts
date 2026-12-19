@@ -9,16 +9,16 @@ import { toolAvailability } from '../tools/access.js';
 import { directAssistant, isDirect } from './direct.js';
 
 import { bindAgent } from './conversation.js';
-import type { ModelFacts, Runtime } from '../types/runtime.js';
+import {
+  connectModel,
+  type AdapterModel,
+  type AdapterSettings,
+  type ModelFacts,
+  type Runtime,
+} from '../types/runtime.js';
 import type { ScopedAgent, Agent } from '../types/agent.js';
 import type { Provider } from './structured.js';
 export type { Provider };
-// The adapter carries its runtime so the root never loads optional peers.
-export const connectModel = Symbol('connectModel');
-export type AdapterSettings = ModelFacts & { tools?: Record<string, ToolOperation<object>> };
-export interface AdapterModel<R = unknown> {
-  [connectModel](settings: AdapterSettings): R;
-}
 type Catalog = Record<string, object>;
 type PortableEntry<T extends Catalog> = Extract<T[keyof T], ToolOperation<never>>;
 type Services<T extends Catalog> = [PortableEntry<T>] extends [never]

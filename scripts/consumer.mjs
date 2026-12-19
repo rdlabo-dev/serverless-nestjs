@@ -149,7 +149,7 @@ const consumers = {
     packages: ['core', 'mcp', 'auth'],
     peers: ['zod', '@types/node', 'ai', '@modelcontextprotocol/client'],
   },
-  otel: { packages: ['core', 'otel'], peers: ['@opentelemetry/api', '@types/node', 'ai', 'zod'] },
+  otel: { packages: ['core', 'otel'], peers: ['@opentelemetry/api', '@types/node'] },
 };
 
 try {
