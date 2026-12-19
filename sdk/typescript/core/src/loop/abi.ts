@@ -118,6 +118,7 @@ export interface Runtime {
   outcome(): Outcome;
   record(code: number, key: number, call: boolean, read: boolean, restored: boolean): 0 | 1;
   can_generate(left: number, has_tool: boolean, text: boolean): 0 | 1;
+  unexecuted_read(): 0 | 1;
   retry_question(): 0 | 1;
   repeated(key: number): 0 | 1;
   evidence(): 0 | 1;

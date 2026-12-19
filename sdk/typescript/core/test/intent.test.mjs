@@ -117,7 +117,7 @@ for (const workers of [true, false]) {
           const name = proposal.calls?.[0].name;
           reviewed.push(name ?? 'answer');
           if (name === 'reserve') return 'retry';
-          return !workers && reviewed.length === 3 ? 'clarify' : 'accept';
+          return !workers && reviewed.length === 3 ? 'retry' : 'accept';
         },
       },
       workers,

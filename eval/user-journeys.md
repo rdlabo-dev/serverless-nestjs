@@ -567,3 +567,11 @@ Run `python -m unittest discover -s sdk/python/tests` with the installed wheel
 for the same reservation fixture and Python MCP checks.
 Check the offered tools, dispatches, previews, pending snapshots, receipts and
 notification count. `eval/intent.mjs` compares the automatic preview with an independent estimate.
+
+### Recover a rejected lookup
+
+When a stock lookup is declined before execution, let the assistant recheck
+the source and arguments. The declined call provides no stock evidence and
+must not run without a new review. Never suggest repeating a write. If the
+user must identify a bottle, review the next question as a question. Asking
+for that missing detail must not itself trigger another clarification.
