@@ -8,7 +8,7 @@ tool loop and pauses for approval when required. You can share the same
 lookups with external assistants over MCP.
 
 [Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/) ·
-[TypeScript quickstart](docs/typescript/README.md) · [Python quickstart](docs/python/README.md)
+[TypeScript](#typescript) · [Python](#python)
 
 Choose **Walkthrough** → **Preview** → **Reserve**. The preview shows how
 reserving a bottle would change stock from 12 to 11. Reserve asks for
@@ -79,16 +79,34 @@ flowchart TD
 - **Recovery.** If a response is lost after saving, the harness can use
   your service’s receipt to recover the outcome without repeating the write.
 
-## Define your first lookup
+## Why Agent Inside?
 
-Use your own `model` and a `venue` the caller can access. The quickstarts
-above include model setup. Live generation and review calls may incur charges.
+| What you need | What the harness handles | What your app provides |
+| --- | --- | --- |
+| Answer from live data | Tool selection, retries and answer review | Authorized lookups and their results |
+| Let users explore a change | A chat preview derived from the action | A side-effect-free quote |
+| Confirm the exact change | Pause, recheck and ask again if terms change | Confirmation UI and a versioned write |
+| Serve chat and MCP | Reuse the lookup definition across both | Caller identity and access rules |
+
+Chat streams progress and releases the answer after review. If you only
+need an MCP server, you can use the tools directly without a model.
+
+The external assistant runs its own model loop. MCP exposes the tools you
+register. To offer a quote over MCP, register a read that reuses the pricing
+logic. Automatic previews are available only in chat.
+
+## Getting started
 
 ### TypeScript
 
 ```sh
 npm install @agent-inside/core 'zod@^4.5.4'
 ```
+
+#### Define your first lookup
+
+Use a `venue` the caller can access. The [TypeScript quickstart](docs/typescript/README.md)
+shows how to set up `model` and run the example. Live generation and review calls may incur charges.
 
 ```js
 import { ToolKind, createAgent, tool } from '@agent-inside/core';
@@ -111,6 +129,21 @@ if (result.finishReason !== 'completed') throw new Error(result.finishReason);
 console.log(result.text);
 ```
 
+#### Share the lookup over MCP
+
+Reuse the same `tools` object. Authorize each request before exposing
+the venue’s tools to the external assistant.
+
+```sh
+npm install @agent-inside/mcp
+```
+
+```js
+import { createMcpServer } from '@agent-inside/mcp';
+
+const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
+```
+
 ### Python
 
 Use CPython 3.12+ on Linux (x86_64, arm64), macOS arm64 or Windows x86_64.
@@ -120,6 +153,11 @@ For both chat and MCP, use `[chat,mcp]` in place of `[chat]`.
 # From the repository root with Rust installed
 python -m pip install './sdk/python[chat]'
 ```
+
+#### Define your first lookup
+
+Use a `venue` the caller can access. The [Python quickstart](docs/python/README.md)
+shows how to set up `model` and run the example. Live generation and review calls may incur charges.
 
 ```python
 import asyncio
@@ -138,26 +176,7 @@ if result.finish_reason != "completed":
 print(result.text)
 ```
 
-## Share the lookup over MCP
-
-The external assistant runs its own model loop. Authorize each request
-before exposing the venue’s tools. MCP exposes the tools you register.
-To offer a quote over MCP, register a read that reuses the pricing logic.
-The automatic preview above is available only in chat.
-
-**TypeScript**
-
-```sh
-npm install @agent-inside/mcp
-```
-
-```js
-import { createMcpServer } from '@agent-inside/mcp';
-
-const mcp = createMcpServer({ name: 'restaurant', version: '1.0.0', tools });
-```
-
-**Python**
+#### Share the lookup over MCP
 
 Use the `tables` function above for a single venue behind authentication middleware.
 
@@ -169,18 +188,6 @@ app = create_mcp_server(
     tools=lambda request: [tables] if request.state.user.can_view(venue) else [],
 )
 ```
-
-## Why Agent Inside?
-
-| What you need | What the harness handles | What your app provides |
-| --- | --- | --- |
-| Answer from live data | Tool selection, retries and answer review | Authorized lookups and their results |
-| Let users explore a change | A chat preview derived from the action | A side-effect-free quote |
-| Confirm the exact change | Pause, recheck and ask again if terms change | Confirmation UI and a versioned write |
-| Serve chat and MCP | Reuse the lookup definition across both | Caller identity and access rules |
-
-Chat streams progress and releases the answer after review. If you only
-need an MCP server, you can use the tools directly without a model.
 
 ## Documentation
 
