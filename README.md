@@ -1,14 +1,34 @@
 # Agent Inside
 
-**Define tools once for your in-app AI assistant and MCP server.**
+**Define your tools once. Agent Inside runs the agent loop in your app.**
 
-Your app already has business logic and permissions. Adding AI shouldn't
-mean defining them twice.
-
-Build in-app chat with TypeScript or Python. Both SDKs can serve the same
-reads over MCP.
+Your app owns the business logic and permissions. In TypeScript and Python,
+Agent Inside reviews proposed tool calls and answers, feeds results back to
+the model, and pauses for human approval when required. You can also serve
+the same reads over MCP.
 
 [Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/) with TypeScript or Python. No API key required.
+
+## How the harness works
+
+When a guest asks “What would four cost?”, the assistant may need to find
+the booking before it can quote a price. Each result guides the next step.
+The harness checks proposed calls against the request and reviews answers
+against the available evidence.
+
+```mermaid
+flowchart TD
+    Model[Model proposes a tool call or answer] --> Review[Review the proposal]
+    Review -->|Revise| Model
+    Review -->|Read or preview| Read[Run the lookup]
+    Read -->|Result| Model
+    Review -->|Answer| Reply[Reply to the guest]
+    Review -->|Approval required| Preview[Show the proposed change]
+    Preview -->|Guest confirms| Save[Recheck the preview before saving]
+```
+
+The model can revise a rejected proposal within the turn's limits. A quote
+leaves the booking untouched. Only the booking service can confirm a change.
 
 ## From questions to actions
 
