@@ -55,7 +55,7 @@ async function ask(question) {
 
 const first = await ask('How many red bottles are in stock?');
 assert.deepEqual(reads, ['red']);
-assert.equal(first.usage.totalTokens, 25);
+assert.equal(first.usage.totalTokens, 24);
 assert.ok(JSON.stringify(prompts[2]).includes('"count":12'));
 assert.deepEqual(script.proposed, ['blue', 'red']);
 assert.equal(first.trace.find(entry => entry.stage === 'generate').verdict, 'arguments');

@@ -39,7 +39,7 @@ final readonly class ChatCompletions
             $rubric = $request['rubric'];
             $choices = array_keys(json_decode($rubric, true, flags: JSON_THROW_ON_ERROR)['criteria']);
             $state = ['question' => $question, 'evidence' => $evidence, 'proposal' => $request['review']];
-            $name = $request['review']['name'] ?? null;
+            $name = $request['review']['name'];
             foreach ($tools as $tool) {
                 if ($tool['name'] === $name) {
                     $state['tool'] = $functions[$name] + ['kind' => $tool['kind']];
@@ -51,7 +51,7 @@ final readonly class ChatCompletions
                     ];
                 }
             }
-            if ($name !== null && ($state['tool']['kind'] ?? null) !== 'read') {
+            if (($state['tool']['kind'] ?? null) !== 'read') {
                 unset($state['tools']);
             }
             $messages = [

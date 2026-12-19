@@ -1,4 +1,4 @@
-import type { PortableTools, ToolPreview, ToolServices } from '@agent-inside/core';
+import type { PortableTools, ToolPreview, ToolServices } from '@agent-inside/core/portable';
 
 type Icon = { src: string; mimeType?: string; sizes?: string[]; theme?: 'light' | 'dark' };
 

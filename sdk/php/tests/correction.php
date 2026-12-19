@@ -21,8 +21,9 @@ foreach (json_decode($fixtures, true, flags: JSON_THROW_ON_ERROR) as $case) {
             ++$reviews;
             $state = json_decode($messages[1]['content'], true, flags: JSON_THROW_ON_ERROR);
             check(!isset($state['rejectedArguments']));
-            $sku = $state['proposal']['args']['sku'] ?? null;
-            $choice = $sku !== null && $sku !== $state['question'] ? 'arguments' : 'accept';
+            check($state['proposal']['name'] === 'stock');
+            $sku = $state['proposal']['args']['sku'];
+            $choice = $sku !== $state['question'] ? 'arguments' : 'accept';
             return completion('decide', json_encode(['choice' => $choice], JSON_THROW_ON_ERROR));
         }
 
@@ -53,5 +54,5 @@ foreach (json_decode($fixtures, true, flags: JSON_THROW_ON_ERROR) as $case) {
     $agent = new Agent(new ChatCompletions('small', $post, 'judge'), [$stock, $hidden], authorize: fn ($name) => $name === 'stock');
     $answer = $agent->run($case['question']);
     check($answer === ($case['question'] === 'red' ? '12 bottles' : '4 bottles'));
-    check($reads === [$case['question']] && $attempts === 3 && $reviews === 3);
+    check($reads === [$case['question']] && $attempts === 3 && $reviews === 2);
 }

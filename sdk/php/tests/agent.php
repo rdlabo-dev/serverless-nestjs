@@ -125,17 +125,18 @@ foreach ($fixture->cases as $case) {
 require __DIR__.'/chat.php';
 require __DIR__.'/correction.php';
 
-// A role can change while the reviewer is running.
+// Access can expire while the model writes its final answer.
 $allowed = true;
 $checks = function () use (&$allowed) { return $allowed; };
 $revoke = function ($question, $request) use (&$allowed) {
     if (isset($request['review'])) {
-        if (isset($request['review']['text'])) {
-            $allowed = false;
-        }
         return 'accept';
     }
-    return $request['evidence'] ? ['text' => '12'] : ['calls' => [['name' => 'stock','args' => ['sku' => 'red']]]];
+    if ($request['evidence']) {
+        $allowed = false;
+        return ['text' => '12'];
+    }
+    return ['calls' => [['name' => 'stock', 'args' => ['sku' => 'red']]]];
 };
 $lookup = Tool::read(fn (string $sku) => 12, 'stock');
 $agent = new Agent($revoke, [$lookup], authorize: $checks);
@@ -172,9 +173,8 @@ foreach (json_decode($scenarios, flags: JSON_THROW_ON_ERROR) as $scenario) {
         }
         if (isset($request['review'])) {
             $review = $request['review'];
-            if (isset($review['args'])) {
-                $review['args'] = (array) $review['args'];
-            }
+            check($proposal !== null && isset($review['args']));
+            $review['args'] = (array) $review['args'];
             ksort($review);
             ksort($proposal);
             check($review === $proposal);
@@ -189,8 +189,7 @@ foreach (json_decode($scenarios, flags: JSON_THROW_ON_ERROR) as $scenario) {
             $proposal = ['name' => 'stock', 'args' => ['sku' => substr($next, 1)]];
             return ['calls' => [$proposal]];
         }
-        $proposal = ['text' => $next];
-        return $proposal;
+        return ['text' => $next];
     };
     $authorize = function () use (&$allowed) {
         return $allowed;

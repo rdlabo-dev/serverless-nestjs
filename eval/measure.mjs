@@ -57,6 +57,7 @@ export async function measure(
   const harness = comparing && !compareReview && suite !== 'sdk';
   const offline = connection ? undefined : replay;
   let modelCalls = 0;
+  let reviewRequests = 0;
   function charge() {
     chargeAttempt?.();
     modelCalls++;
@@ -111,13 +112,8 @@ export async function measure(
       if (stage === 'classify' && ((compareReview && !auto) || mode === 'no-classification'))
         return local('difficulty', 'reasoning');
       if (input.questions.review) {
-        if (
-          (compareReview && !mode.endsWith('-reviewed')) ||
-          mode === 'agent' ||
-          (stage === 'tool' && mode === 'answer-only') ||
-          (stage === 'answer' && mode === 'tool-only')
-        )
-          return local('review', 'accept');
+        reviewRequests++;
+        if ((compareReview && !mode.endsWith('-reviewed')) || mode === 'agent') return local('review', 'accept');
         if (stage === 'tool' && suite === 'recovery' && !seen.forced) {
           seen.forced++;
           if (mode === 'stop-on-rejection') {
@@ -149,9 +145,8 @@ export async function measure(
     },
   };
   const tools = fixture(task, calls, native ? tool : undefined);
-  const assistant = native
-    ? null
-    : createAgent({ model: Object.assign(aiSdk(provider, models), { rates: offline?.rates }), tools });
+  const model = native ? null : Object.assign(aiSdk(provider, models), { rates: offline?.rates });
+  const assistant = native ? null : createAgent({ model, tools });
   const before = performance.now();
   let reply, usage, error, finishReason;
   try {
@@ -207,6 +202,7 @@ export async function measure(
     ...judged,
     stepLimit: finishReason === 'max_steps',
     modelCalls,
+    reviewRequests,
     proposals,
     rejections,
     reviews,

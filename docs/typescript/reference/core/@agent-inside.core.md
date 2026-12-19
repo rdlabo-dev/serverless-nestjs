@@ -2435,16 +2435,6 @@ const FinishReason: Readonly<{
 
 How a run ended. Check for interruption before treating the reply as complete.
 
----
-
-### tokenIssueScope
-
-```ts
-const tokenIssueScope: 'tokens.issue' = 'tokens.issue';
-```
-
-Scope required to issue a personal token through delegation.
-
 ## Functions
 
 ### agentError()
@@ -2953,58 +2943,6 @@ Hold capacity before generation or return a refusal.
 
 ---
 
-### scopeGrant()
-
-```ts
-function scopeGrant(input: object): object;
-```
-
-Intersect current access with credential scopes and check requested grants and delegation limits.
-
-#### Parameters
-
-| Parameter                          | Type                                                                                                                                                                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`                            | \{ `current`: readonly `string`[]; `delegation?`: \{ `active`: readonly `string`[]; `expiresAt`: `number`; `parentExpiresAt`: `number`; `required`: readonly `string`[]; \}; `requested?`: readonly `string`[]; `scopes`: readonly `string`[]; \} |
-| `input.current`                    | readonly `string`[]                                                                                                                                                                                                                               |
-| `input.delegation?`                | \{ `active`: readonly `string`[]; `expiresAt`: `number`; `parentExpiresAt`: `number`; `required`: readonly `string`[]; \}                                                                                                                         |
-| `input.delegation.active`          | readonly `string`[]                                                                                                                                                                                                                               |
-| `input.delegation.expiresAt`       | `number`                                                                                                                                                                                                                                          |
-| `input.delegation.parentExpiresAt` | `number`                                                                                                                                                                                                                                          |
-| `input.delegation.required`        | readonly `string`[]                                                                                                                                                                                                                               |
-| `input.requested?`                 | readonly `string`[]                                                                                                                                                                                                                               |
-| `input.scopes`                     | readonly `string`[]                                                                                                                                                                                                                               |
-
-#### Returns
-
-`object`
-
-##### allowsRequested
-
-```ts
-allowsRequested: boolean;
-```
-
-##### canDelegate
-
-```ts
-canDelegate: boolean;
-```
-
-##### canIssue
-
-```ts
-canIssue: boolean;
-```
-
-##### scopes
-
-```ts
-scopes: string[];
-```
-
----
-
 ### summarizeRun()
 
 ```ts
@@ -3188,3 +3126,15 @@ Declare a portable read, proposal or confirmed action. The map key supplies its 
 ##### Since
 
 0.1.0
+
+## References
+
+### scopeGrant
+
+Re-exports [scopeGrant](@agent-inside.core.access.md#scopegrant)
+
+---
+
+### tokenIssueScope
+
+Re-exports [tokenIssueScope](@agent-inside.core.portable.md#tokenissuescope)

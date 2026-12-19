@@ -5,10 +5,8 @@ import { createHash } from 'node:crypto';
 
 export const baseline = 'e380600de2bc0bc595467709381374a405f1007d';
 export const referenceSha256 = 'ebe572eba911cda7d3f90d050f3488073268d45aa55b2726b702955f7b3a9c78';
-// Independently derived from the verified e380600 archive with the reviewed
-// prompt catalog. Only declined reads, the blocker and review rubrics change.
-// The scenario, actions, approvals, outcomes and charges remain frozen.
-export const reviewTraceSha256 = 'c495b9954b5915d2599dee295dd402a5be534bb7b9b47c461aad5e2695327d52';
+// This digest belongs to the archived SDK. The current operation-only
+// policy checks explicit calls, tiers, offers and charges in cases.json.
 export function sha256(data) {
   return createHash('sha256').update(data).digest('hex');
 }

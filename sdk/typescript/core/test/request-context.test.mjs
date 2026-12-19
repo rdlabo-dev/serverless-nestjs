@@ -36,7 +36,7 @@ for (const oversized of [false, true])
   test(
     oversized
       ? 'a screen never drafts from a partial page when validated evidence exceeds the limit'
-      : 'a screen carries public turn data and instructions into the draft and its review',
+      : 'a screen carries public turn data and instructions into the draft without a second inference',
     async () => {
       const prompts = [];
       let reads = 0;
@@ -94,7 +94,7 @@ for (const oversized of [false, true])
         assert.equal(response.text, '1 carton');
         const drafts = prompts.filter(prompt => prompt.includes('public-item'));
         assert.ok(drafts.length >= 2);
-        assert.ok(drafts.some(prompt => prompt.includes('review')));
+        assert.ok(!drafts.some(prompt => prompt.includes('review')));
         for (const prompt of drafts) {
           assert.match(prompt, /Preserve carton units/);
           assert.match(prompt, /carton-unit/);

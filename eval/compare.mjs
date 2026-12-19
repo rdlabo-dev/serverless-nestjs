@@ -99,7 +99,7 @@ if (!live) {
       : comparing
         ? 'reasoning'
         : row.mode;
-    if (!suite && comparing && row.mode.endsWith('-reviewed') !== !!row.reviews.length)
+    if (!suite && comparing && (row.mode.endsWith('-reviewed') && row.calls.length > 0) !== !!row.reviews.length)
       throw new Error('Unexpected review path for ' + row.id + ' in ' + row.mode);
     if (!row.models.length || row.models.some(model => model !== ids[expected]))
       throw new Error('Unexpected replay route for ' + row.id + ' in ' + row.mode);

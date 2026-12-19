@@ -91,7 +91,9 @@ parameters. Nullable optional parameters default to null. Wrap anonymous
 functions in `Tool::read($fn, 'stock')`. Return only JSON values suitable for
 the model. For a custom model, see the [offline callable](../../examples/php-laravel/inventory.php).
 The shared Rust runtime supplies the step limit when you omit `maxSteps`.
-Generation proposes calls or text. A separate review returns a verdict.
+A separate reviewer checks each proposed tool call before execution.
+Text replies go directly to the caller after a final access check. The host
+must decide whether the answer satisfies the request.
 When a reviewer flags conflicting arguments, Chat Completions requests
 the same tool again. It sends the rejected values as separate untrusted
 `rejectedArguments` data for that correction only. The original question

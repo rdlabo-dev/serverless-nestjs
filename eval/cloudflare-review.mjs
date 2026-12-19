@@ -1,3 +1,4 @@
+import { reviewQuestion } from '../sdk/typescript/core/dist/loop/repair.js';
 import { readChoice } from '../sdk/typescript/core/dist/routing/jev.js';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
@@ -7,24 +8,31 @@ import { tasks, fixture, grade, instructions } from './cases.mjs';
 
 import { script, replay } from './replay.mjs';
 
-// Capture the actual Direct review request. No model calls or store access.
+// Standalone counterfactual. The production runtime sends no answer review.
 async function capture(task) {
   const calls = [];
-  let request;
+  const scenario = script(task, calls);
+  let messages;
   const provider = replay(
     {
-      ...script(task, calls),
-      review(proposal, body) {
-        if (proposal.answer) request = structuredClone(body);
-        return 'accept';
+      ...scenario,
+      next(body) {
+        messages = structuredClone(body.input);
+        return scenario.next(body);
       },
     },
     true,
   );
-  const agent = createAgent({ model: provider, tools: fixture(task, calls) });
-  const turn = await agent.run(task.context + '\n' + task.question, { instructions, limits: { maxSteps: 5 } });
+  const question = task.context + '\n' + task.question;
+  const turn = await createAgent({ model: provider, tools: fixture(task, calls) }).run(question, {
+    instructions,
+    limits: { maxSteps: 5 },
+  });
   assert.ok(grade(task, turn.text, calls).success, task.id);
-  assert.equal(request.state.proposal.answer, turn.text);
+  const request = {
+    questions: { review: reviewQuestion('answer') },
+    state: { question, messages, proposal: { answer: turn.text } },
+  };
   return { request, calls };
 }
 

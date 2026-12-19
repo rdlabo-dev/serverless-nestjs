@@ -45,7 +45,7 @@ $text = $model('Stock?', $generation + ['evidence' => $evidence], []);
 checkChat($text === ['text' => '12 bottles'] && !isset($requests[1]['tools']));
 checkChat(str_contains($requests[1]['messages'][2]['content'], '"result":12'));
 $review = [
-    'review' => $text, 'rubric' => '{"criteria":{"accept":"supported","retry":"incorrect"}}',
+    'review' => $call, 'rubric' => '{"criteria":{"accept":"supported","retry":"incorrect"}}',
     'evidence' => $evidence, 'private' => true,
 ];
 checkChat($model('Stock?', $review, $tools) === 'accept');
