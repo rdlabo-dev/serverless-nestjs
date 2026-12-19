@@ -73,12 +73,18 @@ async function prepare(result, offered) {
   return { proposal, lookup };
 }
 
-function reviewInput(question, messages, request, tool, call) {
+function reviewInput(question, messages, observations, request, tool, call) {
   const kind = replyKind(tool);
   const review = JSON.parse(request.rubric);
   const proposal = request.reviewAsAnswer ? { answer: request.review.text } : { calls: [structuredClone(call)] };
-  const state = { question, messages, proposal, description: tool.description };
-  if (!kind) Object.assign(state, reviewParameters(tool.parameters, call));
+  const state = {
+    description: tool.description,
+    ...(!kind && reviewParameters(tool.parameters, call)),
+    messages,
+    question,
+    ...(observations.length && { observations }),
+    proposal,
+  };
   return { state, questions: { review } };
 }
 
@@ -180,6 +186,7 @@ export async function direct({
   }
   const evidence = [];
   let messages,
+    observations,
     pending,
     history = [];
   try {
@@ -232,6 +239,7 @@ export async function direct({
         );
         messages = g.system.map(content => ({ role: 'system', content }));
         messages.push(...history);
+        observations = [];
         const input = [...messages, { role: 'user', content: question }];
         const message = data => ({ role: 'user', content: JSON.stringify(data) });
         if (evidence.length) {
@@ -241,12 +249,12 @@ export async function direct({
               return replacement === null ? row : { ...row, result: replacement };
             });
           }
-          messages.push(message({ evidence: visible(g.view.review) }));
+          observations.push(message({ evidence: visible(g.view.review) }));
           input.push(message({ evidence: visible(g.view.generation) }));
         }
         if (g.rejectedArguments) {
           const rejected = message({ rejectedArguments: g.rejectedArguments });
-          messages.push(rejected);
+          observations.push(rejected);
           input.push(rejected);
         }
         // A selection is tentative. Do not expose partial arguments or answer text.
@@ -298,7 +306,7 @@ export async function direct({
         request = step(pending.proposal ?? null, { ...pendingCharge, rejection: pending.rejection });
       } else if (request.review) {
         const { tool, call } = pending.lookup(request.review);
-        const input = reviewInput(question, messages, request, tool, call);
+        const input = reviewInput(question, messages, observations, request, tool, call);
         pendingCharge = {};
         const result = await jev(input, signal);
         pendingCharge = receipt(result);

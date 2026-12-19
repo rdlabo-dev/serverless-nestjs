@@ -283,12 +283,12 @@ test('paging preserves rejection of incompatible policies', () => {
   }
 });
 
-test('paging preserves literal-only calendar schemas', async () => {
+test('paging preserves ISO date validation', async () => {
   const read = {
     kind: 'read',
     description: 'Schedule',
     execute: input => input,
-    inputSchema: z.strictObject({ date: z.iso.date() }).meta({ relative: false }),
+    inputSchema: z.strictObject({ date: z.iso.date() }),
   };
   for (const tools of [{ schedule: tool(read) }, { schedule: tool({ ...read, paginate: true }) }]) {
     const [bound] = bindTools(tools);
@@ -427,7 +427,7 @@ test('strict Valibot reads isolate paging fields', async () => {
   assert.deepEqual(received, [{ sku: 'red' }, { sku: 'red' }]);
 });
 
-test('calendar dates resolve before an object-level transform', async () => {
+test('ISO dates validate before an object-level transform', async () => {
   const [day] = bindTools({
     day: tool({
       kind: 'read',
@@ -436,10 +436,7 @@ test('calendar dates resolve before an object-level transform', async () => {
       execute: args => args.day,
     }),
   });
-  assert.equal(
-    await day.execute({ when: 'tomorrow' }, { context: {}, calendar: { today: '2026-12-15' } }),
-    '2026-12-16',
-  );
+  assert.equal(await day.execute({ when: '2026-12-16' }, { context: {} }), '2026-12-16');
 });
 
 test('fallback validators cannot turn a non-object request into an approved action', async () => {

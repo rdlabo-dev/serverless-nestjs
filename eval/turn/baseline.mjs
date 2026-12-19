@@ -78,7 +78,7 @@ async function run(scenario, workers, direct) {
       },
       review(proposal, input) {
         expectedReview.push(expectedReads.slice(0, calls.length));
-        reviewEvidence.push((workers ? workersEvidence : sdkEvidence)(input.state.messages));
+        reviewEvidence.push((workers ? workersEvidence : sdkEvidence)(input.state.observations ?? []));
         const call = proposal.calls?.[0];
         // The Workers terminal tools have their own criteria. The portable hosts return text.
         const review = input.questions.review;

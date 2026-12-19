@@ -205,13 +205,14 @@ class _Chat:
             },
         }
         prior, evidence = _context(history)
-        state = {"question": question, "evidence": evidence, "proposal": proposal}
+        state = {}
         if proposal.get("name") in tools:
             state["tool"] = {k: v for k, v in tools[proposal["name"]].items() if k != "outputSchema"}
         if "name" not in proposal or state.get("tool", {}).get("kind") == "read":
             signatures = _read_signatures(tools)
             if signatures:
                 state["tools"] = signatures
+        state.update(question=question, evidence=evidence, proposal=proposal)
         messages = [
             {
                 "role": "system",

@@ -115,7 +115,7 @@ test('direct review receives the current question once and retains identical his
     reviews.map(state => state.messages.filter(m => m.content === question).length),
     [0, 1, 1],
   );
-  assert.match(JSON.stringify(reviews.at(-1).messages), /count/);
+  assert.match(JSON.stringify(reviews.at(-1).observations), /count/);
 });
 test('empty tools still allow built-in answers and zero budget prevents all calls', async () => {
   const { provider, requests } = workers([answer]);

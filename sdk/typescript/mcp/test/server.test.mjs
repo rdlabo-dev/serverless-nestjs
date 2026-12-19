@@ -1001,7 +1001,7 @@ test('losing access while an approval is consumed stops before dispatch', async 
   });
   assert.equal((await call(client, 'reserve')).isError, true);
 });
-test('the catalog resolves the same business date for host reads and MCP', async t => {
+test('host reads and MCP require a concrete ISO date', async t => {
   const sales = tool({
     enabled: true,
     kind: 'read',
@@ -1010,12 +1010,16 @@ test('the catalog resolves the same business date for host reads and MCP', async
     execute: async input => input,
   });
   const server = createMcpServer({ name: 'shop', version: '1', tools: { sales } });
-  for (const today of ['2030-12-31', '2031-01-01']) {
-    const ctx = { context: {}, calendar: { today } };
-    const input = { date: 'today' };
-    const client = await connect(t, server, ctx);
-    assert.deepEqual(await bindTools({ sales })[0].execute(input, ctx), { date: today });
-    assert.deepEqual((await call(client, 'sales', input)).structuredContent, { date: today });
+  const ctx = { context: {} };
+  const client = await connect(t, server, ctx);
+  const [host] = bindTools({ sales });
+  for (const date of ['2030-12-31', '2032-02-29']) {
+    assert.deepEqual(await host.execute({ date }, ctx), { date });
+    assert.deepEqual((await call(client, 'sales', { date })).structuredContent, { date });
+  }
+  for (const date of ['today', '2031-02-29']) {
+    assert.equal(await host.execute({ date }, ctx), undefined);
+    assert.equal((await call(client, 'sales', { date })).isError, true);
   }
 });
 

@@ -79,10 +79,6 @@ const uuid = formatted(
   'uuid',
   /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/,
 );
-const date = formatted(
-  'date',
-  /^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$/,
-);
 const text = string(1);
 const count: Field = {
   schema: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
@@ -140,12 +136,11 @@ const execution = object(
     expiresAt: count,
     totalTokens: count,
     budgetScope: text,
-    calendar: object({ today: date, timeZone: text, weekStartsOn: choice('anyOf', literal(0), literal(1)) }),
     facts: list(result),
     replayFrom: count,
     write: object({ name: text, key: text, state: states('claimed', 'completed') }),
   },
-  ['attachment', 'budgetScope', 'calendar', 'replayFrom', 'write'],
+  ['attachment', 'budgetScope', 'replayFrom', 'write'],
 );
 const state = object(
   {

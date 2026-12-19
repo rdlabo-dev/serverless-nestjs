@@ -177,10 +177,6 @@ even if the model reports a different number.
 
 ## Built-in reads
 
-Core resolves relative dates in `z.iso.date()` fields automatically using the
-configured calendar. No date tool is required. Trading days and closures depend
-on the app's business rules.
-
 For data that depends on the current request, opt in explicitly.
 
 ```ts
@@ -288,23 +284,23 @@ from `@agent-inside/core/tools` remains a Zod schema for use in Zod objects.
 
 ## Dates in portable tools
 
-Pass `calendar: { timeZone: 'Asia/Tokyo' }` on the run or configure the MCP server calendar. Keep using
-`z.iso.date()` in the tool. The caller can send an ISO date, `today`,
-`yesterday`, `tomorrow`, `month_start`, `month_end`, a day such as
-`{ dayOfMonth: 31, direction: 'next' }` or a period boundary such as
-`{ period: 'last_week', edge: 'from' }`. Both directions include today and
-skip months without that day. Handlers and approval checks receive ISO dates.
-Use `z.iso.date().meta({ relative: false })` for literal dates such as a
-birthday. The original Zod schema outside the tool is unchanged.
-Relative dates work in object properties, including nested objects, arrays,
-optional and nullable fields, and unions. For tuples, records and recursive
-schemas, provide literal ISO dates.
+Use `z.iso.date()` for a reservation date. Chat and MCP pass the same
+ISO value, such as `2026-12-20`. Show that value in the preview so the
+person approving the change sees exactly which day will be updated.
 
-The default is UTC and weeks start Monday. For a different trading day, pass
-`calendar: { today, timeZone, weekStartsOn: 0 }` from trusted application
-state at invocation. A saved confirmation retains its original date.
-Opening days and holidays belong to the business. Bump the execution version
-when changing the date contract of durable operations.
+For relative requests, supply the selected venue's business date from
+trusted application state. For example, a restaurant still serving
+Saturday's customers after midnight can use the following context.
+
+```ts
+await agent.run('How many bookings tomorrow?', {
+  instructions: 'Business date: 2026-12-19 (Saturday). Weeks start Monday.',
+});
+```
+
+If the business date or reference is unclear, ask for the missing detail
+before looking up bookings. A schema checks the date's format. The app
+must still enforce availability and other business rules.
 
 ### Ground user-supplied values
 

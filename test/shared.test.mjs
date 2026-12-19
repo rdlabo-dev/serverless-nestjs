@@ -342,8 +342,7 @@ test('screen and MCP share the same read and honor permission removal on the nex
   assert.deepEqual(reads, ['red', 'red']);
 });
 
-test('MCP advertises the date inputs it can resolve in the configured time zone', async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T15:05Z') });
+test('authenticated MCP advertises the application ISO date schema', async t => {
   const auth = localAuth(
     async () => ({
       context: {},
@@ -360,12 +359,12 @@ test('MCP advertises the date inputs it can resolve in the configured time zone'
     execute: ({ date }) => ({ date }),
   });
   const tools = { stock };
-  const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth, timeZone: 'Asia/Tokyo' });
+  const mcp = createMcpServer({ name: 'shop', version: '1', tools, auth });
   const client = await connect(mcp, auth, [Scope.Read]);
   t.after(() => client.close());
-  assert.match(JSON.stringify((await client.listTools()).tools[0].inputSchema), /tomorrow/);
-  const result = await client.callTool({ name: 'stock', arguments: { date: 'today' } });
-  assert.deepEqual(result.structuredContent, { date: '2027-01-01' });
+  const { date } = (await client.listTools()).tools[0].inputSchema.properties;
+  assert.equal(date.type, 'string');
+  assert.equal(date.format, 'date');
 });
 
 test('the shared playground retains scopes when starting a new thread', () => {

@@ -616,38 +616,6 @@ Apply a change atomically to the monthly account and return its result.
 
 ---
 
-### CalendarOptions
-
-Business date, time zone and start of week used to resolve relative calendar requests.
-
-#### Properties
-
-##### timeZone?
-
-```ts
-timeZone?: string;
-```
-
-IANA time zone. Defaults to UTC.
-
-##### today?
-
-```ts
-today?: string;
-```
-
-Trusted business date. Otherwise use the civil date at invocation time.
-
-##### weekStartsOn?
-
-```ts
-weekStartsOn?: 0 | 1;
-```
-
-0 for Sunday, 1 for Monday (default).
-
----
-
 ### Interrupt
 
 Display this preview to the user and return its interruptId with their decision before it expires.

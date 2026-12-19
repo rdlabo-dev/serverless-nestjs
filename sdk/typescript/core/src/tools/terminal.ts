@@ -21,9 +21,8 @@ import {
   receiptKeys,
 } from './receipt.js';
 import { approvalKey, reconcilers, writeBoundary, RenewApproval, Pause, resumable } from './confirmation.js';
-import { calendarFactory } from './calendar-schema.js';
 import { checkReadOutput, toolOutcomes } from './outcomes.js';
-import { snapshotArguments, agentInput, callCalendar } from './arguments.js';
+import { snapshotArguments, agentInput } from './arguments.js';
 import { hasUndeclaredFields, lostUnionFields, toolSchema, type SchemaView } from './schema.js';
 import { available, type Availability, checkNoPermissions } from './contract.js';
 import { acceptArguments, parsedArguments, lostTargets } from './arguments.js';
@@ -60,11 +59,11 @@ export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply
   if (typeof name !== 'string' || !schema || description === undefined) throw new TypeError('Missing tool definition');
   const declaration = { name, description, ...toolSchema(schema, io, strict) };
   const parse = async (call: ToolCall) => {
-    if (io !== 'model') return parseArguments(schema, call.args, callCalendar(call));
+    if (io !== 'model') return parseArguments(schema, call.args);
     const unions = new Set<object>();
     const invalid = { success: false as const, issues: [] };
     if (hasUndeclaredFields(declaration.parameters, call.args, unions)) return invalid;
-    const parsed = await parseArguments(schema, call.args, callCalendar(call));
+    const parsed = await parseArguments(schema, call.args);
     if (parsed.success && lostUnionFields(unions, call.args, parsed.data)) {
       lostTargets.add(call);
       return invalid;
@@ -351,19 +350,14 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
       if (result?.status === 'completed') await journal?.complete();
       const confirmation = result && waiting.get(result);
       if ((observer?.interrupts || journal) && input !== undefined && confirmation) {
-        const stored = calendarFactory(schema) ? { input, calendar: callCalendar(call) } : input;
-        throw new Pause(name, encode(stored), encode(call.args), confirmation);
+        throw new Pause(name, encode(input), encode(call.args), confirmation);
       }
       return result;
     },
   };
   if (options.reconcile) reconcilers.set(action, options.reconcile);
   resumable.set(action, async (command, request, claim, start) => {
-    const saved = JSON.parse(command.input);
-    if (calendarFactory(schema) && !saved?.calendar?.today) return false;
-    const parsed = calendarFactory(schema)
-      ? await parseArguments(schema, saved.input, saved.calendar)
-      : await parseArguments(schema, saved);
+    const parsed = await parseArguments(schema, JSON.parse(command.input));
     request.abortSignal?.throwIfAborted();
     if (!parsed.success || approvalKey(parsed.data) !== approvalKey(JSON.parse(command.args))) return false;
     const args = structuredClone(parsed.data);

@@ -438,7 +438,7 @@ createAgent(oldRequest);
 createAgent(oldReplies);
 // @ts-expect-error Choose tiers on the connection.
 createAgent({ model: tiered, models: tiered.models });
-// @ts-expect-error Use the run calendar.
+// @ts-expect-error Time zone handling belongs to the app.
 createAgent({ model: tiered, timeZone: 'Asia/Tokyo' });
 // @ts-expect-error Search in the application.
 createAgent({ model: tiered, recall: {} });

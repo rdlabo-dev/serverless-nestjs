@@ -42,7 +42,6 @@ export class Observation {
     return this.entries.map(entry => ({ ...entry }));
   }
   ephemeral?: { role: 'user'; content: string };
-  calendar?: Required<import('../tools/calendar.js').CalendarOptions>;
   maxParallelReads?: number;
   journal?: Journal;
   interrupts = false;

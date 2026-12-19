@@ -62,7 +62,8 @@ export async function runFrequency(provider, variant, task) {
       const names = offers.at(-1).names;
       const call = state.proposal.calls?.[0];
       const read = call && names.includes(call.name) && reads.has(call.name);
-      const skip = read && (variant === 'D' || (variant === 'C' && matchesLastRead(state.messages, call.args)));
+      const skip =
+        read && (variant === 'D' || (variant === 'C' && matchesLastRead(state.observations ?? [], call.args)));
       const row = { proposal: state.proposal, step: offers.length };
       trace.push(row);
       if (skip) {

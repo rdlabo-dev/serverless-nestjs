@@ -148,7 +148,9 @@ named account with the settled `usedTokens` for its period before accepting new 
 Versioned threads infer interrupts from portable actions. Remove the interrupts flag.
 Enable checkpoints explicitly to retain intermediate results.
 
-Pass `calendar.timeZone` per run. Move `models` and `reviewer` to the connection.
+Replace `calendar` and MCP `timeZone` with concrete ISO date inputs. Supply the venue's business date in run instructions. Before upgrading, finish pending operations and recover or discard read checkpoints on the previous version. The new decoder rejects old checkpoints containing `execution.calendar` even if you change the execution version. Bump that version for stored threads. For new date-dependent runs, retain the original business date and week boundary by run ID and pass them to [recovery](./execution.md) in `instructions`. If they are unavailable, discard the read-only checkpoint and confirm the date with the user.
+
+Move `models` and `reviewer` to the connection.
 Remove `contextBytes` and `recall`. Use application search for selected facts.
 Core handles review, history packing and retries.
 

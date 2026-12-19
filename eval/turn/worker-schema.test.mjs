@@ -48,7 +48,7 @@ test('a daily read retains the original date and time checks before review and d
   assert.equal(result.text, '3');
   assert.deepEqual(reviews, [valid]);
   assert.deepEqual(reads, [valid]);
-  assert.equal(offered[0].properties.date.anyOf[0].format, 'date');
+  assert.equal(offered[0].properties.date.format, 'date');
   assert.equal(typeof offered[0].properties.fromTime.anyOf[0].pattern, 'string');
 });
 

@@ -314,7 +314,7 @@ test('overflow reduces generation evidence across later reads but review retains
       next: () =>
         reads.length < 2 ? { name: 'stock', args: { sku: reads.length ? 'white' : 'red' } } : { text: '11' },
       review(_, input) {
-        reviews.push(input.state.messages);
+        reviews.push(input.state.observations ?? []);
         return 'accept';
       },
     },
@@ -478,7 +478,7 @@ for (const engine of ['core', 'rust'])
             return { calls };
           },
           review(proposal, { state }) {
-            if (proposal.answer) evidence = JSON.parse(state.messages.at(-1).content).evidence;
+            if (proposal.answer) evidence = JSON.parse(state.observations.at(-1).content).evidence;
             return 'accept';
           },
         },
@@ -536,7 +536,7 @@ for (const engine of ['core', 'rust'])
         {
           next: () => steps.shift(),
           review(proposal, { state }) {
-            if (proposal.answer) evidence = JSON.parse(state.messages.at(-1).content).evidence;
+            if (proposal.answer) evidence = JSON.parse(state.observations.at(-1).content).evidence;
             else reviewed.push(proposal.calls[0].args.sku);
             return 'accept';
           },
@@ -910,7 +910,7 @@ test('a restarted page replaces only its query in generation and review', async 
         return steps.shift();
       },
       review(_, { state }) {
-        reviews.push(state.messages);
+        reviews.push(state.observations ?? []);
         return 'accept';
       },
     },
@@ -994,7 +994,7 @@ test('the output budget uses actual Workers JSON bytes, including long decimal n
         return inputs.length === 1 ? { name: 'stock', args: {} } : { text: 'Incomplete' };
       },
       review(_, { state }) {
-        reviews.push(state.messages);
+        reviews.push(state.observations ?? []);
         return 'accept';
       },
     },

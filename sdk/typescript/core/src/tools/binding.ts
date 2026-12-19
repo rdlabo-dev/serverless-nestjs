@@ -1,6 +1,5 @@
 import { reconcilers, resolveWrite } from './confirmation.js';
 import { observe } from '../utils/observe.js';
-import { calendarAnchor, type CalendarOptions } from './calendar.js';
 import { dispatchCall } from './arguments.js';
 import { toolOutcomes } from './outcomes.js';
 import { actionStart, consumeApproval, modelOutput } from './terminal.js';
@@ -50,8 +49,6 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       async execute(
         args: unknown,
         options: Omit<ToolContext<C>, 'toolCallId'> & {
-          calendar?: CalendarOptions;
-
           reauthorize?: () => Promise<void>;
           /** Trusted hosts atomically consume an exact approval and return its business key. */
           consumeApproval?: (
@@ -66,7 +63,7 @@ function bindCatalog<C extends object>(tools: Record<string, ToolOperation<C>>, 
       ) {
         if ('permissions' in options) throw new TypeError('Use enabled on the tool');
         if (!enabled(options.context)) throw new Error('Tool disabled');
-        const call = dispatchCall({ name, args }, 'standalone', calendarAnchor(options.calendar));
+        const call = dispatchCall({ name, args });
         let dispatchedKey: string | undefined;
         const context = {
           context: options.context,

@@ -1,6 +1,5 @@
 import { encode } from '../utils/json.js';
 import type { ModelSchema } from '../schema.js';
-import { calendarAnchor, type CalendarOptions } from '../tools/calendar.js';
 
 import {
   checkLimitPlacement,
@@ -47,7 +46,6 @@ interface OwnerOptions {
 // Handles carry identity only. Reject misplaced grants even through variables.
 type RunBoundary = { [K in 'auth' | 'principal' | 'permissions' | 'allowedTools' | 'storage']?: never };
 const runKeys = [
-  'calendar',
   'ephemeral',
   'context',
   'signal',
@@ -71,7 +69,6 @@ export type ExecutionOptions<C extends object = object> = RunBoundary &
     /** Observe events from this turn as they occur. */
     onEvent?: import('../types/events.js').Observer;
     limits?: InvocationLimits;
-    calendar?: CalendarOptions;
     ephemeral?: Readonly<Record<string, JsonValue>>;
     output?: ModelSchema;
     signal?: AbortSignal;
@@ -101,7 +98,6 @@ function temporary(value: ExecutionOptions['ephemeral']) {
   };
 }
 export interface ResolvedRequest {
-  calendar?: Required<CalendarOptions>;
   ephemeral?: ReturnType<typeof temporary>;
   budgetScope?: string;
   limits?: InvocationLimits;
@@ -165,7 +161,6 @@ export function requestScope(options: { accounts: BudgetStore }) {
     return {
       context: refresh ? undefined : context,
       refresh,
-      calendar: calendarAnchor(session.calendar),
       ephemeral: temporary(session.ephemeral),
       signal: timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal),
       ...spending(session.budget, scope),

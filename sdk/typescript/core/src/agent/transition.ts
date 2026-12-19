@@ -120,7 +120,6 @@ export function openCheckpoint(
     saved,
   );
   observation.journal = journal;
-  journal.row.calendar = observation.calendar;
   const control = observation.control;
   if (control) control.persist = () => journal.redirect(control.question(message), observation.tokens);
 }

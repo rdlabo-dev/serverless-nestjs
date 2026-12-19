@@ -1,4 +1,5 @@
 import { initialRead } from '../routing/questions.js';
+import { reviewHistory } from '../conversation/control.js';
 import { readSummaries } from '../tools/read-summaries.js';
 import { descriptionOf } from '../tools/contract.js';
 import { currentFacts, omittedOutputs, isPage } from '../context/page-evidence.js';
@@ -154,7 +155,7 @@ export function structuredTools<Context extends object>(options: {
     const tool = queryInput.tools.find(tool => tool.name === call?.name);
     const accepted = await review(
       checked,
-      queryInput.input,
+      reviewHistory(queryInput.input, plan.currentQuestion, options.observation.control),
       tool?.reviewKind,
       tool?.description,
       tool && lookup in tool ? tool.parameters : undefined,

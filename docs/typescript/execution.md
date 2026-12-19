@@ -28,6 +28,12 @@ const thread = agent.resumeThread(threadId, { scope });
 const turn = await thread.recover(runId, { context });
 ```
 
+For relative dates, keep the original business date and week boundary with
+the run ID. Pass them back in `instructions` when calling `recover`. Using
+the new day's date can change what “tomorrow” means. If you cannot restore
+the original reference, discard the read-only checkpoint and ask for an
+explicit date before starting a new run.
+
 Every server-side run includes `turn.threadId` and `turn.runId`, including
 failed and cancelled runs. An explicit one-off run has a null thread ID. Keep the starting event if the process may exit
 before returning a turn. A recovery keeps the original execution ID on the

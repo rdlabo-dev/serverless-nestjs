@@ -124,7 +124,6 @@ type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends 
               instructions?: never;
               onEvent?: never;
               limits?: never;
-              calendar?: never;
               ephemeral?: never;
             }
           >
