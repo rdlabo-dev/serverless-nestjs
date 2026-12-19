@@ -1,3 +1,4 @@
+import { Split } from './split';
 import { ui } from './ui-language';
 import { form, FormField, maxLength, pattern, required } from '@angular/forms/signals';
 import {
@@ -32,7 +33,7 @@ type Panel = 'code' | 'inspector';
 
 @Component({
   selector: 'app-root',
-  imports: [FormField, Toolbar, Code, Copy, Icon, MatButton, MatCard, MatSelectModule, MatButtonToggleModule],
+  imports: [Split, FormField, Toolbar, Code, Copy, Icon, MatButton, MatCard, MatSelectModule, MatButtonToggleModule],
   templateUrl: './playground.html',
   host: { '(window:keydown.escape)': 'expanded.set(null)' },
 })
