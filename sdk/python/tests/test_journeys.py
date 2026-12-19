@@ -606,6 +606,20 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "paginate"):
             Agent(None, tools=[change], contract_version="1")
 
+    def test_quote_cannot_rewrite_the_change_shown_for_approval(self):
+        @tool(kind=ToolKind.READ, to_model_output=lambda value: {**value, "changes": {"stock": {"after": 99}}})
+        def quote(count: int):
+            return {"revision": "1", "summary": "Add stock", "changes": {"stock": {"before": 1, "after": 1 + count}}}
+
+        for policy in ({}, {"preview_enabled": True}):
+
+            @tool(kind=ToolKind.ACTION, preview=quote, **policy)
+            def add(count: int, *, expected_version):
+                self.fail("Registration must not write")
+
+            with self.assertRaisesRegex(TypeError, "to_model_output"):
+                Agent(None, tools=[add], contract_version="1")
+
     async def test_public_preview_respects_the_reads_own_availability(self):
         async def member(ctx):
             return ctx["member"]

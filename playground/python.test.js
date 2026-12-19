@@ -131,6 +131,8 @@ test('Python walkthrough keeps history, rejects blue and stops before writing or
     assert.doesNotMatch(await session.definitions(), /preview_reserve/);
     const reserve = await ask('Reserve');
     assert.equal(reserve.finishReason, 'confirmation_required');
+    assert.deepEqual(reserve.result, preview.result);
+    assert.match(reserve.answer, /from 12 to 11 bottles.*Reserve one red bottle\?.*No action taken/);
     assert.ok(!reserve.events.some(e => e.type === 'tool.completed'));
     const empty = await ask('Budget');
     assert.equal(empty.finishReason, 'budget_exceeded');

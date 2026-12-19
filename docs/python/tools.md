@@ -47,6 +47,8 @@ For “What would four cost?”, call `await agent.run(question, context=ctx)`.
 Chat offers `preview_update` under the action’s access check. It returns
 summary, changes and optional warnings. The revision stays private. A quote
 creates no pending approval. Keep the preview side-effect free and unpaged.
+Return the display directly. A public preview cannot use `to_model_output`
+because it would change the quote without changing the approval display.
 
 **Upgrading from a private preview?** Set `preview_enabled=False` before
 upgrading to keep it for confirmation only. Omission now shares the display

@@ -24,6 +24,10 @@ export function demoSession(demo, provider, run) {
       const call = demo.parse(question);
       if (!call || (call.needsStock && !stockAnswer)) return null;
       const trace = await run(question, call.needsStock ? { ...call, stockAnswer } : call);
+      if (demo === demos.walkthrough && call.name === 'reserve' && trace.result?.changes) {
+        const { before, after } = trace.result.changes.available;
+        trace.answer = `Stock would change from ${before} to ${after} bottles. ${trace.result.summary} No action taken.`;
+      }
       if (call.name === 'stock' && trace.result?.count !== undefined && trace.finishReason === 'completed')
         stockAnswer = trace.answer;
       return trace;

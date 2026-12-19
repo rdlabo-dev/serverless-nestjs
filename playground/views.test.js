@@ -68,10 +68,15 @@ test('MCP can show Walkthrough with a live provider without sending requests or 
     .getByText(/12 red bottles/)
     .waitFor();
   await page.getByText(/Other demos use OpenRouter/).waitFor();
+  await page.getByText('Reserve', { exact: true }).last().click();
+  await page
+    .getByRole('log')
+    .getByText(/from 12 to 11 bottles.*Reserve one red bottle/)
+    .waitFor();
   await page.getByText('Preview', { exact: true }).click();
   await page
     .getByRole('log')
-    .getByText(/11 bottles/)
+    .getByText(/Reserving one would leave 11 bottles/)
     .waitFor();
   await demo.click();
   await page.getByRole('option', { name: /inventory/i }).click();
@@ -100,5 +105,10 @@ test('the packaged Python worker runs the restaurant and preview demos', async t
   await page
     .getByRole('log')
     .getByText(/11 bottles/)
+    .waitFor();
+  await page.getByText('Reserve', { exact: true }).last().click();
+  await page
+    .getByRole('log')
+    .getByText(/from 12 to 11 bottles.*Reserve one red bottle/)
     .waitFor();
 });

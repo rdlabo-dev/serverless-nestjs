@@ -102,16 +102,20 @@ class Session:
                 event["durationMs"] = (perf_counter() - started.pop(key)) * 1000
             self.trace["events"].append(event)
 
+        journal = WalkthroughJournal() if self.source == "walkthrough" else None
         reply = await self.thread.run(
             question,
             max_steps=5,
             max_tokens=0 if self.call.get("exhausted") else 12000,
             on_event=observe,
-            **(dict(journal=WalkthroughJournal(), operation="demo") if self.source == "walkthrough" else {}),
+            **(dict(journal=journal, operation="demo") if journal else {}),
         )
         for event in self.trace["events"]:
             if event["type"] == "run.completed":
                 event["totalTokens"] = reply.usage.total_tokens
+        if journal and reply.finish_reason == "confirmation_required":
+            preview = journal.record["previewResult"]
+            self.trace["result"] = {key: preview[key] for key in ("summary", "changes")}
         answer = reply.text or {
             "confirmation_required": "Confirmation required. No action taken.",
             "budget_exceeded": "Budget exhausted before generation.",

@@ -179,6 +179,8 @@ class Operations:
                     bound_preview = _bind_read(handler)
                     if bound_preview.paginate:
                         raise TypeError("A public preview cannot use paginate")
+                    if bound_preview.project is not None:
+                        raise TypeError("A public preview cannot use to_model_output")
                     self._handlers[key] = bound_preview
                     self.specs[key] = {
                         "kind": "read",
