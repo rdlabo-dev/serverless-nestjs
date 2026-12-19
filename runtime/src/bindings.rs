@@ -1,7 +1,7 @@
 use super::{Phase, Turn};
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 use pyo3::prelude::*;
-use serde_json::json;
+use serde_json::{Value, json};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
@@ -10,23 +10,39 @@ impl Turn {
         // Serde also decodes structs from arrays. In particular, [true,null,null]
         // must never count as an explicit approval. Parse directly to retain
         // duplicate-field rejection.
+        let receipt = if response.trim_start().starts_with('{') {
+            serde_json::from_str(response).map_err(|_| "invalid receipt")
+        } else {
+            Err("invalid receipt")
+        };
+        self.step_receipt(receipt, Some(response))
+            .map(|request| request.to_string())
+    }
+
+    /// A local host can return the value without serializing a receipt envelope.
+    pub fn step_value(&mut self, value: Value) -> Result<Value, &'static str> {
+        self.step_receipt(
+            Ok(super::Receipt {
+                value,
+                ..Default::default()
+            }),
+            None,
+        )
+    }
+
+    fn step_receipt(
+        &mut self,
+        receipt: Result<super::Receipt, &'static str>,
+        raw: Option<&str>,
+    ) -> Result<Value, &'static str> {
         let attempts = self.usage.attempts.len();
         let stage = self.stage();
         let provider = matches!(
             self.phase,
             Phase::Generate | Phase::Review(..) | Phase::Answer(..)
         );
-        let mut failed = false;
-        let result = if response.trim_start().starts_with('{') {
-            serde_json::from_str(response)
-                .map_err(|_| "invalid receipt")
-                .and_then(|receipt: super::Receipt| {
-                    failed = !receipt.failure.is_null();
-                    self.receive(receipt)
-                })
-        } else {
-            Err("invalid receipt")
-        };
+        let failed = receipt.as_ref().is_ok_and(|r| !r.failure.is_null());
+        let result = receipt.and_then(|r| self.receive(r));
         match result {
             Ok(mut request) => {
                 if matches!(self.phase, Phase::End) {
@@ -41,14 +57,15 @@ impl Turn {
                 if let Some(events) = &mut self.events {
                     events.transition(&mut request, failed);
                 }
-                Ok(request.to_string())
+                Ok(request)
             }
             Err(error) => {
                 if self.usage.attempts.len() == attempts {
                     // A bad token count must not erase a known provider charge.
                     // A static start request, in contrast, performed no inference.
-                    let raw =
-                        serde_json::from_str::<serde_json::Value>(response).unwrap_or_default();
+                    let raw = raw
+                        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                        .unwrap_or_default();
                     let classified = stage == "classify"
                         && (raw.get("tokens").is_some()
                             || raw.get("charge").is_some()

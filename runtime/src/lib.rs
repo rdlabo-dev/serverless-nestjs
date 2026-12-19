@@ -701,6 +701,16 @@ impl Turn {
 pub fn start(remaining: u32, definitions: &str) -> Result<Turn, &'static str> {
     let catalog: Vec<Tool> =
         serde_json::from_str(definitions).map_err(|_| "invalid tool catalog")?;
+    start_catalog(remaining, catalog)
+}
+
+/// Local Rust hosts already own parsed definitions. Keep the same catalog checks.
+pub fn start_default(definitions: Value) -> Result<Turn, &'static str> {
+    let catalog = serde_json::from_value(definitions).map_err(|_| "invalid tool catalog")?;
+    start_catalog(policy::DEFAULT_STEPS, catalog)
+}
+
+fn start_catalog(remaining: u32, catalog: Vec<Tool>) -> Result<Turn, &'static str> {
     for (i, tool) in catalog.iter().enumerate() {
         if !has_text(&tool.name) || catalog[..i].iter().any(|prior| prior.name == tool.name) {
             return Err("empty or duplicate tool name");

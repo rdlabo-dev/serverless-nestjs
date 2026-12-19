@@ -44,7 +44,7 @@ pub(super) enum Proposal {
 }
 
 // Usage comes from the host, outside the model-authored proposal.
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Receipt {
     pub(super) value: Value,

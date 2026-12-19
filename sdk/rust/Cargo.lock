@@ -6,6 +6,7 @@ version = 4
 name = "agent-inside"
 version = "0.0.0"
 dependencies = [
+ "serde",
  "serde_json",
  "turn-probe",
 ]

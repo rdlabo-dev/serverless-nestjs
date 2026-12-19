@@ -66,12 +66,16 @@ grant stops the run. Return only fields the model may see. The callback
 receives the question, active tool definitions, runtime instructions or
 review rubric, and projected evidence. Return only the proposal or verdict.
 
+The read agent passes values directly to Rust. It does not serialize the
+catalog or each receipt to text. The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
+check all six review verdicts, evidence and revocation through `Agent::run`.
+
 ## Scope and lower-level turns
 
 Compared with the [Python](../../docs/python/README.md) and
 [TypeScript](../../docs/typescript/README.md) SDKs, this prototype covers
 a smaller slice. `Agent` supports synchronous reads with one required
-string parameter and a five-step limit. It has no bundled provider,
+string parameter and the shared runtime step limit. It has no bundled provider,
 streaming, thread storage, high-level actions, billing integration or MCP
 adapter. The JSON protocol is private and may change.
 

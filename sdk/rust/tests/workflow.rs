@@ -120,3 +120,83 @@ fn reject_malformed_receipts_without_affecting_another_turn() {
     assert!(first.step(r#"{"value":null}"#).is_err());
     assert!(step(&mut second, json!({"value":null}))["generate"].is_object());
 }
+
+#[test]
+fn reviewed_reads() {
+    use std::cell::RefCell;
+    let cases: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../test/fixtures/tool-contract/agent-reads.v1.json"
+    ))
+    .unwrap();
+    for case in cases {
+        let (mut replies, mut verdicts) = (
+            case["generate"].as_array().unwrap().iter(),
+            case["review"].as_array().unwrap().iter(),
+        );
+        let name = case["name"].as_str().unwrap();
+        let enabled = Cell::new(true);
+        let history = RefCell::new(Vec::new());
+        let stock = Tool::read("stock", "sku", |sku| {
+            let count = match sku {
+                "red" => 12,
+                "white" => 4,
+                _ => panic!("unknown sku"),
+            };
+            history
+                .borrow_mut()
+                .push(json!({"call":{"name":"stock","args":{"sku":sku}},"result":count}));
+            Ok(json!(count))
+        })
+        .enabled(|| enabled.get());
+        let mut agent = Agent::new(
+            |_, request| {
+                assert_eq!(request["evidence"], json!(*history.borrow()));
+                assert!(request.get("steerable").is_none());
+                if request.get("review").is_some() {
+                    enabled.set(name != "revoked");
+                    return Ok(verdicts.next().unwrap().clone());
+                }
+                assert!(request["generate"].get("view").is_none());
+                assert!(request["generate"].get("tier").is_none());
+                let reply = replies.next().unwrap().as_str().unwrap();
+                Ok(match reply.strip_prefix('@') {
+                    Some(sku) => json!({"calls":[{"name":"stock","args":{"sku":sku}}]}),
+                    None => json!({"text":reply}),
+                })
+            },
+            [stock],
+        );
+        let result = agent.run(name);
+        if name == "revoked" {
+            assert_eq!(result, Err("access changed"));
+        } else {
+            assert_eq!(
+                result.unwrap(),
+                case["generate"]
+                    .as_array()
+                    .unwrap()
+                    .last()
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+            );
+        }
+        assert_eq!(replies.len() + verdicts.len(), 0);
+        let reads: Vec<_> = history
+            .borrow()
+            .iter()
+            .map(|r| r["call"]["args"]["sku"].clone())
+            .collect();
+        assert_eq!(json!(reads), case["reads"]);
+    }
+}
+
+#[test]
+fn direct_steps_and_wire_receipts_have_identical_results() {
+    let mut direct = turn_probe::start_default(json!([])).unwrap();
+    let mut wire = Turn::open(20, "[]").unwrap();
+    for value in [Value::Null, json!({"text":"hello"}), json!("accept")] {
+        let next = step(&mut wire, json!({"value":value}));
+        assert_eq!(direct.step_value(value).unwrap(), next);
+    }
+}
