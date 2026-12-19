@@ -7,10 +7,13 @@ The example uses a synchronous model callback. It needs no model credentials.
 sh sdk/swift/check.sh
 ```
 
-Run from the repository root with Swift 6, Rust 1.100.1, Cargo and a native
-linker. The script builds the Rust library and Swift sources in a temporary
-directory and removes it on exit. Tested on Apple silicon macOS. There
-is no SwiftPM release, bundled binary, iOS support or stable ABI.
+Run from the repository root. This experiment supports **macOS arm64 only**,
+with Swift 6.4.x in Swift 6 language mode and Rust 1.100.1. Install the
+matching Swift toolchain, Cargo and native linker. The script checks the
+platform and compiler versions, runs `swift format lint --strict` and compiles
+with `-swift-version 6 -warnings-as-errors`. It removes its temporary build
+directory on exit. There is no SwiftPM release, bundled binary, iOS support
+or stable ABI.
 
 Expect `Swift verified 12 → 11 bottles, revoked access and handle lifetime`.
 The [test](Tests.swift) also checks that a revocation during review prevents
@@ -21,7 +24,7 @@ var count = 12
 let stock = Lookup("stock") { sku in sku == "red" ? count : 0 }
 let agent = Agent(model: { _, request in
     switch request {
-    case let .generate(_, results, _):
+    case .generate(_, let results, _):
         if let value = results.last { return .answer("\(value) bottles") }
         return .lookup("stock", sku: "red")
     case .review:

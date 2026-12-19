@@ -1,0 +1,23 @@
+name: Experimental Swift SDK
+on:
+  pull_request:
+    paths:
+      - 'sdk/swift/**'
+      - 'runtime/**'
+      - 'test/native/**'
+      - '.github/workflows/sdk-swift.yml'
+permissions:
+  contents: read
+jobs:
+  check-swift:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: echo 'DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer' >> "$GITHUB_ENV"
+      - run: sh sdk/swift/check.sh
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1

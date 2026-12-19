@@ -1,0 +1,3 @@
+# GitHub-hosted Xcode 27 ARM64 image, ahead of the bundled runner list.
+self-hosted-runner:
+  labels: [xcode-27]
