@@ -14,11 +14,18 @@ pub extern "C" fn buffer(size: usize) -> *mut u8 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn chat_previews() -> usize {
+    transform(crate::chat_previews::pairs)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn read_summaries() -> usize {
+    transform(crate::read_summaries::summarize)
+}
+
+fn transform(map: fn(&str) -> Option<String>) -> usize {
     BUFFER.with_borrow_mut(|bytes| {
-        let value = std::str::from_utf8(bytes)
-            .ok()
-            .and_then(crate::read_summaries::summarize);
+        let value = std::str::from_utf8(bytes).ok().and_then(map);
         *bytes = value.unwrap_or_default().into_bytes();
         bytes.len()
     })

@@ -58,6 +58,7 @@ export enum Reservation {
 export interface Runtime {
   readonly memory: WebAssembly.Memory;
   buffer(size: number): number;
+  chat_previews(): number;
   read_summaries(): number;
   measure(): number;
   valid_preview(withRevision: boolean): 0 | 1;

@@ -199,7 +199,7 @@ export declare function scopeGrant(input: {
 };
 
 // agent/create.d.ts
-import { actionDefinition, type ToolServices, type ToolOperation } from '../tools/registry.js';
+import { actionDefinition, type ToolServices, type ToolOperation, type Tools } from '../tools/registry.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { type AssistantStorage } from '../conversation/store.js';
 import type { ModelFacts } from '../types/runtime.js';
@@ -242,27 +242,34 @@ export type ThreadStorage = Pick<AssistantStorage, 'artifacts'> & {
 type LockedStorage = ThreadStorage & {
     conversations: Required<ThreadStorage['conversations']>;
 };
-type Action<O> = Extract<Entries<O>[keyof Entries<O>], {
+type Action = {
     readonly [actionDefinition]: true;
-}>;
+};
+type ActionKeys<T> = {
+    [K in keyof T]-?: K extends symbol ? never : Record<never, never> extends Pick<T, K> ? never : T[K] extends Action ? K : never;
+}[keyof T];
+type HasAction<T> = T extends Catalog ? Tools<Services<T>> extends T ? boolean : [
+    ActionKeys<T>
+] extends [
+    never
+] ? [
+    Extract<T[keyof T], Action>
+] extends [
+    never
+] ? false : boolean : true : false;
+type Capabilities<O, E extends ExecutionConfig> = HasAction<Entries<O>> extends false ? E : E & {
+    interrupts: E extends {
+        requireApproval: true;
+    } ? true : 'checkpoints' extends keyof E ? HasAction<Entries<O>> : true;
+};
 type Threads<O> = {
     threads(storage: ThreadStorage): ScopedAgent<ThreadContext<O>, undefined>;
     threads<const E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & (keyof Entries<O> extends never ? never : unknown) & (E extends {
         checkpoints: true;
-    } ? Entries<O> extends Record<string, ToolOperation<never>> ? unknown : never : unknown) & ([
-        Action<O>
-    ] extends [
-        never
-    ] ? {
+    } ? Entries<O> extends Record<string, ToolOperation<never>> ? unknown : never : unknown) & (HasAction<Entries<O>> extends false ? {
         checkpoints: true;
         requireApproval?: false;
-    } : unknown)): ScopedAgent<ThreadContext<O>, [
-        Action<O>
-    ] extends [
-        never
-    ] ? E : E & {
-        interrupts: true;
-    }>;
+    } : unknown)): ScopedAgent<ThreadContext<O>, Capabilities<O, E>>;
 };
 export type AgentOf<O> = Agent<ThreadContext<O>> & Threads<O>;
 type AnyDefinition = AgentOptions | AgentOptions<never>;
@@ -1520,13 +1527,16 @@ interface TextRunner<C, O, I extends Id> {
     run: (message: AgentInput | Request, ...args: Args<C, O>) => Promise<Identified<never, I>>;
     runStreamed: (message: AgentInput | Request, ...args: Args<C, O>) => StreamedRun<never, I>;
 }
+type Resume<C, O> = {
+    resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Identified<never, string>>;
+};
 type ThreadMethods<C, O, E extends Mode> = {
     readonly id: string;
 } & (E extends {
     interrupts: true;
-} ? {
-    resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Identified<never, string>>;
-} : unknown) & (E extends {
+} ? Resume<C, O> : E extends {
+    interrupts: boolean;
+} ? Partial<Resume<C, O>> : unknown) & (E extends {
     checkpoints: true;
 } ? {
     recover: (runId: string, ...args: Args<C, O>) => Promise<Identified<never, string>>;

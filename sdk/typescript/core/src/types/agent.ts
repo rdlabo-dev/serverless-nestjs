@@ -87,17 +87,20 @@ interface TextRunner<C, O, I extends Id> {
    */
   runStreamed: (message: AgentInput | Request, ...args: Args<C, O>) => StreamedRun<never, I>;
 }
+type Resume<C, O> = {
+  /**
+   * With interrupts enabled, submit the user's decision for a pending action.
+   * @param input - The pending interrupt ID and the user’s approval or refusal.
+   * @param args - Turn options. Supply context when required by your tools.
+   * @since 0.1.0
+   */
+  resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Identified<never, string>>;
+};
 type ThreadMethods<C, O, E extends Mode> = { readonly id: string } & (E extends { interrupts: true }
-  ? {
-      /**
-       * With interrupts enabled, submit the user's decision for a pending action.
-       * @param input - The pending interrupt ID and the user’s approval or refusal.
-       * @param args - Turn options. Supply context when required by your tools.
-       * @since 0.1.0
-       */
-      resume: (input: InterruptDecision, ...args: Args<C, O>) => Promise<Identified<never, string>>;
-    }
-  : unknown) &
+  ? Resume<C, O>
+  : E extends { interrupts: boolean }
+    ? Partial<Resume<C, O>>
+    : unknown) &
   (E extends { checkpoints: true }
     ? {
         /**

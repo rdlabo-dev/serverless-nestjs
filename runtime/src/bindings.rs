@@ -214,6 +214,13 @@ impl Turn {
     }
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "python"))]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+#[cfg_attr(all(not(target_arch = "wasm32"), feature = "python"), pyfunction)]
+pub fn chat_previews(input: &str) -> Option<String> {
+    crate::chat_previews::pairs(input)
+}
+
 #[cfg(all(not(target_arch = "wasm32"), feature = "python"))]
 #[pyfunction]
 fn read_summaries(input: &str) -> Option<String> {
@@ -269,6 +276,7 @@ pub fn resume_decision(
 #[pymodule]
 fn _turn(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(crate::access::can_delegate, module)?)?;
+    module.add_function(wrap_pyfunction!(chat_previews, module)?)?;
     module.add_function(wrap_pyfunction!(read_summaries, module)?)?;
     module.add_function(wrap_pyfunction!(accepts_arguments, module)?)?;
     module.add_function(wrap_pyfunction!(page_result, module)?)?;

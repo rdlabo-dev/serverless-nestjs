@@ -39,7 +39,7 @@ export function aiSdk(model: LanguageModel | ModelProvider | AssistantProvider, 
     models: { routine: model, reasoning: model, advanced: model },
     jev: aiSdkDecisions(model),
     [connectModel](settings): import('../../types/runtime.js').Runtime {
-      return managedRuntime({ ...settings, provider: this });
+      return managedRuntime({ ...settings, provider: this }, true);
     },
   };
   return single;

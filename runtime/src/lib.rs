@@ -4,6 +4,8 @@ pub mod access;
 mod billing;
 mod bindings;
 mod budget;
+#[cfg(any(test, target_arch = "wasm32", feature = "python"))]
+mod chat_previews;
 mod dialogue;
 mod engine;
 mod events;

@@ -1,5 +1,5 @@
 import { memoryBudgetStore } from '../usage/budget-store.js';
-import { actionDefinition, chatTools, type ToolServices, type ToolOperation } from '../tools/registry.js';
+import { actionDefinition, chatTools, type ToolServices, type ToolOperation, type Tools } from '../tools/registry.js';
 import { stateStore } from '../conversation/thread-store.js';
 import type { ExecutionConfig } from '../types/approval.js';
 import { executionFor } from './interrupt.js';
@@ -45,7 +45,37 @@ export type ThreadStorage = Pick<AssistantStorage, 'artifacts'> & {
   conversations: import('../conversation/thread-store.js').ThreadStore;
 };
 type LockedStorage = ThreadStorage & { conversations: Required<ThreadStorage['conversations']> };
-type Action<O> = Extract<Entries<O>[keyof Entries<O>], { readonly [actionDefinition]: true }>;
+type Action = { readonly [actionDefinition]: true };
+// An index signature or a read/action union does not promise a concrete action.
+// A successful attachment without checkpoints always requires one at runtime.
+type ActionKeys<T> = {
+  [K in keyof T]-?: K extends symbol
+    ? never
+    : Record<never, never> extends Pick<T, K>
+      ? never
+      : T[K] extends Action
+        ? K
+        : never;
+}[keyof T];
+type HasAction<T> = T extends Catalog
+  ? Tools<Services<T>> extends T
+    ? boolean
+    : [ActionKeys<T>] extends [never]
+      ? [Extract<T[keyof T], Action>] extends [never]
+        ? false
+        : boolean
+      : true
+  : false;
+type Capabilities<O, E extends ExecutionConfig> =
+  HasAction<Entries<O>> extends false
+    ? E
+    : E & {
+        interrupts: E extends { requireApproval: true }
+          ? true
+          : 'checkpoints' extends keyof E
+            ? HasAction<Entries<O>>
+            : true;
+      };
 type Threads<O> = {
   /**
    * Attach a conversation store and require an owner scope for each thread.
@@ -69,8 +99,8 @@ type Threads<O> = {
           ? unknown
           : never
         : unknown) &
-      ([Action<O>] extends [never] ? { checkpoints: true; requireApproval?: false } : unknown),
-  ): ScopedAgent<ThreadContext<O>, [Action<O>] extends [never] ? E : E & { interrupts: true }>;
+      (HasAction<Entries<O>> extends false ? { checkpoints: true; requireApproval?: false } : unknown),
+  ): ScopedAgent<ThreadContext<O>, Capabilities<O, E>>;
 };
 /**
  * Agent with the context requirements and thread capabilities inferred from its tool definitions.

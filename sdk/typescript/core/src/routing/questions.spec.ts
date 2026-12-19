@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { turnQuestions } from './questions.js';
+import { lookupQuestion, readOptions, turnClassifier, turnQuestions } from './questions.js';
 
 function read(context: object | undefined) {
   return (context as { dialogue?: { role: string; content: string }[] })?.dialogue;
@@ -44,4 +44,31 @@ it('only projects role and text and never splits an emoji at the boundary', () =
     ],
   });
   expect(messages[0]?.content).toBe(prefix + '😀');
+});
+
+it('keeps the fallback local even when other is a selectable read', async () => {
+  const question = lookupQuestion(
+    ['other', 'other_'].map(name => ({ name, description: name, parameters: {} })),
+    true,
+  );
+  const models = { routine: 'one', reasoning: 'one', advanced: 'one' };
+  for (const label of ['other', 'other_', 'other__']) {
+    const classify = turnClassifier(
+      async () => ({ tokens: 1, answers: { read: { type: 'choice', choice: label, confidence: 1 } } }),
+      models,
+      true,
+      readOptions(question),
+    );
+    const result = await classify!('choose', false);
+    expect(result?.metadata.read).toBe(label === 'other__' ? undefined : label);
+  }
+});
+
+it('preserves explicit decisions and automatic multi-model routing', () => {
+  const single = { routine: 'one', reasoning: 'one', advanced: 'one' };
+  const decide = async () => undefined;
+  const options = readOptions(undefined);
+  expect(turnClassifier(decide, single, true, options)).toBeUndefined();
+  expect(turnClassifier(decide, single, false, options)).toBeTypeOf('function');
+  expect(turnClassifier(decide, { ...single, advanced: 'two' }, true, options)).toBeTypeOf('function');
 });

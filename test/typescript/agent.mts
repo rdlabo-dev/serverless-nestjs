@@ -451,3 +451,37 @@ agent.handle(incoming, { ...settings });
 agent.run('stock', { ...identity, context: async () => context, budget: { limitTokens: context.count('credits') } });
 // @ts-expect-error A refreshed context must provide the same services.
 agent.run('stock', { ...identity, context: async () => ({}) });
+
+const widened: import('@agent-inside/core').Tools<object> = { reserve: tool(action) };
+const dynamic = createAgent({ model: provider, tools: widened });
+dynamic.threads(storage, interrupts).startThread(owner).resume(decision);
+const maybeAction = dynamic.threads(storage, checkpoints).startThread(owner);
+maybeAction.resume?.(decision);
+// @ts-expect-error A widened catalog with checkpoints can contain just reads.
+maybeAction.resume(decision);
+
+const indexed: typeof plain.tools & Record<`action_${string}`, typeof protectedOptions.tools.reserve> = plain.tools;
+const indexedThread = createAgent({ model: provider, tools: indexed }).threads(storage, checkpoints).startThread(owner);
+indexedThread.resume?.(decision);
+// @ts-expect-error A patterned index signature does not guarantee a registered action.
+indexedThread.resume(decision);
+
+const selected = useSdk ? tool(action) : plain.tools.stock;
+const conditional = createAgent({ model: provider, tools: { selected } });
+const conditionalThread = conditional.threads(storage, checkpoints).startThread(owner);
+conditionalThread.resume?.(decision);
+// @ts-expect-error The selected tool could be a read at runtime.
+conditionalThread.resume(decision);
+conditional.threads(storage, interrupts).startThread(owner).resume(decision);
+createAgent({ model: provider, tools: { selected, reserve: tool(action) } })
+  .threads(storage, checkpoints)
+  .startThread(owner)
+  .resume(decision);
+
+const scopedTools: import('@agent-inside/core').Tools<typeof context> = protectedOptions.tools;
+const scopedThread = createAgent({ model: provider, tools: scopedTools })
+  .threads(storage, { ...checkpoints, requireApproval: true })
+  .startThread(identity);
+scopedThread.resume(decision, { context });
+// @ts-expect-error A dynamic catalog must retain the required application context.
+scopedThread.resume(decision);

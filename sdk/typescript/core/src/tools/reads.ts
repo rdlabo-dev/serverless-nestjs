@@ -13,7 +13,7 @@ export function isRead(tool: { name: string }): tool is ReadTool {
 }
 
 export function checkReads(tools: readonly { name: string }[]) {
-  const names = new Set<string>([...Object.values(ReplyTool), 'other']);
+  const names = new Set<string>(Object.values(ReplyTool));
   for (const tool of tools) {
     checkBoundTool(tool);
     const { name } = tool;

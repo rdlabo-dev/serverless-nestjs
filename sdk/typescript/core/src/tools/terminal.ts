@@ -31,25 +31,6 @@ import type { ToolCall } from '../types/tool.js';
 // The optional handler receives validated input; an executable definition is a
 // TurnTool with the same execute(call, context) contract as runTurn, where
 // undefined rejects the call for a retry. Handlers may be sync or async.
-interface GuardedTool<S extends ToolInput, Context, Reply, Name extends string> {
-  name: Name;
-  description: string;
-  inputSchema: S;
-  permissions?: never;
-  outputSchema?: never;
-  kind?: never;
-  paginate?: never;
-  approve?: never;
-  needsApproval?: never;
-  // Checked on validated arguments immediately before execution. A returned
-  // explanation terminates the call without running the handler.
-  constraints?: readonly ((args: ArgumentsOf<S>, context: Context) => Reply | undefined | Promise<Reply | undefined>)[];
-  execute: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>;
-  strict?: boolean;
-}
-export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never, Name extends string = string>(
-  options: GuardedTool<S, Context, Reply, Name>,
-): ToolDefinition<Context, Reply> & { name: Name };
 export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never, Name extends string = string>(
   name: Name,
   description: string,
@@ -67,40 +48,15 @@ export function defineTerminalTool<S extends ToolInput, Name extends string = st
   strict?: boolean,
 ): ToolDeclaration & { name: Name };
 export function defineTerminalTool<S extends ToolInput, Context = unknown, Reply = never>(
-  input: string | GuardedTool<S, Context, Reply, string>,
-  description?: string,
-  schema?: S,
+  name: string,
+  description: string,
+  schema: S,
   execute?: (args: ArgumentsOf<S>, context: Context) => Reply | Promise<Reply>,
   strict?: boolean,
   io: SchemaView = 'model',
   snapshot?: (value: ArgumentsOf<S>) => ArgumentsOf<S>,
 ): ToolDefinition<Context, Reply> | ToolDeclaration {
-  if (typeof input !== 'string') {
-    checkNoPermissions(input);
-    if ('outputSchema' in input) throw new TypeError('Use a portable tool for outputSchema');
-    if ('paginate' in input) throw new TypeError('Use a portable read for pagination');
-    if ('kind' in input || 'approve' in input || 'needsApproval' in input)
-      throw new TypeError('Use tool() with kind "action" and approval for an operation requiring confirmation');
-    if (typeof input.execute !== 'function') throw new TypeError('A terminal tool needs an execute handler');
-    return defineTerminalTool(
-      input.name,
-      input.description,
-      input.inputSchema,
-      async (args, context: Context) => {
-        const signal = (context as { abortSignal?: AbortSignal } | undefined)?.abortSignal;
-        signal?.throwIfAborted();
-        for (const check of input.constraints ?? []) {
-          const blocked = await check(args, context);
-          signal?.throwIfAborted();
-          if (blocked !== undefined) return blocked;
-        }
-        return input.execute(args, context);
-      },
-      input.strict,
-    );
-  }
-  if (!schema || description === undefined) throw new TypeError('Missing tool definition');
-  const name = input;
+  if (typeof name !== 'string' || !schema || description === undefined) throw new TypeError('Missing tool definition');
   const declaration = { name, description, ...toolSchema(schema, io, strict) };
   const parse = async (call: ToolCall) => {
     if (io !== 'model') return parseArguments(schema, call.args);

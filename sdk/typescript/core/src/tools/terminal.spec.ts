@@ -27,7 +27,7 @@ it('defineTerminalTool without a handler is a declaration only', () => {
   expect(declaration.execute).toBeUndefined();
 });
 
-it('rejects automatic pagination on a terminal reply', () => {
+it('rejects the former options overload', () => {
   const paged = {
     name: 'stock',
     description: 'Stock',
@@ -35,6 +35,6 @@ it('rejects automatic pagination on a terminal reply', () => {
     paginate: true,
     execute: () => 1,
   };
-  // @ts-expect-error Only portable reads support automatic pagination.
-  expect(() => defineTerminalTool(paged)).toThrow(/pagination/);
+  // @ts-expect-error Terminal handlers use positional arguments only.
+  expect(() => defineTerminalTool(paged)).toThrow(/Missing tool definition/);
 });

@@ -255,7 +255,10 @@ try {
       continue;
     }
     if (name === 'mcp') {
-      const snippets = readFileSync('README.md', 'utf8').matchAll(/^```js\r?\n([\s\S]*?)^```/gm);
+      const readme = readFileSync('README.md', 'utf8');
+      const booking = readme.match(/^```ts\r?\n([\s\S]*?)^```/m)?.[1];
+      assert.ok(booking, 'Document the booking action and approval setup');
+      const snippets = readme.matchAll(/^```js\r?\n([\s\S]*?)^```/gm);
       const [intro, mcp] = Array.from(snippets, match => match[1]);
       assert.ok(mcp, 'Document how to serve the chat tools over MCP');
       const lookup = intro?.match(/const tools = \{[\s\S]*?^\};/m)?.[0];
@@ -267,9 +270,14 @@ try {
         join(cwd, 'intro.mts'),
         `
         declare const model: import('@agent-inside/core').Provider;
+        import type { ActionContext, ThreadStore, ToolPreview } from '@agent-inside/core';
+        declare const conversations: Required<ThreadStore>;
+        declare function quoteBooking(input: { guests: number }): Promise<ToolPreview>;
+        declare function changeBooking(input: { guests: number }, context: ActionContext<object>): Promise<{ guests: number }>;
         declare const venue: { findTables(guests: number): string[] };
         ${intro}
         ${mcp}
+        { ${booking} }
       `,
       );
       compile(cwd, '--noEmit', 'intro.mts');

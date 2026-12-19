@@ -229,7 +229,7 @@ Raw adapters filter with `operation.enabled(context)` and pass the same trusted
 The operation checks again before validation, approval or execution.
 
 Pass `tools` directly to `createAgent({ model, tools })` or `createMcpServer({ name, version, tools })`.
-A shared map must avoid the agent's reserved names `other`, `ask_user`, `answer_question`
+A shared map must avoid the agent's reserved names `ask_user`, `answer_question`
 and `explain_blocker`. MCP-only maps do not reserve these names.
 
 Use `ToolContext<Services>` to declare each handler's dependencies. For a map with

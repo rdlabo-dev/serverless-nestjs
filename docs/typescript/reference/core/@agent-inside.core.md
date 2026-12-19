@@ -522,11 +522,7 @@ Attach a conversation store and require an owner scope for each thread.
 ###### Call Signature
 
 ```ts
-threads<E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & (keyof Entries<O> extends never ? never : unknown) & (E extends object ? Entries<O> extends Record<string, ToolOperation<never>> ? unknown : never : unknown) & ([Extract<Entries<O>[keyof Entries<O>], {
-  [actionDefinition]: true;
-}>] extends [never] ? object : unknown)): ScopedAgent<Services<Entries<O>>, [Extract<Entries<O>[keyof Entries<O>], {
-  [actionDefinition]: true;
-}>] extends [never] ? E : E & object>;
+threads<E extends ExecutionConfig>(storage: LockedStorage, execution: E & ExactKeys<E, ExecutionConfig> & (keyof Entries<O> extends never ? never : unknown) & (E extends object ? Entries<O> extends Record<string, ToolOperation<never>> ? unknown : never : unknown) & (HasAction<Entries<O>> extends false ? object : unknown)): ScopedAgent<Services<Entries<O>>, Capabilities<O, E>>;
 ```
 
 Use a store with exclusive locking to support action approvals or checkpoint recovery.
@@ -539,16 +535,14 @@ Use a store with exclusive locking to support action approvals or checkpoint rec
 
 ###### Parameters
 
-| Parameter   | Type                                                                                                                                                                                                                                                                                                                                                                                                                                              | Description                                                       |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `storage`   | `LockedStorage`                                                                                                                                                                                                                                                                                                                                                                                                                                   | A store that locks the conversation during each turn.             |
-| `execution` | `E` & `ExactKeys`\<`E`, [`ExecutionConfig`](#executionconfig)\> & (keyof `Entries`\<`O`\> _extends_ `never` ? `never` : `unknown`) & (`E` _extends_ `object` ? `Entries`\<`O`\> _extends_ `Record`\<`string`, [`ToolOperation`](#tooloperation)\<`never`\>\> ? `unknown` : `never` : `unknown`) & (\[`Extract`\<`Entries`\<`O`\>\[keyof `Entries`\<`O`\>\], \{ `[actionDefinition]`: `true`; \}\>\] _extends_ \[`never`\] ? `object` : `unknown`) | Versioning, approval and checkpoint settings for durable actions. |
+| Parameter   | Type                                                                                                                                                                                                                                                                                                                                                                         | Description                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `storage`   | `LockedStorage`                                                                                                                                                                                                                                                                                                                                                              | A store that locks the conversation during each turn.             |
+| `execution` | `E` & `ExactKeys`\<`E`, [`ExecutionConfig`](#executionconfig)\> & (keyof `Entries`\<`O`\> _extends_ `never` ? `never` : `unknown`) & (`E` _extends_ `object` ? `Entries`\<`O`\> _extends_ `Record`\<`string`, [`ToolOperation`](#tooloperation)\<`never`\>\> ? `unknown` : `never` : `unknown`) & (`HasAction`\<`Entries`\<`O`\>\> _extends_ `false` ? `object` : `unknown`) | Versioning, approval and checkpoint settings for durable actions. |
 
 ###### Returns
 
-[`ScopedAgent`](#scopedagent)\<`Services`\<`Entries`\<`O`\>\>, \[`Extract`\<`Entries`\<`O`\>\[keyof `Entries`\<`O`\>\], \{
-`[actionDefinition]`: `true`;
-\}\>\] _extends_ \[`never`\] ? `E` : `E` & `object`\>
+[`ScopedAgent`](#scopedagent)\<`Services`\<`Entries`\<`O`\>\>, `Capabilities`\<`O`, `E`\>\>
 
 ###### Since
 

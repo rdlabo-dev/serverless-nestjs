@@ -22,8 +22,9 @@ For one AI SDK model, import `aiSdk` from `@agent-inside/core/ai-sdk`.
 Keep the root factory and the same application tools.
 No Cloudflare runtime or OpenRouter client is required by the core.
 
-A single model can handle classification, generation and review. Even a
-short answer may use three model requests. The AI SDK preset needs a model
+With a single model, automatic routing skips classification when there
+is no read to select. Generation and review still run. An explicit
+classifier still receives the request. The AI SDK preset needs a model
 that can produce structured decisions. A custom `defineProvider` only needs `generate` and model capabilities.
 The default decision adapter requests a single function named `decide`.
 Supply `decide` explicitly to use a dedicated classification and review service.
@@ -83,6 +84,9 @@ export function connect(languageModel: LanguageModel, count: (sku: string) => nu
 Switch to a direct connection by replacing the model construction and its import.
 Keep the same catalog, authorization and approval storage. Configure review routing
 and model tiers on the connection.
+
+A single `aiSdk(languageModel)` skips difficulty-only classification, even when you wrap
+`jev` for logging. To run an explicit classifier, pass `aiSdk({ models, jev })`.
 
 For hosted tools, custom tiers or the OpenRouter and Vercel presets, use
 `createAgent({ model: aiSdk(provider), tools })`.

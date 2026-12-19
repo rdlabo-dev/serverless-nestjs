@@ -119,7 +119,7 @@ test('release pushes aligned versions and an annotated tag only from synchronize
   assert.equal(mcp.peerDependencies['@agent-inside/core'], version);
   const minimum = show('sdk/python/pyproject.toml').match(/^requires-python = ">=([0-9.]+)"$/m)[1];
   for (const [path, extras] of Object.entries({
-    'README.md': ['chat,mcp', 'chat', 'mcp'],
+    'README.md': ['chat'],
     'docs/python/README.md': ['chat'],
     'docs/python/mcp.md': ['mcp'],
     'sdk/python/README.md': ['chat', 'mcp'],
