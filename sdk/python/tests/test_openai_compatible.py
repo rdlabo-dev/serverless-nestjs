@@ -49,6 +49,41 @@ class CompatibleTest(unittest.IsolatedAsyncioTestCase):
         self.post = mock.start()
         self.addCleanup(mock.stop)
 
+    async def test_business_date_reaches_generation_and_review_only_for_this_turn(self):
+        dates = []
+
+        def reservations(date: str) -> int:
+            dates.append(date)
+            return 7
+
+        accept = reply({"tool_calls": [call("decide", '{"choice":"accept"}')]})
+        self.post.side_effect = [
+            reply({"tool_calls": [call("reservations", '{"date":"2026-12-20"}')]}),
+            accept,
+            reply({"content": "7"}, "stop"),
+            accept,
+            reply({"content": "Which date?"}, "stop"),
+            accept,
+        ]
+        thread = Agent(self.provider, tools=[reservations]).start_thread()
+        facts = "Business date: 2026-12-19 (Saturday). Weeks start Monday."
+        result = await thread.run("明日の予約は何件？", instructions=facts)
+        self.assertEqual(result.text, "7")
+        await thread.run("明日は？")
+        self.assertEqual(dates, ["2026-12-20"])
+        messages = [request.args[2]["messages"] for request in self.post.call_args_list]
+        self.assertEqual(len(messages), 6)
+        for turn in messages[:4]:
+            self.assertEqual(turn[0]["role"], "system")
+            self.assertIn(facts, turn[0]["content"])
+            self.assertNotIn(facts, str(turn[1:]))
+        self.assertNotIn(facts, str(messages[4:]))
+
+    async def test_invalid_instructions_fail_before_inference(self):
+        with self.assertRaisesRegex(TypeError, "instructions"):
+            await Agent(self.provider).run("Today?", instructions={"date": "2026-12-19"})
+        self.post.assert_not_called()
+
     async def test_parallel_hint_tracks_the_turn_limit(self):
         def stock(sku: str):
             return 1

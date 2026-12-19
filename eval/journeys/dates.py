@@ -10,13 +10,16 @@ from agent_inside import Agent
 
 
 class Replay:
-    def __init__(self, calls, text):
+    def __init__(self, calls, text, instructions):
+        self.instructions = instructions
         self.steps = iter(([{"calls": calls}] if calls else []) + [{"text": text}])
 
     def generate(self, question, **request):
+        assert self.instructions in request["system"]
         return next(self.steps)
 
     def review(self, question, proposal, **request):
+        assert self.instructions in request["rubric"]["instructions"]
         return "accept"
 
 
@@ -53,7 +56,9 @@ async def main():
                 args = read["args"]
                 name = "reservations" if "date" in args else "interval" if "start" in args else "compare"
                 calls.append({"name": name, "args": args})
-            result = await Agent(Replay(calls, row["text"]), tools=tools).run(question, prior=prior)
+            instructions = row["instructions"]
+            model = Replay(calls, row["text"], instructions)
+            result = await Agent(model, tools=tools).run(question, prior=prior, instructions=instructions)
             assert seen == ([expected] if expected else []), (question, seen)
             assert result.text == row["text"]
             for args in seen:

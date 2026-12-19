@@ -21,6 +21,23 @@ Pass `tools=[tables]` to `Agent` or [serve the same lookup over MCP](mcp.md).
 The docstring describes the lookup and the parameter types define its input. The return type defines the public result.
 Register only functions the caller can use. Names must be unique.
 
+## Dates in portable tools
+
+Use the same concrete ISO date for chat and MCP. For “tomorrow”, pass the
+selected venue’s business date from trusted app state on each turn.
+
+```python
+result = await thread.run(
+    "How many bookings tomorrow?",
+    instructions="Business date: 2026-12-19 (Saturday). Weeks start Monday.",
+)
+```
+
+The expected lookup is `2026-12-20`. A `str` annotation alone does not
+validate dates. Check the ISO value and business rules in the app.
+For read recovery, supply the original run’s business date again, even
+after midnight. For a change, show the concrete date in the preview.
+
 ## Preview a change
 
 Share one preview function across a quote and an approval. The action

@@ -1,5 +1,5 @@
 import type { ActionPolicy } from './preview.js';
-import { checkNoPermissions } from './contract.js';
+import { type AccessBoundary, checkAccessKeys } from './contract.js';
 import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
 import type { ActionContext, ActionProjection, ToolContext } from '../types/tool.js';
@@ -51,7 +51,7 @@ export type Operation<S extends ToolInput, T, C = unknown, Value = T> =
 
 // Never silently discard policies when an SDK tool is spread into a catalog.
 function checkToolOptions(options: object) {
-  checkNoPermissions(options);
+  checkAccessKeys(options);
   if ('outputSchema' in options) throw new TypeError('Use a portable tool for outputSchema');
   if ('paginate' in options) throw new TypeError('Use a portable read for pagination');
   if ('needsApproval' in options) throw new TypeError('Use kind "action" with approval for application writes');
@@ -61,12 +61,11 @@ function checkToolOptions(options: object) {
 
 // Only reads may be selected directly by the classifier. Proposals never
 // execute, and an action always passes through the confirmation boundary.
-type Definition<S extends ToolInput, Name extends string> = {
+type Definition<S extends ToolInput, Name extends string> = AccessBoundary & {
   [previewRead]?: boolean;
   name: Name;
   description: string;
   inputSchema: S;
-  permissions?: never;
   outputSchema?: never;
   paginate?: never;
   needsApproval?: never;

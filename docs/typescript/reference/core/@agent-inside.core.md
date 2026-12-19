@@ -3196,24 +3196,24 @@ function tool<
   Raw = Fields,
 >(
   options:
-    | (object & object & object & object)
-    | (object & object & object & ([S] extends [undefined] ? object : never))
+    | (object & object & AccessBoundary & object & object)
+    | (object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never))
     | never
     | never
     | never
     | never
     | never
     | never
-    | (object & object & object & object & object & object)
-    | (object & object & object & object & object & ([S] extends [undefined] ? object : never))
-    | (object & object & object & object & object & object)
-    | (object & object & object & object & object & ([S] extends [undefined] ? object : never))
+    | (object & object & object & object & AccessBoundary & object & object)
+    | (object & object & object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never))
+    | (object & object & object & object & AccessBoundary & object & object)
+    | (object & object & object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never))
     | never
     | never
-    | (object & object & object & object & object & object)
-    | (object & object & object & object & object & ([S] extends [undefined] ? object : never))
-    | (object & object & object & object & object & object)
-    | (object & object & object & object & object & ([S] extends [undefined] ? object : never)),
+    | (object & object & object & object & AccessBoundary & object & object)
+    | (object & object & object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never))
+    | (object & object & object & object & AccessBoundary & object & object)
+    | (object & object & object & object & AccessBoundary & object & ([S] extends [undefined] ? object : never)),
 ): ToolOperation<C extends object ? C : object>;
 ```
 
@@ -3230,9 +3230,9 @@ Declare a portable read, proposal or confirmed action. The map key supplies its 
 
 ##### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Description                                                                                   |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `options` | \| `object` & `object` & `object` & `object` \| `object` & `object` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `never` \| `never` \| `never` \| `never` \| `never` \| `never` \| `object` & `object` & `object` & `object` & `object` & `object` \| `object` & `object` & `object` & `object` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `object` & `object` & `object` & `object` & `object` & `object` \| `object` & `object` & `object` & `object` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `never` \| `never` \| `object` & `object` & `object` & `object` & `object` & `object` \| `object` & `object` & `object` & `object` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `object` & `object` & `object` & `object` & `object` & `object` \| `object` & `object` & `object` & `object` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Description                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `options` | \| `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `never` \| `never` \| `never` \| `never` \| `never` \| `never` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `never` \| `never` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & `object` \| `object` & `object` & `object` & `object` & `AccessBoundary` & `object` & (\[`S`\] _extends_ \[`undefined`\] ? `object` : `never`) | Tool kind, input schema and handlers. Actions can also supply an approval policy and preview. |
 
 ##### Returns
 

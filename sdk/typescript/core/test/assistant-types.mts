@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { bindTools } from '@agent-inside/core/tools';
 declare const provider: Provider;
 const models = { routine: 'r', reasoning: 'm', advanced: 'l' };
 import { type Agent } from '@agent-inside/core';
@@ -312,6 +313,14 @@ const restricted = { ...base, kind: ToolKind.Read, permissions: ['inventory.read
 operation(restricted);
 // @ts-expect-error String permissions cannot be attached to a tool.
 tool(restricted);
+const legacyAccess = { ...base, kind: ToolKind.Read, permission: 'inventory.read', execute: () => 1 } as const;
+// @ts-expect-error A legacy catalog predicate cannot be silently ignored through a variable.
+tool(legacyAccess);
+const [boundCheck] = bindTools({ check });
+const legacyCallOptions = { context: {}, permission: 'inventory.read' };
+boundCheck.execute({ sku: 'red' }, { context: {} });
+// @ts-expect-error Direct calls cannot supply legacy grants through a variable.
+boundCheck.execute({ sku: 'red' }, legacyCallOptions);
 
 const misplacedAuth = { auth: {}, scope: ['shop'] };
 // @ts-expect-error Authorization is bound at construction.

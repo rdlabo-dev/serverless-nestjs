@@ -27,7 +27,8 @@ a journal without inference and raises `TypeError` if generation is needed.
 ## Agent.run
 
 ```python
-result = await agent.run(question, context=None, output=None, max_steps=None, max_tokens=None,
+result = await agent.run(question, context=None, instructions=None, output=None,
+                         max_steps=None, max_tokens=None,
                          journal=None, prior=(), max_parallel_reads=None,
                          steering=None, operation=None, budget=None,
                          on_event=None, run_id=None)
@@ -38,6 +39,7 @@ Pass a question as text. All other arguments are keyword-only.
 | Option                                          | Purpose                                                                                                                         |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `context`                                       | Host services for this run. A keyword-only `context` parameter on a tool, preview or approval callback receives this value.     |
+| `instructions` | Trusted text for generation and review on this turn only. Keep private services in `context`. |
 | `output`                                        | A [public result type](tools.md#validate-a-read-result) for the final model answer.                                             |
 | `prior`                                         | Supply earlier `(question, answer)` pairs from this conversation.                                                               |
 | `max_steps`, `max_tokens`, `max_parallel_reads` | Limit steps, token use and concurrent reads. Token accounting requires metered providers.                                       |
