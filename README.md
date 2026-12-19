@@ -11,24 +11,43 @@ the same reads over MCP.
 
 ## How the harness works
 
-When a guest asks “What would four cost?”, the assistant may need to find
-the booking before it can quote a price. Each result guides the next step.
-The harness checks proposed calls against the request and reviews answers
-against the available evidence.
+“What would four cost?” and “Change my booking to four” can use the same
+tool. The first request needs a quote. The second needs the guest's approval
+before the booking changes.
+
+In chat, the model proposes a step and the reviewer checks it. The
+[shared Rust runtime](runtime/BOUNDARIES.md) decides whether to execute,
+retry, pause or stop. Your app controls access and performs the actual work.
 
 ```mermaid
 flowchart TD
-    Model[Model proposes a tool call or answer] --> Review[Review the proposal]
-    Review -->|Revise| Model
-    Review -->|Read or preview| Read[Run the lookup]
-    Read -->|Result| Model
-    Review -->|Answer| Reply[Reply to the guest]
-    Review -->|Approval required| Preview[Show the proposed change]
-    Preview -->|Guest confirms| Save[Recheck the preview before saving]
+    Request[Request and history] --> Context[Select context and enabled tools]
+    Context --> Model[Model proposes a step]
+    Model -->|Tool call| Call[Validate inputs and review intent]
+    Model -->|Draft answer| Answer[Review claims against results]
+    Call -->|Rejected| Model
+    Answer -->|Revise| Model
+    Answer -->|Accepted| Reply[Reply to the guest]
+    Call -->|Read or preview| Read[App looks up the booking or quote]
+    Read -->|New evidence| Model
+    Call -->|Approval required| Preview[Show the proposed change]
+    Preview -->|Guest confirms| Check{Same terms?}
+    Check -->|No| Preview
+    Check -->|Yes| Save[App saves the change and issues a receipt]
 ```
 
-The model can revise a rejected proposal within the turn's limits. A quote
-leaves the booking untouched. Only the booking service can confirm a change.
+- **Routing.** When the TypeScript provider offers multiple model tiers,
+  the harness can classify the request to choose one. With a single model
+  and no read to select, automatic routing skips that call.
+- **Tool review.** Input and output schemas help the reviewer see why
+  fetching a booking ID is useful for a quote. Looking up the staff roster
+  could pass the same access checks and still be irrelevant.
+- **Execution.** Independent reads can run in parallel. A quote that needs
+  the booking ID waits for the lookup. Retries consume the turn's remaining
+  steps and token budget.
+- **Approval and recovery.** If the price changes, the guest decides again.
+  If the service saves the booking but the response is lost, the harness
+  can use the app's receipt to recover the outcome without writing twice.
 
 ## From questions to actions
 
