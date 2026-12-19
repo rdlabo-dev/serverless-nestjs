@@ -32,9 +32,11 @@ vendor/bin/agent-inside-build
 
 Build the library on the target platform during deployment, once per SDK
 upgrade. The build command uses the bundled Cargo.lock and requires access
-to Cargo dependencies. The application only needs PHP and the matching
-library at run time. Set `AGENT_INSIDE_LIBRARY` to its absolute path if
-deploying it separately. Never load a library selected by a request.
+to Cargo dependencies. At run time, PHP loads the matching library
+and reads `runtime/include/turn.h` from the Composer package. Keep this
+header in the package even if you deploy the library separately and set
+`AGENT_INSIDE_LIBRARY` to its absolute path. Never load a library selected
+by a request.
 The C ABI is private to the matching checkout.
 
 The examples run in a trusted CLI process with `php -d ffi.enable=1`.
