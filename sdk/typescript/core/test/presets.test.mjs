@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fixtureAgent as createAgent } from './runtime-fixture.mjs';
 import { openRouter } from '@agent-inside/core/openrouter';
-import { workersJev } from '@agent-inside/core/cloudflare';
+import { vercelGateway } from '@agent-inside/core/vercel';
+import { workersJev, workersProvider } from '@agent-inside/core/cloudflare';
 import { tool } from '@agent-inside/core';
 import { bindTools } from '@agent-inside/core/tools';
 import { tool as sdkTool } from 'ai';
@@ -83,9 +84,18 @@ function fixture(difficulty = 'routine', { logs, textOnly, counts, cost, lookups
   };
 }
 
+test('gateway and binding presets select the same model tiers without sharing mutable settings', () => {
+  const direct = workersProvider({}, 'test').models;
+  const gateway = vercelGateway('test-key').models;
+  const router = openRouter('test-key').models;
+  assert.deepEqual(gateway, router);
+  for (const [tier, id] of Object.entries(direct)) assert.equal(router[tier], 'openai/' + id);
+  assert.notEqual(gateway, router);
+});
+
 test('OpenRouter selects the default routine model and rejects a blank key', () => {
   const provider = openRouter('test-key');
-  assert.equal(provider.model(provider.models.routine).modelId, 'openai/gpt-4o-mini');
+  assert.equal(provider.model(provider.models.routine).modelId, 'openai/gpt-6-luna');
   assert.throws(() => openRouter(' '));
 });
 
@@ -220,11 +230,11 @@ test('real OpenRouter clients use the same key for classification, chat and revi
   const assistant = createAgent({
     provider: openRouter('test-key'),
     tools,
-    models: { reasoning: 'openai/gpt-4.1' },
+    models: { reasoning: 'openai/gpt-6.2-sol' },
   });
   const { text: reply, usage } = await assistant.startThread().run('hello');
   assert.equal(reply, 'Hello');
-  assert.deepEqual(models, ['typesafe/jev-1.14', 'openai/gpt-4.1', 'typesafe/jev-1.14']);
+  assert.deepEqual(models, ['typesafe/jev-1.14', 'openai/gpt-6.2-sol', 'typesafe/jev-1.14']);
   assert.equal(usage.totalTokens, 7);
   assert.equal(usage.cost, 0.004);
 });

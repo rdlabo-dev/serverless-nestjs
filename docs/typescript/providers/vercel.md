@@ -33,8 +33,8 @@ same user and tenant before resuming across requests.
 The preset sends classification and review to `typesafe-ai/jev` through
 [Vercel's Decisions API](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions).
 AI SDK 6 handles generation and tool calls. The default tiers are
-`openai/gpt-4.1-mini`, `openai/gpt-4.1` and `openai/gpt-5`. Override a
-tier with `aiSdk(provider, { routine: 'openai/gpt-4.1' })`.
+`openai/gpt-6-luna`, `openai/gpt-6.1-terra` and `openai/gpt-6.3-astra`. Override a
+tier with `aiSdk(provider, { routine: 'openai/gpt-6.1-terra' })`.
 
 Reported Gateway charges include decisions and generations. If any charge
 is unavailable and no matching [rates](../usage.md#usage-and-cost)
