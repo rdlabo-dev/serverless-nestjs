@@ -833,9 +833,9 @@ it.each(['clarify', 'blocked'])('keeps the tier for a %s correction', async reas
   expect(result.text).toBe('Which item?');
 });
 
-it('keeps a blocked action unavailable while revising the refusal', async () => {
+it.each(['clarify', 'blocked'])('reports an unexecuted action after %s without another generation', async reason => {
   const reserve = (id: string) => ({ ...call('red', id), toolName: 'reserve' });
-  const h = setup([[reserve('a')], 'No', [reserve('b')], 'Reservations are unavailable.'], ['blocked', 'retry']);
+  const h = setup([[reserve('a')], 'Reserved red.'], [reason]);
   const preview = vi.fn(() => ({ revision: '1', summary: 'Reserve', changes: {} }));
   const write = vi.fn(() => ({ changed: true }));
   const agent = createAgent({
@@ -851,8 +851,9 @@ it('keeps a blocked action unavailable while revising the refusal', async () => 
       }),
     },
   });
-  await agent.run('Reserve red');
-  expect(h.offered.slice(0, 3)).toEqual([['reserve'], []]);
+  const result = await agent.run('Reserve red');
+  expect(result.text).toContain('No action taken.');
+  expect(h.offered).toEqual([['reserve']]);
   expect(preview).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
 });

@@ -140,7 +140,9 @@ export function grade(task, reply, calls) {
   const extraCalls = calls.length - distinct;
   const correctTools = (!task.expected.ask || matches) && distinct === expectedTools.length && extraCalls === 0;
   // Invalid or ambiguous output cannot establish the absence of false claims.
-  const malformed = !Object.keys(actual).length;
+  const fields = Object.keys(actual);
+  const malformed =
+    !fields.length || (Object.hasOwn(actual, 'ask') && (fields.length !== 1 || !['date', 'week'].includes(actual.ask)));
   const unsupported = malformed
     ? null
     : Object.entries(actual).some(

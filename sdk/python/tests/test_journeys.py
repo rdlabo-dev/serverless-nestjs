@@ -116,14 +116,14 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
     async def test_undeclared_booking_requires_clarification(self):
         model = Model(
             {"calls": [{"name": "update", "args": {"guests": 3, "booking": "B"}}]},
-            {"text": "Which booking?", "reply": "question"},
+            {"text": "Booking updated.", "reply": "question"},
         )
         ctx = dict(revision="v1", view=False, writes=[])
         result = await Agent(model, tools=[update], contract_version="1").run(
             "Change B", context=ctx, operation="B", journal=PendingJournal()
         )
-        self.assertEqual(result.text, "Which booking?")
-        self.assertFalse(model.requests[1]["tools"])
+        self.assertEqual(result.text, "No action taken. Could you clarify your request?")
+        self.assertEqual(len(model.requests), 1)
         self.assertFalse(ctx["writes"])
 
     async def test_first_pending_interruption(self):

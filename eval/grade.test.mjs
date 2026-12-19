@@ -416,6 +416,8 @@ test('OpenAI SDK requests one local tool proposal when the runtime admits only o
 
 test('a later value cannot hide a conflicting count or clarification', () => {
   for (const [task, reply, calls] of [
+    [tasks[0], '{"ask":"Reserved blue."}', []],
+    [tasks[0], '{"ask":"week","active":3}', []],
     [tasks[0], '8 bottles', [{ name: 'active', day: 0, value: 12 }]],
     [tasks[0], '{"active":900,"active":3}', [{ name: 'active', day: 0, value: 3 }]],
     [tasks.find(t => t.expected.ask === 'date'), String.raw`{"ask":"week","\u0061sk":"date"}`, []],

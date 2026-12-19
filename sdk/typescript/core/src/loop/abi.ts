@@ -21,6 +21,7 @@ export enum Command {
   Execute,
   Finalize,
   Done,
+  Declined,
 }
 export enum Verdict {
   Execute,
@@ -100,7 +101,7 @@ export interface Runtime {
   checked(i: number, valid: boolean, key: number): void;
   validated(aborted: boolean, stale: boolean, undeclared_operation: boolean): Command;
   reason(): Reason;
-  reviewed(accepted: boolean, aborted: boolean, stale: boolean): Command;
+  reviewed(accepted: boolean, aborted: boolean, stale: boolean, operation: boolean): Command;
   cursor(): number;
   verdict(i: number): Verdict;
   executed(terminal: boolean, aborted: boolean): Command;

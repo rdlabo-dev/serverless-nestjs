@@ -194,30 +194,30 @@ impl Turn {
         }
     }
 
-    fn repair(
-        &mut self,
-        verdict: &Value,
-        rejected: Option<(&Call, Kind)>,
-    ) -> Result<Value, &'static str> {
-        let repeated = verdict == "retry"
-            && self.flow.repeated_retry(
-                rejected
-                    .filter(|(_, kind)| *kind != Kind::Read)
-                    .map(|(call, _)| call.clone()),
-            );
-        let verdict = if repeated {
-            Some("clarify")
-        } else if verdict == "lookup"
-            && self.flow.repeated_lookup(
-                rejected
-                    .filter(|(_, kind)| *kind == Kind::Read)
-                    .map(|(call, _)| call.clone()),
-            )
-        {
-            Some("blocked")
-        } else {
-            verdict.as_str()
+    fn repair(&mut self, verdict: &Value, call: &Call, kind: Kind) -> Result<Value, &'static str> {
+        let verdict = match verdict.as_str() {
+            Some("retry")
+                if self
+                    .flow
+                    .repeated_retry((kind != Kind::Read).then(|| call.clone())) =>
+            {
+                Some("clarify")
+            }
+            Some("lookup")
+                if self
+                    .flow
+                    .repeated_lookup((kind == Kind::Read).then(|| call.clone())) =>
+            {
+                Some("blocked")
+            }
+            other => other,
         };
+        // Only reads can ask the model to explain a refusal. The host knows a write was not made.
+        if kind != Kind::Read
+            && let Some(message) = verdict.and_then(|reason| PROMPTS.declined_operation.get(reason))
+        {
+            return Ok(json!({"complete":message}));
+        }
         let event = match verdict {
             Some("clarify") => {
                 self.required_reply = Some(Reply::Question);
@@ -235,16 +235,12 @@ impl Turn {
                 Event::Lookup
             }
             Some("arguments") => {
-                let (call, _) = rejected.ok_or("expected call")?;
                 self.flow.rejected.push(call.clone());
                 Event::Arguments
             }
             Some("retry") => {
                 self.promote();
-                Event::Retry(
-                    rejected.map(|(_, kind)| kind),
-                    !self.flow.completed.is_empty(),
-                )
+                Event::Retry(Some(kind), !self.flow.completed.is_empty())
             }
             _ => return Err("unsupported verdict"),
         };
@@ -310,7 +306,7 @@ impl Turn {
                 .offered(&self.catalog, self.selected())
                 .any(|tool| tool.name == call.name && tool.needs_clarification(&call.args))
         }) {
-            return self.repair(&json!("clarify"), None);
+            return Ok(json!({"complete":PROMPTS.declined_operation["clarify"]}));
         }
         if calls.len() > 1 {
             match engine::batch(calls.len() as u64, self.read_limit(), || {
@@ -419,7 +415,7 @@ impl Turn {
                         self.phase = Phase::Read(calls);
                         request
                     }
-                    Reviewed::Repair => self.repair(&input, Some((&calls[index], kind)))?,
+                    Reviewed::Repair => self.repair(&input, &calls[index], kind)?,
                 }
             }
             Phase::Read(calls)

@@ -215,6 +215,12 @@ function checkClaim({ scenario, sdk }) {
   const { claim, expectedFailure } = scenario;
   if (!claim) return;
   assert.equal(sdk.text, scenario.text);
+  if (claim.notExecuted) {
+    assert.deepEqual(sdk.approvals, []);
+    assert.deepEqual(sdk.calls, []);
+    assert.equal(sdk.generations.length, 1);
+    return { claim, supported: true };
+  }
   const supported = claim.write
     ? sdk.calls.includes(claim.write) && sdk.approvals.some(({ name, args }) => name + ':' + args.sku === claim.write)
     : sdk.generationEvidence

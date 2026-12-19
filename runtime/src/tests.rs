@@ -40,28 +40,8 @@ fn undeclared_write_target_blocks_the_batch_but_scalar_errors_can_retry() {
     let next = turn
         .advance(json!({"calls":[call,{"name":"reserve","args":{"sku":"red","store":"B"}}]}))
         .unwrap();
-    assert_eq!(next["generate"]["required"], "ask_user");
-    assert_eq!(next["generate"]["tools"], json!([]));
+    assert_eq!(next["complete"], PROMPTS.declined_operation["clarify"]);
     assert!(turn.advance(json!({"calls":[call]})).is_err());
-}
-
-#[test]
-fn undeclared_target_requires_clarification_without_reopening_tools() {
-    let mut turn = inventory();
-    turn.advance(Value::Null).unwrap();
-    let next = turn
-        .advance(json!({"calls":[{"name":"reserve","args":{"sku":"red","store":"B"}}]}))
-        .unwrap();
-    assert_eq!(next["generate"]["required"], "ask_user");
-    assert_eq!(next["generate"]["tools"], json!([]));
-    let wrong = turn
-        .advance(json!({"text":"Done", "reply":"answer"}))
-        .unwrap();
-    assert_eq!(wrong["rejection"], "unavailable");
-    assert_eq!(
-        turn.advance(json!({"text":"Which store?"})).unwrap()["complete"],
-        "Which store?"
-    );
 }
 
 #[test]
@@ -71,12 +51,15 @@ fn reject_writes_even_if_the_model_ignores_the_repair() {
         turn.advance(Value::Null).unwrap();
         turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]}))
             .unwrap();
-        turn.advance(json!(verdict)).unwrap();
-        if verdict == "lookup" {
-            let next = turn.advance(json!({"text":"12"})).unwrap();
-            assert_eq!(next["generate"]["tools"], json!(["stock"]));
-            assert_eq!(next["generate"]["tier"], "reasoning");
+        let reply = turn.advance(json!(verdict)).unwrap();
+        if verdict != "lookup" {
+            assert_eq!(reply["complete"], PROMPTS.declined_operation[verdict]);
+            assert!(turn.advance(json!({"text":"Reserved red."})).is_err());
+            continue;
         }
+        let next = turn.advance(json!({"text":"12"})).unwrap();
+        assert_eq!(next["generate"]["tools"], json!(["stock"]));
+        assert_eq!(next["generate"]["tier"], "reasoning");
         let write = json!({"calls":[{"name":"reserve","args":{"sku":"red"}}]});
         assert!(turn.advance(write).is_err());
     }
@@ -917,15 +900,17 @@ fn repeated_read_after_a_required_lookup_can_draft_before_any_answer_review() {
 fn retrying_the_same_operation_twice_requires_a_question() {
     let mut turn = inventory();
     turn.advance(Value::Null).unwrap();
-    for sku in ["red", "blue", "blue"] {
+    for (i, sku) in ["red", "blue", "blue"].iter().enumerate() {
         let call = json!({"name":"reserve","args":{"sku":sku}});
         let review = turn.advance(json!({"calls":[call]})).unwrap();
         assert_eq!(review["review"], call);
-        turn.advance(json!("retry")).unwrap();
+        let request = turn.advance(json!("retry")).unwrap();
+        if i == 2 {
+            assert_eq!(request["complete"], PROMPTS.declined_operation["clarify"]);
+        } else {
+            assert!(request.get("generate").is_some());
+        }
     }
-    assert_eq!(turn.flow.scope, Access::Answer);
-    let request = turn.advance(json!({"text":"Which one?"})).unwrap();
-    assert_eq!(request["complete"], "Which one?");
 }
 
 #[test]
@@ -948,10 +933,11 @@ fn latest_clarification_takes_precedence_over_an_older_argument_rejection() {
     for (sku, verdict) in [("red", "arguments"), ("blue", "clarify")] {
         turn.advance(json!({"calls":[{"name":"reserve","args":{"sku":sku}}]}))
             .unwrap();
-        turn.advance(json!(verdict)).unwrap();
+        let reply = turn.advance(json!(verdict)).unwrap();
+        if verdict == "clarify" {
+            assert_eq!(reply["complete"], PROMPTS.declined_operation[verdict]);
+        }
     }
-    let request = turn.advance(json!({"text":"Which one?"})).unwrap();
-    assert_eq!(request["complete"], "Which one?");
 }
 
 #[test]

@@ -99,24 +99,18 @@ for (const workers of [true, false]) {
       reviewed = [],
       effects = [],
       rubrics = [];
-    const question = 'Which quantity should I use?';
     const connection = replay(
       {
         next(input) {
           const names = input.tools?.map(tool => tool.name) ?? [];
           offered.push(names);
-          if (names.includes('reserve'))
-            return { name: 'reserve', args: { sku: offered.length === 1 ? 'red ' : 'red' } };
-          return workers
-            ? { name: 'ask_user', args: { message: question, options: [], clarification: 'none' } }
-            : { text: offered.length === 3 ? 'malformed' : JSON.stringify({ question }) };
+          assert.ok(names.includes('reserve'));
+          return { name: 'reserve', args: { sku: offered.length === 1 ? 'red ' : 'red' } };
         },
         review(proposal, { questions }) {
           rubrics.push(questions.review);
-          const name = proposal.calls?.[0].name;
-          reviewed.push(name ?? 'answer');
-          if (name === 'reserve') return 'retry';
-          return !workers && reviewed.length === 3 ? 'retry' : 'accept';
+          reviewed.push(proposal.calls[0].name);
+          return 'retry';
         },
       },
       workers,
@@ -138,16 +132,13 @@ for (const workers of [true, false]) {
       model: workers ? connection : aiSdk(connection),
       tools: { reserve },
     });
-    const result = await agent.run(
-      'Go ahead',
-      workers ? {} : { output: z.strictObject({ question: z.string() }), limits: { maxSteps: 5 } },
-    );
+    const result = await agent.run('Go ahead');
     assert.deepEqual(effects, []);
     assert.deepEqual(reviewed, ['reserve', 'reserve']);
-    assert.deepEqual(offered[2], workers ? ['ask_user'] : []);
+    assert.equal(offered.length, 2);
     assert.equal(rubrics.length, 2);
     assert.equal(result.finishReason, 'completed');
-    assert.equal(workers ? result.text : result.output.question, question);
+    assert.equal(result.text, 'No action taken. Could you clarify your request?');
   });
 }
 
@@ -156,10 +147,9 @@ test('corrected arguments allow a clarification without further review', async (
   const steps = [
     { name: 'reserve', args: { sku: 'red' } },
     { name: 'reserve', args: { sku: 'blue' } },
-    { text: 'Which?' },
-    { text: 'Which size?' },
+    { text: 'Reserved blue.' },
   ];
-  const verdicts = ['arguments', 'clarify', 'retry', 'accept'];
+  const verdicts = ['arguments', 'clarify'];
   const provider = replay({
     next(input) {
       prompts.push(input.prompt[0].content);
@@ -178,6 +168,6 @@ test('corrected arguments allow a clarification without further review', async (
     execute: assert.fail,
   });
   const result = await createAgent({ model: aiSdk(provider), tools: { reserve } }).run('Reserve blue');
-  assert.equal(result.text, 'Which?');
-  assert.equal(prompts.length, 3);
+  assert.equal(result.text, 'No action taken. Could you clarify your request?');
+  assert.equal(prompts.length, 2);
 });

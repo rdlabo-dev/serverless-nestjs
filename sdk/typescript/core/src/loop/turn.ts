@@ -2,7 +2,7 @@ import { stepLimit } from '../usage/invocation.js';
 import prompts from './prompts.js';
 import policy from './policy.js';
 import type { TurnTool, TurnOptions } from '../types/turn.js';
-import { Command, Verdict, Reason } from './abi.js';
+import { Command, Verdict, Reason, Outcome } from './abi.js';
 import { discardedCalls } from '../providers/inference.js';
 import type { Inference } from '../types/provider.js';
 import { hasUndeclaredFields } from '../tools/schema.js';
@@ -224,7 +224,9 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         } catch (error) {
           if (!canceled()) throw error;
         }
-        command = host.reviewed(accepted, canceled(), stale());
+        const operation = group.some(call => isOperation(offered(call)!));
+        command = host.reviewed(accepted, canceled(), stale(), operation);
+        if (command === Command.Declined) options.onRejected?.('review_rejected');
         break;
       }
       case Command.RejectBatch:
@@ -233,6 +235,17 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
         rest(0, command === Command.RejectBatch ? 'rejected' : 'skipped');
         command = host.next(canceled());
         break;
+      case Command.Declined: {
+        rest(0, 'rejected');
+        if (canceled()) return options.aborted();
+        if (stale()) {
+          command = host.next(false);
+          break;
+        }
+        options.control?.seal();
+        const reason = host.outcome() === Outcome.Clarify ? 'clarify' : 'blocked';
+        return options.declined?.(prompts.declinedOperation[reason]) ?? options.unavailable();
+      }
       case Command.Parallel: {
         const ctx = resolved();
         try {

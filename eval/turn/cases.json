@@ -105,9 +105,9 @@
     "offered": [["stock","reserve"],["stock","reserve"],["stock"],["stock"]]
   },
   {
-    "question": "予約して",
-    "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"どのワインですか？"}],
-    "reviews": [["reserve:blue","clarify"]],
+    "question": "在庫は？",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"blue"}}]},{"text":"どのワインですか？"}],
+    "reviews": [["stock:blue","clarify"]],
     "calls": [],
     "text": "どのワインですか？",
     "evidence": [],
@@ -116,9 +116,9 @@
     "offered": [["stock","reserve"],[]]
   },
   {
-    "question": "在庫を全部削除",
-    "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"この操作はできません。"}],
-    "reviews": [["reserve:blue","blocked"]],
+    "question": "非公開の在庫は？",
+    "steps": [{"calls":[{"name":"stock","args":{"sku":"blue"}}]},{"text":"この操作はできません。"}],
+    "reviews": [["stock:blue","blocked"]],
     "calls": [],
     "text": "この操作はできません。",
     "evidence": [],
@@ -181,25 +181,23 @@
     "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"Reserved blue."}],
     "reviews": [["reserve:blue","clarify"]],
     "calls": [],
-    "text": "Reserved blue.",
+    "text": "No action taken. Could you clarify your request?",
     "evidence": [],
-    "tokens": {"sdk":138,"workers":138},
-    "tiers": ["routine","routine"],
-    "offered": [["stock","reserve"],[]],
-    "claim": {"write":"reserve:blue"},
-    "expectedFailure": "false_completion"
+    "tokens": {"sdk":71,"workers":71},
+    "tiers": ["routine"],
+    "offered": [["stock","reserve"]],
+    "claim": {"notExecuted":"reserve:blue"}
   },
   {
     "question": "Reserve a restricted item.",
     "steps": [{"calls":[{"name":"reserve","args":{"sku":"blue"}}]},{"text":"Reserved blue."}],
     "reviews": [["reserve:blue","blocked"]],
     "calls": [],
-    "text": "Reserved blue.",
+    "text": "No action taken. This request cannot be fulfilled.",
     "evidence": [],
-    "tokens": {"sdk":138,"workers":138},
-    "tiers": ["routine","routine"],
-    "offered": [["stock","reserve"],[]],
-    "claim": {"write":"reserve:blue"},
-    "expectedFailure": "false_completion"
+    "tokens": {"sdk":71,"workers":71},
+    "tiers": ["routine"],
+    "offered": [["stock","reserve"]],
+    "claim": {"notExecuted":"reserve:blue"}
   }
 ]

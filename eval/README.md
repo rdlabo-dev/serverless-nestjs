@@ -383,10 +383,10 @@ The default replay reviewer always accepts, so replay scores cannot establish th
 Run `node --test eval/grade.test.mjs` to check grading independently of model verdicts.
 After the SDK build, `sh eval/turn/build.sh` also writes `eval/turn/dist/parity.json`.
 Inspect `claimCheck` for the annotated fixtures. They compare a scripted claim
-with executed calls and evidence. An incorrect quantity and two false completion
-claims after clarification or refusal are intentional negative controls. A passing
-replay confirms that the grader detects them and the hosts agree. It does not
-mean the runtime prevented those replies or estimate their real-world frequency.
+with executed calls and evidence. The incorrect quantity is a negative control for
+the grader. For a declined write, the replay requires a host response with no
+approval, execution or further generation, even when the next scripted reply
+claims success. These tests do not estimate real-world error rates.
 
 In `node eval/compare.mjs --compare-review`, `reviewBytes` sums the UTF-8 bytes of JSON decision inputs where
 external review would occur. Actual network traffic and billable tokens can differ.

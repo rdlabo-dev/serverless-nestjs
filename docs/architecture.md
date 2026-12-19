@@ -146,7 +146,11 @@ flowchart TD
 - **Count every generation.** Each turn defaults to five attempts, including
   drafts, corrections and transport retries. Tool visibility does not change
   this limit. When a required lookup has one generation left, the agent uses
-  it to explain what is missing. The reviewer still checks that explanation.
+  it to explain what is missing. Ordinary text explanations finish locally.
+- **Report declined operations.** If an undeclared field could change
+  the target of a write, or review requests clarification or blocks it, the
+  runtime reports that no action was taken. It does not ask the model to
+  describe the outcome.
 - **Fail safely.** A missing review ends the turn as unavailable. Repeating
   rejected arguments without new evidence ends the turn without dispatch.
   Throwing from a tool ends

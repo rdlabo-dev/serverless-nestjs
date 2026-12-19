@@ -137,6 +137,7 @@ export async function runModelTurn(text: string, state: PackedTurns<Observation>
         progress.replyOnly ? {} : sdkTools,
       );
     },
+    declined: message => message,
     unavailable: options.unavailable,
     answer: value => (typeof value === 'string' ? value : JSON.stringify(value)),
     aborted: () => 'The request was aborted.',
