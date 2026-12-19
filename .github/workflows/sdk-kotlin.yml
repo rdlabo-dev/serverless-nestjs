@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'sdk/kotlin/**'
+      - 'examples/kotlin/**'
       - 'runtime/**'
       - 'test/native/**'
       - 'test/fixtures/tool-contract/agent-reads.v1.json'

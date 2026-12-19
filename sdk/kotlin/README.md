@@ -1,6 +1,6 @@
 # Kotlin/JVM experiment
 
-Try an existing inventory lookup and verify that reserving one bottle changes the count from 12 to 11. The [offline check](tests/Checks.kt) needs no API key. This is a desktop source prototype for Linux and macOS. There is no Maven artifact, Android package or stable ABI.
+Try an existing inventory lookup and verify that a sale changes the count from 12 to 11. The [inventory app](../../examples/kotlin/Inventory.kt) needs no API key. This is a desktop source prototype for Linux and macOS. There is no Maven artifact, Android package or stable ABI.
 
 ## Run the example
 
@@ -32,10 +32,14 @@ It compiles the [contracts](src/Contracts.kt) alone, then [Wire](src/Wire.kt)
 against those contracts and Gson without the native runtime. The full build
 uses the [shared JNI bridge](../../runtime/jni/Native.kt). The script lints
 the bridge, binding and examples and treats Kotlin compiler warnings as errors. With the same environment, run
-`java -jar "$KTLINT_JAR" --format runtime/jni/Native.kt sdk/kotlin/src/*.kt sdk/kotlin/tests/*.kt`
+`java -jar "$KTLINT_JAR" --format runtime/jni/Native.kt sdk/kotlin/src/*.kt sdk/kotlin/tests/*.kt examples/kotlin/*.kt`
 to apply formatting after verifying the JAR.
 
-Look for `Kotlin inventory 12 -> 11`. The script builds the Rust library, JNI bridge and Kotlin examples together, runs the checks and removes its build directory. To also compare the native receipt stream with Wasm, first build the [turn evaluation](../../eval/turn/build.sh) after `npm ci`, then run `sh sdk/kotlin/check.sh --replay`. An optional second argument points to the `runtime` directory in a prepared checkout of the same revision.
+Look for `12 bottles -> 11 bottles`. The app compiles against the public
+SDK JAR. It binds the signed-in shop to the lookup and verifies one read
+per turn. The other shop's 99 bottles stay out of generation and review.
+
+The [tests](tests/Checks.kt) also exercise approval and recovery. The script builds the Rust library, JNI bridge and Kotlin examples together, runs the checks and removes its build directory. To also compare the native receipt stream with Wasm, first build the [turn evaluation](../../eval/turn/build.sh) after `npm ci`, then run `sh sdk/kotlin/check.sh --replay`. An optional second argument points to the `runtime` directory in a prepared checkout of the same revision.
 
 ## Use your existing lookup
 
@@ -57,9 +61,15 @@ which requests follow a verdict. Each visible `Evidence` pairs its original
 `Lookup` with the count. The [shared scenarios](../../test/fixtures/tool-contract/agent-reads.v1.json)
 exercise all six verdicts, multiple SKUs and revoked access through `Agent.run`. The binding rechecks access before execution and disclosure. Bind identity and resource authorization in the app's lookup. An unavailable read raises `SecurityException`.
 
+For a general schema, use [TypeScript](../../docs/typescript/reference.md)
+with `tool`, Standard Schema and `createAgent`, or [Python](../../docs/python/reference.md)
+with an annotated function and `Agent`. Both support threads, streaming
+(`runStreamed` and `run_streamed` respectively), proposals and approved actions.
+Kotlin has no high-level equivalent for those features, provider adapters
+or MCP. The sale in this app runs directly in the host.
+
 ## Coverage
 
 - The Kotlin `Agent` handles synchronous reads with one string argument named `sku` and a public integer count. The Rust engine validates proposals, sequences reviews and controls dispatch.
-- Unlike the TypeScript and Python SDKs, this prototype has no bundled provider, streaming, general schema binding, persistent thread API or MCP adapter. Writes are tested only through raw receipts.
 - `Turn.open(steps, catalogJSON).use { turn -> turn.step(receiptJSON) }` starts one native turn. Each call returns the next JSON request. Keep one owner, drive steps in order, and always close the handle. Closing twice is safe. Steps after close fail.
 - The test simulates explicit approval, a changed preview and recovery from a lost response. Real apps must bind the journal to the caller and operation, atomically claim the exact approved record after rechecking authorization and expiry, condition writes on the expected version and deduplicate by operation ID. Reconcile uncertain claims before retrying. Never hand the raw receipt channel to a model.

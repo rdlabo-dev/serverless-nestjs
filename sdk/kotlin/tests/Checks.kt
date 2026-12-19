@@ -100,6 +100,9 @@ private fun inventory() {
 }
 
 fun main() {
+    val conflicting = """{"complete":"partial","stop":"max_steps"}"""
+    check(runCatching { Wire.request(conflicting) }.isFailure)
+
     val turn = Turn.open(1, "[]")
     turn.close()
     turn.close()

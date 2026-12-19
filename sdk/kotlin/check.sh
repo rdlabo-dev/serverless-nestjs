@@ -22,7 +22,7 @@ case "$version" in
   *) echo 'Expected Kotlin 2.1.21 or 2.5.0' >&2; exit 1 ;;
 esac
 echo "369ad2b789f95a011f807e1fcb690ccef80bd7cd014fd139e73ae82dcc0baeab  $KTLINT_JAR" | shasum -a 256 -c -
-java -jar "$KTLINT_JAR" jni/Native.kt ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt
+java -jar "$KTLINT_JAR" jni/Native.kt ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt ../examples/kotlin/*.kt
 if [ -z "${GSON_JAR:-}" ]; then
   for jar in "$HOME"/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.13.2/*/gson-2.13.2.jar; do GSON_JAR=$jar; done
   test -f "$GSON_JAR" || { echo "Set GSON_JAR to gson-2.13.2.jar" >&2; exit 1; }
@@ -43,13 +43,17 @@ cargo build --locked --release --no-default-features --target-dir "$out" --lib
 native=$out/release
 cc -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$platform" \
   -Iinclude jni/turn.c -L"$native" -lturn_probe -Wl,-rpath,"$rpath" -o "$native/libinside_kotlin.$ext"
-compile jni/Native.kt ../sdk/kotlin/src/*.kt ../sdk/kotlin/tests/*.kt -cp "$GSON_JAR" -include-runtime -d "$out/check.jar"
+compile jni/Native.kt ../sdk/kotlin/src/*.kt -cp "$GSON_JAR" -include-runtime -d "$out/sdk.jar"
+compile ../examples/kotlin/Inventory.kt -cp "$out/sdk.jar" -d "$out/inventory.jar"
+compile ../sdk/kotlin/tests/*.kt -cp "$out/sdk.jar:$GSON_JAR" -Xfriend-paths="$out/sdk.jar" -d "$out/check.jar"
+classpath="$out/sdk.jar:$GSON_JAR"
 run() {
-  "$JAVA_HOME/bin/java" -Dfile.encoding=UTF-8 -Djava.library.path="$native" -cp "$out/check.jar:$GSON_JAR" "$@"
+  "$JAVA_HOME/bin/java" -Dfile.encoding=UTF-8 -Djava.library.path="$native" -cp "$classpath:$1.jar" "$2"
 }
-run dev.agentinside.ChecksKt
+run "$out/inventory" inventory.InventoryKt
+run "$out/check" dev.agentinside.ChecksKt
 if [ "${1:-}" = --replay ]; then
   if [ -n "$prepared" ]; then cd "$prepared"; fi
   node ../test/native/check.mjs Kotlin "$JAVA_HOME/bin/java" -Dfile.encoding=UTF-8 \
-    -Djava.library.path="$native" -cp "$out/check.jar:$GSON_JAR" dev.agentinside.ReplayKt
+    -Djava.library.path="$native" -cp "$classpath:$out/check.jar" dev.agentinside.ReplayKt
 fi

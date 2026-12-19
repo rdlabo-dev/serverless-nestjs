@@ -70,11 +70,24 @@ internal object Wire {
                 index.toInt()
             }.sorted()
 
+    private enum class Step {
+        Generate,
+        Review,
+        Execute,
+        Complete,
+        Stop,
+        ;
+
+        val key = name.lowercase()
+    }
+
     fun request(json: String): Request {
         val request = JsonParser.parseString(json).asJsonObject
-        return when {
-            request.has("generate") -> {
-                val generate = request.getAsJsonObject("generate")
+        val step = Step.entries.singleOrNull { request.has(it.key) } ?: error("Expected one runtime step")
+        val value = request[step.key]
+        return when (step) {
+            Step.Generate -> {
+                val generate = value.asJsonObject
                 val view = generate.getAsJsonObject("view")
                 Request.Generate(
                     generate["system"].asString,
@@ -84,22 +97,22 @@ internal object Wire {
                 )
             }
 
-            request.has("review") -> {
-                val call = request.getAsJsonObject("review")
+            Step.Review -> {
+                val call = value.asJsonObject
                 val proposal = if (call.has("text")) Answer(call["text"].asString) else lookup(call)
                 Request.Review(request["rubric"].asString, proposal)
             }
 
-            request.has("execute") -> {
-                Request.Execute(lookup(request.getAsJsonArray("execute").single().asJsonObject))
+            Step.Execute -> {
+                Request.Execute(lookup(value.asJsonArray.single().asJsonObject))
             }
 
-            request.has("complete") -> {
-                Request.Complete(request["complete"].asString)
+            Step.Complete -> {
+                Request.Complete(value.asString)
             }
 
-            else -> {
-                error(request["stop"]?.asString ?: "Unexpected turn request")
+            Step.Stop -> {
+                error(value.asString)
             }
         }
     }
