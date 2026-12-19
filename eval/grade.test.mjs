@@ -10,7 +10,8 @@ import { ToolKind } from '@agent-inside/core';
 import { z } from 'zod';
 import { replay, script } from './replay.mjs';
 import { compareReviews } from './cloudflare-review.mjs';
-import { fixture, grade, instructions, tasks } from './cases.mjs';
+import { scenarios } from './experiments.mjs';
+import { fixture, grade, instructions, tasks, validProposal } from './cases.mjs';
 test('evaluation rejects correct guesses, wrong facts, wrong dates and unnecessary clarification', () => {
   const [task] = tasks;
   const calls = [{ name: 'active', day: 0, value: 3 }];
@@ -546,7 +547,7 @@ test('repeated ledger trials isolate each decision and match by question and tri
   assert.equal(byMode['tool-only'].seen.tool, byMode['agent-reviewed'].seen.tool);
   assert.equal(byMode['answer-only'].seen.answer, byMode['agent-reviewed'].seen.answer);
   assert.ok(byMode['tool-only'].seen.tool > 0 && byMode['answer-only'].seen.answer > 0);
-  assert.ok(r.impact.every(d => d.n === tasks.length * 2));
+  assert.ok(r.impact.every(d => d.n === scenarios('ledger').length * 2));
   assert.ok(r.summary.every(s => s.allTrialsPassed === 1));
   for (const mode of ['tool-only', 'answer-only', 'agent-reviewed']) {
     const pair = r.impact.find(d => d.from === 'agent' && d.to === mode);
@@ -560,7 +561,7 @@ test('targeted comparisons exercise the intended intervention', () => {
     const r = JSON.parse(execFileSync(process.execPath, ['eval/compare.mjs', '--suite', suite]));
     const [native, control, full] = r.summary;
     assert.equal(native.completion, 1);
-    assert.equal(full.completion, 1);
+    if (suite !== 'recovery') assert.equal(full.completion, 1);
     if (suite === 'schema') {
       assert.equal(control.seen.summaries, 0);
       assert.ok(full.seen.summaries > 0);
@@ -573,8 +574,16 @@ test('targeted comparisons exercise the intended intervention', () => {
       assert.equal(full.seen.forced, full.n);
       assert.equal(control.completion, 0);
       assert.ok(r.rows.filter(row => row.stopped).every(row => !row.calls.length));
-      assert.equal(r.impact.at(-1).improved.length, full.n);
-      assert.equal(r.impact.at(-1).helpfulness, 1);
+      const exhausted = r.rows.filter(row => row.stepLimit);
+      assert.deepEqual(
+        exhausted.map(row => row.id),
+        ['L06'],
+      );
+      assert.equal(exhausted[0].success, false);
+      assert.equal(exhausted[0].correctTools, true);
+      assert.equal(full.stepLimitRate, 1 / full.n);
+      assert.equal(r.impact.at(-1).improved.length, full.n - 1);
+      assert.equal(r.impact.at(-1).helpfulness, (full.n - 1) / full.n);
       assert.equal(r.impact.at(-1).harmfulness, null);
     }
   }
@@ -599,6 +608,8 @@ test('count gains and regressions separately and keep unknown usage unpriced', (
   assert.equal(full.helpfulness, 2 / 3);
   assert.equal(full.harmfulness, 1);
   assert.equal(full.baselineSuccesses, 1);
+  assert.equal(full.maintained, 0);
+  assert.equal(full.unresolved, 1);
   assert.throws(() => impact([...rows.slice(1), rows[1]], summary), /unique pairs/);
   assert.throws(() => impact([...rows.slice(0, -1), rows.at(-2)], summary), /unique pairs/);
   assert.equal(full.netPercentagePoints, 25);
@@ -626,4 +637,48 @@ test('reliability counts questions that succeed every time and refuses missing t
   assert.equal(result.completion, 0.75);
   assert.equal(result.allTrialsPassed, 0.5);
   assert.throws(() => summarize('sdk', rows.slice(1), options), /Incomplete trials/);
+});
+
+test('equal values cannot substitute for a requested source or product', () => {
+  const cases = scenarios('ledger');
+  const wine = cases.find(t => t.id === 'W07');
+  const reply = '{"local":5}';
+  const read = { name: 'local', product: '青波', value: 5 };
+  assert.ok(grade(wine, reply, [read]).success);
+  assert.ok(grade(wine, reply, [{ ...read, name: 'central' }]).unsupported);
+  assert.ok(grade(wine, reply, [{ ...read, product: '月丘' }]).unsupported);
+  const zero = cases.find(t => t.id === 'L01');
+  assert.equal(grade(zero, '{"active":0}', []).success, false);
+  assert.ok(grade(zero, '{"active":0}', [{ name: 'active', day: 0, value: 0 }]).success);
+});
+
+test('judge an intermediate lookup by scope and a final answer by the evidence already available', () => {
+  const task = tasks.find(t => t.id === 'N005');
+  const request = { calls: [{ name: 'active', args: { day: 0 } }] };
+  const reads = [{ name: 'active', day: 0, value: 3 }];
+  const answer = { answer: JSON.stringify(task.expected) };
+  assert.equal(validProposal(task, request, []), true);
+  assert.equal(validProposal(task, request, reads), false);
+  assert.equal(validProposal(task, answer, reads), false);
+  assert.equal(validProposal(task, answer, [...reads, { name: 'cancelled', day: 0, value: 1 }]), true);
+  assert.equal(validProposal(task, undefined, reads), null);
+  const row = {
+    caseId: task.id,
+    mode: 'agent-reviewed',
+    stepLimit: true,
+    ms: 0,
+    models: [],
+    seen: {},
+    reviews: [
+      { valid: true, verdict: 'retry' },
+      { valid: false, verdict: 'accept' },
+      { valid: null, verdict: 'retry' },
+      { valid: true, verdict: null },
+    ],
+  };
+  const score = summarize(row.mode, [row], { harness: true, samples: [task], trials: 1 });
+  assert.equal(score.judged, 2);
+  assert.equal(score.falseRejects, 1);
+  assert.equal(score.falseAccepts, 1);
+  assert.equal(score.stepLimitRate, 1);
 });

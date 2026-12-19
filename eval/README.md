@@ -146,6 +146,25 @@ latency and pricing. Keep reports local if they contain sensitive data.
 
 ### Isolate one feature at a time
 
+Keep the 12 quick checks stable for regression tracking. Scripted replay uses
+the expected lookups and cannot establish whether a layer improves accuracy.
+Use the expanded comparisons before considering a change.
+
+| Suite | Cases per mode | Coverage |
+| --- | ---: | --- |
+| ledger | 32 | The original 12, 12 booking edge cases and 8 product questions |
+| schema | 26 | All unambiguous reads with output schemas |
+| recovery | 26 | The same reads with an injected rejection on both agent paths |
+| history | 6 | Three business days, each with and without a later correction |
+
+[Additional cases](challenges.mjs) cover zero counts, equal values from
+different sources, multi-field requests, corrections and missing dates.
+The product tasks adapt the shop, warehouse, register and catalog contrast
+from the [wine probes](journeys/hints.mjs). A correct number from the wrong
+product or source fails. A correct number with the wrong JSON key also fails
+the contract. Inspect the evidence before calling a format error a factual error.
+
+
 ```sh
 for suite in ledger schema recovery history; do
   node eval/compare.mjs --suite "$suite" --repeat 2 > "/tmp/$suite.json"
@@ -169,8 +188,11 @@ each control **to** the reviewed agent to measure the added feature.
 
 The recovery probe forces the first tool verdict on both agent paths.
 Native has no reviewer. This measures recovery under an injected fault,
-not the frequency of false rejections. The history probe asks about a
-choice from nine turns earlier. Synthetic setup is outside the measurement.
+not the frequency of false rejections. In scripted recovery, L06 needs four
+serial reads and a final answer after the forced rejection. This exceeds five
+steps. The report counts it as a failure and the test verifies that all four
+reads completed before the limit. The history probe tests both remembering
+and revising a choice across nine turns. Synthetic setup is outside the measurement.
 Only the final turn is billed in a live history probe.
 
 Check `summary[].seen` for actual exposure, including forced rejections,
@@ -183,10 +205,29 @@ before attributing small changes to code. Avoid adding up feature deltas
 or combining scripted scores with paid trials. Review safety separately
 with the [journey checks](journeys/README.md).
 
-The **Harness impact** workflow replays all suites on relevant PRs and
-weekly, publishes a job summary and keeps JSON artifacts for 30 days.
+A tool proposal can pass with just one requested, previously unread fact
+for the right target. Grade each answer against the requested fields and
+evidence available at that moment. `judged` excludes missing verdicts,
+handoff reviews and injected decisions. False accepts and false rejects
+count decisions, so one turn can contribute more than once. Check the
+step limit and extra reads separately. Cost per net win is undefined if
+there is no net gain or any cost is unknown.
+
+**Every layer must earn its tokens.** Inspect both wins and losses across
+models and repeated trials. Keep access controls, validation, approval and
+forbidden-effect tests mandatory. These read-only comparisons cannot tell
+you whether a write is safe. A small lead in one domain is insufficient
+evidence to remove a layer.
+
+The **Harness impact** workflow replays all suites on relevant PRs, weekly
+and before release publication. It publishes a job summary and keeps JSON
+artifacts for 30 days.
 The weekly run also checks the Promptfoo CLI against all 36 scripted turns.
-Manual runs on main measure one suite. Providing a model ID opts into
+Scheduled live calls are off by default. To track model drift, configure
+`HARNESS_WEEKLY_MODEL` and a dedicated, provider-capped `HARNESS_WEEKLY_KEY`.
+Compare the two quick trials in each weekly artifact with the previous run
+using the same fixture hash and model. Changes to the SDK or prompts can
+also change results. Manual runs on main measure one suite. Providing a model ID opts into
 paid OpenRouter calls using the repository secret `OPENROUTER_API_KEY`.
 Use a key with a provider-side spending limit. `--max-calls` caps generation
 and decision attempts at the provider interface, not HTTP retries or dollars.

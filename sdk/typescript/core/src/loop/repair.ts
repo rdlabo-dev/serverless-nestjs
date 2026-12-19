@@ -14,10 +14,10 @@ export function reviewQuestion(kind: ReviewKind, read = false) {
     instructions: read ? prompts.read : prompts.instructions.replace('{kind}', kind),
     criteria: {
       accept: prompts.accepted[kind],
-      retry,
+      retry: kind === 'question' ? prompts.questionRetry : retry,
       ...(kind === 'operation' && { arguments: args }),
       lookup,
-      clarify: kind === 'question' ? prompts.clarifyQuestion : clarify,
+      ...(kind !== 'question' && { clarify }),
       ...(kind !== 'limitation' && { blocked }),
     },
   };

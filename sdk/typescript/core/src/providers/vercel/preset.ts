@@ -1,3 +1,4 @@
+import { openAiModels } from '../models.js';
 import { isNonArrayObject } from '../../utils/json.js';
 import { cachedTokens, FailedDecision } from '../failure.js';
 import { createGateway } from 'ai';
@@ -68,6 +69,6 @@ export function vercelGateway(apiKey: string): PresetProvider {
   return {
     model: createGateway({ apiKey: key }),
     jev: decisions(key),
-    models: { routine: 'openai/gpt-4.1-mini', reasoning: 'openai/gpt-4.1', advanced: 'openai/gpt-5' },
+    models: openAiModels(),
   };
 }

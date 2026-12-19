@@ -1,4 +1,5 @@
 import { stepLimit } from '../usage/invocation.js';
+import prompts from './prompts.js';
 import policy from './policy.js';
 import type { TurnTool, TurnOptions } from '../types/turn.js';
 import { Command, Verdict, Reason } from './abi.js';
@@ -76,7 +77,11 @@ export async function runTurn<Context, Reply, Query extends { tools: readonly Tu
       case Verdict.NotOffered:
         return output(call, undefined, 'not_offered');
       default:
-        return output(call, undefined, fallback);
+        return output(
+          call,
+          undefined,
+          fallback === 'rejected' && host.unexecuted_read() ? prompts.repairs.unexecutedRead : fallback,
+        );
     }
   }
   function rest(from = 0, fallback: 'skipped' | 'rejected' = 'skipped') {
