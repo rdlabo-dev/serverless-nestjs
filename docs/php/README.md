@@ -92,6 +92,10 @@ functions in `Tool::read($fn, 'stock')`. Return only JSON values suitable for
 the model. For a custom model, see the [offline callable](../../examples/php-laravel/inventory.php).
 The shared Rust runtime supplies the step limit when you omit `maxSteps`.
 Generation proposes calls or text. A separate review returns a verdict.
+When a reviewer flags conflicting arguments, Chat Completions requests
+the same tool again. It sends the rejected values as separate untrusted
+`rejectedArguments` data for that correction only. The original question
+remains the source of the requested value.
 An accepted proposal alone cannot approve a write.
 
 ## Confirm a change
@@ -125,6 +129,9 @@ try {
 }
 ```
 
+- Match preview and execution inputs by name, type and required status.
+  Input order can differ. Keep `$expectedVersion` and `$idempotencyKey`
+  last on the execution method only.
 - Return a revision, summary, changes and optional warnings from the quote.
   Present the target, changes and warnings. Keep revision and operation IDs private.
 - On explicit consent, load the exact record shown to that person and call

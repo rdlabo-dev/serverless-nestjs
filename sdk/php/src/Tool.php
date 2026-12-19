@@ -76,6 +76,8 @@ final readonly class Tool
             $properties[$key] = ['type' => $type->allowsNull() ? [$kind, 'null'] : $kind];
         }
 
+        // PHP invokes these parameters by name. Required fields form a set.
+        sort($required, SORT_STRING);
         return [
             'type' => 'object',
             'properties' => $properties ?: new stdClass(),

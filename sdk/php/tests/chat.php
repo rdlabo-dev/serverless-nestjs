@@ -69,3 +69,9 @@ foreach ([
     } catch (UnexpectedValueException) {
     }
 }
+
+// A clarification is a text reply, not a provider function.
+$ask = ['generate' => ['system' => 'Ask for the SKU', 'required' => 'ask_user']];
+$replies[] = ['choices' => [['finish_reason' => 'stop', 'message' => ['content' => 'Which SKU?']]]];
+checkChat($model('Stock?', $ask, []) === ['text' => 'Which SKU?']);
+checkChat(!isset($requests[array_key_last($requests)]['tool_choice']));

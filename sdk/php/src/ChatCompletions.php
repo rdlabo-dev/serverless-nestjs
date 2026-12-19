@@ -66,7 +66,7 @@ final readonly class ChatCompletions
                     'properties' => ['choice' => ['type' => 'string', 'enum' => $choices]],
                 ],
             ];
-            $calls = $this->request($messages, ['decide' => $decision], false, true)['calls'];
+            $calls = $this->request($messages, ['decide' => $decision], false, true, 'decide')['calls'];
             $choice = $calls[0]['args']->choice ?? null;
             if (count($calls) !== 1 || !in_array($choice, $choices, true)) {
                 throw new UnexpectedValueException('Invalid review');
@@ -82,18 +82,27 @@ final readonly class ChatCompletions
         if ($evidence) {
             $messages[] = ['role' => 'user', 'content' => json_encode(['evidence' => $evidence], JSON_THROW_ON_ERROR)];
         }
-        return $this->request($messages, $functions, ($generate['maxParallelReads'] ?? 1) > 1, false);
+        if (isset($generate['rejectedArguments'])) {
+            // The runtime labels this as untrusted data. Keep it separate from the question.
+            $data = ['rejectedArguments' => $generate['rejectedArguments']];
+            $messages[] = ['role' => 'user', 'content' => json_encode($data, JSON_THROW_ON_ERROR)];
+        }
+        // Terminal replies use plain text and have no corresponding provider function.
+        $required = $generate['required'] ?? null;
+        $forcedTool = $required !== null && isset($functions[$required]) ? $required : null;
+        return $this->request($messages, $functions, ($generate['maxParallelReads'] ?? 1) > 1, false, $forcedTool);
     }
 
-    private function request(array $messages, array $functions, bool $parallel, bool $review): array
+    private function request(array $messages, array $functions, bool $parallel, bool $review, ?string $required): array
     {
         $payload = ['model' => $review ? ($this->reviewer ?? $this->model) : $this->model, 'messages' => $messages];
         foreach ($functions as $function) {
             $payload['tools'][] = ['type' => 'function', 'function' => $function];
             $payload['parallel_tool_calls'] = $parallel;
         }
-        if ($review) {
-            $payload['tool_choice'] = ['type' => 'function', 'function' => ['name' => 'decide']];
+        if ($required !== null) {
+            $payload['tool_choice'] = ['type' => 'function', 'function' => ['name' => $required]];
+            $payload['parallel_tool_calls'] = false;
         }
 
         $choices = ($this->post)($payload)['choices'] ?? null;

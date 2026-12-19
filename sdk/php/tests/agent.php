@@ -190,3 +190,4 @@ foreach (json_decode($scenarios, flags: JSON_THROW_ON_ERROR) as $scenario) {
     }
     check($reads === $scenario->reads && !$scenario->generate && !$scenario->review);
 }
+require __DIR__.'/correction.php';

@@ -67,3 +67,11 @@ checkTool(!$action->validate((object) ['qty' => 3.0]));
 checkTool(!$action->validate((object) ['qty' => null]));
 checkTool(!$action->validate((object) ['qty' => new stdClass()]));
 checkTool($read->validate((object) ['sku' => 'red', 'sale' => null]));
+
+$update = fn (string $sku, ?int $qty, string $expectedVersion, string $idempotencyKey) => [$sku, $qty];
+$reordered = Tool::action($update, fn (?int $qty, string $sku) => [$sku, $qty], 'update');
+$named = (object) ['qty' => 3, 'sku' => 'red'];
+checkTool($reordered->preview($named) === ['red', 3]);
+checkTool($reordered->invoke($named, 'v1', 'op') === ['red', 3]);
+rejectsTool(fn () => Tool::action($update, fn (string $sku, ?int $qty = null) => [], 'optional'));
+rejectsTool(fn () => Tool::action($update, fn (string $sku, ?bool $qty) => [], 'type'));
