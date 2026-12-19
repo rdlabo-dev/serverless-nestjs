@@ -13,10 +13,10 @@ export class Turn {
   #runtime;
 
   static open(steps, catalogJSON) {
-    checkSteps(steps);
+    if (steps !== undefined) checkSteps(steps);
     if (typeof catalogJSON !== 'string') throw new TypeError('Expected a JSON catalog');
     const turn = new Turn();
-    turn.#runtime = new Runtime(steps, catalogJSON);
+    turn.#runtime = steps === undefined ? Runtime.configured('{}', catalogJSON) : new Runtime(steps, catalogJSON);
     return turn;
   }
 
@@ -53,25 +53,31 @@ export class Agent {
     if (!this.#tools.has(name) || (await this.#authorize(name)) !== true) throw new Error('forbidden');
   }
 
-  async #modelInput(question, request, scope, history) {
-    const { tools, view } = scope;
-    for (const tool of tools) await this.#require(tool.name);
+  async #modelInput(question, request, modelScope, readResults) {
+    const { offeredTools, evidencePlan } = modelScope;
+    for (const tool of offeredTools) await this.#require(tool.name);
     const evidence = [];
-    const plan = request.generate ? view.generation : view.review;
+    const plan = request.generate ? evidencePlan.generation : evidencePlan.review;
     for (const [index, replacement] of Object.entries(plan)) {
-      const { call, result } = history[index];
+      const { call, result } = readResults[index];
       await this.#require(call.name);
       evidence.push({ call, result: replacement ?? result });
     }
     if (request.review) {
-      return structuredClone({ question, review: request.review, rubric: request.rubric, tools, evidence });
+      return structuredClone({
+        question,
+        review: request.review,
+        rubric: request.rubric,
+        tools: offeredTools,
+        evidence,
+      });
     }
     const { system, tools: names, maxParallelReads, replies, required, rejectedArguments } = request.generate;
     const generate = { system, tools: names, maxParallelReads, replies, required, rejectedArguments };
-    return structuredClone({ question, generate, tools, evidence });
+    return structuredClone({ question, generate, tools: offeredTools, evidence });
   }
 
-  async #read(calls, history) {
+  async #read(calls, readResults) {
     const value = [];
     const resultBytes = [];
     for (const call of calls) {
@@ -79,7 +85,7 @@ export class Agent {
       const result = await this.#tools.get(call.name).execute(structuredClone(call.args));
       const json = JSON.stringify(result);
       const snapshot = JSON.parse(json);
-      history.push({ call, result: snapshot });
+      readResults.push({ call, result: snapshot });
       value.push(snapshot);
       resultBytes.push(new TextEncoder().encode(json).length);
     }
@@ -91,31 +97,31 @@ export class Agent {
     for (const [name, tool] of this.#tools) {
       if ((await this.#authorize(name)) === true) catalog.push(tool.spec);
     }
-    const turn = Runtime.configured(JSON.stringify({ maxSteps: this.#steps }), JSON.stringify(catalog));
-    const history = [];
+    const turn = Turn.open(this.#steps, JSON.stringify(catalog));
+    const readResults = [];
     let receipt = { value: null };
-    let scope;
+    let modelScope;
     try {
       for (;;) {
         const request = JSON.parse(turn.step(JSON.stringify(receipt)));
         if (request.generate || request.review) {
           if (request.generate) {
             const { tools, view } = request.generate;
-            scope = { tools: tools.map(name => this.#tools.get(name).spec), view };
+            modelScope = { offeredTools: tools.map(name => this.#tools.get(name).spec), evidencePlan: view };
           }
-          const input = await this.#modelInput(question, request, scope, history);
+          const input = await this.#modelInput(question, request, modelScope, readResults);
           receipt = { value: await this.#model(input) };
         } else if (request.execute) {
-          receipt = await this.#read(request.execute, history);
+          receipt = await this.#read(request.execute, readResults);
         } else if ('complete' in request) {
-          for (const { call } of history) await this.#require(call.name);
+          for (const { call } of readResults) await this.#require(call.name);
           return request.complete;
         } else {
           throw new Error(request.stop ?? 'Unexpected runtime request');
         }
       }
     } finally {
-      turn.free();
+      turn.close();
     }
   }
 }

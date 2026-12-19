@@ -25,6 +25,14 @@ if (process.argv[3] === '--replay') {
   assert.throws(() => turn.step('{}'));
   assert.throws(() => Turn.open(-1, '[]'));
 
+  const defaultTurn = Turn.open(undefined, '[]');
+  try {
+    assert.ok(JSON.parse(defaultTurn.step('{"value":null}')).generate);
+  } finally {
+    defaultTurn.close();
+  }
+  assert.throws(() => Turn.open(null, '[]'));
+
   let quantity = 12;
   let allowed = true;
   let calls = 0;
