@@ -1,3 +1,4 @@
+import { openAiModels } from '../models.js';
 import { cachedTokens, FailedDecision } from '../failure.js';
 import { reportedCost } from '../../usage/cost.js';
 import type { DecisionInput, JevDecision } from '../../types/provider.js';
@@ -40,7 +41,7 @@ export function openRouterJev(
 }
 
 // Accept the client's model factory and Decisions resource without importing either SDK.
-/** Connect OpenRouter models to the AI SDK adapter. */
+/** Connect OpenRouter models to the AI SDK adapter. See the [default tiers](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/providers/openrouter.md). */
 export function openRouterProvider(
   model: (id: string) => import('ai').LanguageModel,
   decisions: Parameters<typeof openRouterJev>[0],
@@ -51,6 +52,6 @@ export function openRouterProvider(
     model,
     /** Classify requests and review proposals using OpenRouter Decisions. */
     jev: openRouterJev(decisions, jevModel),
-    models: { routine: 'openai/gpt-4o-mini', reasoning: 'openai/gpt-4o', advanced: 'openai/gpt-5' },
+    models: openAiModels(),
   };
 }

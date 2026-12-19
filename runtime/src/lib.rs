@@ -178,7 +178,7 @@ impl Turn {
             replies,
             self.correction.as_deref(),
             self.rejected_step,
-            !self.flow.completed.is_empty(),
+            &self.flow,
         );
         let required = self.required_reply.map(Reply::tool).or(required);
         let rejected = match self.flow.scope {
@@ -321,7 +321,6 @@ impl Turn {
                 .offered(&self.catalog, self.selected())
                 .any(|tool| tool.name == call.name && tool.needs_clarification(&call.args))
         }) {
-            self.flow.retry_question = true;
             return self.repair(&json!("clarify"), None);
         }
         if calls.len() > 1 {

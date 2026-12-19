@@ -63,12 +63,16 @@ jobs:
     needs: validate
     uses: ./.github/workflows/turn-probe.yml
 
+  harness:
+    needs: validate
+    uses: ./.github/workflows/harness.yml
+
   wheels:
     needs: validate
     uses: ./.github/workflows/wheels.yml
 
   preflight:
-    needs: [runtime, wheels]
+    needs: [runtime, wheels, harness]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

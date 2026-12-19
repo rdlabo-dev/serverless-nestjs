@@ -87,7 +87,10 @@ createAgent(optionalRaw);
 const registry = { check, note };
 createAgent({ model: aiSdk(connection), tools: registry });
 createAgent({ model: aiSdk(preset), tools: registry });
-createAgent({ model: aiSdk(vercelGateway('test'), { routine: 'openai/gpt-4.1' }), tools: registry }).startThread();
+createAgent({
+  model: aiSdk(vercelGateway('test'), { routine: 'openai/gpt-6.1-terra' }),
+  tools: registry,
+}).startThread();
 
 // @ts-expect-error A token budget cannot be a context byte count.
 createAgent({ model: aiSdk(preset), budget: 12000 });

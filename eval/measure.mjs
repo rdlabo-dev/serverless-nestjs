@@ -3,7 +3,7 @@ import { createAgent } from '@agent-inside/core';
 import { aiSdk, aiSdkUsage } from '@agent-inside/core/ai-sdk';
 import { generateText, stepCountIs, tool, wrapLanguageModel } from 'ai';
 import { handoff } from './experiments.mjs';
-import { fixture, grade, instructions } from './cases.mjs';
+import { fixture, grade, instructions, validProposal } from './cases.mjs';
 import * as replay from './replay.mjs';
 
 export const quickModes = ['sdk', 'agent', 'agent-reviewed'];
@@ -15,11 +15,11 @@ function local(key, choice) {
   return { answers, tokens: 0, inputTokens: 0, outputTokens: 0, cost: 0 };
 }
 // Same read handlers, prompt, model, step limit and deadline as the fixed agent.
-async function runSdk(model, tools, prompt, abortSignal) {
+async function runSdk(model, tools, prompt, abortSignal, system) {
   const { steps, text } = await generateText({
     model,
     tools,
-    system: instructions,
+    system,
     ...(Array.isArray(prompt) ? { messages: prompt } : { prompt }),
     abortSignal,
     maxRetries: 0,
@@ -36,6 +36,7 @@ async function runSdk(model, tools, prompt, abortSignal) {
   const unknown = calls.some(c => c.usageStatus === 'unknown');
   return {
     text,
+    finishReason: steps.length === limits.maxSteps && steps.at(-1).toolCalls.length ? 'max_steps' : undefined,
     usage: {
       calls,
       inputTokens: sum('inputTokens'),
@@ -49,21 +50,11 @@ async function runSdk(model, tools, prompt, abortSignal) {
 export async function measure(
   task,
   mode,
-  {
-    connection,
-    ids = replay.ids,
-    history,
-    chargeAttempt,
-    compareReview,
-    compareSdk = true,
-    harness = true,
-    suite,
-    trial = 0,
-    trials = 1,
-    resume,
-  } = {},
+  { connection, ids = replay.ids, history, chargeAttempt, suite = 'quick', trial, resume } = {},
 ) {
-  const comparing = compareReview || compareSdk;
+  const comparing = suite !== 'routing';
+  const compareReview = suite === 'review';
+  const harness = comparing && !compareReview && suite !== 'sdk';
   const offline = connection ? undefined : replay;
   let modelCalls = 0;
   function charge() {
@@ -150,7 +141,8 @@ export async function measure(
         reviews.push({
           generation: proposals.length,
           bytes: Buffer.byteLength(JSON.stringify(input)),
-          proposal: input.state.proposal,
+          proposal,
+          valid: validProposal(task, proposal, calls),
           verdict: readChoice(result?.answers, 'review', input.questions.review)?.choice ?? null,
         });
       return result;
@@ -161,7 +153,7 @@ export async function measure(
     ? null
     : createAgent({ model: Object.assign(aiSdk(provider, models), { rates: offline?.rates }), tools });
   const before = performance.now();
-  let reply, usage, error;
+  let reply, usage, error, finishReason;
   try {
     const prompt = task.context + '\n' + task.question;
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(60000)]);
@@ -173,7 +165,7 @@ export async function measure(
             if (event.type === 'tool.rejected') rejections.push({ generation: proposals.length, reason: event.reason });
           },
           limits,
-          instructions,
+          instructions: task.instructions ?? instructions,
         })
       : await runSdk(
           provider.model(ids.reasoning),
@@ -188,8 +180,9 @@ export async function measure(
               ]
             : prompt,
           signal,
+          task.instructions ?? instructions,
         );
-    ({ text: reply, usage } = turn);
+    ({ text: reply, usage, finishReason } = turn);
     if (turn.errorCode) error = turn.errorCode;
   } catch (e) {
     error = e.name;
@@ -201,10 +194,18 @@ export async function measure(
   const modelsUsed = usage?.calls.filter(s => s.stage === 'generate').map(s => s.model) ?? [];
   const judged = grade(task, reply, calls);
   return {
-    id: trials > 1 ? task.id + '#' + (trial + 1) : task.id,
-    ...(harness && { question: task.question, trial: trial + 1, caseId: task.id, seen, stopped, usage: usage?.calls }),
+    id: trial !== undefined ? task.id + '#' + (trial + 1) : task.id,
+    ...(harness && {
+      question: task.question,
+      trial: (trial ?? 0) + 1,
+      caseId: task.id,
+      seen,
+      stopped,
+      usage: usage?.calls,
+    }),
     mode,
     ...judged,
+    stepLimit: finishReason === 'max_steps',
     modelCalls,
     proposals,
     rejections,
@@ -212,7 +213,7 @@ export async function measure(
     success: !stopped && !error && judged.success,
     models: modelsUsed,
     escalated: new Set(modelsUsed).size > 1,
-    cost: compareSdk && offline ? null : (usage?.cost ?? null),
+    cost: comparing && !compareReview && offline ? null : (usage?.cost ?? null),
     inputTokens: usage?.inputTokens ?? null,
     tokens: usage?.totalTokens ?? null,
     ms: Math.round(performance.now() - before),

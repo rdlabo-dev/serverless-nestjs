@@ -37,7 +37,7 @@ test('one Gateway key covers Jev, SDK tool calls, follow-up generation and revie
     });
   });
   const agent = createAgent({
-    model: aiSdk(vercelGateway('test-key'), { reasoning: 'openai/gpt-4.1-nano' }),
+    model: aiSdk(vercelGateway('test-key'), { reasoning: 'openai/gpt-6.2-sol' }),
     tools,
   });
   const result = await agent.startThread().run('red stock?');
@@ -51,7 +51,7 @@ test('one Gateway key covers Jev, SDK tool calls, follow-up generation and revie
       assert.equal(body.model, 'typesafe-ai/jev');
       assert.ok(JSON.parse(body.input));
       assert.ok(body.questions.every(q => q.type === 'choice' && q.choices.every(c => c.value && c.description)));
-    } else assert.equal(req.headers.get('ai-language-model-id'), 'openai/gpt-4.1-nano');
+    } else assert.equal(req.headers.get('ai-language-model-id'), 'openai/gpt-6.2-sol');
   }
   assert.deepEqual(
     requests[0].body.questions.find(q => q.name === 'read').choices.find(c => c.value === 'stock'),

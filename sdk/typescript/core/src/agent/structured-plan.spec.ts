@@ -246,7 +246,7 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
     .fn<JevDecision>()
     .mockResolvedValueOnce({ tokens: 1, answers: { difficulty: choice('routine'), read: choice('stock') } })
     .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } })
-    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('clarify') } });
+    .mockResolvedValueOnce({ tokens: 1, answers: { review: choice('retry') } });
   const assistant = structuredRuntime<string | { message: string }>({
     ...common,
     invocationLimits: { maxSteps: 2 },
@@ -257,6 +257,7 @@ it('can ask after a narrowed read without restoring unrelated tools or accepting
   expect(read).not.toHaveBeenCalled();
   expect(transport.mock.calls.map(([q]) => q.tools.map(t => t.name))).toEqual([['stock'], ['ask_user']]);
   expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('arguments');
+  expect(decide.mock.calls[2]![0].questions.review!.criteria).not.toHaveProperty('clarify');
 });
 
 it.each([undefined, 2])('preserves a final review outage with maxSteps=%s', async maxSteps => {
