@@ -66,16 +66,14 @@ if (process.argv[3] === '--replay') {
   assert.equal(invalidReviews, 0);
   assert.equal(invalidReads, 0);
 
-  // Access can also change after the read, during review of the final answer.
+  // Access can also change after the read, while generating the final answer.
   let allowed = true;
   const revoked = new Agent({
     tools: { stock: { parameters, execute: () => 12 } },
     authorize: () => allowed,
     model({ review, evidence }) {
-      if (review) {
-        if (review.text) allowed = false;
-        return 'accept';
-      }
+      if (review) return 'accept';
+      if (evidence.length) allowed = false;
       return evidence.length
         ? { text: String(evidence[0].result) }
         : { calls: [{ name: 'stock', args: { sku: 'red' } }] };
@@ -120,8 +118,9 @@ if (process.argv[3] === '--replay') {
         assert.equal('tier' in input.generate, false);
         assert.equal(proposed, undefined);
         const reply = generate[generation++];
-        proposed = reply.startsWith('@') ? { name: 'stock', args: { sku: reply.slice(1) } } : { text: reply };
-        return proposed.name ? { calls: [proposed] } : proposed;
+        if (!reply.startsWith('@')) return { text: reply };
+        proposed = { name: 'stock', args: { sku: reply.slice(1) } };
+        return { calls: [proposed] };
       },
     });
     if (name === 'revoked') await assert.rejects(agent.run(name), /forbidden/);

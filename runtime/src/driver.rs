@@ -228,6 +228,9 @@ impl State {
             }
         } else if stale {
             self.next(aborted)
+        } else if answer && self.flow.unexecuted_operation {
+            self.outcome = Outcome::Clarify;
+            Command::Declined
         } else if answer {
             Command::RecordAnswer
         } else if remote_terminal {
@@ -320,7 +323,14 @@ impl State {
             Verdict::Invalid
         };
     }
-    pub fn validated(&mut self, aborted: bool, stale: bool, undeclared_operation: bool) -> Command {
+    pub fn validated(
+        &mut self,
+        aborted: bool,
+        stale: bool,
+        undeclared_operation: bool,
+        operation: bool,
+        reply: bool,
+    ) -> Command {
         if aborted {
             return Command::SkipBatch;
         }
@@ -329,10 +339,11 @@ impl State {
         }
         // Dropping an unknown field can silently change the target of a write.
         // Allow clarification, but no further operations until new user input.
-        if undeclared_operation {
+        self.flow.unexecuted_operation |= operation;
+        if undeclared_operation || (reply && self.flow.unexecuted_operation) {
             self.reason = Reason::Invalid;
-            self.record(Outcome::Clarify as u32, 0, false, false, false);
-            return Command::SkipBatch;
+            self.outcome = Outcome::Clarify;
+            return Command::Declined;
         }
         let group = self.parallel && self.verdicts.iter().all(|v| *v == Verdict::Execute);
         let rejected = self
@@ -366,7 +377,13 @@ impl State {
     pub fn reason(&mut self) -> Reason {
         self.reason
     }
-    pub fn reviewed(&mut self, accepted: bool, aborted: bool, stale: bool) -> Command {
+    pub fn reviewed(
+        &mut self,
+        accepted: bool,
+        aborted: bool,
+        stale: bool,
+        operation: bool,
+    ) -> Command {
         if aborted {
             Command::SkipBatch
         } else if stale {
@@ -381,6 +398,11 @@ impl State {
                     1
                 },
             ) {
+                Reviewed::Repair
+                    if operation && matches!(self.outcome, Outcome::Clarify | Outcome::Blocked) =>
+                {
+                    Command::Declined
+                }
                 Reviewed::Repair => Command::RejectBatch,
                 Reviewed::Review(next) => {
                     self.cursor = next;
@@ -571,13 +593,12 @@ mod tests {
         let mut turn = State::new();
         turn.begin(1, 1, 1., false);
         turn.checked(0, false, 0);
-        assert_eq!(turn.validated(false, false, true), Command::SkipBatch);
+        assert_eq!(
+            turn.validated(false, false, true, true, false),
+            Command::Declined
+        );
         assert_eq!(turn.reason(), Reason::Invalid);
         assert_eq!(turn.outcome(), Outcome::Clarify);
-        assert!(turn.offers_replies());
-        assert!(!turn.offers_all() && !turn.offers_named() && !turn.offers_reads());
-        turn.redirect();
-        assert!(turn.offers_all());
     }
 
     #[test]
@@ -588,8 +609,14 @@ mod tests {
         turn.begin(2, 1, 1., false);
         assert!(!turn.check(0, false, true, false, false));
         assert!(turn.check(1, false, false, false, true));
-        assert_eq!(turn.validated(false, false, false), Command::Review);
-        assert_eq!(turn.reviewed(false, false, false), Command::RejectBatch);
+        assert_eq!(
+            turn.validated(false, false, false, false, false),
+            Command::Review
+        );
+        assert_eq!(
+            turn.reviewed(false, false, false, false),
+            Command::RejectBatch
+        );
     }
 
     #[test]
@@ -601,7 +628,10 @@ mod tests {
         assert!(!turn.check(0, false, true, false, false));
         assert!(!turn.check(1, false, false, false, true));
         assert!(!turn.check(2, false, false, false, false));
-        assert_eq!(turn.validated(false, false, false), Command::Record);
+        assert_eq!(
+            turn.validated(false, false, false, false, false),
+            Command::Record
+        );
         assert_eq!(turn.reason(), Reason::Multiple);
         assert_eq!(turn.executed(false, false), Command::Record);
         assert_eq!(turn.executed(false, false), Command::Record);

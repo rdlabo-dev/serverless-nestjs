@@ -158,6 +158,7 @@ pub struct Flow<T> {
     declined_lookup: Option<T>,
     pub retry_question: bool,
     pub unexecuted_read: bool,
+    pub unexecuted_operation: bool,
 }
 
 pub enum Recovery {
@@ -178,6 +179,7 @@ impl<T> Flow<T> {
             declined_lookup: None,
             retry_question: false,
             unexecuted_read: false,
+            unexecuted_operation: false,
         }
     }
     // Check at generation time: a malformed or completed call may have
@@ -215,11 +217,15 @@ impl<T> Flow<T> {
         self.scope != Access::Stop
     }
     pub fn redirect(&mut self) {
+        self.unexecuted_operation = false;
         self.transition(Event::Redirect);
         self.completed.clear();
         self.rejected.clear();
     }
     pub fn observe(&mut self, calls: impl IntoIterator<Item = T>) {
+        // A review verdict is not evidence. Resume answering a corrected
+        // read-only request only after the host has returned a result.
+        self.unexecuted_operation = false;
         self.transition(Event::Observed);
         self.completed.extend(calls);
         self.rejected.clear();

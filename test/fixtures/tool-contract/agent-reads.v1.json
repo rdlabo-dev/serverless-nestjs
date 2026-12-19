@@ -1,13 +1,20 @@
 [
   {
+    "name": "direct",
+    "generate": [
+      "Hello"
+    ],
+    "review": [],
+    "reads": []
+  },
+  {
     "name": "retry",
     "generate": [
-      "wrong",
+      "@white",
       "correct"
     ],
     "review": [
-      "retry",
-      "accept"
+      "retry"
     ],
     "reads": []
   },
@@ -18,33 +25,30 @@
       "Which SKU?"
     ],
     "review": [
-      "clarify",
-      "accept"
+      "clarify"
     ],
     "reads": []
   },
   {
     "name": "blocked",
     "generate": [
-      "guess",
+      "@white",
       "Unavailable"
     ],
     "review": [
-      "blocked",
-      "accept"
+      "blocked"
     ],
     "reads": []
   },
   {
     "name": "lookup",
     "generate": [
-      "guess",
+      "@white",
       "@red",
       "12"
     ],
     "review": [
       "lookup",
-      "accept",
       "accept"
     ],
     "reads": [
@@ -59,7 +63,6 @@
       "12 and 4"
     ],
     "review": [
-      "accept",
       "accept",
       "accept"
     ],

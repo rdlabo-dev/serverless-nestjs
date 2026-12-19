@@ -107,7 +107,7 @@ const turn = await execution.result;
 
 The handle belongs to one in-process invocation. A correction becomes user
 input at the next inference boundary. It invalidates a stale proposed write
-or answer and its review. Earlier reads remain evidence. After a correction
+or answer, including any pending review. Earlier reads remain evidence. After a correction
 the model can repeat a read with the same arguments. Recovery only reuses
 results obtained since the latest applied correction. All attempts consume the same
 limits. A successful `steer` queues the instruction. Once a write

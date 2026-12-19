@@ -71,11 +71,13 @@ before transformation. The handler receives validated values. For example,
 `inputSchema: toStandardJsonSchema(v.strictObject({ sku: v.string() }))`
 rejects extra fields. Use deterministic transforms since a confirmed action
 validates the stored input again before dispatch. The runtime supplies
-the schema to the model, validates the JSON before review and only returns
-the accepted parsed value. Invalid candidates consume generation attempts.
-There is no partial output on failure. Async validation and transforms run before review,
-so keep them free of side effects. Semantic review checks the model's
-candidate against the evidence. Your application owns any transformation.
+the schema to the model and returns only a validated value. Invalid
+candidates consume generation attempts. Keep validators and transforms free
+of side effects. Ordinary replies have no independent factual review.
+
+If a write is declined, the host reports that no action was taken. A fixed
+message cannot satisfy a JSON output schema. Check the error result's
+`text` for the notice. No partial `output` is returned.
 
 A typed RunResult keeps raw text and parsed output on the server. On success,
 select the public JSON body explicitly. The same rule applies to the final

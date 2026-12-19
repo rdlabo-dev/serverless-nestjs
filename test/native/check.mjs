@@ -85,7 +85,7 @@ assert.equal(recovery[1].complete, 'Updated');
 for (const request of recovery) assert.ok(!request.generate && !request.execute && !request.claim);
 
 // JNI modified UTF-8 would corrupt non-BMP text. Include an escaped NUL.
-const receipts = [null, { text: '赤ワイン 🍷\u0000' }, 'accept'].map(value => JSON.stringify({ value }));
+const receipts = [null, { text: '赤ワイン 🍷\u0000' }].map(value => JSON.stringify({ value }));
 const turn = new Turn(1, catalog);
 try {
   check(

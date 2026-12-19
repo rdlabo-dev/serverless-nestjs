@@ -507,5 +507,5 @@ limit.
 Matching field names confer no permissions. Validate the requested record
 in the application. If no authorized source can establish a fact, the
 agent can explain that limitation. Repeated lookup rejections of the same
-read and arguments lead to a reviewed explanation. A required lookup with
+read and arguments lead to an explanation. A required lookup with
 one generation left reserves that step for the explanation.

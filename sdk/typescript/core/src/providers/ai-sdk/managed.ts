@@ -124,7 +124,6 @@ function managedAssistant(
       question,
       {
         jev: options.jev.bind(options),
-        hasAttachments: !!thread.media,
         mediaReview: decide && thread.media ? { decide, parts: thread.media.parts } : undefined,
         rates,
         maxTurnTokens,

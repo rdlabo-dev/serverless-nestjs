@@ -36,9 +36,7 @@ async def replay(case):
 
         def review(self, question, proposal, **context):
             rubrics.append(json.dumps(context["rubric"], ensure_ascii=False, separators=(",", ":")))
-            reviewed.append(
-                proposal["text"] if "text" in proposal else proposal["name"] + ":" + proposal["args"]["sku"]
-            )
+            reviewed.append(proposal["name"] + ":" + proposal["args"]["sku"])
             return Metered(case["reviews"][len(reviewed) - 1][1], **next(charges))
 
     def approve(name, args):

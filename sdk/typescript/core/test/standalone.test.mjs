@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { createAgent, tool } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 
-test('Node: the public AI SDK agent reviews reads and answers and restores only retained evidence', async () => {
+test('Node: the public AI SDK agent reviews reads and restores only retained evidence', async () => {
   const { openRouterJev } = await import('@agent-inside/core/openrouter');
   const tools = {
     stock: {
@@ -75,9 +75,9 @@ test('Node: the public AI SDK agent reviews reads and answers and restores only 
     [7, 7],
   );
   assert.equal(reply, '12');
-  assert.deepEqual(checks, ['difficulty', 'action', 'answer']);
-  assert.equal(usage.totalTokens, 32);
-  assert.ok(Math.abs(usage.cost - 0.007) < 1e-10);
+  assert.deepEqual(checks, ['difficulty', 'action']);
+  assert.equal(usage.totalTokens, 26);
+  assert.ok(Math.abs(usage.cost - 0.006) < 1e-10);
   assert.equal(JSON.parse(state).state.history.observations[0].tools[0].result.count, 12);
   assert.deepEqual(JSON.parse(state).state.recent, ['stock?', '12']);
   assert.equal(JSON.parse(state).state.history.observations[0].references[0].value, 42);
@@ -85,7 +85,7 @@ test('Node: the public AI SDK agent reviews reads and answers and restores only 
   assert.equal(next.text, '12');
   assert.doesNotMatch(JSON.stringify(prompts[2]), /internalId|references/);
   assert.match(JSON.stringify(prompts[2]), /stock/);
-  assert.deepEqual(checks, ['difficulty', 'action', 'answer', 'difficulty', 'answer']);
+  assert.deepEqual(checks, ['difficulty', 'action', 'difficulty']);
 });
 
 test('the documented offline demo exercises the real loop without network access', async () => {

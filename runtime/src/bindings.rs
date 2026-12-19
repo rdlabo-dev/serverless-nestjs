@@ -12,10 +12,7 @@ impl Turn {
         // duplicate-field rejection.
         let attempts = self.usage.attempts.len();
         let stage = self.stage();
-        let provider = matches!(
-            self.phase,
-            Phase::Generate | Phase::Review(..) | Phase::Answer(..)
-        );
+        let provider = matches!(self.phase, Phase::Generate | Phase::Review(..));
         let mut failed = false;
         let result = if response.trim_start().starts_with('{') {
             serde_json::from_str(response)

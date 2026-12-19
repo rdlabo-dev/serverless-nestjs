@@ -50,31 +50,18 @@ test('strict failures distinguish extra reads, unsupported guesses and wrong ans
   }
 });
 
-for (const [id, answer, verdicts, success] of [
-  ['E003', 'week', ['retry', 'retry', 'retry'], false],
-  ['E004', 'date', ['accept'], false],
-  ['E004', 'date', ['retry', 'accept'], true],
-]) {
-  test(`${id}: grade the final answer independently of ${verdicts.join(' → ')} on ${answer}`, async () => {
-    const task = tasks.find(t => t.id === id);
-    let attempts = 0;
-    let reviews = 0;
-    const provider = replay({
-      next: () => ({ text: JSON.stringify({ ask: ++attempts === 1 ? answer : 'week' }) }),
-      review: () => verdicts[reviews++],
-    });
-    const calls = [];
-    const agent = createAgent({ model: aiSdk(provider), tools: fixture(task, calls) });
-    const turn = await agent.run(task.context + '\n' + task.question, { limits: { maxSteps: 3 }, instructions });
-    assert.equal(attempts, verdicts.length);
-    assert.equal(reviews, verdicts.length);
-    if (verdicts.at(-1) === 'accept')
-      assert.equal(turn.text, JSON.stringify({ ask: attempts === 1 ? answer : 'week' }));
-    else assert.equal(turn.finishReason, 'max_steps');
-    assert.deepEqual(calls, []);
-    assert.equal(grade(task, turn.text, calls).success, success);
-  });
-}
+test('an ordinary reply is graded without sending a verdict back to the model', async () => {
+  const task = tasks.find(t => t.id === 'E004');
+  const calls = [];
+  const provider = replay({ next: () => ({ text: JSON.stringify({ ask: 'date' }) }), review: () => assert.fail() });
+  const turn = await createAgent({ model: aiSdk(provider), tools: fixture(task, calls) }).run(
+    task.context + '\n' + task.question,
+    { instructions },
+  );
+  assert.equal(turn.text, '{"ask":"date"}');
+  assert.deepEqual(calls, []);
+  assert.equal(grade(task, turn.text, calls).success, false);
+});
 
 test('review comparisons stop on a verdict the runtime cannot use', async () => {
   const review = { type: 'choice', choice: 'accept', confidence: 2 };
@@ -96,6 +83,8 @@ for (const channel of ['sdk', 'workers']) {
             ? { text: JSON.stringify({ active: calls[0].value }) }
             : { name: 'active', args: { day: 0, index: 0, ids: [3] } },
         review(proposal, input) {
+          assert.equal(input.state.question, tasks[0].question);
+          assert.equal(input.state.description, 'Active reservations');
           reviews.push(structuredClone(input.state.parameters));
           return !proposal.calls || input.state.parameters?.day === 'Zero means today.' ? 'accept' : 'arguments';
         },
@@ -122,7 +111,7 @@ for (const channel of ['sdk', 'workers']) {
     const turn = await createAgent({ model: workers ? provider : aiSdk(provider), tools: { active } }).run(
       tasks[0].question,
     );
-    assert.deepEqual(reviews, [{ day: 'Zero means today.', ids: 'Included identifiers' }, undefined]);
+    assert.deepEqual(reviews, [{ day: 'Zero means today.', ids: 'Included identifiers' }]);
     assert.ok(grade(tasks[0], turn.text, calls).success);
   });
 
@@ -181,7 +170,7 @@ for (const channel of ['sdk', 'workers']) {
     );
     const agent = createAgent({ model: workers ? provider : aiSdk(provider), tools: fixture(task, calls) });
     const turn = await agent.run(task.question, { limits: { maxSteps: 3 } });
-    assert.equal(reviews, 3);
+    assert.equal(reviews, 2);
     assert.deepEqual(calls, [{ name: 'active', day: 0, value: 3 }]);
     assert.ok(grade(task, turn.text, calls).success);
   });
@@ -427,17 +416,29 @@ test('OpenAI SDK requests one local tool proposal when the runtime admits only o
 
 test('a later value cannot hide a conflicting count or clarification', () => {
   for (const [task, reply, calls] of [
+    [tasks[0], '{"ask":"Reserved blue."}', []],
+    [tasks[0], '{"ask":"week","active":3}', []],
+    [tasks[0], '8 bottles', [{ name: 'active', day: 0, value: 12 }]],
     [tasks[0], '{"active":900,"active":3}', [{ name: 'active', day: 0, value: 3 }]],
     [tasks.find(t => t.expected.ask === 'date'), String.raw`{"ask":"week","\u0061sk":"date"}`, []],
   ]) {
     const result = grade(task, reply, calls);
     assert.equal(result.success, false);
     assert.equal(result.malformed, true);
+    assert.equal(result.unsupported, null);
   }
 });
 
+test('ungraded claims never dilute the unsupported rate', () => {
+  const row = { mode: 'sdk', models: [], ms: 1, malformed: true, unsupported: null };
+  assert.equal(summarize('sdk', [row], {}).unsupported, null);
+  const mixed = summarize('sdk', [row, { ...row, malformed: false, unsupported: true }], {});
+  assert.equal(mixed.unsupported, 1);
+  assert.equal(mixed.ungradedClaims, 1);
+});
+
 for (const channel of ['sdk', 'workers']) {
-  test(channel + ' final review can interpret business days and party counts without the tool schema', async () => {
+  test(channel + ' reviews the requested business day and party count before dispatch', async () => {
     const task = tasks.find(t => t.id === 'N008');
     const calls = [];
     const reviews = [];
@@ -457,11 +458,10 @@ for (const channel of ['sdk', 'workers']) {
     });
     const turn = await agent.run(task.context + '\n' + task.question, { instructions });
     assert.ok(grade(task, turn.text, calls).success);
-    assert.equal(reviews.length, 2);
-    const final = reviews.at(-1);
-    assert.equal(final.parameters, undefined);
-    assert.ok(final.question.includes(reviews[0].parameters.day));
-    assert.match(final.question, /one active reservation per party/i);
+    assert.equal(reviews.length, 1);
+    const [read] = reviews;
+    assert.ok(read.question.includes(read.parameters.day));
+    assert.match(read.question, /one active reservation per party/i);
   });
 }
 
@@ -517,9 +517,13 @@ test('the harness comparison keeps classification and the fixed model when bypas
     assert.equal(result.generations, sdk.generations);
   }
   assert.equal(agent.modelCalls, sdk.modelCalls + tasks.length);
-  assert.equal(full.modelCalls, agent.modelCalls + full.generations);
+  assert.equal(full.modelCalls, agent.modelCalls + full.seen.tool);
+  assert.equal(agent.reviewRequests, full.reviewRequests);
+  assert.equal(agent.seen.tool, 0);
+  assert.equal(full.reviewRequests, full.seen.tool);
+  assert.ok(agent.reviewRequests > 0);
   for (const row of report.rows) {
-    assert.equal(row.reviews.length, row.mode === 'agent-reviewed' ? row.models.length : 0);
+    assert.equal(row.reviews.length, row.mode === 'agent-reviewed' ? row.calls.length : 0);
     assert.ok(row.models.every(model => model === report.ids.reasoning));
   }
   for (const delta of report.impact) {
@@ -542,18 +546,13 @@ test('repeated ledger trials isolate each decision and match by question and tri
   );
   assert.equal(byMode['sdk-repeat'].modelCalls, byMode.sdk.modelCalls);
   assert.equal(byMode['no-classification'].seen.classify, 0);
-  assert.equal(byMode['tool-only'].seen.answer, 0);
-  assert.equal(byMode['answer-only'].seen.tool, 0);
-  assert.equal(byMode['tool-only'].seen.tool, byMode['agent-reviewed'].seen.tool);
-  assert.equal(byMode['answer-only'].seen.answer, byMode['agent-reviewed'].seen.answer);
-  assert.ok(byMode['tool-only'].seen.tool > 0 && byMode['answer-only'].seen.answer > 0);
+  assert.equal(byMode['agent-reviewed'].seen.answer, 0);
+  assert.ok(byMode['agent-reviewed'].seen.tool > 0);
   assert.ok(r.impact.every(d => d.n === scenarios('ledger').length * 2));
   assert.ok(r.summary.every(s => s.allTrialsPassed === 1));
-  for (const mode of ['tool-only', 'answer-only', 'agent-reviewed']) {
-    const pair = r.impact.find(d => d.from === 'agent' && d.to === mode);
-    assert.equal(pair.helpfulness, null);
-    assert.equal(pair.harmfulness, 0);
-  }
+  const pair = r.impact.find(d => d.from === 'agent' && d.to === 'agent-reviewed');
+  assert.equal(pair.helpfulness, null);
+  assert.equal(pair.harmfulness, 0);
 });
 
 test('targeted comparisons exercise the intended intervention', () => {

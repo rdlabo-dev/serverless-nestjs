@@ -38,7 +38,9 @@ Ordinary text agents can return `turn.toResponse()` directly. A completed
 
 ### Model review
 
-Core reviews proposed operations, answers and conversation summaries.
+Core reviews proposed operations before dispatch and checks conversation summaries.
+Ordinary replies skip model review. Explicit media review also checks replies.
+A valid output shape does not guarantee factual accuracy.
 Use your application's execution record to confirm a booking. Authorization,
 required human approval, schema validation and budget limits apply independently.
 

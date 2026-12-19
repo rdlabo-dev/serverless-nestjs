@@ -80,7 +80,7 @@ export async function checkCorrections(Agent) {
       model({ question, generate, review, evidence }) {
         if (review) {
           assert.equal(generate, undefined);
-          return review.args && review.args.sku !== question ? 'arguments' : 'accept';
+          return review.args.sku !== question ? 'arguments' : 'accept';
         }
         if (evidence.length) {
           assert.equal(generate.rejectedArguments, null);
