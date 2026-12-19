@@ -11,7 +11,7 @@ Target 64-bit PHP 8.2–8.5 with FFI, Composer 2 and Rust 1.100.1.
 Start in the repository root on Linux or macOS. No API key is needed.
 
 ```sh
-composer install
+composer install --no-dev
 sdk/php/bin/agent-inside-build
 composer test
 ```

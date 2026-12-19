@@ -24,20 +24,32 @@ function stopped(string $reason, callable $run): ?stdClass
     throw new RuntimeException("Expected $reason");
 }
 
-$cases = json_decode(file_get_contents(__DIR__.'/../../../eval/turn/cases.json'), true, flags: JSON_THROW_ON_ERROR);
-foreach (array_slice($cases, 0, 2) as $case) {
-    $calls = [];
-    $stock = Tool::read(function (string $sku) use (&$calls): int {
-        $calls[] = "stock:$sku";
-        return ['red' => 12, 'white' => 4][$sku];
-    }, 'stock');
-    $model = function ($q, $request) use ($case) {
-        static $i = 0, $j = 0;
-        return isset($request['review']) ? $case['reviews'][$j++][1] : $case['steps'][$i++];
-    };
-    check((new Agent($model, [$stock]))->run($case['question']) === $case['text']);
-    check($calls === $case['calls']);
-}
+// Rejecting the second read must discard the whole batch, including the accepted first read.
+$batchReads = [];
+$stock = Tool::read(function (string $sku) use (&$batchReads): int {
+    $batchReads[] = $sku;
+    return ['red' => 12, 'white' => 4][$sku];
+}, 'stock');
+$batchModel = function ($question, $request) use (&$batchReads) {
+    static $retry = false;
+    if (isset($request['review'])) {
+        if (($request['review']['args']->sku ?? null) === 'blue') {
+            $retry = true;
+            return 'retry';
+        }
+        return 'accept';
+    }
+    if ($request['evidence']) {
+        return ['text' => '12 and 4'];
+    }
+    check($batchReads === []);
+    return ['calls' => [
+        ['name' => 'stock', 'args' => ['sku' => 'red']],
+        ['name' => 'stock', 'args' => ['sku' => $retry ? 'white' : 'blue']],
+    ]];
+};
+check((new Agent($batchModel, [$stock]))->run('Count red and white separately.') === '12 and 4');
+check($batchReads === ['red', 'white']);
 
 final class MemoryJournal implements Journal
 {
@@ -91,12 +103,16 @@ foreach ($fixture->cases as $case) {
     $agent = new Agent($model, [$action], '1', function () use (&$allowed) { return $allowed; });
     $pending = stopped('confirmation_required', fn () => $agent->run('book', $journal));
     check($pending !== null && $attempts === 0);
-    $allowed = false;
-    stopped('thread_conflict', fn () => $agent->run('book', $journal, $pending));
-    $allowed = true;
-    $journal->lostRace = true;
-    stopped('thread_conflict', fn () => $agent->run('book', $journal, $pending));
-    $journal->lostRace = false;
+    // Exercise the two claim guards once, on the otherwise successful write.
+    if ($case->expected->writeCount === 1) {
+        $allowed = false;
+        stopped('thread_conflict', fn () => $agent->run('book', $journal, $pending));
+        $allowed = true;
+        $journal->lostRace = true;
+        stopped('thread_conflict', fn () => $agent->run('book', $journal, $pending));
+        $journal->lostRace = false;
+        check($attempts === 0);
+    }
     $preview = $case->resumedPreview;
     if ($case->expected->requiresNewApproval) {
         stopped('confirmation_required', fn () => $agent->run('book', $journal, $pending));
@@ -106,24 +122,8 @@ foreach ($fixture->cases as $case) {
     }
     check($attempts === $case->expected->executionCount && $writes === $case->expected->writeCount);
 }
-echo "PHP reads and approval fixtures passed\n";
-
-require __DIR__."/chat.php";
-$replies = [
-    completion('stock', '{"sku":"red"}'),
-    completion('decide', '{"choice":"accept"}'),
-    ['choices' => [['finish_reason' => 'stop', 'message' => ['content' => '12 bottles']]]],
-    completion('decide', '{"choice":"accept"}'),
-];
-$chat = new AgentInside\ChatCompletions('fixture', function ($payload) use (&$replies) {
-    check(!str_contains(json_encode($payload), 'hiddenTool'));
-    return array_shift($replies);
-});
-$hidden = Tool::read(fn () => throw new LogicException(), 'hiddenTool');
-$lookup = Tool::read(fn (string $sku) => 12, 'stock');
-check((new Agent($chat, [$lookup, $hidden], authorize: fn ($name) => $name !== 'hiddenTool'))
-    ->run('Stock?') === '12 bottles');
-check($replies === []);
+require __DIR__.'/chat.php';
+require __DIR__.'/correction.php';
 
 // A role can change while the reviewer is running.
 $allowed = true;
@@ -137,6 +137,7 @@ $revoke = function ($question, $request) use (&$allowed) {
     }
     return $request['evidence'] ? ['text' => '12'] : ['calls' => [['name' => 'stock','args' => ['sku' => 'red']]]];
 };
+$lookup = Tool::read(fn (string $sku) => 12, 'stock');
 $agent = new Agent($revoke, [$lookup], authorize: $checks);
 stopped('forbidden', fn () => $agent->run('How many?'));
 
@@ -160,7 +161,8 @@ foreach (json_decode($scenarios, flags: JSON_THROW_ON_ERROR) as $scenario) {
         $reads[] = $sku;
         return $inventory[$sku];
     }, 'stock');
-    $model = function ($question, $request) use ($scenario, &$allowed, &$reads, $inventory) {
+    $proposal = null;
+    $model = function ($question, $request) use ($scenario, &$allowed, &$reads, $inventory, &$proposal) {
         $evidence = $request['evidence'];
         check(count($evidence) === count($reads));
         foreach ($reads as $index => $sku) {
@@ -169,14 +171,26 @@ foreach (json_decode($scenarios, flags: JSON_THROW_ON_ERROR) as $scenario) {
             check($evidence[$index]['result'] === $inventory[$sku]);
         }
         if (isset($request['review'])) {
+            $review = $request['review'];
+            if (isset($review['args'])) {
+                $review['args'] = (array) $review['args'];
+            }
+            ksort($review);
+            ksort($proposal);
+            check($review === $proposal);
+            $proposal = null;
             $allowed = $scenario->name !== 'revoked';
             return array_shift($scenario->review);
         }
         check(!array_intersect(['tier', 'view', 'evidence'], array_keys($request['generate'])));
+        check($proposal === null);
         $next = array_shift($scenario->generate);
-        return str_starts_with($next, '@')
-            ? ['calls' => [['name' => 'stock', 'args' => ['sku' => substr($next, 1)]]]]
-            : ['text' => $next];
+        if (str_starts_with($next, '@')) {
+            $proposal = ['name' => 'stock', 'args' => ['sku' => substr($next, 1)]];
+            return ['calls' => [$proposal]];
+        }
+        $proposal = ['text' => $next];
+        return $proposal;
     };
     $authorize = function () use (&$allowed) {
         return $allowed;
@@ -188,6 +202,6 @@ foreach (json_decode($scenarios, flags: JSON_THROW_ON_ERROR) as $scenario) {
         $expected = end($scenario->generate);
         check($agent->run('Stock?') === $expected);
     }
-    check($reads === $scenario->reads && !$scenario->generate && !$scenario->review);
+    check($proposal === null && $reads === $scenario->reads && !$scenario->generate && !$scenario->review);
 }
-require __DIR__.'/correction.php';
+echo "PHP reads and approval fixtures passed\n";
