@@ -55,7 +55,7 @@ Yield progress events and a final run.completed event with the Result. Closing c
 #### `run`
 
 ```python
-run(question: str, *, context=None, output=None, max_steps=None, max_tokens=None, journal=None, prior=(), max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None, run_id=None) -> Result
+run(question: str, *, context=None, instructions: str | None = None, output=None, max_steps=None, max_tokens=None, journal=None, prior=(), max_parallel_reads=None, steering=None, operation=None, budget=None, on_event=None, run_id=None) -> Result
 ```
 
 Run one turn and return its Result. Reuse the operation ID and journal to recover a write.

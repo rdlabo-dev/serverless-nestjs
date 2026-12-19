@@ -64,7 +64,9 @@ provider failures. The detailed `finish_reason` remains available. Check `error_
 ## Implement the provider
 
 Both methods can be synchronous or asynchronous. Your adapter calls the
-model and converts its response into Python values.
+model and converts its response into Python values. Per-turn host
+instructions are included in `system` and in `rubric["instructions"]`.
+Keep them separate from user messages.
 
 - `generate(question, *, tools, history, tier, system)` receives the offered
   tools keyed by name. Declare an optional keyword-only `max_parallel_reads`

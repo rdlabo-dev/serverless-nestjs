@@ -139,6 +139,7 @@ class Agent:
         question: str,
         *,
         context=None,
+        instructions: str | None = None,
         output=None,
         max_steps=None,
         max_tokens=None,
@@ -152,6 +153,8 @@ class Agent:
         run_id=None,
     ) -> Result:
         """Run one turn and return its Result. Reuse the operation ID and journal to recover a write."""
+        if instructions is not None and not isinstance(instructions, str):
+            raise TypeError("Expected instructions text")
         run_id = str(uuid.uuid4()) if run_id is None else run_id
         if not isinstance(run_id, str) or not run_id.strip():
             raise ValueError("Expected a run ID")
@@ -224,6 +227,7 @@ class Agent:
                 run_id,
                 budget_scope,
                 context,
+                instructions,
                 schema,
             )
         except BaseException as error:
@@ -259,8 +263,11 @@ class Agent:
         run_id,
         budget_scope,
         context,
+        instructions,
         schema,
     ):
+        # Keep host guidance out of the user question and saved dialogue.
+        guidance = "\n" + instructions if instructions else ""
         history = []
         request = {}
 
@@ -355,7 +362,7 @@ class Agent:
                 if data["evidence"] is not None:
                     history.append({"results": data["evidence"]})
                 offered = self._operations.chat_specs(data["tools"])
-                system = data["system"]
+                system = data["system"] + guidance
                 if request.get("rejection") == "invalid_output":
                     system += "\nThe last answer failed validation. Correct the JSON response."
                 if schema:
@@ -392,11 +399,13 @@ class Agent:
                 history.append({"proposal": response, "verdicts": []})
             elif "review" in request:
                 proposal = request["review"]
+                rubric = json.loads(request["rubric"])
+                rubric["instructions"] += guidance
                 accepted_text = proposal.get("text") if schema else None
                 response, usage = await infer(
                     self._model.review,
                     deepcopy(request["review"]),
-                    rubric=json.loads(request["rubric"]),
+                    rubric=rubric,
                     tools=deepcopy(offered),
                     history=_visible(history, view["review"]),
                 )

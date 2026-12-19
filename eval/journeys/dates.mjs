@@ -116,6 +116,7 @@ export async function runDates(scenario, model, count = syntheticCount) {
     const text = result.text?.trim();
     results.push({
       question,
+      ...(!model && { instructions }),
       reads: reads.slice(),
       reviews,
       rejections,

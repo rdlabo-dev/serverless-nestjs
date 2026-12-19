@@ -955,8 +955,8 @@ sh eval/turn/build.sh
 node eval/journeys/dates.mjs | eval/turn/.venv/bin/python -I eval/journeys/dates.py
 ```
 
-Python receives ISO strings and replays the observed responses. This tests
-dispatch. It does not measure a Python model's interpretation of the request.
+Python replays the ISO arguments and responses. The replay checks that
+the same host instructions reach both generation and review. It does not measure a Python model's interpretation of the request.
 
 For an authorized live run, use the metered Workers adapter described above.
 
