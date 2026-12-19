@@ -473,6 +473,7 @@ test('nested grant checks cannot change the outer permission snapshot', () => {
 
 test('reject misplaced auth and misspelled tool policies', () => {
   const read = { kind: ToolKind.Read, description: 'Check', execute: () => 42 };
-  assert.throws(() => tool({ ...read, enable: () => false }), /enabled/);
+  for (const legacy of [{ enable: false }, { visible: false }, { permission: 'inventory.read' }])
+    assert.throws(() => tool({ ...read, ...legacy }), /enabled/);
   assert.throws(() => createAgent({ provider, tools: { check: tool(read) }, auth: {} }), /auth/);
 });

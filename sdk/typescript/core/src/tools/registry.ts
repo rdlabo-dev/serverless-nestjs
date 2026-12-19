@@ -14,7 +14,14 @@ import type { SchemaView } from './schema.js';
 import type { ToolContext } from '../types/tool.js';
 import { policy, policyText } from '../wasm.js';
 import { availability } from './access.js';
-import { available, type Availability, pairedDescription, checkBoundTool, checkNoPermissions } from './contract.js';
+import {
+  available,
+  type Availability,
+  pairedDescription,
+  checkBoundTool,
+  type AccessBoundary,
+  checkAccessKeys,
+} from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 
 // Only actions that opt into chat consultation have a derived read.
@@ -76,7 +83,8 @@ type Explicit<
     | ({ kind: ToolKind.Action; paginate?: never } & Projection<FinalOutput<Result>, Raw>)
     | { kind: ToolKind.Proposal; paginate?: never; outputSchema?: never },
     { kind: K }
-  > & {
+  > &
+  AccessBoundary & {
     [previewRead]?: boolean;
     /** A synchronous availability check on the current host context. */
     enabled?: Availability<C>;
@@ -84,8 +92,6 @@ type Explicit<
     title?: string;
     description: string;
     name?: never;
-    permissions?: never;
-    scopes?: never;
     readonly [bind]?: never;
     needsApproval?: never;
     constraints?: never;
@@ -133,7 +139,7 @@ export function tool<
   options: Explicit<S, Result, C, unknown, Raw, ToolKind.Action | ToolKind.Proposal>,
 ): ToolOperation<C extends object ? C : object>;
 export function tool(options: object): unknown {
-  checkNoPermissions(options);
+  checkAccessKeys(options);
   if (!('kind' in options)) throw new TypeError('A tool requires an explicit kind');
   // Resolve getters once so the policy checked here is also the one dispatched.
   const definition = { ...options } as Explicit<ToolInput, unknown>;

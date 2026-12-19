@@ -24,7 +24,7 @@ import { approvalKey, reconcilers, writeBoundary, RenewApproval, Pause, resumabl
 import { checkReadOutput, toolOutcomes } from './outcomes.js';
 import { snapshotArguments, agentInput } from './arguments.js';
 import { hasUndeclaredFields, lostUnionFields, toolSchema, type SchemaView } from './schema.js';
-import { available, type Availability, checkNoPermissions } from './contract.js';
+import { available, type Availability, type AccessBoundary, checkAccessKeys } from './contract.js';
 import { acceptArguments, parsedArguments, lostTargets } from './arguments.js';
 import type { ToolCall } from '../types/tool.js';
 
@@ -193,18 +193,18 @@ export function defineAction<S extends ToolInput, Name extends string, Result>(
   name: Name,
   description: string,
   schema: S,
-  options: ActionPolicy<ArgumentsOf<S>, unknown> & {
-    enabled?: Availability;
-    permissions?: never;
-    reconcile?: import('./confirmation.js').Reconcile<unknown>;
-    reply?: (result: Result) => string;
-    toModelOutput?: ActionProjection<Result>;
-    consume?: (input: ArgumentsOf<S>, invocation: ToolContext<unknown>) => Promise<boolean>;
-    execute(args: ArgumentsOf<S>, options: ActionContext<unknown>): Result | Promise<Result>;
-  },
+  options: ActionPolicy<ArgumentsOf<S>, unknown> &
+    AccessBoundary & {
+      enabled?: Availability;
+      reconcile?: import('./confirmation.js').Reconcile<unknown>;
+      reply?: (result: Result) => string;
+      toModelOutput?: ActionProjection<Result>;
+      consume?: (input: ArgumentsOf<S>, invocation: ToolContext<unknown>) => Promise<boolean>;
+      execute(args: ArgumentsOf<S>, options: ActionContext<unknown>): Result | Promise<Result>;
+    },
   io: SchemaView = 'model',
 ) {
-  checkNoPermissions(options);
+  checkAccessKeys(options);
   function reply(result: Result) {
     try {
       const text: unknown = options.reply?.(result);

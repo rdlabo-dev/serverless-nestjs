@@ -1128,10 +1128,21 @@ export type Reconcile<C> = (request: {
 }) => Resolution | Promise<Resolution>;
 
 // tools/contract.d.ts
+declare const unsupportedAccess: readonly [
+    'scopes',
+    'permission',
+    'permissions',
+    'enable',
+    'visible'
+];
+export type AccessBoundary = {
+    [K in (typeof unsupportedAccess)[number]]?: never;
+};
 export type Availability<C = unknown> = boolean | ((context: C) => boolean);
 
 // tools/define.d.ts
 import type { ActionPolicy } from './preview.js';
+import { type AccessBoundary } from './contract.js';
 import type { SchemaView } from './schema.js';
 import type { ToolInput, ArgumentsOf } from './input.js';
 import type { ActionContext, ActionProjection, ToolContext } from '../types/tool.js';
@@ -1168,12 +1179,11 @@ export type Operation<S extends ToolInput, T, C = unknown, Value = T> = {
     reply?: (result: Value) => string;
     toModelOutput?: ActionProjection<Value>;
 });
-type Definition<S extends ToolInput, Name extends string> = {
+type Definition<S extends ToolInput, Name extends string> = AccessBoundary & {
     [previewRead]?: boolean;
     name: Name;
     description: string;
     inputSchema: S;
-    permissions?: never;
     outputSchema?: never;
     paginate?: never;
     needsApproval?: never;
@@ -1306,7 +1316,7 @@ import { type FinalOutput, type OutputPolicy, type Projection, type Fields } fro
 import { emptyInput, type ToolInput, type ArgumentsOf } from './input.js';
 import type { SchemaView } from './schema.js';
 import type { ToolContext } from '../types/tool.js';
-import { type Availability } from './contract.js';
+import { type Availability, type AccessBoundary } from './contract.js';
 import { bindOperation, previewRead, ToolKind, type Operation } from './define.js';
 export declare const publicOutput: unique symbol;
 export declare const bind: unique symbol;
@@ -1353,14 +1363,12 @@ type Explicit<S extends ToolInput | undefined, Result, C = unknown, Output = Fin
     outputSchema?: never;
 }, {
     kind: K;
-}> & {
+}> & AccessBoundary & {
     [previewRead]?: boolean;
     enabled?: Availability<C>;
     title?: string;
     description: string;
     name?: never;
-    permissions?: never;
-    scopes?: never;
     readonly [bind]?: never;
     needsApproval?: never;
     constraints?: never;

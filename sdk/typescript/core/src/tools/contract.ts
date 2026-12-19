@@ -3,13 +3,16 @@ export function descriptionOf(tool: object) {
   return (tool as { [pairedDescription]?: (visible: ReadonlySet<string>) => string })[pairedDescription];
 }
 
-export function checkNoPermissions(options: object) {
-  if ('scopes' in options || 'permissions' in options || 'enable' in options || 'visible' in options)
-    throw new TypeError('Use enabled on the tool');
+// Reject misplaced access settings even on a variable, spread or inherited property.
+const unsupportedAccess = ['scopes', 'permission', 'permissions', 'enable', 'visible'] as const;
+export type AccessBoundary = { [K in (typeof unsupportedAccess)[number]]?: never };
+
+export function checkAccessKeys(options: object) {
+  if (unsupportedAccess.some(key => key in options)) throw new TypeError('Use enabled on the tool');
 }
 
 export function checkBoundTool(tool: object) {
-  checkNoPermissions(tool);
+  checkAccessKeys(tool);
   if (
     'kind' in tool ||
     'paginate' in tool ||

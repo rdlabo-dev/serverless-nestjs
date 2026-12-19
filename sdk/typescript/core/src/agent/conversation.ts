@@ -70,7 +70,6 @@ export function bindAgent(
   const titles = new Map(runtime.catalog.flatMap(t => (t.title ? [[t.name, t.title] as const] : [])));
 
   function open(id: string | null, fresh: boolean, identity: { scope?: readonly string[] }) {
-    if ('principal' in identity) throw new TypeError('Use scope and context instead of principal');
     const scope = owner(identity);
     if (options.storage?.conversations && !scope) throw new TypeError('Supply a trusted scope for this conversation');
     if (id !== null) threadKey(id, scope);
@@ -81,7 +80,6 @@ export function bindAgent(
       emit?: (event: StreamSignal) => void,
       control?: Control,
     ): Promise<RunResult> {
-      if ('permissions' in settings) throw new TypeError('Use enabled on the tool');
       if (options.execution && !scope) throw new TypeError('Durable execution requires a trusted scope');
       if (options.execution?.checkpoints && settings.output !== undefined)
         throw new InvalidAdmission('Durable execution requires a text turn');
@@ -319,14 +317,17 @@ export function bindAgent(
     checkLimitPlacement(identity);
     checkKeys(identity, ['scope'], 'thread');
     const { submit, discard } = open(id, fresh, identity);
+    function checkThreadOptions(settings: ThreadRunOptions) {
+      if ('threadId' in settings || 'scope' in settings || 'principal' in settings)
+        throw new TypeError('A thread already owns its ID and scope');
+    }
     async function run(
       message: AgentInput | Request,
       settings: ThreadRunOptions = {},
       emit?: (event: StreamSignal) => void,
       control?: Control,
     ) {
-      if ('threadId' in settings || 'scope' in settings || 'principal' in settings)
-        throw new TypeError('A thread already owns its ID and scope');
+      checkThreadOptions(settings);
       return submit(commandFor(message), settings, emit, control);
     }
     return {
@@ -334,22 +335,16 @@ export function bindAgent(
       ...(options.execution?.checkpoints && {
         discard,
         recover(runId: string, settings: ThreadRunOptions = {}) {
-          if (
-            typeof runId !== 'string' ||
-            !runId ||
-            'threadId' in settings ||
-            'scope' in settings ||
-            'principal' in settings ||
-            'output' in settings
-          )
+          checkThreadOptions(settings);
+          if (typeof runId !== 'string' || !runId || 'output' in settings)
             throw new TypeError('Invalid recovery options');
           return submit({ kind: 'recover', runId }, settings);
         },
       }),
       ...(options.execution?.interrupts && {
         resume(input: InterruptDecision, settings: ThreadRunOptions = {}) {
-          if ('threadId' in settings || 'scope' in settings || 'principal' in settings || 'output' in settings)
-            throw new TypeError('Invalid resume options');
+          checkThreadOptions(settings);
+          if ('output' in settings) throw new TypeError('Invalid resume options');
           return submit({ kind: 'resume', decision: decision(input) }, settings);
         },
       }),
@@ -359,7 +354,7 @@ export function bindAgent(
     };
   }
 
-  // Read options directly: class accessors and non-enumerable permission fields are valid too.
+  // Read options directly: class accessors and non-enumerable fields are valid too.
   async function run(
     message: AgentInput | Request,
     settings: RunOptions = {},
