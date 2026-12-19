@@ -37,6 +37,10 @@ jobs:
         with:
           node-version: 22.19.0
           cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python3 -m pip install -r scripts/requirements-docs.txt
       # The prepare hook builds all workspaces. Verify the installed tarballs from that build.
       - run: npm ci
       - run: npm run verify:built

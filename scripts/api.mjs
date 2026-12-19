@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
+import { Application, Comment, Context } from 'typedoc';
 import ts from 'typescript';
 
 const write = process.argv.includes('--write');
@@ -16,6 +17,11 @@ function report(output, content) {
 function heading(language) {
   return ['# ' + language + ' API index', '', 'Generated from source comments by `npm run api:update`.', ''];
 }
+const typedoc = await Application.bootstrap({
+  alwaysCreateEntryPointModule: true,
+  readme: 'none',
+  disableSources: true,
+});
 const index = heading('TypeScript');
 const operations = new Set();
 const packages = readdirSync('sdk/typescript').sort();
@@ -39,6 +45,16 @@ for (const name of packages) {
     },
   );
   const checker = program.getTypeChecker();
+  const project = typedoc.converter.convert(
+    entries.map(([displayName, file]) => ({
+      displayName,
+      program,
+      sourceFile: program.getSourceFile(sourceFile(file)),
+    })),
+  );
+  // Inferred callables on intersections may not have their own reflection.
+  const context = new Context(typedoc.converter, [program], project);
+  context.setActiveProgram(program);
   const declarations = new Set();
   const dist = resolve(dir, 'dist') + sep;
   // Follow local aliases and nested signatures. Unreferenced implementation exports stay private.
@@ -92,10 +108,11 @@ for (const name of packages) {
       lines.push('Public', '', ...names.map(n => '- ' + n), '');
     }
     index.push('## ' + specifier, '');
-    function description(symbol, name) {
-      const doc = ts.displayPartsToString(symbol.getDocumentationComment(checker)).trim();
-      if (!doc) throw new Error('Missing JSDoc for ' + specifier + ' ' + name);
-      return doc.replace(/\s+/g, ' ');
+    const module = project.children.find(child => child.name === specifier);
+    function description(comments, name) {
+      const summaries = comments.map(comment => Comment.combineDisplayParts(comment?.summary).trim()).filter(Boolean);
+      if (!summaries.length) throw new Error('Missing JSDoc for ' + specifier + ' ' + name);
+      return [...new Set(summaries)].join(' ').replace(/\s+/g, ' ');
     }
     // Inferred object properties can lose JSDoc in emitted declarations.
     const original = program.getSourceFile(sourceFile(file));
@@ -116,7 +133,11 @@ for (const name of packages) {
       const experimental = stable && !stable.includes(name);
       const group = experimental ? (value ? 'Experimental values' : 'Experimental types') : value ? 'Values' : 'Types';
       const list = groups.get(group);
-      list.push('- `' + name + '` ' + description(target, name));
+      const reflection = module.children.find(child => child.name === name);
+      if (!reflection) throw new Error('Missing TypeDoc export ' + specifier + ' ' + name);
+      const declaration = reflection.getTargetReflectionDeep?.() ?? reflection;
+      const comments = [declaration.comment, ...(declaration.signatures ?? []).map(signature => signature.comment)];
+      list.push('- `' + name + '` ' + description(comments, name));
       if (specifier === '@agent-inside/core' && value && ['createAgent', 'tool', 'ToolKind'].includes(name)) {
         operations.add(name === 'createAgent' ? 'Agent' : name);
         if (name === 'ToolKind') {
@@ -159,7 +180,12 @@ for (const name of packages) {
             continue;
           }
           const docs = members.get(key) ?? new Set();
-          docs.add(description(member, name + '.' + key));
+          docs.add(
+            description(
+              member.declarations.map(node => context.getNodeComment(node, false)),
+              name + '.' + key,
+            ),
+          );
           members.set(key, docs);
           returns(callable, key + '().');
         }

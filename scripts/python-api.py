@@ -1,73 +1,54 @@
-"""Read the SDK contract without importing native code or optional providers."""
+"""Build the Python index with Griffe without loading native code or optional providers."""
 
-import ast
 import sys
-from pathlib import Path
+from ast import literal_eval
 
+import griffe
+
+package = griffe.load("agent_inside", search_paths=["sdk/python"], allow_inspection=False)
 operations = set()
 
-root = Path("sdk/python/agent_inside")
-definitions = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+
+def describe(item, indent=""):
+    doc = item.docstring
+    if not doc or not doc.value.strip():
+        raise ValueError(f"Missing docstring for {item.path}")
+    print(f"{indent}- `{item.name}` {' '.join(doc.value.split())}")
 
 
-def resolve(body, name):
-    for node in body:
-        if isinstance(node, definitions) and node.name == name:
-            return node
-        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
-            for item in node.names:
-                if (item.asname or item.name) == name:
-                    return resolve(ast.parse((root / f"{node.module}.py").read_text()).body, item.name)
-    raise ValueError(f"Cannot resolve public API {name}")
-
-
-def describe(name, node, owner=None):
-    indent = "  " if owner else ""
-    if module == "agent_inside" and (
-        owner in ("Agent", "Thread")
-        or (not owner and (name in ("Agent", "ToolKind") or not isinstance(node, ast.ClassDef)))
-    ):
-        operations.add(f"{owner}.{name}" if owner else name)
-    doc = (ast.get_docstring(node) or "").strip()
-    if not doc:
-        raise ValueError(f"Missing docstring for {module}.{name}")
-    print(f"{indent}- `{name}` {' '.join(doc.split())}")
-    if isinstance(node, ast.ClassDef):
-        for member in node.body:
-            if name == "ToolKind" and isinstance(member, ast.Assign):
-                operations.add(f"ToolKind.{member.targets[0].id}={ast.literal_eval(member.value)}")
-            if isinstance(member, definitions) and not member.name.startswith("_"):
-                describe(member.name, member, name)
-            if isinstance(member, ast.ImportFrom):
-                for item in member.names:
-                    method = item.asname or item.name
-                    if not method.startswith("_"):
-                        describe(method, resolve(node.body, method), name)
-
-
-for path in sorted(root.rglob("*.py")):
-    if path.parent != root:
-        if not path.relative_to(root).parts[0].startswith("_"):
-            raise ValueError(f"Add public subpackage support before exporting {path}")
+for module in [package, *sorted(package.modules.values(), key=lambda m: m.name)]:
+    if module.name.startswith("_"):
         continue
-    module = "agent_inside"
-    if path.stem != "__init__":
-        if path.stem.startswith("_"):
-            continue
-        module += "." + path.stem
-    body = ast.parse(path.read_text()).body
-    exports = None
-    for node in body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets):
-            exports = ast.literal_eval(node.value)
+    if module is not package and module.modules:
+        raise ValueError(f"Add public subpackage support before exporting {module.path}")
+    exports = module.exports
     if not exports or len(set(exports)) != len(exports):
-        raise ValueError(f"Declare unique public names in {module}.__all__")
-    for node in body:
-        if isinstance(node, definitions) and not node.name.startswith("_") and node.name not in exports:
-            raise ValueError(f"Declare {module}.{node.name} in __all__ or make it private")
-    print(f"## {module}\n")
+        raise ValueError(f"Declare unique public names in {module.path}.__all__")
+    for name, item in module.members.items():
+        if (
+            not name.startswith("_")
+            and not item.is_alias
+            and (item.is_class or item.is_function)
+            and name not in exports
+        ):
+            raise ValueError(f"Declare {item.path} in __all__ or make it private")
+    print(f"## {module.path}\n")
     for name in sorted(exports):
-        describe(name, resolve(body, name))
+        item = module[name]
+        describe(item)
+        if module is package and (item.is_function or name in ("Agent", "ToolKind")):
+            operations.add(name)
+        if not item.is_class:
+            continue
+        for key, member in item.members.items():
+            if key.startswith("_"):
+                continue
+            if name == "ToolKind" and member.is_attribute:
+                operations.add(f"ToolKind.{key}={literal_eval(str(member.value))}")
+            if member.is_function or member.has_labels("property"):
+                describe(member, "  ")
+                if module is package and name in ("Agent", "Thread"):
+                    operations.add(f"{name}.{key}")
     print()
 
 if sys.argv[1:]:

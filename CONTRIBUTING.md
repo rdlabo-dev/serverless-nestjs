@@ -5,12 +5,18 @@ Start at the repository root with Node.js 22 (22.19.0 or later) and npm. The wor
 SDK workspaces compile with TypeScript 7.1.2. The root keeps TypeScript 5.9.3 for tooling that uses the JavaScript compiler API and to check that existing consumers can still use the published declarations. Run the npm scripts to select the intended compiler.
 
 ```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r scripts/requirements-docs.txt
 npm ci
 npm run example
 npm run verify
 ```
 
-The API check in `npm run verify` also needs `python3` on your PATH. It reads Python source using the standard library, so you can skip the native build and optional providers for this check.
+The API check uses TypeDoc and Griffe (Python 3.12 or later) to read source
+comments. It needs neither a native build nor optional providers. The
+TypeScript compiler also walks inferred methods and compares the published
+declarations. Keep Python operations aligned with the TypeScript contract.
 
 See [Playground development](#playground-development) for the browser app.
 Keep credentials, customer data and paid calls out of tests.
