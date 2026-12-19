@@ -14,7 +14,7 @@ const walkthroughSteps = {
 };
 
 export function demoSession(demo, provider, run) {
-  if (provider && demo === demos.walkthrough) throw Error('Scripted walkthrough only');
+  if (provider && demo.source === 'walkthrough') throw Error('Scripted walkthrough only');
   let stockAnswer;
   return {
     /** @returns {Promise<import('./src/trace').Trace | null>} */
@@ -108,3 +108,20 @@ export const demos = {
     },
   },
 };
+
+export function demoFor(id, language) {
+  const demo = demos[id];
+  if (id !== 'walkthrough' || language !== 'ts') return demo;
+  return {
+    ...demo,
+    suggestions: demo.suggestions.flatMap(step => (step === 'Reserve' ? ['Preview', step] : [step])),
+    parse(text) {
+      return text === 'Preview' ? { name: 'preview_reserve', args: { sku: 'red' } } : demo.parse(text);
+    },
+    answer(args, result) {
+      return result.changes
+        ? 'Reserving one would leave ' + result.changes.available.after + ' bottles. Nothing was saved.'
+        : demo.answer(args, result);
+    },
+  };
+}

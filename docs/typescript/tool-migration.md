@@ -32,7 +32,9 @@ fields explicitly and keep app-owned identifiers in context.
 ## Breaking changes from 0.1.0
 
 Chat, typed replies and MCP now share one [tool contract](../tool-contract.md).
-Choose an explicit approval policy for each action.
+Keep existing approval policies. Removing `approval` from an action with
+a preview makes its display available in chat and requires approval for
+execution. Check every displayed field before making this change.
 
 For direct registration, change `createAgent({ provider, tools })` to
 `createAgent({ model: provider, tools })`. The existing provider instance
@@ -119,7 +121,7 @@ and [controller](../../examples/typescript/serverless-nestjs/src/assistant/inven
 | `toolContext(options)`, `experimental_context`, `toolProgress(options)` | Use `options.context`, forward `options.abortSignal` and trace `options.toolCallId`. Use `runStreamed()` for stage and tool events. Only a custom `bindTools()` caller can supply `options.progress`. |
 | SDK `messages` | Pass only the trusted facts the operation needs through application context. |
 | `toAiSdkTools()` | Give the map directly to the agent. For a custom protocol adapter use `bindTools` from the tools subpath. |
-| `needsApproval`, `approve()`, `Confirmation` | Choose an explicit `approval` policy and implement `preview` returning `ToolPreview`. Collect the person's decision in the host. |
+| `needsApproval`, `approve()`, `Confirmation` | For confirmed changes implement `preview` returning `ToolPreview`. Collect the person's decision in the host. |
 | Tool permission maps | Define `enabled` on each tool. Return trusted context from the host. |
 | `defineReads()`, `RegisterReads`, `ReadCatalog` | Share the same read map between the screen and MCP. |
 

@@ -52,7 +52,11 @@ such as `{ ok: false }` at this boundary. A thrown error after a claim can
 leave the outcome unknown. [Reconcile it](#reconcile-an-uncertain-write)
 before trying the operation again.
 
-Set `approval` to `'required'`, `'not_required'` or a function returning one
+With `preview` alone, an action requires approval and chat can show the
+[preview display](tools.md#ask-what-would-change) before a change request.
+To keep the preview for confirmation only, use `approval: 'required'`.
+
+For an explicit policy set `approval` to `'required'`, `'not_required'` or a function returning one
 of these values for the validated input and request context. Provide a
 side-effect-free `preview` for required and dynamic policies. Only a constant
 `'not_required'` may omit it. A failed or invalid preview stops execution.

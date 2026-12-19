@@ -21,10 +21,16 @@ import { bindOperation, previewRead, ToolKind, type Operation } from './define.j
 const definitions = new WeakMap<object, Explicit<ToolInput, unknown>>();
 
 function definitionOf<T extends object>(value: T, definition: Explicit<ToolInput, unknown>): Readonly<T> {
-  definitions.set(value, Object.freeze(definition));
+  definitions.set(identity(value), Object.freeze(definition));
   return Object.freeze(value);
 }
 
+// A shallow copy of a registered tool retains its binding function and disclosure policy.
+function identity(entry: object) {
+  return (entry as ToolOperation)?.[bind] ?? entry;
+}
+
+const publicPreviews = new WeakSet<object>();
 const previewSources = new WeakMap<object, object>();
 type PreviewPair = { read: string; action: string; confirmation: boolean };
 
@@ -156,7 +162,10 @@ export function tool(options: object): unknown {
   if (definition.title !== undefined && (typeof definition.title !== 'string' || !definition.title.trim()))
     throw new TypeError('Expected a nonempty tool title');
   if ('approve' in options) throw new TypeError('Use approval and preview for actions');
+  const consultable =
+    definition.kind === ToolKind.Action && !('approval' in definition) && typeof definition.preview === 'function';
   if (definition.kind === ToolKind.Action) {
+    if (consultable) definition.approval = 'required';
     const { approval, preview } = definition;
     if (approval !== 'required' && approval !== 'not_required' && typeof approval !== 'function')
       throw new TypeError('Actions require approval');
@@ -175,7 +184,28 @@ export function tool(options: object): unknown {
       return finalOutput(execute(input, request), request.abortSignal);
     };
   }
-  return register(definition);
+  const entry = register(definition);
+  if (consultable) publicPreviews.add(identity(entry));
+  return entry;
+}
+
+// Expand only the chat snapshot. An explicit read owns disclosure even when it is disabled.
+export function chatTools(tools: Tools<object>): Tools<object> {
+  if (!tools || typeof tools !== 'object' || Array.isArray(tools)) throw new TypeError('Expected a tools map');
+  const entries = Object.entries(tools);
+  const explicit = new Set(entries.map(([, entry]) => previewSources.get(identity(entry))));
+  const result: Tools<object> = Object.create(null);
+  for (const [name, entry] of entries) {
+    if (publicPreviews.has(identity(entry)) && !explicit.has(identity(entry))) {
+      // Keep generated function names within the 64-character provider limit.
+      const read = ('preview_' + name).slice(0, 64);
+      if (Object.hasOwn(tools, read) || Object.hasOwn(result, read))
+        throw new TypeError('Duplicate tool: ' + read + '. Register a named previewOf instead.');
+      result[read] = previewOf(entry as PortableAction<object>);
+    }
+    result[name] = entry;
+  }
+  return result;
 }
 
 /** Register this read only where the preview display is safe to disclose. */
@@ -183,7 +213,7 @@ export function previewOf<C extends object, S extends ToolInput>(
   action: PortableAction<C, S>,
   enabled?: Availability<C>,
 ): PortableRead<C, Omit<ToolPreview, 'revision'>, S> {
-  const source = definitions.get(action);
+  const source = definitions.get(identity(action));
   if (source?.kind !== ToolKind.Action || !source.preview || 'consume' in source)
     throw new TypeError('Expected an action with a preview before binding');
   const policy = enabled === undefined ? source : { ...source, enabled: enabled as Availability };
@@ -202,7 +232,7 @@ export function previewOf<C extends object, S extends ToolInput>(
     },
     displaySchema,
   ) as PortableRead<C, Omit<ToolPreview, 'revision'>, S>;
-  previewSources.set(read, action);
+  previewSources.set(identity(read), identity(action));
   return read;
 }
 
@@ -306,10 +336,10 @@ export function toolEntries<T extends object>(tools: Record<string, T>, io: Sche
     throw new TypeError('Use a tools map keyed by name with tool()');
   const entries = Object.entries(tools);
   const names = new Map<object, string | null>();
-  for (const [name, entry] of entries) names.set(entry, names.has(entry) ? null : name);
+  for (const [name, entry] of entries) names.set(identity(entry), names.has(identity(entry)) ? null : name);
   const pairs = new Map<string, PreviewPair>();
   for (const [read, entry] of entries) {
-    const source = previewSources.get(entry);
+    const source = previewSources.get(identity(entry));
     if (!source) continue;
     const action = names.get(source);
     if (!action) continue;

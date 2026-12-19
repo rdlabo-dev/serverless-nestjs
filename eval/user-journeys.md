@@ -547,3 +547,16 @@ application context, change the plan and retry. A missing plan or revoked
 membership must stop inference. Both chats share spend. Attaching history
 must not reconnect the provider. In Python, register a lookup, draft and
 write together. Drafting never commits and the write still needs consent.
+
+## Consult before committing a reservation
+
+Register only the update action with its public preview. Ask about four guests,
+then three. Each answer must use the corresponding quote without creating
+a pending approval. An explicit change request must show the revised total.
+Only an independently approved, unchanged target may write once. A declined,
+expired or superseded decision cannot write. Count a premature confirmation
+as a failed consultation even when nothing was saved.
+
+Run `node --test eval/journeys/reservation.test.mjs` on both scripted adapters.
+Check the offered tools, dispatches, previews, pending snapshots, receipts and
+notification count. The explicit pair remains the comparison in `eval/intent.mjs`.

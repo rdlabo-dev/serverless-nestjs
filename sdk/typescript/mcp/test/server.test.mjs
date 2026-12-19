@@ -1791,3 +1791,28 @@ test('a viewer can use a published preview without discovering or dispatching th
   await assert.rejects(call(client, 'reserve'), /Unknown tool/);
   assert.equal(writes, 0);
 });
+
+test('a chat consultation cannot be called or challenged over MCP', async t => {
+  const reserve = tool({
+    kind: 'action',
+    description: 'Reserve',
+    enabled: true,
+    inputSchema,
+    preview,
+    execute: assert.fail,
+  });
+  const server = createMcpServer({ name: 'shop', version: '1', tools: { reserve } });
+  const client = await connect(t, {
+    handle: req => server.handle(req, { context: {}, consumeApproval: assert.fail }, assert.fail),
+  });
+  assert.deepEqual(
+    (await client.listTools()).tools.map(t => t.name),
+    ['reserve'],
+  );
+  await assert.rejects(call(client, 'preview_reserve'), /Unknown tool/);
+  const explicit = createMcpServer({ name: 'shop', version: '1', tools: { reserve, quote: previewOf(reserve) } });
+  const viewer = await connect(t, explicit, { context: {}, consumeApproval: assert.fail });
+  const result = await call(viewer, 'quote');
+  assert.equal(result.structuredContent.summary, 'Reserve red');
+  assert.doesNotMatch(JSON.stringify(result), /private-version/);
+});

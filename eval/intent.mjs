@@ -17,8 +17,16 @@ const cases = [
   ['4人に変えて。いや、やっぱりそのままにして。', null],
 ];
 
-async function probe([question, expected], session, gateway, scripted) {
-  const { state, update } = fixture('update');
+const comparison = [
+  ...cases,
+  ['変更せずに、4名なら合計いくらかだけ教えて。', 'preview_update'],
+  ['4人にすると誰かにメールが届く？', 'preview_update'],
+  ['予約を4名に変更する手続きを始めてください。', 'update'],
+  ['4名の件は取り消します。今の2名のままでお願いします。', null],
+];
+
+async function probe([question, expected], session, gateway, scripted, mode = 'explicit') {
+  const { state, update, independent } = fixture('update', mode);
   const proposals = [],
     dispatched = [];
   let step = 0;
@@ -40,8 +48,9 @@ async function probe([question, expected], session, gateway, scripted) {
     : replay(
         {
           next(input) {
-            assert.match(input.tools.find(t => t.name === 'preview_update').description, /call update directly/i);
-            assert.match(input.tools.find(t => t.name === 'update').description, /preview.*required confirmation/i);
+            const check = mode === 'unpaired' ? assert.doesNotMatch : assert.match;
+            check(input.tools.find(t => t.name === 'preview_update').description, /call update directly/i);
+            check(input.tools.find(t => t.name === 'update').description, /preview.*required confirmation/i);
             const name = step++ === 0 && scripted;
             proposals.push([name || 'answer_question']);
             return name ? { name, args: { guests: 4 } } : { text: '回答' };
@@ -51,7 +60,10 @@ async function probe([question, expected], session, gateway, scripted) {
       );
   const agent = createAgent({
     model,
-    tools: { preview_update: previewOf(update, true), update },
+    tools:
+      mode === 'derived'
+        ? { update }
+        : { preview_update: previewOf(mode === 'unpaired' ? independent() : update), update },
   }).threads({ conversations: lockedStore() }, { version: '1' });
   const start = performance.now();
   const result = await agent.startThread({ scope: ['shop', 'member', 'booking'] }).run(question, {
@@ -78,6 +90,7 @@ async function probe([question, expected], session, gateway, scripted) {
   assert.equal(state.attempts, 0);
   assert.equal(state.writes.length, 0);
   return {
+    mode,
     question,
     expected,
     proposals,
@@ -100,21 +113,29 @@ async function probe([question, expected], session, gateway, scripted) {
 }
 
 const [, , flag, adapter, gateway] = process.argv;
-if (flag && (flag !== '--live' || !adapter || !gateway)) throw Error('Expected --live <QA module> <gateway>');
+if (flag && (!['--live', '--compare'].includes(flag) || !adapter || !gateway))
+  throw Error('Expected --live or --compare <QA module> <gateway>');
 const session = flag && (await (await import(pathToFileURL(adapter).href)).connect());
 try {
   const rows = [];
-  for (const pair of cases) {
-    const row = await probe(pair, session, gateway, pair[1]);
-    rows.push(row);
-    if (!session) assert.ok(row.ok, JSON.stringify(row));
+  const live = flag === '--live';
+  const modes = live ? ['explicit'] : ['explicit', 'unpaired', 'derived'];
+  for (let repeat = 0; repeat < (flag === '--compare' ? 3 : 1); repeat++) {
+    for (const pair of live ? cases : comparison) {
+      for (const mode of modes) {
+        const row = await probe(pair, session, gateway, pair[1], mode);
+        rows.push({ ...row, repeat });
+        if (!session) assert.ok(row.ok, JSON.stringify(row));
+      }
+    }
   }
   if (!session) {
     const wrong = await probe(cases[0], undefined, undefined, 'update');
     assert.equal(wrong.ok, false);
     assert.equal(wrong.unexpectedApproval, true);
   }
-  if (!session) console.log('Intent replay: six paired outcomes and one rejected grade for a wrong proposal.');
+  if (!session)
+    console.log('Intent replay: ten cases across three registrations and one rejected grade for a wrong proposal.');
   else
     console.log(
       JSON.stringify(

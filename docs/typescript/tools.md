@@ -90,7 +90,6 @@ Its `quote` method reads the current booking and calculates the new total
 without saving anything.
 
 ```ts
-import { previewOf } from '@agent-inside/core/tools';
 import { ToolKind, tool, type ToolContext } from '@agent-inside/core';
 import { z } from 'zod';
 
@@ -102,7 +101,6 @@ const updateBooking = tool({
   description: 'Change the party size of the selected booking',
   inputSchema: z.strictObject({ guests: z.int().min(1) }),
   outputSchema: z.object({ guests: z.int(), totalJPY: z.int() }),
-  approval: 'required',
   async preview({ guests }, { context }: BookingContext) {
     const { revision, date, current, totalJPY } = await context.booking.quote(guests);
     return {
@@ -120,7 +118,7 @@ const updateBooking = tool({
   toModelOutput: receipt => ({ guests: receipt.guests, totalJPY: receipt.totalJPY }),
 });
 
-const bookingTools = { update: updateBooking, quote: previewOf(updateBooking) };
+const bookingTools = { update: updateBooking };
 ```
 
 Pass `bookingTools` as `tools` and supply [context](http.md#per-user-tool-permissions) on each turn.
@@ -131,7 +129,20 @@ and apply the change once per idempotency key in the same transaction.
 The service returns the confirmed guest count and total in yen. Only those
 two fields of the receipt are projected for output validation.
 
-Publish a preview only when the caller may see every displayed field.
+With only `preview`, the chat agent offers a read under the same `enabled`
+check and requires approval for the change. A quote creates no pending
+approval. An explicit change request gets a fresh quote.
+
+Only omit `approval` if every display field is safe for the model and caller.
+Keep `approval: 'required'` for a confirmation-only preview. Any explicit
+approval policy disables automatic publication. MCP and `bindTools` only
+expose the entries you register.
+
+For a named read or MCP, import `previewOf` from `@agent-inside/core/tools`
+and register `{ update: updateBooking, quote: previewOf(updateBooking) }`.
+This replaces the automatic chat read even when the named read is disabled.
+Use a named read to resolve a generated name collision. Chat prefixes the
+action name with `preview_` and keeps the first 64 characters.
 By default `previewOf` inherits the action's `enabled` check. To give a viewer
 independent access, use `previewOf(updateBooking, ctx => ctx.canView)` with
 a context that defines `canView`. Check the target inside the preview and
@@ -425,7 +436,7 @@ Proposals cannot have an output schema.
 A server can check stock while a manager can also reserve bottles.
 Share one tool map between chat and MCP. Use `enabled` to check the current shop membership. [Migrating existing tools?](tool-migration.md)
 
-Define the operation once. A write must declare [its approval policy](confirmation.md).
+Define the operation once. See [approval and recovery](confirmation.md) for writes.
 
 Give a tool an optional `title` for people. Use `event.title ?? event.name` on
 `tool.started` and `tool.completed`. Show `interrupt.title` when present above

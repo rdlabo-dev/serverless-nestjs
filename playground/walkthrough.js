@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 const inputSchema = z.strictObject({ sku: z.string() });
 
+const redStock = 12;
+
 export const tools = {
   stock: tool({
     enabled: true,
@@ -10,18 +12,17 @@ export const tools = {
     description: 'Check stock',
     inputSchema,
     outputSchema: z.object({ count: z.int() }),
-    execute: ({ sku }) => ({ count: sku === 'red' ? 12 : 0 }),
+    execute: ({ sku }) => ({ count: sku === 'red' ? redStock : 0 }),
   }),
   reserve: tool({
     enabled: true,
     kind: ToolKind.Action,
     description: 'Reserve a bottle',
-    inputSchema,
-    approval: 'required',
+    inputSchema: z.strictObject({ sku: z.literal('red') }),
     preview: ({ sku }) => ({
       revision: '1',
       summary: 'Reserve one ' + sku + ' bottle?',
-      changes: { [sku]: { after: 1 } },
+      changes: { available: { before: redStock, after: redStock - 1 } },
     }),
     execute() {
       throw Error('This walkthrough never writes');

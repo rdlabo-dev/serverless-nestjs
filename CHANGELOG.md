@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- TypeScript chat can answer what would change and request approval from
+  a single action with `preview`. Explicit approval policies, MCP registration
+  and Python visibility keep their existing behavior.
+
 ## 0.3.0
 
 ### One agent for chat, screens and MCP tools

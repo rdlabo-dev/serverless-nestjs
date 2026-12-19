@@ -74,5 +74,5 @@ Expect **7 or 8 pm** for four and **only 8 pm** for six. Change the times in
 
 ## Upgrading tools
 
-Define operations with Core and supply them to the model adapter. Actions declare an approval policy.
+Define operations with Core and supply them to the model adapter. An action with just `preview` offers a quote in chat and requires approval to execute.
 See the [breaking changes and migration guide](https://github.com/rdlabo-dev/agent-inside/blob/main/docs/typescript/tool-migration.md).

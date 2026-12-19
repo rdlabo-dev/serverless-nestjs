@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import * as core from '@agent-inside/core';
 
-export function fixture(id) {
+export function fixture(id, mode = 'explicit') {
   const state = {
     price: 19500,
     allowed: true,
@@ -36,12 +36,12 @@ export function fixture(id) {
       warnings: ['Email delivery is not guaranteed'],
     };
   }
-  const update = core.tool({
+  const booking = {
     enabled: true,
     kind: 'action',
     description: 'Update booking',
     inputSchema: z.strictObject({ guests: z.number().int() }),
-    approval: 'required',
+    ...(mode === 'derived' ? {} : { approval: 'required' }),
     preview(input) {
       state.previews.push(input.guests);
       return quote(input);
@@ -56,7 +56,8 @@ export function fixture(id) {
       state.checks++;
       return state.writes.some(w => w.key === idempotencyKey) ? 'completed' : 'unknown';
     },
-  });
+  };
+  const update = core.tool(booking);
   const cancel = core.tool({
     enabled: true,
     kind: 'action',
@@ -82,5 +83,5 @@ export function fixture(id) {
       return { count: 12 };
     },
   });
-  return { state, update, cancel, stock, quote };
+  return { state, update, cancel, stock, quote, independent: () => core.tool(booking) };
 }

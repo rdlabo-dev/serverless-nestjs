@@ -84,9 +84,10 @@ app.all('/mcp', requireMcpAuth, (c) => {
   Clients without that header still need authentication. Configure CORS in your app.
 - Use `ToolKind.Read` for queries. Return only public fields. Objects become structured
   content plus JSON text. See [wire behavior](#wire-behavior) for other values and compatibility.
-- Set `approval` on every `ToolKind.Action`. Supply a read-only `preview` when approval
-  is required or depends on the input. Without a matching [host approval](#host-approval),
-  required actions return `confirmation_required`. A preview callback alone publishes no read.
+- A `ToolKind.Action` with only a read-only `preview` requires approval.
+  Chat can offer the preview automatically. MCP requires an explicit
+  `previewOf` entry to publish a read. Without a matching [host approval](#host-approval),
+  required actions return `confirmation_required`.
   Successful writes return `completed`
   and only fields selected by `toModelOutput`.
   `ToolKind.Proposal` returns `proposed` without executing a write.

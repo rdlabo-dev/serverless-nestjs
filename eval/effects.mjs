@@ -194,7 +194,7 @@ for (const channel of ['chat', 'mcp']) {
 console.log(
   'Host fixture lines',
   readFileSync(new URL('./effect-fixture.mjs', import.meta.url), 'utf8')
-    .split('function fixture(id) {')[1]
+    .split(/^export function fixture\(.*\) \{/m)[1]
     .trim()
     .split('\n').length,
 );

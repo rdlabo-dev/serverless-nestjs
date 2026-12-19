@@ -152,6 +152,9 @@ test('walkthrough uses thread history, rejects blue, and blocks writes and over-
   assert.match((await session.ask('Use six')).answer, /Six bottles/);
   assert.equal(await createSession('walkthrough').ask('Use six'), null);
   assert.match((await session.ask('Cases')).answer, /Two cases/);
+  const preview = await session.ask('Preview');
+  assert.match(preview.answer, /11 bottles/);
+  assert.equal('revision' in preview.result, false);
   assert.match((await session.ask('Reserve')).answer, /No action taken/);
   assert.equal((await session.ask('Budget')).status, 429);
 });

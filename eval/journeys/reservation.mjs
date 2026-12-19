@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
 import { tool } from '@agent-inside/core';
-import { previewOf } from '@agent-inside/core/tools';
 import { lockedStore } from '../../sdk/typescript/core/test/action-fixture.mjs';
 import { replay } from '../replay.mjs';
 
@@ -48,7 +47,6 @@ function business(row, controller) {
     kind: 'action',
     description: '予約人数の変更。見積りは変更前後の人数と合計料金（円）を含む。',
     inputSchema: z.strictObject({ booking: z.enum(['A', 'B']), guests: z.number().int().min(1).max(10) }),
-    approval: 'required',
     preview({ booking, guests }) {
       const current = row.bookings[booking];
       const total = price(booking, guests);
@@ -95,7 +93,7 @@ function business(row, controller) {
       return receipts.has(idempotencyKey) ? 'completed' : 'unknown';
     },
   });
-  return { preview_update: previewOf(update), update };
+  return { update };
 }
 
 function offline(id, channel) {
@@ -162,7 +160,8 @@ async function journey(row, live) {
     return entry ? current + JSON.stringify({ completedOperations: [entry] }) : current;
   }
   function onEvent(event) {
-    if (event.type === 'tool.started' && Object.hasOwn(tools, event.name)) row.dispatched.push(event.name);
+    if (event.type === 'tool.started' && !['answer_question', 'ask_user'].includes(event.name))
+      row.dispatched.push(event.name);
   }
   function build() {
     return createAgent({
@@ -237,6 +236,7 @@ async function journey(row, live) {
     assert.deepEqual(row.previews.at(-1), { booking: 'A', guests, total, revision: 'A-1' });
     assert.equal(row.attempts, 0);
     assert.equal(row.confirmations, 0);
+    assert.equal(state().interrupt, undefined);
   }
   quote(first, 4, 19500);
   if (id === 'restart') {

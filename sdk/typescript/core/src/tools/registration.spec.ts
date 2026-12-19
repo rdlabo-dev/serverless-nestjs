@@ -27,3 +27,24 @@ test('preview and write can be named and enabled independently', async () => {
   expect(await quote.execute({}, { context: {} })).toEqual({ summary: 'Book', changes: { guests: { after: 2 } } });
   expect(quote.describe?.(new Set(['quote']))).not.toContain('book directly');
 });
+
+test('only omitted approval opts into chat consultation', async () => {
+  const options = {
+    kind: ToolKind.Action,
+    description: 'Book',
+    enabled: true,
+    preview: () => ({ revision: 'private', summary: 'Book', changes: {} }),
+    execute() {
+      throw Error('unexpected write');
+    },
+  } as const;
+  const book = tool(options);
+  const prefix = 'a'.repeat(56);
+  expect(() => core.createAgent({ model: {} as never, tools: { [prefix + 'a']: book, [prefix + 'b']: book } })).toThrow(
+    /Duplicate tool/,
+  );
+  const [action] = bindTools({ book });
+  expect(await action.execute({}, { context: {} })).toMatchObject({ status: 'confirmation_required' });
+  expect(() => tool({ ...options, approval: undefined } as never)).toThrow(/approval/);
+  expect(() => core.createAgent({ model: {} as never, tools: { book, preview_book: book } })).toThrow(/Duplicate tool/);
+});

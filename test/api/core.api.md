@@ -1534,7 +1534,7 @@ export type ActionPolicy<I, C> = {
     approval: 'not_required';
     preview?: Preview<I, C>;
 } | {
-    approval: 'required' | Requirement<I, C>;
+    approval?: 'required' | Requirement<I, C>;
     preview: Preview<I, C>;
 };
 type Display = Omit<ToolPreview, 'revision'>;

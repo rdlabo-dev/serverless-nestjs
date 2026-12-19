@@ -17,7 +17,8 @@ and translate messages. They cannot authorize a call.
 1. Offer only enabled tools within the verified credential scope. Apply the same check to direct calls and recheck the target before dispatch.
 2. Validate the provider input and apply schema transformations once per dispatch. Stop on failure. Keep a detached JSON snapshot for
    evidence and replay. Use the validated value for preview and execution.
-3. Determine whether approval is required. Actions declare required,
+3. Determine whether approval is required. TypeScript actions with a preview
+   and no explicit policy require approval. Explicit policies are required,
    not_required or a function returning one of those values. The host can
    require additional approval. Invalid decisions stop execution.
 4. Preview when configured. Required and dynamic approval need a preview.
@@ -36,8 +37,10 @@ nonfinite numbers and oversized previews. The limit is 16 KiB of
 compact UTF-8 JSON per preview. Preview data never replaces execution input.
 
 Keep approval evidence and the internal revision out of model inputs and
-external tool results. An explicit `previewOf`
-read exposes a display schema and returns only summary, changes and
+external tool results. In TypeScript chat, omitting the approval
+policy on a previewed action adds a read. An explicit `previewOf` entry
+takes precedence. Python still requires `preview_enabled` to publish a read.
+The read exposes a display schema and returns only summary, changes and
 warnings. The host must authorize disclosure of every nested field.
 A forecast never consumes approval or calls the action handler. The
 application must keep its preview callback free of side effects.

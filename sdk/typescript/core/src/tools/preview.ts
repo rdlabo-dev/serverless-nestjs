@@ -22,7 +22,8 @@ type Preview<I, C> = (input: I, context: ToolContext<C>) => ToolPreview | Promis
 /** A dynamic requirement may request approval, so it must always have a preview. */
 export type ActionPolicy<I, C> =
   | { approval: 'not_required'; preview?: Preview<I, C> }
-  | { approval: 'required' | Requirement<I, C>; preview: Preview<I, C> };
+  /** Omitting approval makes the display public to chat and still requires human approval. */
+  | { approval?: 'required' | Requirement<I, C>; preview: Preview<I, C> };
 
 const encoder = new TextEncoder();
 
