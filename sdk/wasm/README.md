@@ -44,6 +44,15 @@ Bind the inventory to an authenticated shop and return only model-visible JSON.
 Pass `authorize: name => ...` to refresh access. Each run has a separate
 Rust turn. The model must never control the catalog or the receipt stream.
 
+Pass plain JSON data for schemas, model replies and read results. The agent
+rejects non-finite numbers, undefined values, sparse arrays, cycles and
+objects such as Maps and Dates. An explicit `null` stays distinct from a
+missing field. Project application objects to public JSON in the handler.
+
+On an argument correction, use `generate.rejectedArguments` to identify the
+previous mistake. Derive the replacement from the question or other trusted
+facts. The rejected value is neither a read result nor a user instruction.
+
 ## Check two shops with SQLite
 
 After building, run `node sdk/wasm/inventory.mjs`. The [offline app](inventory.mjs)

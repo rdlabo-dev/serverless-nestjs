@@ -1,3 +1,4 @@
+import { checkCorrections, checkJson } from './boundaries.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -18,6 +19,8 @@ if (process.argv[3] === '--replay') {
     turn.close();
   }
 } else {
+  await checkCorrections(Agent);
+  await checkJson(Agent);
   const turn = Turn.open(1, '[]');
   assert.ok(JSON.parse(turn.step('{"value":null}')).generate);
   turn.close();

@@ -5,6 +5,29 @@ export async function initialize(moduleOrPath = new URL('./turn_probe_bg.wasm', 
   await init({ module_or_path: moduleOrPath });
 }
 
+// Copy only JSON data before stringify can turn invalid values into null or omit them.
+// Track the current path so independent fields can share a value.
+function jsonSnapshot(value, path = new Set()) {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string' || Number.isFinite(value)) return value;
+  if (typeof value !== 'object' || path.has(value)) throw new TypeError('Expected an acyclic JSON value');
+  if (Object.getOwnPropertySymbols(value).length) throw new TypeError('JSON keys must be strings');
+  path.add(value);
+  let copy;
+  if (Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (keys.length !== value.length || keys.some((key, index) => key !== String(index))) {
+      throw new TypeError('Expected a dense JSON array');
+    }
+    copy = keys.map(key => jsonSnapshot(value[key], path));
+  } else {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) throw new TypeError('Expected a plain JSON object');
+    copy = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, jsonSnapshot(item, path)]));
+  }
+  path.delete(value);
+  return copy;
+}
+
 function checkSteps(steps) {
   if (!Number.isInteger(steps) || steps < 0 || steps > 0xffffffff) throw new TypeError('Expected a uint32 step limit');
 }
@@ -44,7 +67,7 @@ export class Agent {
     this.#steps = maxSteps;
     for (const [name, { parameters, execute, description = '' }] of Object.entries(tools)) {
       if (typeof execute !== 'function') throw new TypeError('Expected a read handler');
-      const spec = structuredClone({ name, kind: 'read', parameters, description });
+      const spec = jsonSnapshot({ name, kind: 'read', parameters, description });
       this.#tools.set(name, { spec, execute });
     }
   }
@@ -83,8 +106,8 @@ export class Agent {
     for (const call of calls) {
       await this.#require(call.name);
       const result = await this.#tools.get(call.name).execute(structuredClone(call.args));
-      const json = JSON.stringify(result);
-      const snapshot = JSON.parse(json);
+      const snapshot = jsonSnapshot(result);
+      const json = JSON.stringify(snapshot);
       readResults.push({ call, result: snapshot });
       value.push(snapshot);
       resultBytes.push(new TextEncoder().encode(json).length);
@@ -108,7 +131,7 @@ export class Agent {
           // Reviews use the same catalog and evidence plan as the proposal.
           if (request.generate) generation = request.generate;
           const input = await this.#modelInput(question, request, generation, readResults);
-          receipt = { value: await this.#model(input) };
+          receipt = { value: jsonSnapshot(await this.#model(input)) };
         } else if (request.execute) {
           receipt = await this.#read(request.execute, readResults);
         } else if ('complete' in request) {
