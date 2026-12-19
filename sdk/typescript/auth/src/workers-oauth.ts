@@ -27,6 +27,7 @@ export type WorkersAuthOptions<Env, C extends object, P extends string = string>
   resourceMetadata: OAuthProviderOptions<Env>['resourceMetadata'] & { scopes_supported?: never };
   mcp: {
     readonly authorization: 'manual';
+    /** Dispatch the authenticated MCP request with the resolved access. */
     handle: (
       request: Request,
       access: { context: C; scopes: readonly string[]; identity: Identity },

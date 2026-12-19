@@ -5,6 +5,7 @@ import type { TurnUsage } from '../types/usage.js';
 
 export interface ApprovalBudget {
   readonly scope: string;
+  /** Charge an approved dispatch against the remaining tool allowance. */
   admit(name: string): Promise<boolean>;
 }
 
@@ -25,7 +26,7 @@ export function toolAdmission(grant: object, budget: unknown) {
 }
 
 /** A daily, monthly or lifetime ceiling on tokens, cost or tool dispatches, with a reservation per run. */
-export type BudgetLimit = {
+type BudgetLimit = {
   readonly period: 'day' | 'month' | 'lifetime';
   /** USD for cost, otherwise a whole count. */
   readonly limit: number;

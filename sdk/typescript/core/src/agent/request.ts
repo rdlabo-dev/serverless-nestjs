@@ -62,7 +62,7 @@ const invocationKeys = [...runKeys, 'scope'];
 /** Owner scope for starting or reopening a thread. Derive it from the authenticated caller. */
 export type ThreadOptions = OwnerOptions & RunBoundary & NoTopLevelLimits & { [K in (typeof runKeys)[number]]?: never };
 /** Token allowance or reservation policy applied before the run starts inference. */
-export type RunBudget = BudgetOptions | ReservedBudget;
+type RunBudget = BudgetOptions | ReservedBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
 export type ExecutionOptions<C extends object = object> = RunBoundary &
   NoTopLevelLimits & {

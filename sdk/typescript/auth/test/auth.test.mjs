@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createAuth } from '@agent-inside/auth';
-import { workspaceRoutes } from '@agent-inside/auth/client';
 import { createWorkspaceHandler } from '@agent-inside/auth/workspace';
 
 const principal = { userId: 'alice', tenantId: 'shop', scopeId: 'paris' };
@@ -81,7 +80,6 @@ test('workspace routes include the exact metadata path advertised in the OAuth c
       response.headers.get('www-authenticate'),
       'Bearer resource_metadata="https://example.com' + expected + '"',
     );
-    assert.equal(workspaceRoutes(resource).resourceMetadata, expected);
     const handler = createWorkspaceHandler({
       resource,
       managementPath: '/manage',

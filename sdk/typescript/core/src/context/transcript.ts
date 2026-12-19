@@ -1,4 +1,4 @@
-import { smallerHandoff, planGroupedCompaction, resumeMemory } from './compaction.js';
+import { smallerHandoff, planCompaction, resumeMemory } from './compaction.js';
 import type { Checkpoint, TranscriptThresholds, Memory } from './compaction.js';
 
 /** Read conversation memory and advance its checkpoint. */
@@ -91,15 +91,15 @@ export function openTranscript<Row extends TranscriptRow>(
     id: reply.id,
     text: options.project(question, reply),
   }));
-  let memory = planGroupedCompaction(
+  let memory = planCompaction(
     turns,
-    pairs.map(({ question }) => question.id),
     checkpoint,
     {
       recentTurns: options.recentTurns,
       canCompact: options.canCompact !== false && (!unresolved || covered),
       compaction: options.compaction,
     },
+    pairs.map(({ question }) => question.id),
   );
   // A missing cursor may be a late page or a deletion. Never reuse its
   // summary until the corresponding exchange is available.

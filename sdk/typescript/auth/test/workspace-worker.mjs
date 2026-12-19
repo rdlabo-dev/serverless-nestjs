@@ -1,4 +1,5 @@
-import { createWorkspaceHandler, WorkspaceScope } from '@agent-inside/auth/workspace';
+import { WorkspaceScope } from '@agent-inside/auth/client';
+import { createWorkspaceHandler } from '@agent-inside/auth/workspace';
 
 import { createMcpServer } from '@agent-inside/mcp';
 import { tool } from '@agent-inside/core';

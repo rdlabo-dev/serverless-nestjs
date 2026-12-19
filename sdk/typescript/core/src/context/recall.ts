@@ -1,7 +1,7 @@
 // Rows must already be authorized. Search only projected fields, never
 // serialized records, which can include private display text or references.
 /** Control which history entries to include and what the model can see. */
-export interface ContextPolicy<Row, Output> {
+interface ContextPolicy<Row, Output> {
   /** Target UTF-8 bytes of projected JSON. Keep the latest eligible turn even if larger. */
   activeBudget: number;
   /** Whether `row` starts a new turn after `previous`. */

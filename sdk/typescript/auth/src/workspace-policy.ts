@@ -32,7 +32,7 @@ export function workspaceRoutes(resource: string) {
 }
 
 /** Durations in days. Half a day represents twelve hours. */
-export type TokenLifetime = number | 'never';
+type TokenLifetime = number | 'never';
 export interface TokenDurations {
   readonly days: readonly number[];
   readonly defaultDays: number;

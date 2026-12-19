@@ -20,7 +20,6 @@ import {
   validToken,
   workspaceRoutes,
 } from './workspace-policy.js';
-export { WorkspaceScope };
 
 type Environment = { OAUTH_KV: KVNamespace; OAUTH_PROVIDER?: OAuthHelpers; principal?: Principal };
 /** Connects OAuth consent and management routes to the workspace store, membership checks and MCP handler. */
@@ -42,6 +41,7 @@ export interface WorkspaceOptions<C extends object> {
   authorize(principal: Principal): Promise<{ context: C; scopes: readonly string[]; credentialVersion: string } | null>;
   mcp: {
     readonly authorization: 'manual';
+    /** Dispatch the authenticated MCP request with the resolved access. */
     handle: (
       request: Request,
       access: {

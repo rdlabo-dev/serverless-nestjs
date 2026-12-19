@@ -301,7 +301,7 @@ a model, and `/testing` to check application stores.
 ## Compatibility before 1.0
 
 The [context guide](context.md) lists the public transcript, reply and storage
-helpers. Other exports of `/context` and `/context/schema` are experimental.
+helpers. `screenStep` and `memorySchemas` in `/context/schema` are experimental.
 Internal files are excluded from package exports.
 Detailed routing decisions in `turn.trace` and the monthly ledger layout
 are experimental. Use `onEvent` for lifecycle notifications. The versioned

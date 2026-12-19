@@ -47,21 +47,15 @@ Replies with `replyTo` match an earlier question by ID. Without it, the
 reply belongs to the latest question. Use explicit IDs for interleaved
 conversations. Multiple replies to one question count together for the
 recent window. Each keeps its own ID for deduplication and resumption.
-`dialogueRows(rows)` groups replies with questions for replay. Compaction
-follows reply order so late corrections remain after a saved checkpoint.
-A paginated client can use `hasCheckpointBoundary(rows)` to check whether
-the referenced turn and the reply carrying the checkpoint are both present.
-If any later reply references a missing question, keep loading older pages.
-While pages remain and this check is false, pass `canCompact: false`.
-Even after loading every page, an explicit reference to a missing question
-after the checkpoint keeps compaction paused. Restore the missing question
-or resolve the broken reference in the source archive before advancing.
+Use an [archive](#encrypted-history-with-cursor-pagination) to track whether older pages are still needed.
+Pass `canCompact: false` while coverage is incomplete.
 
 ```ts
-import { hasCheckpointBoundary, openTranscript } from '@agent-inside/core/context';
+import { createTranscriptArchive, openTranscript } from '@agent-inside/core/context';
 
+const archive = createTranscriptArchive(nextCursor);
 const transcript = openTranscript(rows, {
-  canCompact: allEarlierPagesLoaded || hasCheckpointBoundary(rows),
+  canCompact: archive.canCompact(rows),
   project: (question, reply) => JSON.stringify([question.safeText, reply.safeText]),
 });
 const result = await sendQuestion({ question, memory: transcript.memory });
@@ -80,27 +74,8 @@ transcript before using the summary. If validation fails, rebuild from the
 original messages. Full thread snapshots already perform this validation.
 If batch IDs are provided, they must match the number of turns and end at `through`.
 
-Use `packWithMemory` from `@agent-inside/core/context` to prepare a JSON request.
-
-```ts
-const request = packWithMemory(
-  { messages, controls },
-  {
-    maxBytes: 65536,
-    memory,
-    visible: visibleReplyIds,
-    trimTail: 'controls',
-  },
-);
-```
-
-The runtime reserves space for the checkpoint, trims only the selected array
-from the end, and fits pending history into the remaining UTF-8 bytes.
-Supply the IDs already present in the retained dialogue to avoid duplicates.
-An oversized batch returns to the pending queue. Missing history is flagged.
-Required fields that cannot fit raise a `RangeError`. Keep the original
-transcript for later requests. For custom layouts, `memoryReserveBytes`
-and `fitMemory` remain available.
+For a bounded request, use `transcriptFormat` and call `openTurn().request()`.
+Keep the full transcript in the application for later requests.
 
 Generation and review receive the summary and any uncompressed turns that
 fell outside the active window as untrusted background. The default managed
@@ -229,74 +204,11 @@ The archive loads up to two pages, stops at gaps or repeated cursors and retains
 Pass the contiguous chronological head to `archive.history(head)`, then use `archive.canCompact(rows)` on that result.
 Keep the archive separate from scroll pagination.
 
-### Follow up on a numbered list
-
-Read authorized rows with `format.read(input)`. Pass the latest question as
-`message` and prior messages as `history`, excluding the current question.
-UI events stay in `question.events` and do not change reply indices.
-By default observation fields stay outside the model dialogue. To include
-verified reply evidence, configure `evidence(row)` on `transcriptFormat`.
-Return `{ data: { items }, subjects: items.map(item => item.name) }` or
-`undefined`. The `question.mentionedSubjects` list contains unique
-subjects mentioned in the latest message or the preceding conversational
-entry. These matches are routing hints only. Recheck access and live state
-before acting on a reference.
-
-Both `inspect(request)` and `read(request)` expose `userTexts`, a read-only
-array of user messages in wire order, including repeated questions. It
-preserves the original text after removing the user tag. Untagged messages
-also count as user text. Replies, UI events and observation metadata stay
-out of this array. Use it to match wording, never to establish authorization.
-
-A packed request can attach at most one observation to each message index.
-Combine all fields for that index into one object. Duplicate `turn` values
-are rejected before projection, including on UI events. Return HTTP 400 in the host when input validation fails.
-
-Use `history.replyAt(turn)` on the result of `transcriptFormat(...).inspect(request)`.
-An absent turn number selects the previous reply across UI events. A missing
-explicit reference returns `undefined`. Ask for clarification in that case.
-
-Resolve a user's selection against the original list before reading live data.
-
-```ts
-import { resolveChoices } from '@agent-inside/core/context';
-
-const offers = [{ id: 'sizes', options: ['small', 'large'] }];
-const selection = resolveChoices(
-  offers,
-  [{ key: 'sizes', numbers: [2] }],
-  group => ({ key: group.id, items: group.options }),
-);
-```
-
-The result contains `resolved` groups with the selected items and `pending`
-groups in display order. Invalid positions and ambiguous groups reject the
-whole selection. Use authorized offers and recheck permissions before acting.
-
-Use `readSelection(fields, choiceSelections(groupFields, limits))` from
-`@agent-inside/core/context/schema` when a lookup supports follow-ups.
-A null selection refers to the preceding reply. A lone `readTurn` repeats
-a specific lookup. A complete set of fields updates it or starts a new
-lookup when `readTurn` is null. Numbered choices require the original turn.
-Use required fields to distinguish a new selection from a repeat.
-
-For exact names, `matchChoices(keys, labels, key => lists.get(key))` from
-`@agent-inside/core/context` produces positions for `resolveChoices`.
-A missing or ambiguous label in any group returns undefined. Check the
-original scope before offering a list and ask for clarification if an
-explicit reference cannot be resolved.
-
 ## Application contracts
 
 For database-backed chat, use `messageHistory` from the root and validate
 trusted records with `storedCheckpoint` from `/context/schema`. Verify the
 cursor belongs to the authorized conversation before reusing a summary.
-
-For client-owned history, the public exports of `/context` are
-`transcriptFormat`, `createTranscriptArchive`, `openTranscript`,
-`createReplySession`, `textPage` and the types `Checkpoint`, `Transcript`,
-`TranscriptMessage` and `ReplyClaim`. The packing and compaction algorithms
-remain experimental.
 
 `archive.retryable()` is true after a failed page load while the same cursor can be retried. A known permanent gap requires a new authorized history window.
 

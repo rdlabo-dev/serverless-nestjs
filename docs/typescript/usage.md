@@ -86,6 +86,10 @@ const agent = createAgent({ model: Object.assign(model, { modelHistory: history 
 const turn = await agent.run(message, { budget });
 ```
 
+When publishing a TypeScript library that re-exports the budget instance,
+annotate the exported variable with `ReturnType<typeof monthlyBudget>` so
+its declaration uses the public import path.
+
 Reuse these objects across turns within the same scope. The default store
 is in memory. For shared quotas, implement atomic `BudgetStore.update`.
 Accounting uses UTC months.

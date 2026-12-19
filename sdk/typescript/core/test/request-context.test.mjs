@@ -32,31 +32,6 @@ test('restore only projected observations and preserve wire indices across navig
   assert.equal(transcriptFormat(options).read(request).history[1].content, 'answer');
 });
 
-test('choice schema only accepts known replies and bounded positions', async () => {
-  const { choiceSelections, readTurn } = await import('@agent-inside/core/context/schema');
-  const { nextCalendarDay } = await import('@agent-inside/core/tools');
-  assert.equal(nextCalendarDay('2024-02-28'), '2024-02-29');
-  assert.equal(nextCalendarDay('2026-12-31'), '2027-01-01');
-  assert.equal(readTurn.safeParse(-1).success, false);
-  const choices = choiceSelections({ sku: z.string() }, { groups: 1, items: 3 });
-  assert.deepEqual(choices.parse([{ sku: 'a', numbers: [3] }]), [{ sku: 'a', numbers: [3] }]);
-  for (const numbers of [[], [0], [4], [1, 2, 3, 1]])
-    assert.equal(choices.safeParse([{ sku: 'a', numbers }]).success, false);
-});
-
-test('historical selection keeps revisions distinct from repeats and numbered choices', async () => {
-  const { readSelection, choiceSelections } = await import('@agent-inside/core/context/schema');
-  const { z } = await import('zod');
-  const choices = choiceSelections({ list: z.string() }, { groups: 2, items: 4 });
-  const schema = readSelection({ query: z.string() }, choices);
-  assert.deepEqual(schema.parse({ query: 'new' }), { query: 'new', readTurn: null });
-  assert.deepEqual(schema.parse({ readTurn: 0 }), { readTurn: 0 });
-  assert.equal(schema.parse(null), null);
-  assert.throws(() => schema.parse({ choiceSelections: [{ list: 'a', numbers: [1] }] }));
-  assert.throws(() => schema.parse({ readTurn: 1, query: 'new', choiceSelections: [{ list: 'a', numbers: [1] }] }));
-  assert.throws(() => readSelection({ readTurn: z.string() }, choices));
-});
-
 for (const oversized of [false, true])
   test(
     oversized

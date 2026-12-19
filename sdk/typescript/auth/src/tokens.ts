@@ -14,7 +14,7 @@ import {
 } from './policy.js';
 
 /** Identifies the parent OAuth grant to recheck when a delegated token is used. */
-export interface Delegation {
+interface Delegation {
   readonly grantId: string;
   readonly clientId: string;
   readonly principal: Principal;
@@ -103,6 +103,7 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
   }
 
   return {
+    /** Issue a personal token within the current grant and selected restrictions. */
     async issue({ principal, scopes, label, expiresAt, restriction }: TokenInput) {
       if (!validScopes(scopes)) throw new TypeError('Invalid personal token');
       const input = {
@@ -120,10 +121,12 @@ export function personalTokens<C extends object>(options: TokenOptions, resource
         throw new TypeError('Invalid token restriction');
       return mint(input, access.credentialVersion);
     },
+    /** List personal tokens for this principal and resource. */
     async list(principal: Principal) {
       const owner = snapshot(principal);
       return (await storage.list(owner)).filter(t => ownsToken(t, owner, resource));
     },
+    /** Remove a token only when it belongs to this principal and resource. */
     async revoke(principal: Principal, id: string) {
       const owner = snapshot(principal);
       const token = await storage.get(id);

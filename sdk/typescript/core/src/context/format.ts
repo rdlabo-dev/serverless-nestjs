@@ -337,6 +337,6 @@ export function transcriptFormat<Facts extends object, Metadata extends object =
 }
 
 /** Collect the source turn IDs represented in request observations. */
-export function visibleTurnIds(request: { observations?: readonly { origin?: { id: string } }[] }) {
+function visibleTurnIds(request: { observations?: readonly { origin?: { id: string } }[] }) {
   return new Set(request.observations?.flatMap(row => (row.origin ? [row.origin.id] : [])));
 }

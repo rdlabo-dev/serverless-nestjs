@@ -60,17 +60,6 @@ interface PlanOptions {
   compaction?: TranscriptThresholds;
 }
 
-/** Select older turns for summarization while preserving the recent window. */
-export function planCompaction(
-  turns: readonly PendingTurn[],
-  checkpoint?: Checkpoint,
-  options: PlanOptions = {},
-): Memory {
-  if (typeof options !== 'object' || arguments.length > 3)
-    throw new TypeError('Pass recentTurns and canCompact in the options object.');
-  return planGroupedCompaction(turns, undefined, checkpoint, options);
-}
-
 // Measure until both the trigger and the batch boundary are known. A trigger
 // may be larger than one batch. A single oversized turn is split at generation.
 function batchLength(older: readonly PendingTurn[], count: number, threshold: Thresholds) {
@@ -88,11 +77,11 @@ function batchLength(older: readonly PendingTurn[], count: number, threshold: Th
 
 // Keep separate reply IDs for deduplication, but reserve the recent window
 // by question. A later correction must not displace a different question.
-export function planGroupedCompaction(
+export function planCompaction(
   turns: readonly PendingTurn[],
-  questions: readonly string[] | undefined,
-  checkpoint: Checkpoint | undefined,
-  { recentTurns = 3, canCompact = true, compaction }: PlanOptions,
+  checkpoint?: Checkpoint,
+  { recentTurns = 3, canCompact = true, compaction }: PlanOptions = {},
+  questions?: readonly string[],
 ): Memory {
   const threshold = transcriptThresholds(compaction);
   if (!Number.isSafeInteger(recentTurns) || recentTurns < 0) throw new RangeError('Invalid retained turn count');

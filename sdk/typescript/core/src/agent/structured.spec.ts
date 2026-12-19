@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
 import { estimateTokens } from '../usage/limits.js';
-import { planCompaction, resumeMemory } from '../context/index.js';
+import { planCompaction, resumeMemory } from '../context/compaction.js';
 it('never advances a missing boundary and only folds complete turns before the tail', () => {
   const turns = Array.from({ length: 12 }, (_, i) => ({ id: String(i), text: 'turn ' + i }));
   const checkpoint = { through: '2', summary: 'updated' };

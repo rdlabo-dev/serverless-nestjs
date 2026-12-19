@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { tool } from './registry.js';
 import { ToolKind } from './define.js';
 import type { ToolContext } from '../types/tool.js';
-import { readTurn } from '../context/schema.js';
 
 const selectionName = z.string().nullable();
 
@@ -28,7 +27,12 @@ export function previousRead<C extends object, Value, Result>(options: {
   project: (value: Value | undefined, context: C) => Result;
 }) {
   const inputSchema = z.strictObject({
-    readTurn: readTurn.nullable().describe('Copy the readTurn of the earlier answer. Use null if unavailable.'),
+    readTurn: z
+      .number()
+      .int()
+      .nonnegative()
+      .nullable()
+      .describe('Copy the readTurn of the earlier answer. Use null if unavailable.'),
   });
   return tool<typeof inputSchema, Awaited<Result>, C>({
     kind: ToolKind.Read,

@@ -81,7 +81,7 @@ export interface ResponsesBinding extends GatewayBinding {
 // The application supplies model policy and its absolute deadline. Keep the
 // Workers wire format out of the generic Responses transport.
 /** Model policy and deadline for a Workers AI request. */
-export interface WorkersRequestOptions {
+interface WorkersRequestOptions {
   deadline?: number;
   timeoutMs?: number;
   /** Resolve the request settings for a model. */
@@ -93,16 +93,6 @@ export interface WorkersProviderOptions extends Partial<WorkersRequestOptions> {
   /** Shared duration for one provider connection, separate from the per-call timeout. */
   deadlineMs?: number;
   maxOutputTokens?: number;
-}
-
-/** Convert a generation request to the Workers AI Responses format. */
-export function workersResponsesRequest(
-  ai: ResponsesBinding,
-  gatewayId: string,
-  options: WorkersRequestOptions,
-): (model: string, body: object) => Promise<unknown> {
-  const request = responsesRequest(ai, gatewayId, options);
-  return (model: string, body: object) => request(model, body, gatewayUsage(ai, gatewayId, options.deadline));
 }
 
 function responsesRequest(ai: ResponsesBinding, gatewayId: string, options: WorkersRequestOptions) {

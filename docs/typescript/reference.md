@@ -6,34 +6,36 @@ Generated from source comments by `npm run api:update`.
 
 ### Values
 
-- `createAuth` Creates a bearer authenticator with personal token management. Apply the returned scopes to the tool context before MCP dispatch. Creates a resource authenticator for OAuth or personal tokens. Apply the returned scopes to the tool context before MCP dispatch.
+- `createAuth` Authenticate OAuth or personal tokens. With storage, also manage personal tokens. Apply the returned scopes to the tool context before MCP dispatch.
+  - `tokens.issue` Issue a personal token within the current grant and selected restrictions.
+  - `tokens.list` List personal tokens for this principal and resource.
+  - `tokens.revoke` Remove a token only when it belongs to this principal and resource.
   - `metadata` Return the protected resource metadata response.
   - `authenticate` Resolve request credentials into access or an authentication challenge.
   - `issueToken` Handle a token issuance request.
-- `defineRestrictions` A single contract for untrusted wire data, the consent UI and the resource server. Parsers must reject unknown fields and return null or throw for invalid inputs.
-  - `decode` Parse a serialized selection and return null if it is invalid.
-  - `encode` Serialize a selection and throw if the parser rejects the result.
-  - `choices` Validate the choices offered for consent and return null on failure.
-  - `policy` Adapt selection rules to a policy that accepts serialized restrictions.
-  - `policy().choices` List the choices this caller may grant.
-  - `policy().apply` Decode the selected restriction before narrowing access.
-  - `policy().contains` Check whether a delegated restriction stays within its parent.
 
 ### Types
 
 - `Access` Describes current access for a principal. Only scopes shared with the presented credential remain effective.
 - `AuthOptions` Configures an HTTPS resource with a personal token store, an OAuth verifier, or both.
+  - `restrictions.apply` Narrow the context to the requested restriction or return null to deny it.
+  - `restrictions.contains` Required only to delegate a different restriction. Unknown subsets are refused.
   - `authorize` Resolve current access for the principal or return null to deny it.
+  - `storage.get` Look up a personal token by ID.
+  - `storage.put` Persist the personal token record.
+  - `storage.delete` Revoke a personal token by ID.
+  - `storage.list` List the personal tokens belonging to this principal.
+  - `oauth.verify` Use the issuer SDK to validate signature, issuer, expiration and resource.
   - `activeScopes` Return null on revocation. Resolve against the issuer's current grant for this exact principal and client.
-- `Delegation` Identifies the parent OAuth grant to recheck when a delegated token is used.
 - `Identity` Captures the principal, scopes and credential version granted at consent or token issuance.
 - `OAuthVerifier` Verifies OAuth bearer tokens for the requested resource and returns the identity recorded at consent.
   - `verify` Use the issuer SDK to validate signature, issuer, expiration and resource.
 - `PersonalToken` Stored credential metadata, including the owning resource and any parent OAuth grant.
-- `Policy` Resolves current access for a verified principal. Return null from `authorize` when access has been revoked.
-  - `authorize` Resolve current access for the principal or return null to deny it.
 - `Principal` Server-verified identity. Use null only for explicitly tenant-wide access.
 - `ResourceAuth` Authenticates resource requests and exposes handlers for OAuth metadata and delegated token issuance.
+  - `tokens.issue` Issue a personal token within the current grant and selected restrictions.
+  - `tokens.list` List personal tokens for this principal and resource.
+  - `tokens.revoke` Remove a token only when it belongs to this principal and resource.
   - `metadata` Return the protected resource metadata response.
   - `authenticate` Resolve request credentials into access or an authentication challenge.
   - `issueToken` Handle a token issuance request.
@@ -41,8 +43,6 @@ Generated from source comments by `npm run api:update`.
   - `apply` Narrow the context to the requested restriction or return null to deny it.
   - `contains` Required only to delegate a different restriction. Unknown subsets are refused.
 - `TokenInput` Requests a personal token for one principal with a nonempty scope set that excludes token issuance.
-- `TokenOptions` Configures personal token storage and optional checks against the current OAuth grant.
-  - `activeScopes` Return null on revocation. Resolve against the issuer's current grant for this exact principal and client.
 - `TokenStore` Persists personal tokens by digest and lists credentials for the specified principal.
   - `get` Look up a personal token by ID.
   - `put` Persist the personal token record.
@@ -53,34 +53,21 @@ Generated from source comments by `npm run api:update`.
 
 ### Values
 
-- `WorkspaceScope` Names the standard workspace scopes for reading, writing and issuing tokens.
 - `createWorkersOAuthProvider` Creates a Workers OAuth provider that checks current access before forwarding requests to the host MCP handler.
-- `createWorkersWorkspace` The host supplies a principal only on its own authenticated management route.
-  - `fetch` Dispatch a request for the configured origin using the Worker’s KV namespace and execution context.
 - `workersGrant` Builds matching grant metadata and protected properties for a single Workers OAuth consent.
 
 ### Types
 
-- `PendingAction` Stores a proposed tool call and its approval state until consumption or expiry.
 - `WorkersAuthOptions` Configures Workers OAuth with a host handler that maps effective scopes and identity into MCP tool context.
+  - `mcp.handle` Dispatch the authenticated MCP request with the resolved access.
+  - `restrictions.apply` Narrow the context to the requested restriction or return null to deny it.
+  - `restrictions.contains` Required only to delegate a different restriction. Unknown subsets are refused.
   - `authorize` Resolve the principal's access using the current Workers environment.
   - `storage` Select the token store for this environment.
   - `storage().get` Look up a personal token by ID.
   - `storage().put` Persist the personal token record.
   - `storage().delete` Revoke a personal token by ID.
   - `storage().list` List the personal tokens belonging to this principal.
-- `WorkspaceOptions` Connects OAuth consent and management routes to the workspace store, membership checks and MCP handler.
-  - `stepUp` Return the complete required scopes only for operations safe to disclose to this OAuth client.
-  - `authorize` Resolve workspace access for the signed-in principal.
-- `WorkspaceRecord` Represents a personal token, an action awaiting consumption or a temporary token issuance record.
-- `WorkspaceStore` Live records only. Conditional writes and deletes must be atomic on the primary.
-  - `get` Load a workspace record by key.
-  - `list` Management may also display recently expired personal tokens.
-  - `recordTokenUse` Record the last use of a token at the given time.
-  - `insert` Insert if absent or expired.
-  - `approve` Compare the current record id and state. A stale approval cannot consume a replacement.
-  - `decline` Atomically delete only an unapproved action.
-  - `remove` Remove a connection belonging to the specified owner.
 
 ## @agent-inside/auth/client
 
@@ -96,8 +83,6 @@ Generated from source comments by `npm run api:update`.
   - `policy().choices` List the choices this caller may grant.
   - `policy().apply` Decode the selected restriction before narrowing access.
   - `policy().contains` Check whether a delegated restriction stays within its parent.
-- `workspacePolicy` Provides workspace defaults. Use the current connection settings to determine which token lifetimes are available.
-- `workspaceRoutes` Returns the OAuth, discovery and token issuance paths for a workspace resource URL.
 
 ### Types
 
@@ -108,8 +93,6 @@ Generated from source comments by `npm run api:update`.
   - `issue` Create a personal token from the submitted form.
   - `copy` Copy the newly issued token to the clipboard.
   - `canDismiss` Check whether the token dialog can be dismissed.
-- `TokenLifetime` Durations in days. Half a day represents twelve hours.
-- `TokenOptions` Lists the defaults, lifetime choices and limits for the current user’s token form.
 - `WorkspaceApproval` Shows the requesting client, tool input and expiry for an action awaiting the user’s decision.
 - `WorkspaceClient` Manages consent, connections and pending actions for one active workspace session.
   - `open` Open the workspace with an optional authorization fragment.
@@ -140,13 +123,23 @@ Generated from source comments by `npm run api:update`.
 
 ### Values
 
-- `WorkspaceScope` Names the standard workspace scopes for reading, writing and issuing tokens.
 - `createWorkspaceHandler` Bind static routes once. The Cloudflare provider and authorized services are request-local.
   - `handle` Serve a workspace request with request-local services. Management requests require a principal.
 
 ### Types
 
+- `WorkspaceOptions` Set the workspace URLs, MCP server and access rules shared across requests.
+  - `stepUp` Return the complete required scopes only for operations safe to disclose to this OAuth client.
+  - `mcp.handle` Dispatch the authenticated MCP request with the resolved access.
 - `WorkspaceRecord` Represents a personal token, an action awaiting consumption or a temporary token issuance record.
+- `WorkspaceStore` Live records only. Conditional writes and deletes must be atomic on the primary.
+  - `get` Load a workspace record by key.
+  - `list` Management may also display recently expired personal tokens.
+  - `recordTokenUse` Record the last use of a token at the given time.
+  - `insert` Insert if absent or expired.
+  - `approve` Compare the current record id and state. A stale approval cannot consume a replacement.
+  - `decline` Atomically delete only an unapproved action.
+  - `remove` Remove a connection belonging to the specified owner.
 
 ## @agent-inside/auth/mysql
 
@@ -178,6 +171,7 @@ Generated from source comments by `npm run api:update`.
 - `agentError` Create a JSON error response with the HTTP status for the code and an optional public message.
 - `createAgent` Connect a model to optional tools once, then reuse the agent with each caller's context.
 - `createBudget` Reserve and settle multiple spending limits together. Supply a shared store to coordinate workers.
+  - `approval.admit` Charge an approved dispatch against the remaining tool allowance.
   - `reserve` Reserve capacity under all applicable limits before starting a turn.
   - `reserve().admitTool` Consume one dispatch from each matching tool allowance if all permit it.
   - `reserve().settle` Settle reserved capacity against recorded usage once.
@@ -186,6 +180,9 @@ Generated from source comments by `npm run api:update`.
 - `memoryBudgetStore` Create an in-memory account store for runs sharing this instance in one process.
 - `memoryThreadStore` Keep up to 100 conversations by default, evicting the least recently saved when full.
 - `messageHistory` Request-local adapter for one authorized, chronological host transcript. The host persists the new pair.
+  - `conversations.withLock` Hold a shared, exclusive lock for the entire read, execution and commit. Run work exactly once.
+  - `conversations.load` Read the saved conversation snapshot if present.
+  - `conversations.save` Persist the conversation snapshot under its scoped key.
   - `checkpoint` Return the newly accepted checkpoint with its original reply ID, if one was saved.
 - `monthlyBudget` A budget reserving against a UTC-monthly account; pair with a shared `BudgetStore` across workers.
   - `snapshot` Read a copy of the current monthly account.
@@ -224,14 +221,11 @@ Generated from source comments by `npm run api:update`.
 - `AgentOptions` Model and named tools shared across runs. Supply the caller's context and limits at run time.
 - `AgentResponse` Successful JSON body or terminal SSE reply, before client validation.
 - `AgentStorage` Conversation storage and optional attachment storage for an agent's threads.
-- `ApprovalRequirement` Whether the host must obtain confirmation before executing this action.
-- `ArtifactStore` Store an ordered request separately from thread history. Expire it by expiresAt.
-  - `put` Store the input parts for later retrieval.
-  - `get` Retrieve the stored input parts if available.
-- `Budget` Token limit, settled usage and remaining balance for the account.
-- `BudgetLimit` A daily, monthly or lifetime ceiling on tokens, cost or tool dispatches, with a reservation per run.
-- `BudgetOptions` Set a fixed or monthly token allowance and optionally share it across runs by account ID.
-  - `now` Clock used for reservation timestamps and UTC billing periods.
+  - `artifacts.put` Store the input parts for later retrieval.
+  - `artifacts.get` Retrieve the stored input parts if available.
+  - `conversations.withLock` Hold a shared, exclusive lock for the entire read, execution and commit. Run work exactly once.
+  - `conversations.load` Read the saved conversation snapshot if present.
+  - `conversations.save` Persist the conversation snapshot under its scoped key.
 - `BudgetPolicyStore` Serialize transactions per account and commit the returned snapshot atomically.
   - `update` Atomically update the budget snapshot for this scope.
 - `BudgetStore` Apply each update atomically to one account and commit the callback's changes before returning.
@@ -239,22 +233,13 @@ Generated from source comments by `npm run api:update`.
 - `CalendarOptions` Business date, time zone and start of week used to resolve relative calendar requests.
 - `ExecutionConfig` Configure versioned action approvals and optional recovery checkpoints on a locked thread store.
   - `reviewPreview` Optional host model review. Continuing never satisfies human approval.
-- `InputPart` A text segment or an image, audio clip or file with its media type and bytes.
 - `Interrupt` Display this preview to the user and return its interruptId with their decision before it expires.
-- `InterruptDecision` The user's approval or refusal for the exact interrupt shown to them.
-- `InvocationLimits` Ceilings for a single run. An in-flight call can cross the admission threshold.
 - `PortableAction` An action registered with tool() that retains its input schema and required application context.
 - `PortableRead` A read registered with tool() that retains its input schema, result type and required context.
 - `PortableTools` A map of reusable tool definitions whose handlers may require different application services.
 - `Provider` A provider that also ships default model ids per tier.
   - `jev` Classify requests and review proposed responses.
   - `transport` Send a structured query to the selected model and return its response and usage.
-- `Rates` USD prices per million tokens by model. Optional success rates affect selection only.
-- `ResponseMetadata` Public thread and usage information returned alongside a reply, with optional balance and checkpoint.
-- `RunBudget` Token allowance or reservation policy applied before the run starts inference.
-  - `now` Clock used for reservation timestamps and UTC billing periods.
-  - `reserve` Atomically reserve tokens; resolve `reply` to reject before inference.
-  - `reserve().settle` Commit actual usage and recover the unused reservation.
 - `RunEvent` A streamed progress update or the final run.completed event carrying the result.
 - `RunOptions` Host settings for one text response, including caller context, thread selection and spending limits.
   - `onEvent` Observe events from this turn as they occur.
@@ -278,7 +263,6 @@ Generated from source comments by `npm run api:update`.
   - `resume` With interrupts enabled, submit the user's decision for a pending action.
   - `recover` With checkpoints enabled, continue a run by ID or check the outcome of a claimed write.
   - `discard` With checkpoints enabled, discard a read checkpoint. Returns false if removal is unsafe.
-- `ThreadOptions` Owner scope for starting or reopening a thread. Derive it from the authenticated caller.
 - `ThreadRunOptions` Settings for one turn on a thread that already holds its ID and owner scope.
   - `onEvent` Observe events from this turn as they occur.
 - `ThreadStore` Persist serialized conversations under the full opaque key. Durable execution also requires an exclusive lock.
@@ -292,8 +276,6 @@ Generated from source comments by `npm run api:update`.
 - `ToolServices` The combined application context required by every tool in a map.
 - `Tools` A shared map of chat and MCP tools consuming one application context.
 - `Usage` Calls and charges for the whole run, including review and retries. Incomplete totals are null.
-- `UsageRecord` One metered quantity for a run, with its source, unit, reporting status and optional USD cost.
-- `UsageStatus` Whether a usage figure was reported, estimated or unavailable.
 
 ## @agent-inside/core/provider
 
@@ -330,9 +312,7 @@ Generated from source comments by `npm run api:update`.
 
 - `AgentClient` Send requests to an agent endpoint and receive its replies.
   - `send` Send one message and resolve the decoded reply.
-- `AgentResponse` Successful JSON body or terminal SSE reply, before client validation.
 - `ClientResult` Validated business data or a control message, never both.
-- `ResponseMetadata` Public thread and usage information returned alongside a reply, with optional balance and checkpoint.
 
 ## @agent-inside/core/context/schema
 
@@ -342,11 +322,7 @@ Generated from source comments by `npm run api:update`.
 
 ### Experimental values
 
-- `choiceSelections` One-based selections refer to a previously shown list. The host supplies its grouping fields.
-- `clarification` Distinguish a yes/no clarification from a reply that needs no confirmation.
 - `memorySchemas` Build validators for conversation memory with application-defined ID and text limits.
-- `readSelection` A fresh or amended lookup, a repeat, or a selection from one particular prior reply.
-- `readTurn` Validate a nonnegative integer turn index.
 - `screenStep` Validate a proposed screen operation against the visible controls.
 
 ## @agent-inside/core/context
@@ -393,54 +369,12 @@ Generated from source comments by `npm run api:update`.
   - `advance` Commit the accepted checkpoint and return the boundary to persist.
 - `TranscriptMessage` A message in the application's transcript format.
 
-### Experimental values
-
-- `dialogueRows` Group replies with their questions in question order, even when replies arrive late.
-- `fitMemory` Fit a batch and pending turns in the bytes left after memoryReserveBytes and the rest of the request.
-- `fitPending` Fit pending turns within the remaining byte budget.
-- `hasCheckpointBoundary` Check whether a transcript page includes the checkpoint and the complete exchange it covers.
-- `matchChoices` Resolve exact labels in every requested group. Ambiguous labels require numbered choices.
-- `memoryReserveBytes` Reserve the checkpoint and JSON framing for a memory field before allocating optional content.
-- `packEntries` Encode entries as messages with observations indexed by turn.
-- `packTurns` Retain whole turns and reindex observations within a serialized byte budget.
-- `packWithMemory` Pack conversation history and memory into a bounded request.
-- `planCompaction` Select older turns for summarization while preserving the recent window.
-- `recallTurns` Select relevant turns from the history the caller may access.
-- `renderDialogue` Render dialogue entries for the model.
-- `resolveChoices` Resolve one-based positions against the original offers, never a fresh query. Reject the whole selection on missing or ambiguous groups. Unanswered groups stay in display order. The caller owns the scope and lifetime of the offers.
-- `resumeMemory` Restore pending history when a summary cannot advance the checkpoint.
-- `taggedDialogue` Interpret dialogue using application-defined message tags.
-  - `isEvent` Check for a configured event prefix.
-  - `isUser` Recognize user input, including untagged text.
-  - `isReply` Check for the assistant prefix.
-  - `previous` Return the index of the penultimate dialogue message, skipping events, or -1 if absent.
-  - `inspect` Separate events from dialogue and index reply observations by their original message positions.
-  - `inspect().replyAt` Look up facts for a reply by message index, defaulting to the previous dialogue message.
-  - `parse` Remove the role prefix and return the message role and content, skipping events.
-- `unpackTurns` Reattach observations to the messages in a packed request.
-- `visibleTurnIds` Collect the source turn IDs represented in request observations.
-
-### Experimental types
-
-- `CompactionOptions` Start compaction when either threshold is reached outside the recent window.
-- `ContextPolicy` Control which history entries to include and what the model can see.
-  - `startsTurn` Whether `row` starts a new turn after `previous`.
-  - `belongs` Whether an archived row belongs to the same subject turn as `root`.
-  - `include` Whether a turn may be retrieved at all.
-  - `project` Render a row for the prompt; archived rows may render differently.
-  - `searchable` The text matched against the question — projected fields only, never private data.
-  - `subjects` Subject labels boosting retrieval of related turns.
-- `Entry` A message with optional context. The envelope reserves the turn index.
-- `Memory` Compaction state carried with a turn: unsummarized dialogue plus the checkpoint.
-- `PackedTurns` Retained messages and observations indexed relative to those messages.
-
 ## @agent-inside/core/cloudflare
 
 ### Values
 
 - `workersJev` Jev decision function backed by the Workers AI gateway.
 - `workersProvider` Structured provider (Jev + Responses transport) backed by Workers bindings.
-- `workersResponsesRequest` Convert a generation request to the Workers AI Responses format.
 
 ### Types
 
@@ -457,8 +391,6 @@ Generated from source comments by `npm run api:update`.
   - `gateway` Access the named AI gateway.
   - `gateway().getLog` Look up the gateway request to recover its reported cost.
 - `WorkersProviderOptions` Request overrides and the default generation output limit.
-  - `settings` Resolve the request settings for a model.
-- `WorkersRequestOptions` Model policy and deadline for a Workers AI request.
   - `settings` Resolve the request settings for a model.
 
 ## @agent-inside/core/structured
@@ -478,12 +410,7 @@ Generated from source comments by `npm run api:update`.
 
 - `Outcomes` Model statistics keyed by difficulty and model identifier.
 - `TokenHold` A temporary reservation of token capacity, identified by its settlement ID and expiration time.
-- `TokenReport` A run's total token count and the account balance after settlement.
 - `ToolCall` A model's requested operation and arguments, optionally accompanied by a provider-side result or error.
-- `ToolDeclaration` A tool's name, description and input schema for advertising it to a model without an execution handler.
-- `ToolDefinition` A provider-independent tool schema with handlers to validate and execute a call.
-  - `validate` Validate the proposed call and optionally report invalid fields.
-  - `execute` Execute the validated call in the supplied context.
 
 ## @agent-inside/core/tools
 
@@ -492,11 +419,8 @@ Generated from source comments by `npm run api:update`.
 - `approvedAction` A host consumes an exact, single-use approval and returns its business idempotency key.
   - `consume` Claim approval for this input and invocation exactly once.
   - `execute` Run only with the unchanged input and matching approval receipt.
-- `bindTools` Bind named tools for direct invocation with argument validation, access checks and approval handling. Bind tools that share a known application context for direct invocation.
+- `bindTools` Bind named tools for direct invocation with argument validation, access checks and approval handling.
 - `currentSelection` Expose just the display name selected by the host for this request.
-- `formatDate` Format a civil date without converting it to the host's local time zone.
-- `includesLocalTime` Inclusive HH:mm window. A decreasing pair crosses midnight.
-- `nextCalendarDay` Return the calendar date after the supplied YYYY-MM-DD date.
 - `pageCursor` Optional Zod input for the opaque cursor returned by pageToolResult.
 - `pageToolResult` Call with a freshly authorized JSON result. A cursor identifies content, never access.
 - `previewOf` Register this read only where the preview display is safe to disclose.
@@ -519,17 +443,19 @@ Generated from source comments by `npm run api:update`.
 - `AgentTools` Tools accepted by the AI SDK adapter.
 - `AiSdkConnection` A configured AI SDK connection for model selection and generation.
 - `AiSdkModel` A single AI SDK model connected to the agent.
+  - `reviewMedia.decide` Review the attached media before accepting the response.
   - `jev` Classify requests and review proposals using the configured decision model.
 - `GenerationUsage` Token usage attributed to the model that generated a reply.
 - `ModelProvider` AI SDK models already instantiated by the application.
+  - `reviewMedia.decide` Review the attached media before accepting the response.
   - `jev` Classify requests and review proposals using the configured decision model.
 
 ## @agent-inside/core/openrouter
 
 ### Values
 
-- `catalogRates` Load eligible text token rates from the OpenRouter model catalog.
 - `openRouter` Preset connection for the managed assistant: Jev, three tiers and optional catalog pricing.
+  - `reviewMedia.decide` Review the attached media before accepting the response.
   - `prices` Current prices per model for cost-aware routing.
   - `model` Resolve a model id to a LanguageModel.
   - `jev` The classification and review function.
@@ -543,6 +469,7 @@ Generated from source comments by `npm run api:update`.
 ### Values
 
 - `vercelGateway` Vercel AI Gateway with Jev decisions and three tool-calling model tiers.
+  - `reviewMedia.decide` Review the attached media before accepting the response.
   - `prices` Current prices per model for cost-aware routing.
   - `model` Resolve a model id to a LanguageModel.
   - `jev` The classification and review function.
@@ -572,7 +499,10 @@ Generated from source comments by `npm run api:update`.
   - `handle` Authenticate and handle an MCP request.
 - `AuthenticatedMcpServerOptions` Configures an HTTP MCP server with an authenticator that resolves access from each request.
   - `sdk` Build a fresh official McpServer for each authorized HTTP request.
+  - `sdk().server.getCapabilities` Read the capabilities advertised by the connected server.
   - `sdk().close` Release the SDK server after the request completes.
+  - `auth.authenticate` Resolve MCP request credentials or return an authentication response.
+  - `auth.authenticate().consumeApproval` Match this principal's exact, unexpired approval once and return its business idempotency key.
 - `McpAuth` Resolves bearer credentials to a tool context or an HTTP response. Change `accessVersion` whenever effective access changes.
   - `authenticate` Resolve MCP request credentials or return an authentication response.
   - `authenticate().consumeApproval` Match this principal's exact, unexpired approval once and return its business idempotency key.
@@ -580,10 +510,12 @@ Generated from source comments by `npm run api:update`.
   - `consumeApproval` Match this principal's exact, unexpired approval once and return its business idempotency key.
 - `McpServer` Handles requests or registers tools on a fresh SDK server using access supplied by the host.
   - `register` Attach to a fresh official McpServer before connecting an SDK transport.
+  - `register().server.getCapabilities` Read the capabilities advertised by the connected server.
   - `register().close` Release the SDK server after the request completes.
   - `handle` Handle an MCP request with caller-provided access.
 - `McpServerOptions` Configures portable tools for a host that supplies trusted access on each request or SDK registration.
   - `sdk` Build a fresh official McpServer for each authorized HTTP request.
+  - `sdk().server.getCapabilities` Read the capabilities advertised by the connected server.
   - `sdk().close` Release the SDK server after the request completes.
 
 ## @agent-inside/otel

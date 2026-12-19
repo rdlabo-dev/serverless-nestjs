@@ -19,7 +19,6 @@ export function bindTools<T extends PortableTools>(
   tools: T,
   options?: BindingOptions,
 ): ReturnType<typeof bindCatalog<ToolServices<T>>>;
-/** Bind tools that share a known application context for direct invocation. */
 export function bindTools<C extends object>(
   tools: Record<string, ToolOperation<C>>,
   options?: BindingOptions,

@@ -1,9 +1,8 @@
-export { defineRestrictions } from './restrictions.js';
 import { resourceRoutes } from './resource-routes.js';
 import { personalTokens, type TokenOptions } from './tokens.js';
 import { grant, type Identity, type Policy } from './policy.js';
-export type { PersonalToken, TokenStore, TokenOptions, TokenInput, Delegation } from './tokens.js';
-export type { Identity, Access, Policy, Principal, Restrictions } from './policy.js';
+export type { PersonalToken, TokenStore, TokenInput } from './tokens.js';
+export type { Identity, Access, Principal, Restrictions } from './policy.js';
 
 /** Verifies OAuth bearer tokens for the requested resource and returns the identity recorded at consent. */
 export interface OAuthVerifier {
@@ -40,16 +39,12 @@ export interface ResourceAuth<C extends object> {
 }
 
 /**
- * Creates a bearer authenticator with personal token management.
+ * Authenticate OAuth or personal tokens. With storage, also manage personal tokens.
  * Apply the returned scopes to the tool context before MCP dispatch.
  */
 export function createAuth<C extends object, P extends string = string>(
   options: AuthOptions<C, P> & TokenOptions,
 ): ResourceAuth<C> & { tokens: PersonalTokens };
-/**
- * Creates a resource authenticator for OAuth or personal tokens.
- * Apply the returned scopes to the tool context before MCP dispatch.
- */
 export function createAuth<C extends object, P extends string = string>(
   options: AuthOptions<C, P> & { resource: string },
 ): ResourceAuth<C>;

@@ -14,6 +14,7 @@ interface MediaRule {
 }
 export type MediaSupport = Readonly<Record<string, MediaRule>>;
 export interface MediaReviewer extends MediaRule {
+  /** Review the attached media before accepting the response. */
   readonly decide: JevDecision;
 }
 

@@ -15,34 +15,22 @@ Public
 - AgentOptions
 - AgentResponse
 - AgentStorage
-- ApprovalRequirement
-- ArtifactStore
-- Budget
-- BudgetLimit
-- BudgetOptions
 - BudgetPolicyStore
 - BudgetStore
 - CalendarOptions
 - ExecutionConfig
 - FinishReason
-- InputPart
 - Interrupt
-- InterruptDecision
-- InvocationLimits
 - PortableAction
 - PortableRead
 - PortableTools
 - Provider
-- Rates
-- ResponseMetadata
-- RunBudget
 - RunEvent
 - RunOptions
 - RunResult
 - ScopedAgent
 - StreamedRun
 - Thread
-- ThreadOptions
 - ThreadRunOptions
 - ThreadStore
 - ToolContext
@@ -52,8 +40,6 @@ Public
 - ToolServices
 - Tools
 - Usage
-- UsageRecord
-- UsageStatus
 - agentError
 - createAgent
 - createBudget
@@ -87,9 +73,7 @@ Public
 
 - AgentClient
 - AgentClientError
-- AgentResponse
 - ClientResult
-- ResponseMetadata
 - agentAccept
 - createAgentClient
 - createReplyDecoder
@@ -103,11 +87,7 @@ Public
 
 Experimental
 
-- choiceSelections
-- clarification
 - memorySchemas
-- readSelection
-- readTurn
 - screenStep
 
 ## @agent-inside/core/context
@@ -124,31 +104,6 @@ Public
 - textPage
 - transcriptFormat
 
-Experimental
-
-- CompactionOptions
-- ContextPolicy
-- Entry
-- Memory
-- PackedTurns
-- dialogueRows
-- fitMemory
-- fitPending
-- hasCheckpointBoundary
-- matchChoices
-- memoryReserveBytes
-- packEntries
-- packTurns
-- packWithMemory
-- planCompaction
-- recallTurns
-- renderDialogue
-- resolveChoices
-- resumeMemory
-- taggedDialogue
-- unpackTurns
-- visibleTurnIds
-
 ## @agent-inside/core/cloudflare
 
 Public
@@ -157,10 +112,8 @@ Public
 - ResponsesBinding
 - WorkersProviderBinding
 - WorkersProviderOptions
-- WorkersRequestOptions
 - workersJev
 - workersProvider
-- workersResponsesRequest
 
 ## @agent-inside/core/structured
 
@@ -169,10 +122,7 @@ Public
 - Outcomes
 - ReplyTool
 - TokenHold
-- TokenReport
 - ToolCall
-- ToolDeclaration
-- ToolDefinition
 - createReservationStore
 - mergeOutcomes
 - modelHistory
@@ -185,9 +135,6 @@ Public
 - approvedAction
 - bindTools
 - currentSelection
-- formatDate
-- includesLocalTime
-- nextCalendarDay
 - pageCursor
 - pageToolResult
 - previewOf
@@ -210,7 +157,6 @@ Public
 
 Public
 
-- catalogRates
 - openRouter
 - openRouterJev
 - openRouterProvider
@@ -364,7 +310,7 @@ declare const runKeys: readonly [
 export type ThreadOptions = OwnerOptions & RunBoundary & NoTopLevelLimits & {
     [K in (typeof runKeys)[number]]?: never;
 };
-export type RunBudget = BudgetOptions | ReservedBudget;
+type RunBudget = BudgetOptions | ReservedBudget;
 type Context<C> = C | (() => C | null | Promise<C | null>);
 export type ExecutionOptions<C extends object = object> = RunBoundary & NoTopLevelLimits & {
     budget?: RunBudget | undefined;
@@ -415,7 +361,7 @@ export type { ModelProvider } from './providers/ai-sdk/managed.js';
 // client.d.ts
 import type { AgentInput } from './types/input.js';
 import type { ClientResult } from './types/wire.js';
-export type { AgentResponse, ClientResult, ResponseMetadata } from './types/wire.js';
+export type { ClientResult } from './types/wire.js';
 import { type ReplySchema } from './transport/reply.js';
 import type { Transcript } from './context/transcript.js';
 export declare const agentAccept = "text/event-stream, application/json;q=0.9";
@@ -483,34 +429,11 @@ export declare function createTranscriptArchive<Row extends TranscriptRow>(nextC
     canCompact(rows: readonly Row[]): boolean;
 };
 
-// context/choices.d.ts
-export declare function resolveChoices<Group, Item, Key extends string | number>(groups: readonly Group[], selections: readonly {
-    key: Key;
-    numbers: readonly number[];
-}[], offer: (group: Group) => {
-    key: Key;
-    items: readonly Item[];
-}): {
-    resolved: {
-        group: Group;
-        items: Item[];
-    }[];
-    pending: Group[];
-} | undefined;
-export declare function matchChoices<Key extends string | number>(keys: readonly Key[], labels: readonly string[], offered: (key: Key) => readonly string[] | undefined): {
-    key: Key;
-    numbers: number[];
-}[] | undefined;
-
 // context/compaction.d.ts
 export interface Checkpoint {
     through: string;
     summary: string;
     constraints?: string[];
-}
-export interface PendingTurn {
-    id: string;
-    text: string;
 }
 export interface Memory {
     pending?: {
@@ -530,37 +453,11 @@ export interface TranscriptThresholds {
     bytes?: number;
     countTokens?: never;
 }
-interface PlanOptions {
-    recentTurns?: number;
-    canCompact?: boolean;
-    compaction?: TranscriptThresholds;
-}
-export declare function planCompaction(turns: readonly PendingTurn[], checkpoint?: Checkpoint, options?: PlanOptions): Memory;
 export declare function measureHandoff(memory: Memory, candidate: Checkpoint): {
     beforeBytes: number;
     afterBytes: number;
     accepted: boolean;
 };
-export declare function fitPending(turns: NonNullable<Memory['pending']>, budget: number): {
-    pending: {
-        id?: string;
-        text: string;
-    }[];
-    incomplete: boolean;
-};
-export declare function resumeMemory(memory: Memory | undefined, checkpoint?: Checkpoint | undefined, visible?: ReadonlySet<string>): Memory;
-export declare function memoryReserveBytes(memory?: Memory): number;
-export declare function fitMemory(memory: Memory, visible: ReadonlySet<string>, remaining: number): Memory | undefined;
-
-// context/dialogue.d.ts
-import type { PackedTurns } from './history.js';
-export declare function renderDialogue<T extends object>(history: PackedTurns<T>, project: (text: string, context: Omit<T, 'turn'> | undefined, turn: number) => {
-    role: 'user' | 'assistant';
-    content: string | object;
-} | undefined): {
-    role: "assistant" | "user";
-    content: string;
-}[];
 
 // context/format.d.ts
 import { type TrimmableKey } from './request.js';
@@ -589,46 +486,6 @@ type Format = {
     user: string;
     assistant: string;
     events?: readonly string[];
-};
-export declare function taggedDialogue(tags: Format): {
-    isEvent: (text: string) => boolean;
-    isUser: (text: string) => boolean;
-    isReply: (text: string) => boolean;
-    previous: (messages: readonly string[]) => number;
-    inspect: <T extends {
-        turn: number;
-    }>({ messages, observations, }: {
-        messages: readonly string[];
-        observations?: readonly T[];
-    }) => {
-        turns: ({
-            turn: number;
-            role: 'assistant';
-            content: string;
-        } | {
-            turn: number;
-            role: 'user';
-            content: string;
-        })[];
-        userTexts: readonly string[];
-        latest: string;
-        previousTurn: number;
-        previousReply: Omit<T, "turn"> | undefined;
-        prior: string;
-        events: {
-            turn: number;
-            event: string;
-        }[];
-        replies: Map<number, Omit<T, "turn">>;
-        replyAt: (turn?: number | null) => Omit<T, "turn"> | undefined;
-    };
-    parse: (text: string) => {
-        role: 'assistant';
-        content: string;
-    } | {
-        role: 'user';
-        content: string;
-    } | undefined;
 };
 type FactFields<Facts> = Omit<Facts, keyof TranscriptMessage | 'turn' | 'origin'>;
 export declare function transcriptFormat<Facts extends object, Metadata extends object = object>(options: {
@@ -785,13 +642,6 @@ export declare function transcriptFormat<Facts extends object, Metadata extends 
         mentionedSubjects: string[];
     };
 };
-export declare function visibleTurnIds(request: {
-    observations?: readonly {
-        origin?: {
-            id: string;
-        };
-    }[];
-}): Set<string>;
 
 // context/history.d.ts
 export type Entry<T> = string | {
@@ -804,31 +654,13 @@ export interface PackedTurns<T extends object> {
         turn: number;
     } & Omit<T, 'turn'>)[];
 }
-export declare function packTurns<T extends object>(history: readonly Entry<T>[], budget: number, policy: {
-    maxTextLength: number;
-    startsTurn(text: string, entry: Entry<T>, previous: Entry<T> | undefined): boolean;
-    archived?(entry: Entry<T>, index: number): boolean;
-    tailEntry?(text: string): boolean;
-    measure?: (text: string, entry: Entry<T>) => number;
-}): PackedTurns<T>;
-export declare function unpackTurns<T extends object>(packed: PackedTurns<T>): Entry<T>[];
-export declare function packEntries<T extends object>(entries: readonly Entry<T>[]): PackedTurns<T>;
 
 // context/index.d.ts
 export type { Transcript } from './transcript.js';
-export { dialogueRows, hasCheckpointBoundary, openTranscript } from './transcript.js';
-export { packEntries, packTurns, unpackTurns } from './history.js';
-export type { Entry, PackedTurns } from './history.js';
-export { recallTurns } from './recall.js';
-export type { ContextPolicy } from './recall.js';
-export { planCompaction, resumeMemory, fitPending, memoryReserveBytes, fitMemory } from './compaction.js';
-export type { Checkpoint, TranscriptThresholds as CompactionOptions, Memory } from './compaction.js';
-export { packWithMemory } from './request.js';
-export { renderDialogue } from './dialogue.js';
-export { taggedDialogue, transcriptFormat, visibleTurnIds } from './format.js';
-export type { TranscriptMessage } from './format.js';
+export { openTranscript } from './transcript.js';
+export type { Checkpoint } from './compaction.js';
+export { transcriptFormat, type TranscriptMessage } from './format.js';
 export { createTranscriptArchive } from './archive.js';
-export { matchChoices, resolveChoices } from './choices.js';
 export { createReplySession, type ReplyClaim } from './reply-session.js';
 export { textPage } from './page.js';
 
@@ -854,22 +686,6 @@ export declare function textPage(source: string, offset?: number, maxBytes?: num
     nextOffset: number | null;
 };
 
-// context/recall.d.ts
-export interface ContextPolicy<Row, Output> {
-    activeBudget: number;
-    startsTurn(row: Row, previous: Row | undefined): boolean;
-    belongs?(row: Row, root: Row): boolean;
-    include?(root: Row): boolean;
-    project(row: Row, archived: boolean): Output;
-    searchable(row: Row): string;
-    subjects?(row: Row): readonly string[];
-    locale?: string;
-}
-export declare function recallTurns<Row, Output>(rows: readonly Row[], question: string, policy: ContextPolicy<Row, Output>): {
-    archived: Output[];
-    recent: Output[];
-};
-
 // context/reply-session.d.ts
 export interface ReplyClaim {
     readonly question: string;
@@ -885,20 +701,9 @@ export declare function createReplySession(onActive: (claim: ReplyClaim | undefi
 };
 
 // context/request.d.ts
-import type { Memory } from './compaction.js';
 export type TrimmableKey<T> = {
     [K in keyof T]-?: K extends 'messages' | 'observations' | 'memory' ? never : T[K] extends readonly (infer E)[] ? E[] extends T[K] ? K : never : never;
 }[keyof T];
-export declare function packWithMemory<T extends object>(body: T & {
-    memory?: never;
-}, options: {
-    maxBytes: number;
-    memory?: Memory;
-    visible?: ReadonlySet<string>;
-    trimTail?: TrimmableKey<T>;
-}): T & {
-    memory?: Memory;
-};
 
 // context/schema.d.ts
 import { z } from 'zod';
@@ -932,19 +737,6 @@ export declare function memorySchemas({ maxIdLength, maxTextLength }: {
         }, z.core.$strip>>;
     }, z.core.$strip>;
 };
-export declare const clarification: z.ZodEnum<{
-    none: "none";
-    yes_no: "yes_no";
-}>;
-export declare const readTurn: z.ZodNumber;
-export declare function choiceSelections<const F extends z.ZodRawShape>(fields: F, limits: {
-    groups: number;
-    items: number;
-}): z.ZodArray<z.ZodObject<F & {
-    numbers: z.ZodArray<z.ZodNumber>;
-} extends infer T ? {
-    -readonly [P in keyof T]: T[P];
-} : never, z.core.$strict>>;
 export declare function screenStep(controls?: readonly {
     id: number;
     kind: 'input' | 'open' | 'press' | 'manual';
@@ -961,20 +753,6 @@ export declare function screenStep(controls?: readonly {
     }>>;
     action: z.ZodNull | z.ZodNullable<z.ZodLiteral<number>>;
 }, z.core.$strict>;
-export declare function readSelection<const F extends z.ZodRawShape, C extends z.ZodArray>(fields: F, choices: C): z.ZodNullable<z.ZodUnion<readonly [
-    z.ZodObject<F & {
-        readTurn: z.ZodPrefault<z.ZodNullable<z.ZodNumber>>;
-    } extends infer T ? {
-        -readonly [P in keyof T]: T[P];
-    } : never, z.core.$strict>,
-    z.ZodObject<{
-        readTurn: z.ZodNumber;
-    }, z.core.$strict>,
-    z.ZodObject<{
-        readTurn: z.ZodNumber;
-        choiceSelections: C;
-    }, z.core.$strict>
-]>>;
 
 // context/transcript.d.ts
 import type { Checkpoint, TranscriptThresholds, Memory } from './compaction.js';
@@ -988,8 +766,6 @@ export interface TranscriptRow {
     replyTo?: string;
     checkpoint?: Checkpoint;
 }
-export declare function dialogueRows<Row extends TranscriptRow>(rows: readonly Row[]): Row[];
-export declare function hasCheckpointBoundary(rows: readonly TranscriptRow[]): boolean;
 export declare function openTranscript<Row extends TranscriptRow>(rows: readonly Row[], options: {
     project(question: Row, reply: Row): string;
     recentTurns?: number;
@@ -1018,25 +794,22 @@ export type ThreadStore = Store<string>;
 export declare function memoryThreadStore(maxThreads?: number): ThreadStore;
 
 // index.d.ts
-export type { AgentResponse, ResponseMetadata } from './types/wire.js';
-export type { AgentInput, InputPart } from './types/input.js';
+export type { AgentResponse } from './types/wire.js';
+export type { AgentInput } from './types/input.js';
 export type { Interrupt } from './types/wire.js';
-export type { InterruptDecision, ExecutionConfig } from './types/approval.js';
-export type { InvocationLimits } from './usage/invocation.js';
-export type { ToolPreview, ApprovalRequirement } from './tools/preview.js';
+export type { ExecutionConfig } from './types/approval.js';
+export type { ToolPreview } from './tools/preview.js';
 export { FinishReason, type AgentEvent } from './types/events.js';
 export { createAgent } from './agent/create.js';
 export type { AgentOf, AgentOptions, Provider } from './agent/create.js';
 export type { Agent, ScopedAgent, Thread, StreamedRun, RunEvent } from './types/agent.js';
-export type { RunOptions, ThreadOptions, ThreadRunOptions, BudgetOptions, RunBudget } from './agent/request.js';
+export type { RunOptions, ThreadRunOptions } from './agent/request.js';
 export { summarizeRun } from './usage/summary.js';
-export type { Rates, UsageRecord } from './types/usage.js';
-export { type RunResult, type Usage, type Budget } from './types/result.js';
+export { type RunResult, type Usage } from './types/result.js';
 export type { ActionContext, ToolContext } from './types/tool.js';
 export { tool } from './tools/registry.js';
-export type { PortableRead, PortableAction, PortableTools, Tools, ToolServices, ToolOperation, } from './tools/registry.js';
+export type { PortableRead, PortableAction, ToolOperation, PortableTools, Tools, ToolServices, } from './tools/registry.js';
 export { scopeGrant, tokenIssueScope } from './access.js';
-export type { UsageStatus } from './types/provider.js';
 export { ToolKind } from './tools/define.js';
 export { monthlyBudget, reservedTokens } from './usage/budget.js';
 export { memoryBudgetStore } from './usage/budget-store.js';
@@ -1046,10 +819,9 @@ export type { ThreadStore } from './conversation/thread-store.js';
 export { AgentErrorCode, agentError, errorMessage } from './transport/errors.js';
 export { readAgentRequest } from './transport/input.js';
 export type { ThreadStorage as AgentStorage } from './agent/create.js';
-export type { ArtifactStore } from './conversation/store.js';
 export { type CalendarOptions } from './tools/calendar.js';
 export { messageHistory } from './context/messages.js';
-export { createBudget, type BudgetLimit, type BudgetPolicyStore } from './usage/policy.js';
+export { createBudget, type BudgetPolicyStore } from './usage/policy.js';
 
 // loop/repair.d.ts
 export type Repair = 'retry' | 'arguments' | 'lookup' | 'clarify' | 'blocked';
@@ -1194,7 +966,7 @@ export interface ResponsesBinding extends GatewayBinding {
         };
     }): Promise<unknown>;
 }
-export interface WorkersRequestOptions {
+interface WorkersRequestOptions {
     deadline?: number;
     timeoutMs?: number;
     settings(model: string): {
@@ -1206,7 +978,6 @@ export interface WorkersProviderOptions extends Partial<WorkersRequestOptions> {
     deadlineMs?: number;
     maxOutputTokens?: number;
 }
-export declare function workersResponsesRequest(ai: ResponsesBinding, gatewayId: string, options: WorkersRequestOptions): (model: string, body: object) => Promise<unknown>;
 export type WorkersProviderBinding = JevBinding & ResponsesBinding;
 export declare function workersProvider(ai: WorkersProviderBinding, gatewayId: string, options?: WorkersProviderOptions): StructuredFactory & {
     models: Record<Tier, string>;
@@ -1252,10 +1023,7 @@ export declare function openRouterProvider(model: (id: string) => import('ai').L
 };
 
 // providers/openrouter/preset.d.ts
-import { OpenRouter } from '@openrouter/sdk';
 import type { PresetProvider } from '../ai-sdk/managed.js';
-import type { Rates } from '../../types/usage.js';
-export declare function catalogRates(models: Pick<OpenRouter['models'], 'list'>): () => Promise<Rates>;
 export declare function openRouter(apiKey: string, options?: {
     pricing?: 'catalog' | false;
 }): PresetProvider;
@@ -1286,9 +1054,8 @@ import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/sp
 export type ModelSchema = StandardSchemaV1 & StandardJSONSchemaV1;
 
 // structured.d.ts
-export type { ToolDefinition, ToolDeclaration, ToolCall } from './types/tool.js';
+export type { ToolCall } from './types/tool.js';
 export { ReplyTool } from './tools/replies.js';
-export type { TokenReport } from './types/wire.js';
 export { modelHistory, mergeOutcomes, type Outcomes } from './routing/outcomes.js';
 export { createReservationStore, type TokenHold } from './usage/reservations.js';
 
@@ -1308,7 +1075,6 @@ import { z } from 'zod';
 export { previewOf } from './tools/registry.js';
 export { bindTools } from './tools/binding.js';
 export type { ActionProjection } from './types/tool.js';
-export { nextCalendarDay, formatDate, includesLocalTime } from './tools/calendar.js';
 export { currentSelection, previousRead } from './tools/builtins.js';
 export { approvedAction } from './tools/receipt.js';
 export { pageToolResult } from './tools/result-page.js';
@@ -1361,9 +1127,6 @@ export interface CalendarOptions {
     timeZone?: string;
     weekStartsOn?: 0 | 1;
 }
-export declare function nextCalendarDay(day: string): string;
-export declare function formatDate(day: string, locale: string): string;
-export declare function includesLocalTime(time: string, from: string | null, to: string | null): boolean;
 
 // tools/confirmation.d.ts
 import writePolicy from './write-policy.js';
@@ -1527,7 +1290,7 @@ export interface ToolPreview {
     readonly changes: Readonly<Record<string, Change>>;
     readonly warnings?: readonly string[];
 }
-export type ApprovalRequirement = 'required' | 'not_required';
+type ApprovalRequirement = 'required' | 'not_required';
 type Requirement<I, C> = (input: I, context: ToolContext<C>) => ApprovalRequirement | Promise<ApprovalRequirement>;
 type Preview<I, C> = (input: I, context: ToolContext<C>) => ToolPreview | Promise<ToolPreview>;
 export type ActionPolicy<I, C> = {
@@ -2057,7 +1820,6 @@ export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
     inputTokens: number | null;
     outputTokens: number | null;
 };
-export type Budget = TokenBudget;
 export interface TurnAccounting<U = TurnUsage> {
     trace: readonly TraceEntry[];
     usage: U;
@@ -2200,12 +1962,6 @@ export interface TokenBudget {
     usedTokens: number;
     remainingTokens: number;
 }
-export interface TokenReport {
-    usage: {
-        totalTokens: number | null;
-    };
-    budget: TokenBudget;
-}
 export interface Interrupt {
     readonly title?: string;
     readonly interruptId: string;
@@ -2216,7 +1972,9 @@ export interface Interrupt {
 }
 export interface ResponseMetadata {
     threadId: string | null;
-    usage: TokenReport['usage'];
+    usage: {
+        totalTokens: number | null;
+    };
     budget?: TokenBudget;
     checkpoint?: {
         through: string;
@@ -2405,7 +2163,7 @@ export interface ApprovalBudget {
     readonly scope: string;
     admit(name: string): Promise<boolean>;
 }
-export type BudgetLimit = {
+type BudgetLimit = {
     readonly period: 'day' | 'month' | 'lifetime';
     readonly limit: number;
     readonly reserve: number;

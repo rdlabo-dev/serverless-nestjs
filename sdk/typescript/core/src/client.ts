@@ -4,7 +4,7 @@ import type { AgentInput } from './types/input.js';
 import { requestBody } from './transport/input.js';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ClientResult } from './types/wire.js';
-export type { AgentResponse, ClientResult, ResponseMetadata } from './types/wire.js';
+export type { ClientResult } from './types/wire.js';
 import { createParser } from 'eventsource-parser';
 import { parseReply, type ReplySchema } from './transport/reply.js';
 import type { Transcript } from './context/transcript.js';

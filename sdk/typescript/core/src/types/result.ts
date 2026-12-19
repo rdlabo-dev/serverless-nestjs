@@ -14,9 +14,6 @@ export type Usage = Pick<TurnUsage, 'cost' | 'calls' | 'budgetStopped'> & {
   outputTokens: number | null;
 };
 
-/** Token limit, settled usage and remaining balance for the account. */
-export type Budget = TokenBudget;
-
 /** What every completed turn reports back to the app. */
 export interface TurnAccounting<U = TurnUsage> {
   /** Ordered trace of routing decisions, tool dispatches and metered calls. */

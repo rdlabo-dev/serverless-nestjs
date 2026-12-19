@@ -14,7 +14,10 @@ interface ServerInfo {
 
 // Keep the SDK's Node stream declarations out of browser-only type consumers.
 interface SdkServer {
-  readonly server: { getCapabilities(): object };
+  readonly server: {
+    /** Read the capabilities advertised by the connected server. */
+    getCapabilities(): object;
+  };
   /** Release the SDK server after the request completes. */
   close(): Promise<void>;
 }

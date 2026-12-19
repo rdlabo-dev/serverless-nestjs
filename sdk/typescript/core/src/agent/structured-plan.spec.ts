@@ -6,7 +6,7 @@ import { prepareStructured, structuredRuntime } from './structured.js';
 import { replyTools } from '../tools/replies.js';
 import { defineTerminalTool } from '../tools/terminal.js';
 import type { JevDecision, StructuredTransport } from '../types/provider.js';
-import { renderDialogue } from '../context/index.js';
+import { renderDialogue } from '../context/dialogue.js';
 import { z } from 'zod';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
