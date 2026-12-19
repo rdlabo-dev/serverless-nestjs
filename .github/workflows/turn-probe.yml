@@ -60,6 +60,10 @@ jobs:
           sh runtime/npm.sh --check
       - if: steps.bindgen.outputs.cache-hit != 'true'
         run: cargo install wasm-bindgen-cli --version 0.2.105 --locked --bin wasm-bindgen
+      - name: Verify the Python Playground runtime
+        run: |
+          sh playground/python/build.sh
+          git diff --exit-code --stat -- playground/python/turn.js playground/python/turn_bg.wasm
       - run: python3 -m pip install maturin==1.16.0
       - run: sh eval/turn/build.sh
       - run: sh test/native/check.sh
