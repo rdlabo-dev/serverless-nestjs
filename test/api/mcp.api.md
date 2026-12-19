@@ -77,6 +77,7 @@ interface RequestAccess<C> {
 }
 export interface McpAuth<C extends object> {
     authenticate(request: Request): Promise<(RequestAccess<C> & {
+        scopes?: never;
         accessVersion: string;
     }) | Response>;
 }
@@ -84,7 +85,7 @@ export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptio
     auth: McpAuth<ToolServices<NoInfer<T>>>;
 };
 export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>>;
-type AccessOptions<T extends PortableTools, A> = A & Record<Exclude<keyof A, keyof McpRequestOptions<T>>, never>;
+type AccessOptions<T extends PortableTools, A> = A & Record<Exclude<A extends unknown ? keyof A : never, keyof McpRequestOptions<T>>, never>;
 export interface McpServer<T extends PortableTools> {
     readonly authorization: 'manual';
     register<S extends SdkServer, A extends McpRequestOptions<T> = McpRequestOptions<T>>(sdk: S, access: AccessOptions<T, A>): S;

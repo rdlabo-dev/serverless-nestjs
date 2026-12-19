@@ -67,7 +67,7 @@ interface RequestAccess<C> {
  */
 export interface McpAuth<C extends object> {
   /** Resolve MCP request credentials or return an authentication response. */
-  authenticate(request: Request): Promise<(RequestAccess<C> & { accessVersion: string }) | Response>;
+  authenticate(request: Request): Promise<(RequestAccess<C> & { scopes?: never; accessVersion: string }) | Response>;
 }
 /** Configures an HTTP MCP server with an authenticator that resolves access from each request. */
 export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptions<T> & {
@@ -77,7 +77,8 @@ export type AuthenticatedMcpServerOptions<T extends PortableTools> = ServerOptio
 /** Supplies trusted tool context and approval handling. Set `consumeApproval` to null to hide actions. */
 export type McpRequestOptions<T extends PortableTools> = RequestAccess<ToolServices<T>>;
 
-type AccessOptions<T extends PortableTools, A> = A & Record<Exclude<keyof A, keyof McpRequestOptions<T>>, never>;
+type AccessOptions<T extends PortableTools, A> = A &
+  Record<Exclude<A extends unknown ? keyof A : never, keyof McpRequestOptions<T>>, never>;
 
 /** Handles requests or registers tools on a fresh SDK server using access supplied by the host. */
 export interface McpServer<T extends PortableTools> {

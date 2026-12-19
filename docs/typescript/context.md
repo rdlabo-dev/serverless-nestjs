@@ -72,7 +72,8 @@ own database, use `storedCheckpoint.safeParse(value)` from the same module to
 preserve the original statements. Match `through` to a reply in the authorized
 transcript before using the summary. If validation fails, rebuild from the
 original messages. Full thread snapshots already perform this validation.
-Each batch requires one ID per turn. The final ID must match .through`.
+Each batch requires one ID per turn. The final ID must match `through`.
+Rebuild older batches without IDs from the authorized transcript using `openTranscript()`.
 
 For a bounded request, use `transcriptFormat` and call `openTurn().request()`.
 Keep the full transcript in the application for later requests.

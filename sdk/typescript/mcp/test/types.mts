@@ -102,6 +102,12 @@ const configured = {
   auth,
 } satisfies AuthenticatedMcpServerOptions<typeof protectedTools>;
 const protectedServer = createMcpServer(configured);
+// @ts-expect-error ResourceAuth returns raw OAuth scopes that the host must apply first.
+createMcpServer({ ...configured, auth: resource });
+declare const mixedAccess:
+  { context: Services; scopes: readonly string[] } | { context: Services; consumeApproval: null };
+// @ts-expect-error Every member of the access union must be ready for dispatch.
+mcp.handle(request, mixedAccess);
 // @ts-expect-error Authentication requires a credential verifier.
 createAuth({ authorize: async () => ({ context, scopes: [], accessVersion: '1' }) });
 
