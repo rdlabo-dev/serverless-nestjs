@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
+import { scriptedConfig } from './promptfoo.mjs';
 import { impact, summarize } from './impact.mjs';
 import { createAgent } from '@agent-inside/core';
 import { aiSdk } from '@agent-inside/core/ai-sdk';
@@ -478,8 +479,31 @@ test('SDK comparison grades identical reads and counts decision calls separately
   assert.ok(agent.modelCalls > agent.generations);
 });
 
-test('the harness comparison keeps classification and the fixed model when bypassing reviews', () => {
+test('the harness comparison keeps classification and the fixed model when bypassing reviews', async () => {
   const report = JSON.parse(execFileSync(process.execPath, ['eval/compare.mjs', '--compare-harness']));
+  // The CLI rotates modes serially. Promptfoo may schedule all cases concurrently.
+  const config = await scriptedConfig();
+  assert.deepEqual(
+    config.providers.map(p => p.id()),
+    report.summary.map(s => s.mode),
+  );
+  assert.deepEqual(
+    config.tests.map(t => t.vars.task),
+    tasks.map(t => t.id),
+  );
+  await Promise.all(
+    config.tests.flatMap(({ vars }) =>
+      config.providers.map(async provider => {
+        const { metadata, output, tokenUsage } = await provider.callApi(vars.task);
+        const expected = report.rows.find(r => r.mode === provider.id() && r.id === vars.task);
+        assert.equal(metadata.modelCalls, expected.modelCalls);
+        assert.equal(metadata.success, expected.success);
+        assert.deepEqual(metadata.calls, expected.calls);
+        assert.equal(output, expected.reply);
+        assert.equal(tokenUsage.total, expected.tokens);
+      }),
+    ),
+  );
   const [sdk, agent, full] = report.summary;
   assert.deepEqual(
     report.summary.map(r => r.mode),
