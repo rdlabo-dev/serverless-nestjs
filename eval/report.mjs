@@ -13,7 +13,26 @@ function table(header, rows) {
 }
 
 for (const path of process.argv.slice(2)) {
-  const { suite, source, trials, attempts, summary, impact } = JSON.parse(readFileSync(path, 'utf8'));
+  const report = JSON.parse(readFileSync(path, 'utf8'));
+  if (report.source === 'recorded-replay') {
+    console.log(
+      '### Recorded replay · ' +
+        report.rows.length +
+        ' turns · ' +
+        report.candidates.length +
+        ' candidate scenarios · 0 paid calls\n',
+    );
+    console.log('Replayed responses only. Changed and missing turns are unmeasured.\n');
+    table(['Status', 'Turns'], Object.entries(report.counts));
+    const differences = report.rows.filter(r => r.status !== 'unchanged');
+    if (differences.length)
+      table(
+        ['Suite', 'Case', 'Mode', 'Trial', 'Status', 'First difference', 'Reason'],
+        differences.map(r => [r.suite, r.caseId, r.mode, r.trial, r.status, r.stage, r.reason]),
+      );
+    continue;
+  }
+  const { suite, source, trials, attempts, summary, impact } = report;
   console.log(`### ${suite} · ${source} · ${trials} trial(s) · ${attempts} model calls\n`);
   if (source === 'scripted-replay') console.log('Synthetic outcomes and tokens. Use only to verify the evaluation.\n');
   table(

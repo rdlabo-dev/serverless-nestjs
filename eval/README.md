@@ -23,6 +23,65 @@ It checks which model ran and reports accuracy, cost and latency together for ea
 The [user journey plan](user-journeys.md) covers goals spanning multiple
 requests and entry points. Keep these checks separate from the routing comparison.
 
+## Replay recorded model calls
+
+After `npm ci`, compare today's harness with the committed synthetic recordings.
+No account or network connection is needed for the comparison.
+
+```sh
+node eval/compare.mjs --diff > /tmp/diff.json
+node eval/report.mjs /tmp/diff.json
+```
+
+Use `--suite ledger` to narrow the comparison. Each turn reuses only the
+model responses. The current harness executes the fixture tools and grades
+the result again. Generation and decision requests must match in order,
+stage, model and input, including tool order. A changed provider version,
+different request or unused response stops that replay. There is no online
+fallback. A match covers only the recorded path, not every possible model response.
+
+- `changed` and `missing` are unmeasured. Inspect the first difference and the
+  candidate scenarios in the JSON. Neither requires a paid run to merge.
+- `unchanged` and `improved` compare grades. An unchanged wrong answer still
+  has `success: false`. A broken recording, regression or lookup when the
+  date is ambiguous fails the check.
+- The report never counts replays toward live accuracy, cost or latency.
+
+To review a new synthetic baseline, write it to a fresh file. Compare it
+before replacing the corresponding file in `eval/recordings/`. Keep the
+old baseline in place while investigating changes.
+
+```sh
+node eval/compare.mjs --suite ledger --record /tmp/ledger.json > /tmp/run.json
+node eval/compare.mjs --suite ledger --diff --baseline /tmp/ledger.json
+```
+
+### Optional paid runs
+
+With `OPENROUTER_API_KEY` set, add `--record` to an existing live suite run
+to capture responses without additional calls. Keep these files private.
+Only use synthetic data. The recorder stores request hashes, selected response
+fields (including generated text and tool arguments) and grades. It excludes
+HTTP envelopes and reasoning. Unsupported responses and incomplete runs
+cannot be used as baselines.
+
+```sh
+# Paid. Use a fresh path and the model you want to measure.
+node eval/compare.mjs --suite ledger --live --max-calls 500 --record /tmp/live.json > /tmp/live-report.json
+# Offline. Inspect the selection after editing the harness.
+node eval/compare.mjs --suite ledger --diff --baseline /tmp/live.json
+# Paid only if there are candidates and no blocking failures.
+node eval/compare.mjs --suite ledger --live --changed --baseline /tmp/live.json --max-calls 500
+```
+
+Without `--baseline`, selection uses the committed synthetic calls. For a
+live baseline, `MODEL_REASONING` overrides its recorded model. A different
+model can invalidate every turn. Each selected scenario starts from scratch
+in **all** suite modes, including native and fully reviewed. A call limit
+is not a dollar limit. Keep a provider spending limit. Report these selected
+runs separately from full benchmarks. A recording of a subset leaves all
+other cases missing.
+
 ## Offline coverage
 
 `npm run verify` runs the checks below. Use A01 through A10 to locate a failure. The comparison still has 12 questions.
