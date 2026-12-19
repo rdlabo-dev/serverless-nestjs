@@ -7,12 +7,8 @@ apps. Define a tool once. The harness reviews calls and answers, runs the
 tool loop and pauses for approval when required. You can share the same
 lookups with external assistants over MCP.
 
-[Try the Playground](https://docs.rdlabo.dev/projects/agent-inside/playground/) ·
-[TypeScript](#typescript) · [Python](#python)
-
-Choose **Walkthrough** → **Preview** → **Reserve**. The preview shows how
-reserving a bottle would change stock from 12 to 11. Reserve asks for
-confirmation and stops before writing. No API key required.
+[Try the Playground (no API key)](https://docs.rdlabo.dev/projects/agent-inside/playground/) ·
+Get started with [TypeScript](#typescript) or [Python](#python)
 
 ## From questions to actions
 
@@ -33,8 +29,8 @@ const agent = createAgent({ model, tools: { update } })
   .threads({ conversations }, { version: 'booking-v1' });
 ```
 
-In the guest’s thread, call `thread.run()`. When it pauses, show the
-preview in your app and pass the guest’s decision to `thread.resume()`.
+In TypeScript, call `thread.run()` in the guest’s thread. When it pauses,
+show the preview in your app and pass the guest’s decision to `thread.resume()`.
 See the full approval flow in [TypeScript](docs/typescript/confirmation.md)
 or [Python](docs/python/confirmation.md).
 
